@@ -19,6 +19,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import {
   combineConcernSources,
   extractImplementationWithDelegatedHelpers,
@@ -138,10 +139,17 @@ const storedLoop = findUniqueForOfStatement(
   "batch.stored",
   "stored media delivery loop",
   { stripComments: true },
-).text;
+);
+findUniqueForOfStatement(transportFiles, "batch.b2Stored", "B2 media delivery loop");
+assert.ok(ts.isForOfStatement(storedLoop.node));
+const storedBinding = storedLoop.node.initializer;
+assert.ok(ts.isVariableDeclarationList(storedBinding));
+const storedItem = storedBinding.declarations[0]?.name;
+assert.ok(storedItem && ts.isIdentifier(storedItem), "the stored-file loop must have a named item");
+const escapedItem = storedItem.text.replace(/\$/g, "\\$");
 assert.doesNotMatch(
-  storedLoop,
-  /getUrl|item\.url/,
+  storedLoop.text,
+  new RegExp("getUrl|(?:^|[^\\w$])" + escapedItem + "\\s*\\.\\s*url\\b"),
   "the stored-file delivery path must never mint or follow a URL",
 );
 assert.doesNotMatch(

@@ -1,11 +1,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { checkPublicStoryHandler } from "./lib/publicStorySource";
 import {
   auditConvexSourceFiles,
   checkTrustBoundary,
   convexModuleKey,
   isConvexRegistrationCandidate,
-} from "./check-trust-boundary";
+} from "./lib/trustBoundaryAudit";
 import {
   createConcernFile,
   extractImplementationWithDelegatedHelpers,
@@ -18,6 +19,30 @@ import {
   sliceBetweenUniqueAnchors,
   stripComments,
 } from "./lib/sourceGuards";
+
+test("public story gates precede the bundle call when its implementation moves", () => {
+  const bundle = createConcernFile(
+    "convex/lib/storyBundles.ts",
+    "export function buildPublicStoryBundle() { return {}; }",
+  );
+  const checkHandler = (handler: string) => {
+    const entry = createConcernFile(
+      "convex/vault.ts",
+      'import { buildPublicStoryBundle } from "./lib/storyBundles";\n'
+        + "export const getPublishedStory = query({ handler: () => {" + handler + "} });",
+    );
+    const declaration = findUniqueExportedVariable([entry, bundle], "getPublishedStory");
+    return checkPublicStoryHandler(declaration, "story");
+  };
+  const guards = 'if (!story || story.status !== "published") return null;'
+    + "if (!person || person.living) return null;";
+  assert.deepEqual(checkHandler(guards + "return buildPublicStoryBundle();"), []);
+  assert.equal(checkHandler("const bundle = buildPublicStoryBundle();" + guards + "return bundle;").length, 2);
+  assert.throws(
+    () => checkHandler(guards + "return getBundle(); function getBundle() { return buildPublicStoryBundle(); }"),
+    /directly in the query handler/,
+  );
+});
 
 describe("sourceGuards bound and anchor validation", () => {
   test("findUniqueIndex and sliceBetweenUniqueAnchors accept valid unique spans and reject missing, reversed, or ambiguous bounds", () => {

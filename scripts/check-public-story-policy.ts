@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import path from "path";
 import { canRenderPublicStory } from "../lib/stories/publicStoryPolicy";
+import { checkPublicStoryHandler } from "./lib/publicStorySource";
 import {
   extractImplementationWithDelegatedHelpers,
   findUniqueExportedVariable,
   findUniqueFunctionDeclaration,
-  findUniqueIndex,
   readConcernFiles,
 } from "./lib/sourceGuards";
 
@@ -38,38 +38,15 @@ if (!publicRoute.includes("canRenderPublicStory(bundle.story.status)")) {
 // GEN-77: public Convex queries must use buildPublicStoryBundle (explicit
 // field allowlist), not buildStoryBundle({publicView: true}) which only
 // gated 2 of 12 fields and returned the full internal review bundle.
-const publishedStorySource = extractImplementationWithDelegatedHelpers(
-  findUniqueExportedVariable(vaultEntryFile, "getPublishedStory", { stripComments: true }),
-  storyBundleFiles,
-  { stripComments: true },
-);
-const publishedStoryByIdentifierSource = extractImplementationWithDelegatedHelpers(
-  findUniqueExportedVariable(vaultEntryFile, "getPublishedStoryByIdentifier", {
+for (const [name, storyVariable] of [
+  ["getPublishedStory", "story"],
+  ["getPublishedStoryByIdentifier", "candidate"],
+] as const) {
+  const declaration = findUniqueExportedVariable(vaultEntryFile, name, { stripComments: true });
+  failures.push(...checkPublicStoryHandler(declaration, storyVariable));
+  const source = extractImplementationWithDelegatedHelpers(declaration, storyBundleFiles, {
     stripComments: true,
-  }),
-  storyBundleFiles,
-  { stripComments: true },
-);
-
-for (const [name, storyVariable, source] of [
-  ["getPublishedStory", "story", publishedStorySource],
-  ["getPublishedStoryByIdentifier", "candidate", publishedStoryByIdentifierSource],
-]) {
-  const buildBundle = findUniqueIndex(
-    source,
-    "buildPublicStoryBundle(",
-    `${name} buildPublicStoryBundle call`,
-  );
-  const beforeBundle = source.slice(0, buildBundle);
-  const rejectUnpublished = new RegExp(
-    String.raw`if\s*\([^)]*\b${storyVariable}\.status\s*!==\s*"published"[^)]*\)\s*return\s+null\b`,
-  );
-  if (!rejectUnpublished.test(beforeBundle)) {
-    failures.push(`${name} must reject non-published stories before building a public bundle`);
-  }
-  if (!/if\s*\([^)]*\bperson\.living\s*\)\s*return\s+null\b/.test(beforeBundle)) {
-    failures.push(`${name} must reject living subjects before building a public bundle`);
-  }
+  });
   if (/buildStoryBundle\([^)]*publicView/.test(source)) {
     failures.push(`${name} must not call buildStoryBundle with publicView`);
   }
