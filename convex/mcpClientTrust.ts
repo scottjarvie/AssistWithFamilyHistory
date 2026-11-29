@@ -16,9 +16,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 
-// The checked-in convex/_generated/api.d.ts predates this module.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const trust = (internal as any).mcpClientTrust;
+const trust = internal.mcpClientTrust;
 import { FAMILY_HISTORY_MCP_LIMITS, hashMcpInput } from "../lib/mcp/contract";
 import {
   evaluateMetadataResponse,
