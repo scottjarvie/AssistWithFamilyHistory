@@ -8,6 +8,7 @@ import { McpServer, createMcpHandler, type AuthInfo } from "@modelcontextprotoco
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import { z } from "zod";
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { httpAction, type ActionCtx } from "../_generated/server";
 import {
   FAMILY_HISTORY_MCP_LIMITS,
@@ -40,11 +41,11 @@ const LEGACY_RESOURCE_HOST = "discovertheirstories.com";
 const LEGACY_ISSUER_HOST = "clerk.discovertheirstories.com";
 const CANONICAL_RESOURCE_HOST = "assistwithfamilyhistory.com";
 const CANONICAL_ISSUER_HOST = "clerk.assistwithfamilyhistory.com";
-const mcp = (internal as any).mcpFamilyHistory;
-const vault = (internal as any).vault;
-const queue = (internal as any).queue;
-const mediaEvidence = (internal as any).mediaEvidenceStorage;
-const grants = (internal as any).mcpGrants;
+const mcp = internal.mcpFamilyHistory;
+const vault = internal.vault;
+const queue = internal.queue;
+const mediaEvidence = internal.mediaEvidenceStorage;
+const grants = internal.mcpGrants;
 
 type VerifiedPrincipal = {
   issuer: string;
@@ -742,17 +743,22 @@ export function createFamilyHistoryServer(
     }
   };
 
+  const limitConnectionInputSchema = z.object({
+    action: z.enum(["limit", "pause", "revoke"]), revision: z.number().int().nonnegative(), opId: z.string().min(1).max(160),
+    removeScopes: z.array(z.string()).optional(), endsAt: z.number().optional(), reason: z.string().max(300).optional(),
+  }).strict();
   for (const tool of FAMILY_HISTORY_CONTROL_TOOLS) {
     const isRead = tool.name === "family_history_connection";
     server.registerTool(tool.name, { title: tool.title, description: tool.description,
-      inputSchema: isRead ? z.object({}).strict() : z.object({
-        action: z.enum(["limit", "pause", "revoke"]), revision: z.number().int().nonnegative(), opId: z.string().min(1).max(160),
-        removeScopes: z.array(z.string()).optional(), endsAt: z.number().optional(), reason: z.string().max(300).optional(),
-      }).strict(), annotations: { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true },
+      inputSchema: isRead ? z.object({}).strict() : limitConnectionInputSchema,
+      annotations: { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true },
     }, (async (input: Record<string, unknown>) => {
       try {
         const result = isRead ? await actionCtx.runQuery(grants.describeCallingConnection, identity)
-          : await actionCtx.runMutation(grants.limitCallingConnection, { ...identity, ...input });
+          : await actionCtx.runMutation(grants.limitCallingConnection, {
+            ...identity,
+            ...(input as z.infer<typeof limitConnectionInputSchema>),
+          });
         try { await actionCtx.runMutation(grants.touchCallingConnection, { ...identity, toolName: tool.name }); }
         catch { /* Usage bookkeeping cannot change a control result. */ }
         return toolResult(result);
@@ -774,7 +780,7 @@ export function createFamilyHistoryServer(
   }, () => read("family_history_get_brief", () => actionCtx.runQuery(mcp.getBrief, {
     principal,
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
-    queueItemIds: grant?.boundary.queueItemIds?.length ? grant.boundary.queueItemIds : undefined,
+    queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
   })));
 
   registerTool("family_history_search", {
@@ -1200,7 +1206,7 @@ async function handleMcp(actionCtx: ActionCtx, request: Request) {
     const body = await response.clone().json();
     await actionCtx.runMutation(grants.recordGrantActivity, {
       vaultOwnerId: subject, requestId: `legacy-tool:${crypto.randomUUID()}`,
-      grantId: resolution.state === "active" ? resolution.grant.grantId : undefined,
+      grantId: resolution.state === "active" ? (resolution.grant.grantId as Id<"mcpGrants">) : undefined,
       clientId: auth.clientId, toolName: requested,
       outcome: response.ok && !body.error && !body.result?.isError ? "ok" : "error",
       statusCode: response.status, detail: "Compatibility alias called.",
