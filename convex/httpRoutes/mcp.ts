@@ -41,6 +41,7 @@ const LEGACY_RESOURCE_HOST = "discovertheirstories.com";
 const LEGACY_ISSUER_HOST = "clerk.discovertheirstories.com";
 const CANONICAL_RESOURCE_HOST = "assistwithfamilyhistory.com";
 const CANONICAL_ISSUER_HOST = "clerk.assistwithfamilyhistory.com";
+const OAUTH_SCOPES_SUPPORTED = ["openid", "email", "profile", "offline_access"] as const;
 const mcp = internal.mcpFamilyHistory;
 const vault = internal.vault;
 const queue = internal.queue;
@@ -97,36 +98,28 @@ function protectedResourceMetadata(resource: URL, issuer: URL) {
     resource_name: "Assist With Family History",
     authorization_servers: [issuer.toString().replace(/\/$/, "")],
     bearer_methods_supported: ["header"],
+    // Standard OIDC/OAuth identity scopes that Clerk can issue, including
+    // `offline_access` for refresh tokens. Clients such as ChatGPT/Codex read
+    // RFC 9728 `scopes_supported` during discovery and copy these values into
+    // the authorization request's `scope` parameter.
+    scopes_supported: [...OAUTH_SCOPES_SUPPORTED],
     // ------------------------------------------- the product scope vocabulary
     //
-    // Published under a VENDOR-NAMESPACED key, and deliberately NOT as
-    // RFC 9728 `scopes_supported`. This distinction is load-bearing, so here is
-    // the whole reason.
+    // Published under a VENDOR-NAMESPACED key, and NEVER in RFC 9728
+    // `scopes_supported`. Our authorization server is Clerk, and Clerk can only
+    // issue its own identity scopes — it has never heard of
+    // `family_history:context:read`. Putting product scopes into
+    // `scopes_supported` tells conformant clients to request permissions Clerk
+    // must refuse with `invalid_scope` before consent.
     //
-    // `scopes_supported` is not documentation for a human reader. A conforming
-    // client reads it as an instruction and copies those values into the
-    // `scope` parameter of its authorization request to the authorization
-    // server. Our authorization server is Clerk, and Clerk can only issue its
-    // own identity scopes — it has never heard of `family_history:context:read`.
-    // So advertising these six there tells every conformant client to ask for
-    // permissions that can only be refused, and OAuth fails with
-    // `Invalid scope requested` before a browser window ever opens.
+    // A vendor-prefixed key informs a reader without instructing OAuth clients.
+    // Still spread from the module the edge enforces with, so the published
+    // vocabulary and the enforced ceiling cannot drift —
+    // `convex/mcpTransport.test.ts` holds both the parity test and the guard
+    // ensuring `scopes_supported` contains only standard identity scopes.
     //
-    // That is empirical, not theoretical. A sibling Assist product advertised
-    // its own product vocabulary this way and a real client broke on exactly
-    // that error, before consent. Two other sibling products have since removed
-    // or reverted the identical advertisement.
-    //
-    // A vendor-prefixed key informs a reader and instructs nobody: clients
-    // ignore keys they do not recognise. Still spread from the module the edge
-    // enforces with, so the published vocabulary and the enforced ceiling
-    // cannot drift — `convex/mcpTransport.test.ts` holds the parity test, and it
-    // also asserts that `scopes_supported` is absent so this cannot regress.
-    //
-    // None of this changes the authority model. These six are real and enforced;
-    // the authorization that decides anything is the durable product grant the
-    // person approved, resolved fresh on every request. A token's `scope` claim
-    // is never consulted. What was wrong was only ever the discovery channel.
+    // None of this changes the authority model: durable product grants approved
+    // by the person are resolved fresh on every request.
     "x-assistwithfamilyhistory.productScopes": [...FAMILY_HISTORY_SCOPES],
     resource_documentation: new URL("/ai", resource.origin).toString(),
   }), {

@@ -196,12 +196,31 @@ async function checkResourceMetadata() {
   const doc = (await response.json()) as {
     resource?: string;
     authorization_servers?: string[];
+    scopes_supported?: string[];
   };
 
   if (doc.resource !== MCP_URL) {
     fail("protected-resource metadata", `resource is ${doc.resource}, expected ${MCP_URL}`);
   } else {
     ok("protected-resource metadata", `names ${doc.resource}`);
+  }
+
+  const requiredScopes = ["openid", "email", "profile", "offline_access"];
+  const advertisedScopes = doc.scopes_supported ?? [];
+  const missingScopes = requiredScopes.filter((scope) => !advertisedScopes.includes(scope));
+  const leakedResourceScopes = advertisedScopes.filter((scope) => scope.startsWith("family_history:"));
+  if (missingScopes.length > 0 || leakedResourceScopes.length > 0) {
+    fail(
+      "protected-resource scopes_supported",
+      [
+        missingScopes.length > 0 ? `missing ${missingScopes.join(", ")}` : null,
+        leakedResourceScopes.length > 0 ? `unexpected product scopes ${leakedResourceScopes.join(", ")}` : null,
+      ]
+        .filter(Boolean)
+        .join("; "),
+    );
+  } else {
+    ok("protected-resource scopes_supported", advertisedScopes.join(" "));
   }
 
   const authorizationServer = doc.authorization_servers?.[0];
