@@ -163,6 +163,7 @@ describe("chosen-AI lifecycle ladder (locally provable rungs)", () => {
     expect(body.resource_name).toBe("Assist With Family History");
     expect(Array.isArray(body.authorization_servers) && body.authorization_servers.length).toBeTruthy();
     expect(body.bearer_methods_supported).toContain("header");
+    expect(body.scopes_supported).toEqual(["openid", "email", "profile", "offline_access"]);
   });
 
   test("3 · sign-in approves the connection, and a narrowed grant filters discovery", async () => {

@@ -146,6 +146,7 @@ describe("stateless Family History MCP transport", () => {
       resource_name: "Assist With Family History",
       authorization_servers: [ISSUER],
       bearer_methods_supported: ["header"],
+      scopes_supported: ["openid", "email", "profile", "offline_access"],
     });
 
     const anonymous = await t.fetch("/mcp", modernRequest("tools/list"));
@@ -167,19 +168,14 @@ describe("stateless Family History MCP transport", () => {
   });
 
   /**
-   * The product scope vocabulary is published for a human reader under a
-   * vendor-prefixed key, and must NEVER appear as RFC 9728 `scopes_supported`.
+   * Standard OIDC/OAuth identity scopes are advertised in RFC 9728
+   * `scopes_supported` so OAuth clients (including ChatGPT/Codex) discover
+   * `openid`, `profile`, `email`, and `offline_access`.
    *
-   * A conforming client treats `scopes_supported` as an instruction and copies
-   * those values into the `scope` parameter of its authorization request. Clerk
-   * is the authorization server and can only issue its own identity scopes, so
-   * advertising `family_history:*` there makes OAuth fail with
-   * `Invalid scope requested` before consent — which is exactly what happened to
-   * a sibling Assist product with a real client.
-   *
-   * Two assertions, doing two different jobs: the equality catches drift between
-   * what is published and what is enforced, and the absence check stops the
-   * dangerous field ever coming back.
+   * The product scope vocabulary (`family_history:*`) stays under the
+   * vendor-prefixed key and must NEVER appear in `scopes_supported`, because
+   * Clerk cannot issue product scopes and would refuse the request with
+   * `invalid_scope` before consent.
    */
   describe("the product scope vocabulary is discoverable without instructing a client", () => {
     test("publishes the seven enforced permissions under the vendor-prefixed key", async () => {
@@ -197,18 +193,16 @@ describe("stateless Family History MCP transport", () => {
       }
     });
 
-    test("does not emit scopes_supported, which would tell clients to ask Clerk for scopes it cannot issue", async () => {
+    test("advertises standard OIDC scopes_supported and never leaks product scopes into it", async () => {
       const t = convexTest(schema, modules);
       const metadata = await t.fetch("/.well-known/oauth-protected-resource/mcp");
       const document = (await metadata.json()) as Record<string, unknown>;
 
-      // Asserted against the PARSED DOCUMENT, deliberately — not against the
-      // source text and not against the raw body. The comment that explains this
-      // rule necessarily names the field, so a substring search would fail on
-      // its own explanation.
-      expect(Object.keys(document)).not.toContain("scopes_supported");
-      expect("scopes_supported" in document).toBe(false);
-      // Nor under any other spelling a future edit might reach for.
+      expect(document.scopes_supported).toEqual(["openid", "email", "profile", "offline_access"]);
+      for (const scope of document.scopes_supported as string[]) {
+        expect(scope.startsWith("family_history:")).toBe(false);
+      }
+      // Nor under any non-standard spelling a future edit might reach for.
       expect(Object.keys(document)).not.toContain("scope");
       expect(Object.keys(document)).not.toContain("scopes");
     });
