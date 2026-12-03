@@ -1,3 +1,4 @@
+import { compactInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
 import { FAMILY_HISTORY_CONTROL_TOOLS } from "../../lib/mcp/catalog";
@@ -357,7 +358,7 @@ const citationSave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), citationId: id, expectedUpdatedAt: z.number(), ...citationFields }).strict(),
 ]);
 // A connected AI proposes facts; only the person accepts one.
-const factProposalStatus = z.enum(["candidate", "conflict", "rejected"]).describe("candidate (default), conflict or rejected. Only the person can accept a fact.");
+const factProposalStatus = z.enum(["candidate", "conflict", "rejected"]).describe("Defaults to candidate. Only the person can accept a fact.");
 const recordField = z.object({ label: z.string().trim().min(1).max(300), value: z.string().trim().min(1).max(2_000) }).strict();
 const sourceContent = z.object({
   contentKey: createKey,
@@ -671,7 +672,7 @@ export function createFamilyHistoryServer(
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
-      inputSchema: config.inputSchema as any,
+      inputSchema: compactInputSchema(config.inputSchema),
       annotations: config.annotations,
     }, handler as any);
   };
@@ -823,7 +824,7 @@ export function createFamilyHistoryServer(
         id,
       }).strict()).min(1).max(FAMILY_HISTORY_MCP_LIMITS.evidenceItems),
       delivery: z.literal("original").optional(),
-      cursor: z.string().max(160).describe("Use nextCursor with the same items in the same order.").optional(),
+      cursor: z.string().max(160).describe("Reuse nextCursor with identical, ordered items.").optional(),
     }).strict().refine(input => !input.delivery || (input.cursor === undefined && input.items.length === 1 && input.items[0].kind === "media"), {
       message: "Request an exact original using one media item.",
     }),
@@ -986,7 +987,7 @@ export function createFamilyHistoryServer(
   };
 
   registerTool("family_history_add_queue", {
-    inputSchema:z.object({operationId,directive:z.string().min(1).max(4000),addedBy:z.enum(["ai_on_request","ai_suggestion"]).optional().describe("Required: ai_on_request for requested work, ai_suggestion for your own idea."),reason:z.string().max(4000).optional(),options:z.array(z.string().min(1).max(1000)).max(26).optional(),evidence:z.array(z.string().max(1000)).max(20).optional(),fromRecord:z.object({kind:z.enum(["person","relationship","place","event","source","citation","media","context_item","research_task","research_check","story","import_run","provisional_relative"]),refId:id}).optional()}).strict(),annotations:writeSafe,
+    inputSchema:z.object({operationId,directive:z.string().min(1).max(4000),addedBy:z.enum(["ai_on_request","ai_suggestion"]).optional().describe("Required: ai_on_request for requested work, ai_suggestion for your ideas."),reason:z.string().max(4000).optional(),options:z.array(z.string().min(1).max(1000)).max(26).optional(),evidence:z.array(z.string().max(1000)).max(20).optional(),fromRecord:z.object({kind:z.enum(["person","relationship","place","event","source","citation","media","context_item","research_task","research_check","story","import_run","provisional_relative"]),refId:id}).optional()}).strict(),annotations:writeSafe,
   },async(input:any)=>{
     const decision=decideToolAccess({toolName:"family_history_add_queue",resolution,now:Date.now(),input});if(!decision.allowed)return refusalResult(decision);
     if(!input.addedBy)return refusalResult({allowed:false,code:"VALIDATION_ERROR",message:"AI adds require addedBy: ai_on_request or ai_suggestion",recovery:"Choose ai_on_request for requested work; ai_suggestion for your own idea."});
@@ -1005,7 +1006,7 @@ export function createFamilyHistoryServer(
   });
   registerTool("family_history_get_queue", {
     inputSchema: z.discriminatedUnion("action", [
-      z.object({ action: z.literal("list"), suggestions:z.boolean().optional(), archived:z.boolean().optional(), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Filter by one of three work states. Legacy needs_you is an input-flag filter across all states, never a fourth state."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
+      z.object({ action: z.literal("list"), suggestions:z.boolean().optional(), archived:z.boolean().optional(), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
       z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
     ]),
     annotations: readOnly,

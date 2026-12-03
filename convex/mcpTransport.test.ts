@@ -1,5 +1,6 @@
 import { FAMILY_HISTORY_CONTROL_TOOLS } from "../lib/mcp/catalog";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 /// <reference types="vite/client" />
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -111,6 +112,104 @@ afterAll(() => {
 });
 
 describe("stateless Family History MCP transport", () => {
+  test.each([PROTOCOL_VERSION, "2025-11-25"])("wire catalog budget and contract for %s", async version => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const token = await accessToken();
+    const request = (method: string): RequestInit => version === PROTOCOL_VERSION
+      ? modernRequest(method, token)
+      : {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": version,
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} }),
+        };
+    const response = await t.fetch("/mcp", request("tools/list"));
+    expect(response.status).toBe(200);
+    const raw = await response.text();
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(83_000);
+    const parseWire = (body: string) => JSON.parse(
+      body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
+    );
+    const { result } = parseWire(raw);
+    const allowedKeys = ["tools", "nextCursor", "_meta", "instructions"];
+    // The modern wire codec requires these standard result/cache fields.
+    if (version === PROTOCOL_VERSION) allowedKeys.push("resultType", "ttlMs", "cacheScope");
+    expect(Object.keys(result).filter(key => !allowedKeys.includes(key))).toEqual([]);
+    const tools = result.tools as {
+      name: string;
+      description: string;
+      annotations: Record<string, boolean>;
+      inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> };
+    }[];
+    const catalog: [string, boolean][] = [
+      ["family_history_connection", true],
+      ["family_history_limit_connection", false],
+      ["family_history_archive_record", false],
+      ["family_history_get_brief", true],
+      ["family_history_search", true],
+      ["family_history_get_context", true],
+      ["family_history_get_evidence", true],
+      ["family_history_begin_evidence_upload", false],
+      ["family_history_finish_evidence_upload", false],
+      ["family_history_save_person", false],
+      ["family_history_save_relationship", false],
+      ["family_history_save_event", false],
+      ["family_history_save_source_evidence", false],
+      ["family_history_save_research_work", false],
+      ["family_history_save_story_work", false],
+      ["family_history_unpublish_story", false],
+      ["family_history_save_records", false],
+      ["family_history_add_source_content", false],
+      ["family_history_save_complete_result", false],
+      ["family_history_add_queue", false],
+      ["family_history_withdraw_suggestion", false],
+      ["family_history_get_queue", true],
+      ["family_history_update_queue", false],
+    ];
+    expect(tools.map(({ name, annotations }) => [name, annotations.readOnlyHint])).toEqual(catalog);
+
+    const schemaDigests: Record<string, string> = {};
+    for (const tool of tools) {
+      expect(tool.description.length).toBeLessThanOrEqual(1_024);
+      expect(tool.annotations).toEqual({
+        readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
+        destructiveHint: false,
+        idempotentHint: true,
+      });
+      const { $defs, ...root } = tool.inputSchema;
+      const expanded = JSON.stringify(root, (key, value) => {
+        if (key === "description" && typeof value === "string") return undefined;
+        if (value?.$ref) {
+          expect(value.$ref).toMatch(/^#\/\$defs\/[a-z0-9]+$/);
+          const definition = $defs?.[value.$ref.slice("#/$defs/".length)];
+          expect(definition).toBeDefined();
+          return definition;
+        }
+        return value;
+      });
+      schemaDigests[tool.name] = createHash("sha256").update(expanded).digest("hex");
+    }
+    // Fingerprint of all pre-compaction inputs, excluding prose and expanding
+    // local references. This pins required keys, enums, and every constraint.
+    expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
+      .toBe("fe3a4482f13e85190bd7c48c9dbd06c3998af23e740a1dc4d18ebe45fdcf2272");
+
+    const discover = await t.fetch("/mcp", request("server/discover"));
+    expect(discover.status).toBe(200);
+    const discovery = parseWire(await discover.text());
+    if (version === PROTOCOL_VERSION) {
+      expect(discovery.result).toMatchObject({ supportedVersions: [PROTOCOL_VERSION] });
+      expect(discovery.result.tools).toBeUndefined();
+    } else {
+      expect(discovery).toMatchObject({ error: { code: -32601, message: "Method not found" } });
+    }
+  });
+
   test.each(["full", "limited", "pending", "paused", "revoked", "expired"] as const)(
     "initialize and tools/list satisfy the family connector contract in the %s state", async state => {
       const t = convexTest(schema, modules);
