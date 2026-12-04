@@ -1,4 +1,5 @@
 import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
 import { DEFAULT_LOCAL_VAULT_OWNER } from "../lib/vault/constants";
 
 export const RESEARCH_CHECK_DEFINITIONS = [
@@ -34,6 +35,12 @@ type StoryRecord = Doc<"stories">;
 type PlaceRecord = Doc<"places">;
 type ImportRunRecord = Doc<"importRuns">;
 
+export const VAULT_COUNTS_BUILD = "vaultCounts:v7";
+
+export async function scopedReadsReady(ctx: Pick<QueryCtx, "db">) {
+  return !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "vaultCounts:v5")).unique())?.complete || !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "vaultCounts:v6")).unique())?.complete || !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", VAULT_COUNTS_BUILD)).unique())?.complete;
+}
+
 export function normalizeVaultOwnerId(vaultOwnerId?: string | null) {
   return vaultOwnerId || DEFAULT_LOCAL_VAULT_OWNER;
 }
@@ -47,6 +54,26 @@ export function filterByVaultOwner<T extends { vaultOwnerId?: string }>(
   vaultOwnerId: string
 ) {
   return rows.filter((row) => matchesVaultOwner(row.vaultOwnerId, vaultOwnerId));
+}
+
+export async function findPersonByIdentifier(
+  ctx: QueryCtx,
+  vaultOwnerId: string,
+  personIdentifier: string
+): Promise<Doc<"persons"> | null> {
+  // Mirror getPersonByIdentifier: match on fsId OR document _id, scoped to owner.
+  const normalizedId = ctx.db.normalizeId("persons", personIdentifier);
+  if (normalizedId) {
+    const byId = await ctx.db.get(normalizedId);
+    if (byId && byId.archivedAt === undefined && matchesVaultOwner(byId.vaultOwnerId, vaultOwnerId)) return byId;
+  }
+  const byFsId = await ctx.db
+    .query("persons")
+    .withIndex("by_owner_fsId", (q) => q.eq("vaultOwnerId", vaultOwnerId).eq("fsId", personIdentifier))
+    .collect();
+  return (
+    byFsId.find((person) => person.archivedAt === undefined && matchesVaultOwner(person.vaultOwnerId, vaultOwnerId)) ?? null
+  );
 }
 
 function hasSourceKeyword(sources: SourceRecord[], keywords: string[]) {

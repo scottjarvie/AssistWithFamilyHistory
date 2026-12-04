@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { syncSourceCount } from "./searchWrites";
 import { internal } from "./_generated/api";
+import { VAULT_COUNTS_BUILD as BUILD, scopedReadsReady } from "./vaultCore";
 
 /** Source records only: never count derived tables, credentials or operational receipts. */
 export const COUNT_TABLES = [
@@ -15,7 +16,7 @@ export const COUNT_TABLES = [
 ] as const;
 export type CountTable = typeof COUNT_TABLES[number];
 const AUDIT_TABLES=["places","researchTasks","stories"] as const;
-export const BUILD = "vaultCounts:v7";
+export { BUILD, scopedReadsReady };
 export const COUNTER_SHARDS = 32;
 export function counterShard(id: string) {
   let hash = 2166136261;
@@ -94,9 +95,6 @@ export async function syncCount(ctx: Pick<MutationCtx, "db">, table: CountTable,
   } else if (old) await ctx.db.delete(old._id);
 }
 
-export async function scopedReadsReady(ctx: Pick<QueryCtx, "db">) {
-  return !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "vaultCounts:v5")).unique())?.complete || !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "vaultCounts:v6")).unique())?.complete || !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", BUILD)).unique())?.complete;
-}
 /** v5 adds memberships, not new count semantics: keep already migrated v4
  * Dashboard/Research/Places readers on their bounded paths during the upgrade. */
 export async function countsReady(ctx: Pick<QueryCtx, "db">) {
