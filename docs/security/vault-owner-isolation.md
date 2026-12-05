@@ -58,8 +58,10 @@ The complete classification is in
 
 ## Public story exception
 
-Only vault.getPublishedStory and vault.getPublishedStoryByIdentifier are
-anonymous:
+The anonymous story queries are vault.getPublishedStory, vault.getPublishedStoryByIdentifier,
+and vault.listIndexableStorySlugs.
+
+The story readers follow these rules.
 
 - draft and review stories return null inside Convex;
 - a published story is converted to an explicit public DTO inside Convex;
@@ -68,6 +70,9 @@ anonymous:
 - server redaction removes common email, phone, SSN-shaped, and street-address
   identifiers;
 - address-type places and non-public media/context are excluded.
+
+The sitemap lookup returns only canonical slugs for published, unarchived stories
+that explicitly allow indexing and pass the shared public subject check.
 
 The API and page keep their checks, but cannot broaden the Convex response.
 

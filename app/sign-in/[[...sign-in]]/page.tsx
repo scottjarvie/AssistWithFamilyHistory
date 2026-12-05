@@ -1,20 +1,35 @@
-import { SignIn } from "@clerk/nextjs";
+import { ClerkEntry } from "@/components/layout/ClerkEntry";
+import { MarketingPage } from "@/components/layout/MarketingPage";
+import { SafeLink } from "@/components/layout/SafeLink";
 import { isClerkEnabled } from "@/lib/clerk/config";
+import { createPageMetadata } from "@/lib/seo";
+
+export const metadata = {
+  ...createPageMetadata({
+    title: "Sign in",
+    description: "Sign in to your private Assist With Family History workspace.",
+    path: "/sign-in",
+  }),
+  robots: { index: false, follow: false },
+};
 
 export default function SignInPage() {
-  if (!isClerkEnabled()) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-stone-50 p-4">
-        <p className="max-w-md text-center text-sm text-stone-600">
-          Sign-in is not configured yet. Add Clerk environment variables to enable authentication.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-screen items-center justify-center bg-stone-50 p-4">
-      <SignIn />
-    </div>
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="grid min-h-[70vh] justify-items-center gap-5 px-4 pt-28 pb-16 text-center">
+        {isClerkEnabled() ? (
+          <ClerkEntry mode="sign-in" />
+        ) : (
+          <>
+            <h1 className="text-4xl font-bold sm:text-5xl">Sign in</h1>
+            <p className="text-muted-foreground">Sign-in is unavailable in this environment.</p>
+            <nav aria-label="Account policies" className="flex flex-wrap justify-center gap-4 text-sm">
+              <SafeLink href="/privacy" className="inline-flex min-h-8 items-center underline">Privacy</SafeLink>
+              <SafeLink href="/terms" className="inline-flex min-h-8 items-center underline">Terms</SafeLink>
+            </nav>
+          </>
+        )}
+      </main>
+    </MarketingPage>
   );
 }

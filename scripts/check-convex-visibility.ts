@@ -36,6 +36,8 @@ const PUBLIC_UNSCOPED_ALLOWLIST: Record<string, string> = {
     "Public story render path; gated by status==published + buildPublicStoryBundle DTO.",
   "vault.ts:getPublishedStoryByIdentifier":
     "Public story render path; gated by status==published + buildPublicStoryBundle DTO.",
+  "vault.ts:listIndexableStorySlugs":
+    "Sitemap URLs only, restricted to opted-in published stories that pass the public person's privacy check.",
   "trustBoundary.ts:getShadowLogSummary":
     "Control-plane read; always fail-closed behind TRUST_BOUNDARY_SUPER_ADMIN_IDS.",
   // Guest migration binds its destination owner to the authenticated Clerk

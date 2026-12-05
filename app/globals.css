@@ -289,3 +289,5 @@
 
 /* Research comparison keeps full cells; List/Grid disclose their detailed work. */
 .collection-table .operation-details { display: none; }
+
+#main-content { scroll-margin-top: 5rem; }

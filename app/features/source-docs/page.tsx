@@ -17,8 +17,7 @@
  * Last Updated: Initial setup
  */
 
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { Button } from "@/components/ui/button";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { ArrowRight, FileText, Brain, Download, CheckCircle } from "lucide-react";
@@ -75,27 +74,26 @@ export const metadata: Metadata = createPageMetadata({
 
 export default function SourceDocsFeaturePage() {
   return (
-    <div className="min-h-screen bg-white">
-      <MarketingNav />
-      <main className="pt-24 pb-16">
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="pt-24 pb-16">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header */}
           <div className="text-center mb-16">
-            <div className="w-16 h-16 bg-amber-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-              <FileText className="w-8 h-8 text-amber-700" />
+            <div className="w-16 h-16 bg-annotation-surface rounded-2xl flex items-center justify-center mx-auto mb-6">
+              <FileText className="w-8 h-8 text-annotation" />
             </div>
-            <h1 className="text-4xl sm:text-5xl font-bold text-stone-900 mb-6">
+            <h1 className="text-4xl sm:text-5xl font-bold text-foreground mb-6">
               Source documentation in the Research Vault
             </h1>
-            <p className="text-xl text-stone-500 max-w-2xl mx-auto">
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
               Capture FamilySearch evidence, merge it into a canonical research graph, and generate raw documents, dossiers, and context packs from one person workspace.
             </p>
-            <p className="mt-4 text-sm text-stone-500">
-              <Link href="/features" className="text-amber-700 hover:underline">
+            <p className="mt-4 text-sm text-muted-foreground">
+              <Link href="/features" className="text-annotation hover:underline">
                 Browse all features
               </Link>
               {" · "}
-              <Link href="/extension" className="text-amber-700 hover:underline">
+              <Link href="/extension" className="text-annotation hover:underline">
                 Install the browser extension
               </Link>
             </p>
@@ -108,8 +106,8 @@ export default function SourceDocsFeaturePage() {
               <div className="flex items-start gap-3 md:block md:p-6 md:text-center">
                 <CheckCircle className="h-6 w-6 shrink-0 text-green-600 md:mx-auto md:mb-3 md:h-8 md:w-8" />
                 <div>
-                  <h3 className="font-semibold text-stone-900 mb-1 md:mb-2">Capture everything</h3>
-                  <p className="text-stone-500 text-sm">
+                  <h3 className="font-semibold text-foreground mb-1 md:mb-2">Capture everything</h3>
+                  <p className="text-muted-foreground text-sm">
                     All indexed information, citations, tags, and attachments in one place.
                   </p>
                 </div>
@@ -117,8 +115,8 @@ export default function SourceDocsFeaturePage() {
               <div className="flex items-start gap-3 md:block md:p-6 md:text-center">
                 <CheckCircle className="h-6 w-6 shrink-0 text-green-600 md:mx-auto md:mb-3 md:h-8 md:w-8" />
                 <div>
-                  <h3 className="font-semibold text-stone-900 mb-1 md:mb-2">Find patterns</h3>
-                  <p className="text-stone-500 text-sm">
+                  <h3 className="font-semibold text-foreground mb-1 md:mb-2">Find patterns</h3>
+                  <p className="text-muted-foreground text-sm">
                     AI identifies duplicates, conflicts, and connections across sources.
                   </p>
                 </div>
@@ -126,8 +124,8 @@ export default function SourceDocsFeaturePage() {
               <div className="flex items-start gap-3 md:block md:p-6 md:text-center">
                 <CheckCircle className="h-6 w-6 shrink-0 text-green-600 md:mx-auto md:mb-3 md:h-8 md:w-8" />
                 <div>
-                  <h3 className="font-semibold text-stone-900 mb-1 md:mb-2">Export everything</h3>
-                  <p className="text-stone-500 text-sm">
+                  <h3 className="font-semibold text-foreground mb-1 md:mb-2">Export everything</h3>
+                  <p className="text-muted-foreground text-sm">
                     All outputs in Markdown. Use them anywhere, share with anyone.
                   </p>
                 </div>
@@ -137,7 +135,7 @@ export default function SourceDocsFeaturePage() {
 
           {/* How It Works */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-8 text-center">
+            <h2 className="text-2xl font-bold text-foreground mb-8 text-center">
               How it works
             </h2>
             <div className="space-y-6">
@@ -147,8 +145,8 @@ export default function SourceDocsFeaturePage() {
                     {step.step}
                   </span>
                   <div>
-                    <h3 className="font-semibold text-stone-900">{step.title}</h3>
-                    <p className="text-stone-500">{step.description}</p>
+                    <h3 className="font-semibold text-foreground">{step.title}</h3>
+                    <p className="text-muted-foreground">{step.description}</p>
                   </div>
                 </div>
               ))}
@@ -157,17 +155,17 @@ export default function SourceDocsFeaturePage() {
 
           {/* Outputs */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-8 text-center">
+            <h2 className="text-2xl font-bold text-foreground mb-8 text-center">
               What you get
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {outputs.map((output) => (
-                <div key={output.title} className="bg-stone-50 rounded-2xl p-6">
-                  <output.icon className="w-8 h-8 text-amber-700 mb-4" />
-                  <h3 className="font-semibold text-stone-900 mb-2">
+                <div key={output.title} className="bg-muted rounded-2xl p-6">
+                  <output.icon className="w-8 h-8 text-annotation mb-4" />
+                  <h3 className="font-semibold text-foreground mb-2">
                     {output.title}
                   </h3>
-                  <p className="text-stone-500 text-sm leading-relaxed">
+                  <p className="text-muted-foreground text-sm leading-relaxed">
                     {output.description}
                   </p>
                 </div>
@@ -177,27 +175,27 @@ export default function SourceDocsFeaturePage() {
 
           {/* AI Options */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-6 text-center">
+            <h2 className="text-2xl font-bold text-foreground mb-6 text-center">
               Flexible AI processing
             </h2>
-            <div className="bg-amber-50 rounded-2xl p-8">
+            <div className="bg-annotation-surface rounded-2xl p-8">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
-                  <h3 className="font-semibold text-stone-900 mb-2 flex items-center gap-2">
-                    <Download className="w-5 h-5 text-amber-700" />
+                  <h3 className="font-semibold text-foreground mb-2 flex items-center gap-2">
+                    <Download className="w-5 h-5 text-annotation" />
                     In-app processing
                   </h3>
-                  <p className="text-stone-600 text-sm">
+                  <p className="text-muted-foreground text-sm">
                     Connect your OpenRouter API key and process directly in the app,
                     choosing from the models your own key gives you access to.
                   </p>
                 </div>
                 <div>
-                  <h3 className="font-semibold text-stone-900 mb-2 flex items-center gap-2">
-                    <Download className="w-5 h-5 text-amber-700" />
+                  <h3 className="font-semibold text-foreground mb-2 flex items-center gap-2">
+                    <Download className="w-5 h-5 text-annotation" />
                     Export and import workflow
                   </h3>
-                  <p className="text-stone-600 text-sm">
+                  <p className="text-muted-foreground text-sm">
                     Export prompts and data, use any AI tool you prefer, then import 
                     the results. Perfect for complex research or premium models.
                   </p>
@@ -221,7 +219,7 @@ export default function SourceDocsFeaturePage() {
               <Button
                 asChild
                 variant="outline"
-                className="h-12 w-full rounded-full border-[#9f5a2d66] bg-[#fffaf2aa] px-7 text-[#7a4525] hover:bg-[#fffaf2] sm:w-auto"
+                className="h-12 w-full rounded-full border-[#9f5a2d66] bg-card px-7 text-annotation hover:bg-card sm:w-auto"
               >
                 <Link href="/extension">Install the extension</Link>
               </Button>
@@ -229,7 +227,6 @@ export default function SourceDocsFeaturePage() {
           </div>
         </div>
       </main>
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }

@@ -51,6 +51,51 @@ async function seedStory(
   return { personId, storyId };
 }
 
+test("the public sitemap returns only canonical URLs that opted in and pass the reader boundary", async () => {
+  const t = convexTest(schema, modules);
+  const { personId, storyId } = await seedStory(t, "published");
+  await t.run(async ctx => {
+    const story = (await ctx.db.get(storyId))!;
+    const data = {
+      vaultOwnerId: OWNER, personId, title: story.title, content: story.content,
+      type: story.type, status: story.status, generatedBy: story.generatedBy,
+      citationIds: story.citationIds, createdAt: 1, updatedAt: 1,
+    };
+    const personData = {
+      vaultOwnerId: OWNER, name: { given: "Synthetic", surname: "Person" }, sex: "unknown" as const,
+      living: false, researchStatus: "basic" as const, createdAt: 1, updatedAt: 1,
+    };
+    const living = await ctx.db.insert("persons", { ...personData, living: true });
+    const archived = await ctx.db.insert("persons", { ...personData, archivedAt: 10 });
+    const otherOwner = await ctx.db.insert("persons", { ...personData, vaultOwnerId: "other-sitemap-owner" });
+    await ctx.db.patch(storyId, { publicIndexing: "index" });
+    await ctx.db.insert("stories", { ...data, publicSlug: "unlisted", publicIndexing: "noindex" });
+    await ctx.db.insert("stories", { ...data, publicSlug: "legacy-unlisted" });
+    for (const variant of [
+      { publicSlug: "draft", status: "draft" as const },
+      { publicSlug: "archived", archivedAt: 10 },
+      { publicSlug: "living", personId: living },
+      { publicSlug: "archived-person", personId: archived },
+      { publicSlug: "different-owner", personId: otherOwner },
+      { publicSlug: "no-owner", vaultOwnerId: undefined },
+      { publicSlug: "no-person", personId: undefined },
+      { publicSlug: "invalid/path" },
+      { publicSlug: undefined },
+    ]) {
+      await ctx.db.insert("stories", { ...data, publicIndexing: "index", ...variant });
+    }
+    await ctx.db.insert("stories", { ...data, publicSlug: "shadowed", status: "draft" });
+    await ctx.db.insert("stories", { ...data, publicSlug: "shadowed", publicIndexing: "index" });
+  });
+
+  const sitemap = await t.query(api.vault.listIndexableStorySlugs, { cursor: null });
+  expect(sitemap.slugs).toEqual(["ada-example-backend-gate-fixture"]);
+  expect(sitemap.isDone).toBe(true);
+
+  await t.run(ctx => ctx.db.patch(storyId, { publicIndexing: "noindex" }));
+  expect((await t.query(api.vault.listIndexableStorySlugs, { cursor: null })).slugs).toEqual([]);
+});
+
 describe("backend story publish gate", () => {
   test("shadow auth rollout still fails closed on the accepted publish gate", async () => {
     vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");

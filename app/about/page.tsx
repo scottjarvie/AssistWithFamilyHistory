@@ -15,8 +15,7 @@
  * Last Updated: Initial setup
  */
 
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { Heart, Shield, Lightbulb, Users } from "lucide-react";
 import type { Metadata } from "next";
 import { createPageMetadata } from "@/lib/seo";
@@ -53,35 +52,34 @@ const principles = [
 
 export default function AboutPage() {
   return (
-    <div className="min-h-screen bg-white">
-      <MarketingNav />
-      <main className="pt-24 pb-16">
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="pt-24 pb-16">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Header */}
           <div className="text-center mb-16">
-            <h1 className="text-4xl sm:text-5xl font-bold text-stone-900 mb-6">
+            <h1 className="text-4xl sm:text-5xl font-bold text-foreground mb-6">
               About Assist With Family History
             </h1>
-            <p className="text-xl text-stone-500">
+            <p className="text-xl text-muted-foreground">
               A different approach to family history tools
             </p>
           </div>
 
           {/* Mission */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-4">Our mission</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-4">Our mission</h2>
             <div className="prose prose-stone prose-lg max-w-none space-y-4">
-              <p className="text-stone-600 leading-relaxed">
+              <p className="text-muted-foreground leading-relaxed">
                 Traditional genealogy software focuses on building trees—collecting names, 
                 dates, and connecting relationships. That&apos;s important work, but it&apos;s only 
                 the beginning.
               </p>
-              <p className="text-stone-600 leading-relaxed">
+              <p className="text-muted-foreground leading-relaxed">
                 <strong>Assist With Family History</strong> preserves the trail behind the tree. It
                 connects people and relationships with events, places, sources, questions,
                 interpretations, and stories so useful work can survive the current conversation.
               </p>
-              <p className="text-stone-600 leading-relaxed">
+              <p className="text-muted-foreground leading-relaxed">
                 Your chosen AI can help gather, compare, and draft under your direction. The
                 workspace keeps what came from a source distinct from what was inferred, disputed,
                 remembered, or added as wider historical context—and lets you correct the result.
@@ -91,20 +89,20 @@ export default function AboutPage() {
 
           {/* Principles */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-8">Our principles</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-8">Our principles</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
               {principles.map((principle) => (
                 <div key={principle.title} className="flex gap-4">
                   <div className="flex-shrink-0">
-                    <div className="w-10 h-10 bg-amber-100 rounded-lg flex items-center justify-center">
-                      <principle.icon className="w-5 h-5 text-amber-700" />
+                    <div className="w-10 h-10 bg-annotation-surface rounded-lg flex items-center justify-center">
+                      <principle.icon className="w-5 h-5 text-annotation" />
                     </div>
                   </div>
                   <div>
-                    <h3 className="font-semibold text-stone-900 mb-1">
+                    <h3 className="font-semibold text-foreground mb-1">
                       {principle.title}
                     </h3>
-                    <p className="text-stone-500 text-sm leading-relaxed">
+                    <p className="text-muted-foreground text-sm leading-relaxed">
                       {principle.description}
                     </p>
                   </div>
@@ -115,16 +113,16 @@ export default function AboutPage() {
 
           {/* How It Works */}
           <section className="mb-16">
-            <h2 className="text-2xl font-bold text-stone-900 mb-4">How it works</h2>
-            <div className="bg-stone-50 rounded-2xl p-5 sm:p-8">
+            <h2 className="text-2xl font-bold text-foreground mb-4">How it works</h2>
+            <div className="bg-muted rounded-2xl p-5 sm:p-8">
               <ol className="space-y-6">
                 <li className="flex gap-4">
                   <span className="flex-shrink-0 w-8 h-8 bg-amber-700 text-white rounded-full flex items-center justify-center font-bold">
                     1
                   </span>
                   <div>
-                    <h3 className="font-semibold text-stone-900">Extract</h3>
-                    <p className="text-stone-500 text-sm leading-relaxed">
+                    <h3 className="font-semibold text-foreground">Extract</h3>
+                    <p className="text-muted-foreground text-sm leading-relaxed">
                       Begin with a person and known relationship, or preserve the source, memory,
                       place, event, or question that brought you here.
                     </p>
@@ -135,8 +133,8 @@ export default function AboutPage() {
                     2
                   </span>
                   <div>
-                    <h3 className="font-semibold text-stone-900">Document</h3>
-                    <p className="text-stone-500 text-sm leading-relaxed">
+                    <h3 className="font-semibold text-foreground">Document</h3>
+                    <p className="text-muted-foreground text-sm leading-relaxed">
                       Keep original material, citations, extracts, confidence, conflicts, and
                       capture provenance connected to every relevant person and event.
                     </p>
@@ -147,8 +145,8 @@ export default function AboutPage() {
                     3
                   </span>
                   <div>
-                    <h3 className="font-semibold text-stone-900">Contextualize</h3>
-                    <p className="text-stone-500 text-sm leading-relaxed">
+                    <h3 className="font-semibold text-foreground">Contextualize</h3>
+                    <p className="text-muted-foreground text-sm leading-relaxed">
                       Compare evidence and context without silently turning a proposal into a fact.
                       Unresolved gaps become durable research work rather than lost chat history.
                     </p>
@@ -159,8 +157,8 @@ export default function AboutPage() {
                     4
                   </span>
                   <div>
-                    <h3 className="font-semibold text-stone-900">Tell</h3>
-                    <p className="text-stone-500 text-sm leading-relaxed">
+                    <h3 className="font-semibold text-foreground">Tell</h3>
+                    <p className="text-muted-foreground text-sm leading-relaxed">
                       Build a private, source-aware story, follow details back to their evidence,
                       and keep publication as a separate human-reviewed decision.
                     </p>
@@ -172,13 +170,12 @@ export default function AboutPage() {
 
           {/* Open Source Note */}
           <section className="text-center">
-            <p className="text-stone-500">
+            <p className="text-muted-foreground">
               Assisting your AI to assist you with Family History.
             </p>
           </section>
         </div>
       </main>
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }

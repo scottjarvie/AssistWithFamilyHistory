@@ -12,7 +12,7 @@ import { Parts, IdeasButton, Faq } from "./Interactions";
 
 export function HomeLanding() {
   return (
-    <main className="fh-main" id="main-content">
+    <main className="fh-main" id="main-content" tabIndex={-1}>
       <DrawingDefs />
       <section className="fh-hero fh-width">
         <div>
@@ -22,7 +22,7 @@ export function HomeLanding() {
             gives it an extended, detailed memory and additional tools.
           </p>
           <div className="fh-actions">
-            <SafeLink className="fh-button" href="/app">
+            <SafeLink className="fh-button" href="/sign-up">
               Get started →
             </SafeLink>
             <SafeLink className="fh-button fh-secondary" href="#connect">

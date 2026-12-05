@@ -1,10 +1,5 @@
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { HomeLanding } from "@/components/marketing/drawn/HomeLanding";
-import {
-  HomeTheme,
-  ThemeSwitch,
-} from "@/components/marketing/drawn/Interactions";
 import { MOTTO } from "@/components/marketing/drawn/content";
 import { createPageMetadata } from "@/lib/seo";
 import "@/components/marketing/drawn/home.css";
@@ -17,13 +12,8 @@ export const metadata = createPageMetadata({
 });
 export default function HomePage() {
   return (
-    <HomeTheme>
-      <MarketingNav />
-      <div className="fh-theme-row fh-width">
-        <ThemeSwitch />
-      </div>
+    <MarketingPage folio>
       <HomeLanding />
-      <Footer />
-    </HomeTheme>
+    </MarketingPage>
   );
 }

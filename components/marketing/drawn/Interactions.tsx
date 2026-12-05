@@ -8,7 +8,6 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-export { HomeTheme, ThemeSwitch } from "./HomeTheme";
 import { PARTS, KEEPS } from "./content";
 import { PartPicture } from "./PartPicture";
 import { FaqList } from "../FamilyHistoryFaq";

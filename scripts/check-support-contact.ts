@@ -1,94 +1,35 @@
-/**
- * Support-contact contract.
- *
- * No Assist With site runs a mailbox or an email server. All support,
- * feedback, and privacy questions for the whole Assist With family go to the
- * one central support desk at https://assistwithlife.com/support.
- *
- * This guard keeps the public site honest in two directions:
- *   1. No public surface may publish a `mailto:` contact link or an
- *      Assist-With contact address (support@, contact@, privacy@, features@,
- *      hello@ …). Offering an address we cannot receive is a broken promise.
- *   2. The `/contact` page, the `/privacy` policy, and the machine-readable
- *      `/llms.txt` and `/ai.txt` guides must each still point at the support
- *      desk, so removing the email never leaves a dead end behind.
- */
-
+/** Keep public support and machine-readable guides on the approved inbox. */
 import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-
-const ROOTS = ["app", "components", "features", "lib"];
-const ALLOWLIST = new Set<string>([
-  // This file names the forbidden patterns in order to forbid them.
-  "lib/site/supportDesk.ts",
-]);
-
-const SUPPORT_DESK_URL = "https://assistwithlife.com/support";
-const CONTACT_MAILBOX = /\b(support|contact|privacy|features|feedback|hello|info|help|admin)@[a-z0-9.-]+\.[a-z]{2,}/i;
-const MAILTO = /mailto:/i;
+import { join } from "node:path";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "../lib/site/support";
 
 const failures: string[] = [];
-
-function walk(dir: string): string[] {
-  const out: string[] = [];
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === ".next" || entry.name === "_generated") continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walk(full));
-    else if (entry.isFile() && /\.(tsx?|jsx?|mdx?|txt)$/.test(entry.name)) out.push(full);
-  }
-  return out;
+if (SUPPORT_EMAIL !== "support@assistwithlife.com" || SUPPORT_EMAIL_HREF !== `mailto:${SUPPORT_EMAIL}`) {
+  failures.push("The shared support contact must use the approved Assist With Life mailbox.");
 }
 
-for (const root of ROOTS) {
-  for (const file of walk(root)) {
-    const rel = path.relative(process.cwd(), file).replaceAll("\\", "/");
-    if (ALLOWLIST.has(rel)) continue;
+for (const root of ["app", "components", "features", "lib"]) {
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(tsx?|jsx?|mdx?|txt)$/.test(entry.name)) continue;
+    const file = join(entry.parentPath, entry.name);
+    if (file === join("lib", "site", "support.ts")) continue;
     const source = readFileSync(file, "utf8");
-    source.split("\n").forEach((line, index) => {
-      if (MAILTO.test(line)) {
-        failures.push(
-          `${rel}:${index + 1} publishes a mailto: link. Assist With sites have no mailbox — link ${SUPPORT_DESK_URL} instead.`
-        );
-      }
-      if (CONTACT_MAILBOX.test(line)) {
-        failures.push(
-          `${rel}:${index + 1} publishes a contact email address. Assist With sites have no mailbox — link ${SUPPORT_DESK_URL} instead.`
-        );
-      }
-    });
+    const otherMailboxes = source.replaceAll(SUPPORT_EMAIL, "").match(/\b(?:support|contact|privacy|features|feedback|hello|info|help|admin)@[a-z0-9.-]+\.[a-z]{2,}/i);
+    if (otherMailboxes || /never tell a person to email|no direct email contact|current intake status/i.test(source)) {
+      failures.push(`${file} contains obsolete support instructions or an unapproved contact address.`);
+    }
   }
 }
 
-const mustPointAtDesk = [
-  "app/contact/page.tsx",
-  "app/privacy/page.tsx",
-  "app/llms.txt/route.ts",
-  "app/ai.txt/route.ts",
-];
-
-for (const rel of mustPointAtDesk) {
-  const source = readFileSync(rel, "utf8");
-  const pointsAtDesk = source.includes(SUPPORT_DESK_URL) || source.includes("SUPPORT_DESK_URL");
-  if (!pointsAtDesk) {
-    failures.push(`${rel} must direct people to ${SUPPORT_DESK_URL}.`);
+for (const route of ["support", "contact", "privacy", "terms", "delete-account"]) {
+  if (!readFileSync(`app/${route}/page.tsx`, "utf8").includes("href={SUPPORT_EMAIL_HREF}")) {
+    failures.push(`/${route} must link to the central inbox.`);
   }
 }
-
-// Public help must describe availability before inviting a request.
-const supportPage = readFileSync("app/support/page.tsx", "utf8");
-const supportText = supportPage.replace(/\s+/g, " ");
-if (!supportText.includes("Check the desk&apos;s current intake status before preparing a request.") ||
-    !supportText.includes("If intake is closed, it cannot accept or save support, feedback, or privacy requests.") ||
-    !supportText.includes("View support desk status") ||
-    supportText.includes("all of it goes to")) {
-  failures.push("/support must explain closed intake and label its link as a status check.");
+for (const guide of ["ai.txt", "llms.txt"]) {
+  if (!readFileSync(`app/${guide}/route.ts`, "utf8").includes("${SUPPORT_EMAIL}")) {
+    failures.push(`/${guide} must name the central inbox.`);
+  }
 }
 
 const deletionPage = readFileSync("app/delete-account/page.tsx", "utf8");
@@ -119,4 +60,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`Support-contact contract passed. All support routes to ${SUPPORT_DESK_URL}.`);
+console.log(`Support-contact contract passed. All support routes to ${SUPPORT_EMAIL}.`);
