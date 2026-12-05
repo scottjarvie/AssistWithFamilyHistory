@@ -8,7 +8,7 @@ import {
   NEVER_EXPOSED,
   NEVER_PERMITTED,
 } from "@/lib/mcp/catalog";
-import { SUPPORT_DESK_URL } from "@/lib/site/supportDesk";
+import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 export function GET() {
   const body = [
@@ -18,7 +18,7 @@ export function GET() {
     "MCP endpoint: https://assistwithfamilyhistory.com/mcp",
     "Transport: remote Streamable HTTP MCP with OAuth. Modern 2026-07-28 requests and stateless 2025-era fallback share one tool factory.",
     "Setup page: https://assistwithfamilyhistory.com/ai",
-    `Support: ${SUPPORT_DESK_URL} is the one support desk for every Assist With site. No Assist With site has a support, feedback, or privacy email address, so never tell a person to email this product.`,
+    `Support, feedback and privacy questions: ${SUPPORT_EMAIL}.`,
     "",
     "## Signing in is the approval",
     AI_ACCESS_INSTRUCTIONS,

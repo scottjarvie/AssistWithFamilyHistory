@@ -1,73 +1,55 @@
-import type { Metadata } from "next";
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
-import { SafeAnchor } from "@/components/layout/SafeLink";
+import { MarketingPage } from "@/components/layout/MarketingPage";
+import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { createPageMetadata } from "@/lib/seo";
-import {
-  NO_DIRECT_EMAIL_STATEMENT,
-  SUPPORT_DESK_LABEL,
-  SUPPORT_DESK_URL,
-} from "@/lib/site/supportDesk";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 
-export const metadata: Metadata = createPageMetadata({
-  title: "Privacy Policy",
-  description:
-    "Privacy policy for Assist With Family History, including local storage behavior and AI processing controls.",
+export const metadata = createPageMetadata({
+  title: "Privacy",
+  description: "How Assist With Family History handles account information, private research, AI connections, and published stories.",
   path: "/privacy",
 });
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-white">
-      <MarketingNav />
-      <main className="pt-24 pb-16">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <h1 className="mb-4 text-4xl font-bold text-stone-900">Privacy Policy</h1>
-          <p className="mb-10 text-stone-500">Last updated: February 23, 2026</p>
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl space-y-6 px-4 pt-28 pb-16 sm:px-6">
+        <h1 className="text-5xl font-bold sm:text-6xl">Privacy</h1>
+        <p className="text-lg text-muted-foreground">Your family history workspace is private by default.</p>
 
-          <section className="mb-8 space-y-3">
-            <h2 className="text-2xl font-semibold text-stone-900">Data Storage</h2>
-            <p className="text-stone-600">
-              Assist With Family History stores structured genealogy data in Convex when the vault backend is configured.
-              Raw capture packages, legacy source-document artifacts, and generated markdown exports are also stored locally under `data/source-docs/` for artifact retention and export.
-            </p>
-          </section>
+        <h2 className="text-2xl font-semibold">What the service stores</h2>
+        <p>
+          Clerk handles sign-in. Convex stores workspace records such as people, sources, notes, stories,
+          and AI connection settings. Uploaded media may be stored in Backblaze B2. Vercel processes requests
+          to serve the site. FamilySearch records enter your workspace through imports you choose to make.
+        </p>
 
-          <section className="mb-8 space-y-3">
-            <h2 className="text-2xl font-semibold text-stone-900">AI Processing</h2>
-            <p className="text-stone-600">
-              AI processing only occurs when you explicitly trigger it. Requests are sent using the OpenRouter API key
-              you provide in settings. You can choose redacted or original data before each processing run.
-            </p>
-          </section>
+        <h2 className="text-2xl font-semibold">What connected AI can access</h2>
+        <p>
+          When you connect an AI app, you grant it permission through OAuth. Access follows the connection’s
+          permissions and the workspace’s privacy rules. Review or revoke a connection in AI settings.
+          Your AI provider may keep data it already received under its own privacy policy. If you use the optional
+          built-in AI processing, the material you submit is sent to OpenRouter and the selected model provider.
+        </p>
 
-          <section className="mb-8 space-y-3">
-            <h2 className="text-2xl font-semibold text-stone-900">Sensitive Information</h2>
-            <p className="text-stone-600">
-              The app includes redaction controls for common sensitive values such as emails, phone numbers, and SSNs.
-              You are responsible for reviewing your data before sharing or exporting.
-            </p>
-          </section>
+        <h2 className="text-2xl font-semibold">What can be published</h2>
+        <p>
+          Public story pages are separate from the private workspace. Publishing is subject to
+          review and privacy checks for living people and sensitive material. A public story does
+          not grant access to the rest of the tree. You can unpublish a story from the workspace.
+        </p>
 
-          <section className="space-y-3">
-            <h2 className="text-2xl font-semibold text-stone-900">Contact</h2>
-            <p className="text-stone-600">
-              Bring questions about this policy to{" "}
-              <SafeAnchor
-                className="text-amber-700 hover:underline"
-                href={SUPPORT_DESK_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
-                {SUPPORT_DESK_LABEL}
-              </SafeAnchor>
-              , the one support desk for every Assist With site.{" "}
-              {NO_DIRECT_EMAIL_STATEMENT}
-            </p>
-          </section>
-        </div>
+        <h2 className="text-2xl font-semibold">Your records and account</h2>
+        <p>
+          Export your workspace records from Your data in Settings. The export excludes original media
+          files. See <SafeLink className="inline-flex min-h-6 items-center underline" href="/delete-account">Deleting your account</SafeLink> for current deletion options.
+        </p>
+
+        <h2 className="text-2xl font-semibold">Privacy questions</h2>
+        <p>
+          Email <SafeAnchor className="inline-flex min-h-6 items-center underline" href={SUPPORT_EMAIL_HREF}>{SUPPORT_EMAIL}</SafeAnchor>.
+          We receive the information you choose to send and use it to respond.
+        </p>
       </main>
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }

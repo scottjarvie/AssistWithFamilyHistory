@@ -34,23 +34,11 @@
   margin-inline: auto;
 }
 .fh-main {
+  padding-top: 100px;
   padding-bottom: 64px;
 }
-.fh-theme-row {
-  padding-top: 80px;
-  text-align: right;
-  height: 124px;
-}
-.fh-theme,
 .fh-home button {
   cursor: pointer;
-}
-.fh-theme {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 100px;
-  font-size: 13px;
 }
 .fh-home :focus-visible,
 .fh-dialog :focus-visible {
@@ -462,6 +450,9 @@
   font-size: 12px;
 }
 .fh-ai-note a {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
   text-decoration: underline;
 }
 .fh-dialog {
@@ -490,24 +481,6 @@
 .fh-home [hidden] {
   display: none !important;
 }
-/* Keep shared chrome readable in both themes without changing other routes. */
-.fh-home > nav {
-  background: var(--background);
-  color: var(--foreground);
-  border-color: var(--border);
-}
-.fh-home > nav a,
-.fh-home > nav button,
-.fh-home > nav p {
-  color: var(--foreground);
-}
-.fh-home > nav a[href="/app"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-.fh-home > nav div:has(> a[href="/features"]) {
-  background: var(--background);
-}
 @media (min-width: 600px) {
   .fh-card-tabs li {
     flex: 1 1 0;
@@ -524,9 +497,6 @@
   }
 }
 @media (min-width: 1000px) {
-  .fh-theme-row {
-    height: 118px;
-  }
   .fh-hero {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;

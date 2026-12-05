@@ -1,82 +1,30 @@
-import type { Metadata } from "next";
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { SafeAnchor } from "@/components/layout/SafeLink";
 import { createPageMetadata } from "@/lib/seo";
-import {
-  NO_DIRECT_EMAIL_STATEMENT,
-  SUPPORT_DESK_LABEL,
-  SUPPORT_DESK_URL,
-} from "@/lib/site/supportDesk";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 
-export const metadata: Metadata = createPageMetadata({
+export const metadata = createPageMetadata({
   title: "Contact",
-  description:
-    "Support, feature requests, and privacy questions for Assist With Family History all go through Assist With Life Support.",
+  description: "Contact Assist With Family History about support, feedback or privacy.",
   path: "/contact",
 });
 
-const contactItems = [
-  {
-    title: "General Support",
-    label: "View support desk status",
-    description: "Questions about setup, usage, and troubleshooting.",
-  },
-  {
-    title: "Feature Requests",
-    label: "View feedback intake status",
-    description: "Suggestions for new tools, improvements, and workflows.",
-  },
-  {
-    title: "Privacy Questions",
-    label: "View privacy intake status",
-    description: "Questions about storage, processing, or data handling.",
-  },
-];
-
 export default function ContactPage() {
   return (
-    <div className="min-h-screen bg-stone-50">
-      <MarketingNav />
-      <main className="pt-24 pb-16">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-10 text-center">
-            <h1 className="mb-4 text-4xl font-bold text-stone-900">Contact</h1>
-            <p className="text-stone-500">
-              Support for every Assist With site runs through{" "}
-              <SafeAnchor
-                className="text-amber-700 hover:underline"
-                href={SUPPORT_DESK_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
-                {SUPPORT_DESK_LABEL}
-              </SafeAnchor>
-              . {NO_DIRECT_EMAIL_STATEMENT} Check the desk&apos;s current intake status
-              before preparing a request. If intake is closed, it cannot accept
-              or save support, feedback, or privacy requests.
-            </p>
-          </div>
-
-          <div className="grid gap-6 md:grid-cols-3">
-            {contactItems.map((item) => (
-              <article key={item.title} className="rounded-xl border border-stone-200 bg-white p-6">
-                <h2 className="mb-2 text-lg font-semibold text-stone-900">{item.title}</h2>
-                <p className="mb-4 text-sm text-stone-500">{item.description}</p>
-                <SafeAnchor
-                  className="text-amber-700 hover:underline"
-                  href={SUPPORT_DESK_URL}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  {item.label}
-                </SafeAnchor>
-              </article>
-            ))}
-          </div>
-        </div>
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl space-y-6 px-4 pt-28 pb-16 sm:px-6">
+        <h1 className="text-5xl font-bold sm:text-6xl">Contact</h1>
+        <p className="text-lg text-muted-foreground">
+          For support, feature suggestions, or privacy questions, email Assist With Life. Include
+          “Family History” in the subject so we know which workspace you mean.
+        </p>
+        <SafeAnchor
+          className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 font-semibold text-primary-foreground"
+          href={SUPPORT_EMAIL_HREF}
+        >
+          {SUPPORT_EMAIL}
+        </SafeAnchor>
       </main>
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }

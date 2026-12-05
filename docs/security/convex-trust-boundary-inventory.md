@@ -15,13 +15,13 @@ a tenant-private function omits the shared guard.
 
 | Classification | Count |
 | --- | ---: |
-| Anonymous public queries | 2 |
+| Anonymous public queries | 3 |
 | Always-enforced superadmin query | 1 |
 | Tenant-gated public mutations | 39 |
 | Tenant-gated public actions | 30 |
 | Internal queries | 57 |
 | Internal mutations | 34 |
-| Total registered functions | 163 |
+| Total registered functions | 164 |
 
 Protected reads are actions because a Convex query is read-only: in shadow the
 action can persist a refusal through an internal mutation before it throws.
@@ -47,7 +47,7 @@ Since 2026-11-24 the refusal happens in both modes.
 | researchTasks | — | claimResearchTask, advanceResearchTask, listResearchTasks | listResearchTasksInternal |
 | sources | — | — | create, get, getByFsId, list, update, remove |
 | trustBoundary | getShadowLogSummary, exact configured superadmin subject | — | recordShadowDenial |
-| vault | getPublishedStory and getPublishedStoryByIdentifier, published and server-redacted DTO only | — | getPeopleExplorer, getPersonWorkspace, getStoriesIndex, getStoryReview, getPersonResearchChecks, getProvisionalRelatives, getOperationsQueue, getOperationsSummary, getVaultAudit, getContextCoverage, getStoryReadinessCandidates, getPlacesExplorer, getPlaceWorkspace, getDashboardSummary, getResearchOverview, getContextPack |
+| vault | getPublishedStory and getPublishedStoryByIdentifier return redacted published story DTOs. listIndexableStorySlugs returns canonical slugs for published stories that opt into search indexing. | — | getPeopleExplorer, getPersonWorkspace, getStoriesIndex, getStoryReview, getPersonResearchChecks, getProvisionalRelatives, getOperationsQueue, getOperationsSummary, getVaultAudit, getContextCoverage, getStoryReadinessCandidates, getPlacesExplorer, getPlaceWorkspace, getDashboardSummary, getResearchOverview, getContextPack |
 | vaultMigration | — | migrateGuestVault | — |
 | vaultMutations | — | upsertPerson, upsertSource, upsertCitation, upsertEvent, upsertPersonEvent, upsertRelationship, upsertMedia, upsertSourceFact, reviewMedia, upsertContextItemForPerson, ensureResearchTask, upsertStoryDraft, updateStoryStatus, updateStoryDraft, backfillStoryPublicSlugs, assignStoryReviewer, recordStoryReviewEvent, upsertHistoricalContext, upsertProvisionalRelative, upsertResearchCheck, bulkRefreshResearchChecks, createResearchTask, promoteProvisionalRelative, mergeProvisionalRelative | — |
 | vaultReads | — | getPeopleExplorerPage, getPersonWorkspace, getStoriesIndex, getStoryReview, getPersonResearchChecks, getProvisionalRelatives, getOperationsQueue, getOperationsSummary, getVaultAudit, getContextCoverage, getStoryReadinessPage, getPlacesExplorer, getPlaceWorkspace, getDashboardSummary, getResearchOverview, getContextPack | — |

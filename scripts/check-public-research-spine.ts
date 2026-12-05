@@ -9,6 +9,7 @@ import {
 } from "../components/marketing/ResearchSpine";
 
 const extensionPage = readFileSync("app/extension/page.tsx", "utf8");
+const marketingPage = readFileSync("components/layout/MarketingPage.tsx", "utf8");
 const foundationSpec = readFileSync(
   "docs/product/design-ia-foundation-vnext.md",
   "utf8",
@@ -41,11 +42,15 @@ assert.ok(homeAnchor, "Marketing navigation must render a home anchor");
 assert.match(
   homeAnchor,
   /aria-label="Assist With Family History home"/,
-  "The compass-only mobile home link must keep an accessible name",
+  "The branded mobile home link must keep an accessible name",
 );
+assert.match(marketingNavMarkup, /href="#main-content"[^>]*>Skip to content</);
+assert.match(marketingNavMarkup, /href="\/sign-up"[^>]*>Get started</);
 
-assert.match(extensionPage, /<MarketingNav\s*\/>/);
-assert.match(extensionPage, /<Footer\s*\/>/);
+assert.match(extensionPage, /<MarketingPage>/);
+assert.match(extensionPage, /<main id="main-content"/);
+assert.match(marketingPage, /<MarketingNav\b[^>]*\/>/);
+assert.match(marketingPage, /<Footer\s*\/>/);
 assert.match(extensionPage, /<ResearchSpine activeStage="capture"\s*\/>/);
 assert.match(
   extensionPage,

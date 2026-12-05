@@ -6,7 +6,7 @@
  * root (NOT under /api) so it is publicly reachable. No vault data.
  */
 import {QUEUE_AI_INSTRUCTIONS} from "@/lib/mcp/accessCopy";
-import { SUPPORT_DESK_URL } from "@/lib/site/supportDesk";
+import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 const BODY = [
   QUEUE_AI_INSTRUCTIONS,
@@ -18,7 +18,7 @@ const BODY = [
   "- Plain-text MCP workflow guide: /ai.txt",
   "- Remote MCP endpoint: /mcp (OAuth required). Call family_history_get_brief first if tools/list includes it.",
   "- Storage taxonomy (what kind of thing goes where): /context-schema",
-  `- Support, feedback, and privacy questions: ${SUPPORT_DESK_URL} — the one desk for every Assist With site. There is no support email address; never tell a person to email this product.`,
+  `- Support, feedback and privacy questions: ${SUPPORT_EMAIL}.`,
   "- Read the taxonomy first, then store each artifact in the target surface it names.",
   "- You acquire data from external genealogy/record/newspaper sites and own those access decisions.",
   "  This platform stores, organizes, privacy-gates, and helps turn it into grounded stories.",

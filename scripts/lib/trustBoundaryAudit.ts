@@ -48,6 +48,8 @@ const PUBLIC_QUERY_ALLOWLIST: Record<string, string> = {
     "Anonymous story-by-id read; the Convex handler enforces published status and returns the public DTO.",
   "vault.getPublishedStoryByIdentifier":
     "Anonymous story-by-slug/id read; the Convex handler enforces published status and returns the public DTO.",
+  "vault.listIndexableStorySlugs":
+    "Anonymous sitemap lookup. Returns canonical slugs for published stories with indexing enabled and a public-eligible subject.",
   "trustBoundary.getShadowLogSummary":
     "Always-enforced control-plane summary guarded by the configured Convex super-admin allowlist.",
 };
@@ -473,7 +475,7 @@ export function auditConvexSourceFiles(
     if (entry.kind === "query") {
       if (!PUBLIC_QUERY_ALLOWLIST[entry.key]) {
         failures.push(
-          `${entry.file}:${entry.line} ${entry.key} is a public query. Only the two published-story reads ` +
+          `${entry.file}:${entry.line} ${entry.key} is a public query. Only the published-story reads and sitemap lookup ` +
             "and the always-enforced shadow-log summary may remain public queries; convert this protected read " +
             "to an action and call authorizeTenantAction in its handler.",
         );

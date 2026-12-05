@@ -81,7 +81,7 @@ export function createPageMetadata({
 
 export const defaultMetadata: Metadata = {
   title: {
-    default: normalizeTitle(SITE_NAME),
+    default: SITE_NAME,
     template: `%s | ${SITE_NAME}`,
   },
   description: SITE_DESCRIPTION,

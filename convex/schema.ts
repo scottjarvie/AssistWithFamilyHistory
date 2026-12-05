@@ -1751,6 +1751,7 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_owner_person_status", ["vaultOwnerId", "personId", "status", "archivedAt"])
     .index("by_public_slug", ["publicSlug"])
+    .index("by_public_indexing", ["status", "publicIndexing", "archivedAt"])
     .index("by_type", ["type"]),
 
   storyReviewEvents: defineTable({

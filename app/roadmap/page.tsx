@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { ArrowRight, CheckCircle2, Clock3, FlaskConical } from "lucide-react";
-import { MarketingNav } from "@/components/layout/MarketingNav";
-import { Footer } from "@/components/layout/Footer";
-import { Badge } from "@/components/ui/badge";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { createPageMetadata } from "@/lib/seo";
 
 const roadmap = [
@@ -50,14 +48,10 @@ export const metadata: Metadata = createPageMetadata({
 
 export default function RoadmapPage() {
   return (
-    <div className="min-h-screen bg-[#f8f4ec]">
-      <MarketingNav />
-      <main className="pt-[4.5rem]">
-        <section className="border-b border-[#d8c7a7] bg-[#1f2f35] px-4 py-12 text-white sm:px-6 lg:px-8">
+    <MarketingPage>
+      <main id="main-content" tabIndex={-1} className="pt-[4.5rem]">
+        <section className="border-b border-border bg-[#1f2f35] px-4 py-12 text-white sm:px-6 lg:px-8">
           <div className="mx-auto max-w-5xl">
-            <Badge className="mb-5 bg-white/10 text-white hover:bg-white/10">
-              Honest soft-launch roadmap
-            </Badge>
             <h1 className="max-w-4xl font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.95] sm:text-6xl">
               Build toward stories, without pretending everything is finished.
             </h1>
@@ -70,15 +64,15 @@ export default function RoadmapPage() {
         <section className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
           <div className="space-y-5">
             {roadmap.map((phase) => (
-              <section key={phase.phase} className="grid gap-5 border border-[#d8c7a7] bg-white px-5 py-6 shadow-sm md:grid-cols-[240px_1fr]">
+              <section key={phase.phase} className="grid gap-5 border border-border bg-card px-5 py-6 shadow-sm md:grid-cols-[240px_1fr]">
                 <div>
-                  <phase.icon className="h-6 w-6 text-[#9f5a2d]" />
-                  <h2 className="mt-3 text-2xl font-semibold text-[#1d212a]">{phase.phase}</h2>
-                  <p className="mt-3 text-sm leading-6 text-[#625947]">{phase.copy}</p>
+                  <phase.icon className="h-6 w-6 text-annotation" />
+                  <h2 className="mt-3 text-2xl font-semibold text-foreground">{phase.phase}</h2>
+                  <p className="mt-3 text-sm leading-6 text-muted-foreground">{phase.copy}</p>
                 </div>
                 <div className="space-y-3">
                   {phase.items.map((item) => (
-                    <p key={item} className="border-l-2 border-[#c58a5a] pl-4 text-sm leading-6 text-[#3f392d]">
+                    <p key={item} className="border-l-2 border-[#c58a5a] pl-4 text-sm leading-6 text-foreground">
                       {item}
                     </p>
                   ))}
@@ -88,22 +82,21 @@ export default function RoadmapPage() {
           </div>
         </section>
 
-        <section className="border-t border-[#d8c7a7] bg-white px-4 py-10 sm:px-6 lg:px-8">
+        <section className="border-t border-border bg-card px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-5xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-2xl font-semibold text-[#1d212a]">Near-term priority</h2>
-              <p className="mt-2 text-sm leading-6 text-[#625947]">
+              <h2 className="text-2xl font-semibold text-foreground">Near-term priority</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 Make the private app excellent at research readiness and make public stories clear, grounded, and beautiful.
               </p>
             </div>
-            <a href="/app" className="inline-flex items-center gap-2 text-sm font-semibold text-[#7c4425]">
+            <a href="/app" className="inline-flex items-center gap-2 text-sm font-semibold text-annotation">
               Open the workspace
               <ArrowRight className="h-4 w-4" />
             </a>
           </div>
         </section>
       </main>
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }

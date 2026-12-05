@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { SafeAnchor, SafeLink as Link } from "@/components/layout/SafeLink";
+import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { createPageMetadata } from "@/lib/seo";
-import { SUPPORT_DESK_LABEL, SUPPORT_DESK_URL } from "@/lib/site/supportDesk";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Your data",
@@ -57,12 +56,7 @@ export default function YourDataPage() {
         <CardContent className="space-y-3 text-sm text-stone-700">
           <p>
             Deleting has to remove every record and every stored copy of every file, so it is being built
-            carefully. Until it is here, download your export first. Check the current intake status at{" "}
-            <SafeAnchor className="underline" href={SUPPORT_DESK_URL} rel="noreferrer" target="_blank">
-              {SUPPORT_DESK_LABEL}
-            </SafeAnchor>{" "}
-            before preparing a deletion request. If intake is closed, the desk cannot accept or save
-            your request.
+            carefully. Until it is here, download your export first.
           </p>
           <p>
             How deletion will work, and what it removes, is on <Link className="underline" href="/delete-account">Deleting your account</Link>.

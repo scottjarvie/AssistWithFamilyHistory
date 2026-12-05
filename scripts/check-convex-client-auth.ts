@@ -13,13 +13,14 @@ import ts from "typescript";
 
 const root = process.cwd();
 const serverFactoryPath = "lib/convex/server.ts";
-const publicStoryFiles = new Set([
-  "app/stories/[id]/page.tsx",
-  "app/stories/[id]/opengraph-image.tsx",
-]);
-const publicStoryQueries = new Set([
+const storyReaderQueries = new Set([
   "api.vault.getPublishedStory",
   "api.vault.getPublishedStoryByIdentifier",
+]);
+const allowedPublicQueries = new Map([
+  ["app/stories/[id]/page.tsx", storyReaderQueries],
+  ["app/stories/[id]/opengraph-image.tsx", storyReaderQueries],
+  ["app/sitemap.ts", new Set(["api.vault.listIndexableStorySlugs"])],
 ]);
 // CLI tooling that attaches its own explicit short-lived token. Both are
 // operator-run scripts, never part of a request path.
@@ -102,7 +103,7 @@ function resolvesToConvexServerModule(importer: string, moduleName: string): boo
   return resolved === expected || resolved === `${expected}.ts`;
 }
 
-function isDirectAllowedPublicStoryCall(call: ts.CallExpression): boolean {
+function isDirectAllowedPublicQuery(call: ts.CallExpression, queries: Set<string>): boolean {
   const property = call.parent;
   if (!ts.isPropertyAccessExpression(property) || property.expression !== call || property.name.text !== "query") {
     return false;
@@ -110,7 +111,7 @@ function isDirectAllowedPublicStoryCall(call: ts.CallExpression): boolean {
   const queryCall = property.parent;
   if (!ts.isCallExpression(queryCall) || queryCall.expression !== property) return false;
   const functionReference = queryCall.arguments[0];
-  return Boolean(functionReference && publicStoryQueries.has(expressionPath(functionReference) ?? ""));
+  return Boolean(functionReference && queries.has(expressionPath(functionReference) ?? ""));
 }
 
 const files = [path.join(root, "app"), path.join(root, "lib"), path.join(root, "scripts")]
@@ -186,7 +187,7 @@ for (const file of files) {
   }
 
   const isFactory = relative === serverFactoryPath;
-  const isPublicStoryFile = publicStoryFiles.has(relative);
+  const publicQueries = allowedPublicQueries.get(relative);
   let validPublicCalls = 0;
 
   const visit = (node: ts.Node) => {
@@ -203,12 +204,12 @@ for (const file of files) {
         publicClientCalls += 1;
         if (isFactory) {
           // The shared factory owns construction and authenticated wrapping.
-        } else if (isPublicStoryFile && isDirectAllowedPublicStoryCall(node)) {
+        } else if (publicQueries && isDirectAllowedPublicQuery(node, publicQueries)) {
           validPublicCalls += 1;
-        } else if (isPublicStoryFile) {
+        } else if (publicQueries) {
           failures.push(
             `${relative}:${lineOf(sourceFile, node)} may use getConvexClient only as a direct .query(...) ` +
-              "call to vault.getPublishedStory or vault.getPublishedStoryByIdentifier.",
+              "call to an allowlisted public story or sitemap query.",
           );
         } else {
           failures.push(
@@ -249,13 +250,13 @@ for (const file of files) {
   };
   visit(sourceFile);
 
-  if (importsUnauthClient && !isFactory && !isPublicStoryFile) {
+  if (importsUnauthClient && !isFactory && !publicQueries) {
     failures.push(
       `${relative} imports getConvexClient outside the server factory/public-story allowlist; ` +
         "protected code must import getAuthedConvexClient.",
     );
   }
-  if (importsUnauthClient && isPublicStoryFile && validPublicCalls === 0) {
+  if (importsUnauthClient && publicQueries && validPublicCalls === 0) {
     failures.push(
       `${relative} imports getConvexClient but has no direct allowlisted published-story query call.`,
     );
@@ -270,5 +271,5 @@ if (failures.length > 0) {
 
 console.log(
   `Convex client auth contract passed across ${scannedFiles} active app/lib/scripts files ` +
-    `(${publicClientCalls} allowed unauthenticated factory/public-story calls).`,
+    `(${publicClientCalls} allowed unauthenticated factory/public calls).`,
 );

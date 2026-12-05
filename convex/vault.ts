@@ -1234,10 +1234,16 @@ export const getStoryReview = internalQuery({
 
 /** Preserve getVaultSnapshot's exact stored-owner exclusion on this anonymous
  * surface. Scoped private loaders also support legacy local-owner records. */
-async function loadPublicStorySnapshot(ctx: QueryCtx, story: Doc<"stories">): Promise<VaultSnapshot | null> {
-  const owner = normalizeVaultOwnerId(story.vaultOwnerId);
+async function getPublicStoryPerson(ctx: QueryCtx, story: Doc<"stories">) {
   const person = story.personId ? await ctx.db.get(story.personId) : null;
-  if (!person || person.vaultOwnerId !== owner || person.archivedAt !== undefined || person.living) return null;
+  if (!person || !story.vaultOwnerId || person.vaultOwnerId !== story.vaultOwnerId ||
+      person.archivedAt !== undefined || person.living) return null;
+  return person;
+}
+
+async function loadPublicStorySnapshot(ctx: QueryCtx, story: Doc<"stories">): Promise<VaultSnapshot | null> {
+  if (!await getPublicStoryPerson(ctx, story)) return null;
+  const owner = normalizeVaultOwnerId(story.vaultOwnerId);
   const snapshot = await loadStoryScopedSnapshot(ctx, owner, story._id, "public");
   if (!snapshot) return null;
   return Object.fromEntries((Object.keys(snapshot) as (keyof VaultSnapshot)[])
@@ -1301,6 +1307,29 @@ export const getPublishedStoryByIdentifier = query({
     }
 
     return bundle;
+  },
+});
+
+/** Only canonical URLs already opted into public search indexing. */
+export const listIndexableStorySlugs = query({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const result = await ctx.db.query("stories")
+      .withIndex("by_public_indexing", q => q
+        .eq("status", "published").eq("publicIndexing", "index").eq("archivedAt", undefined))
+      .paginate({ cursor, numItems: 100, maximumRowsRead: 100, maximumBytesRead: 1_000_000 });
+    const slugs = await Promise.all(result.page.map(async story => {
+      const slug = story.publicSlug;
+      if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || !await getPublicStoryPerson(ctx, story)) return null;
+      const firstBySlug = await ctx.db.query("stories")
+        .withIndex("by_public_slug", q => q.eq("publicSlug", slug)).first();
+      return firstBySlug?._id === story._id ? slug : null;
+    }));
+    return {
+      slugs: slugs.filter((slug): slug is string => slug !== null),
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+    };
   },
 });
 

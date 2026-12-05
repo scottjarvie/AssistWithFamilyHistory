@@ -11,11 +11,9 @@ import {
   Upload,
 } from "lucide-react";
 
-import { Footer } from "@/components/layout/Footer";
-import { MarketingNav } from "@/components/layout/MarketingNav";
+import { MarketingPage } from "@/components/layout/MarketingPage";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { ResearchSpine } from "@/components/marketing/ResearchSpine";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -89,24 +87,16 @@ const captureSteps = [
 
 export default function ExtensionPage() {
   return (
-    <div className="min-h-screen bg-[#f7f3e8] text-[#1d212a]">
-      <MarketingNav />
+    <MarketingPage>
 
-      <main className="overflow-hidden pt-[4.5rem]">
-        <section className="relative border-b border-[#d8c7a7] px-4 py-20 sm:px-6 md:py-28 lg:px-8">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,#ead8ba_0%,transparent_38%),radial-gradient(circle_at_86%_20%,#c9d9d2_0%,transparent_34%)] opacity-70" />
+      <main id="main-content" tabIndex={-1} className="overflow-hidden pt-[4.5rem]">
+        <section className="relative border-b border-border px-4 py-20 sm:px-6 md:py-28 lg:px-8">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,var(--surface-glow)_0%,transparent_38%),radial-gradient(circle_at_86%_20%,var(--surface-wash)_0%,transparent_34%)] opacity-70" />
           <div className="relative mx-auto max-w-5xl text-center">
-            <Badge className="mb-5 rounded-full border border-[#c57d3966] bg-[#fffaf2] px-4 py-1.5 text-[#9f5a2d] hover:bg-[#fffaf2]">
-              <Chrome aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
-              Chrome extension
-            </Badge>
-            <p className="font-mono text-xs uppercase tracking-[0.22em] text-[#75694f]">
-              The capture front door
-            </p>
-            <h1 className="mx-auto mt-4 max-w-4xl text-5xl font-semibold leading-[0.98] text-[#1d212a] sm:text-6xl md:text-7xl">
+            <h1 className="mx-auto mt-4 max-w-4xl text-5xl font-semibold leading-[0.98] text-foreground sm:text-6xl md:text-7xl">
               Bring the evidence in before you tell the story.
             </h1>
-            <p className="mx-auto mt-7 max-w-3xl text-lg leading-8 text-[#4f5c5b] md:text-xl">
+            <p className="mx-auto mt-7 max-w-3xl text-lg leading-8 text-muted-foreground md:text-xl">
               Capture FamilySearch sources and memories into a portable package,
               then review the import before it becomes part of your private
               research vault.
@@ -130,15 +120,15 @@ export default function ExtensionPage() {
                 asChild
                 size="lg"
                 variant="outline"
-                className="h-12 rounded-full border-[#9f5a2d66] bg-[#fffaf2aa] px-7 text-[#7a4525] hover:bg-[#fffaf2]"
+                className="h-12 rounded-full border-[#9f5a2d66] bg-card px-7 text-annotation hover:bg-card"
               >
                 <a href="#installation">View installation guide</a>
               </Button>
             </div>
 
-            <p className="mt-5 text-sm text-[#6f664f]">
+            <p className="mt-5 text-sm text-muted-foreground">
               Current manual release · Chrome, Edge, and Brave · Review our{" "}
-              <Link href="/privacy" className="font-medium text-[#9f5a2d] underline-offset-4 hover:underline">
+              <Link href="/privacy" className="font-medium text-annotation underline-offset-4 hover:underline">
                 Privacy Policy
               </Link>
             </p>
@@ -147,20 +137,20 @@ export default function ExtensionPage() {
 
         <section
           aria-labelledby="research-spine-heading"
-          className="border-b border-[#d8c7a7] bg-[#efe7d8] px-4 py-16 sm:px-6 lg:px-8"
+          className="border-b border-border bg-muted px-4 py-16 sm:px-6 lg:px-8"
         >
           <div className="mx-auto max-w-7xl">
             <div className="mb-9 max-w-3xl">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#9f5a2d]">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
                 One research journey
               </p>
               <h2
                 id="research-spine-heading"
-                className="mt-3 text-4xl font-semibold text-[#1d212a] md:text-5xl"
+                className="mt-3 text-4xl font-semibold text-foreground md:text-5xl"
               >
                 Capture is the beginning, not the finished story.
               </h2>
-              <p className="mt-4 text-base leading-7 text-[#56615d] md:text-lg">
+              <p className="mt-4 text-base leading-7 text-muted-foreground md:text-lg">
                 Assist With Family History preserves the path from source material
                 to reviewed writing. Each stage keeps the evidence and its
                 uncertainty visible.
@@ -173,7 +163,7 @@ export default function ExtensionPage() {
         <section className="px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto mb-10 max-w-2xl text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#9f5a2d]">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
                 What the extension does
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
@@ -185,14 +175,14 @@ export default function ExtensionPage() {
               {captureFeatures.map((feature) => (
                 <Card
                   key={feature.title}
-                  className="border-[#d8c7a7] bg-[#fffaf2] shadow-[0_20px_50px_-42px_#132b35]"
+                  className="border-border bg-card shadow-[0_20px_50px_-42px_#132b35]"
                 >
                   <CardHeader>
-                    <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-[#234d5e33] bg-[#234d5e0d] text-[#234d5e]">
+                    <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-evidence-surface text-evidence">
                       <feature.icon aria-hidden="true" className="h-5 w-5" />
                     </div>
                     <CardTitle className="text-2xl">{feature.title}</CardTitle>
-                    <CardDescription className="text-base leading-7 text-[#5f665f]">
+                    <CardDescription className="text-base leading-7 text-muted-foreground">
                       {feature.description}
                     </CardDescription>
                   </CardHeader>
@@ -202,10 +192,10 @@ export default function ExtensionPage() {
           </div>
         </section>
 
-        <section className="border-y border-[#d8c7a7] bg-[#f1eadf] px-4 py-16 sm:px-6 md:py-20 lg:px-8">
+        <section className="border-y border-border bg-muted px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-5xl">
             <div className="mb-10 text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#9f5a2d]">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
                 Capture workflow
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
@@ -217,20 +207,20 @@ export default function ExtensionPage() {
               {captureSteps.map((step, index) => (
                 <li
                   key={step.title}
-                  className="flex gap-4 rounded-2xl border border-[#d8c7a7] bg-[#fffaf2] p-5 sm:gap-6 sm:p-6"
+                  className="flex gap-4 rounded-2xl border border-border bg-card p-5 sm:gap-6 sm:p-6"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#234d5e] font-mono text-sm text-[#f7f3e8]">
                     {index + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <h3 className="text-xl font-semibold">{step.title}</h3>
-                    <p className="mt-1.5 leading-7 text-[#5f665f]">
+                    <p className="mt-1.5 leading-7 text-muted-foreground">
                       {step.description}
                     </p>
                   </div>
                   <step.icon
                     aria-hidden="true"
-                    className="mt-2 hidden h-5 w-5 shrink-0 text-[#9f5a2d] sm:block"
+                    className="mt-2 hidden h-5 w-5 shrink-0 text-annotation sm:block"
                   />
                 </li>
               ))}
@@ -241,26 +231,26 @@ export default function ExtensionPage() {
         <section id="installation" className="scroll-mt-24 px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-5xl">
             <div className="mb-10 text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#9f5a2d]">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
                 Installation
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
                 Install the unpacked extension.
               </h2>
-              <p className="mx-auto mt-4 max-w-2xl leading-7 text-[#5f665f]">
+              <p className="mx-auto mt-4 max-w-2xl leading-7 text-muted-foreground">
                 The current release is installed manually in Chrome, Edge, or
                 Brave. Keep the extracted folder after installation.
               </p>
             </div>
 
-            <div className="rounded-3xl border border-[#d8c7a7] bg-[#fffaf2] p-6 shadow-[0_24px_60px_-48px_#132b35] sm:p-9">
+            <div className="rounded-3xl border border-border bg-card p-6 shadow-[0_24px_60px_-48px_#132b35] sm:p-9">
               <ol className="space-y-9">
                 <InstallationStep number="1" title="Download and extract">
                   <p>
                     Download the ZIP file and extract it to a folder you will
                     keep, such as your Documents folder.
                   </p>
-                  <Button asChild variant="outline" size="sm" className="mt-4 border-[#9f5a2d66] text-[#7a4525]">
+                  <Button asChild variant="outline" size="sm" className="mt-4 border-[#9f5a2d66] text-annotation">
                     <a
                       href="/extension-download/assist-with-family-history-extension.zip"
                       download
@@ -299,7 +289,7 @@ export default function ExtensionPage() {
           </div>
         </section>
 
-        <section className="border-y border-[#d8c7a7] bg-[#efe7d8] px-4 py-16 sm:px-6 md:py-20 lg:px-8">
+        <section className="border-y border-border bg-muted px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <h2 className="sr-only">How capture stays deliberate</h2>
           <div className="mx-auto grid max-w-6xl gap-5 md:grid-cols-3">
             <DetailCard icon={Clock} title="Measured pacing">
@@ -357,9 +347,7 @@ export default function ExtensionPage() {
           </div>
         </section>
       </main>
-
-      <Footer />
-    </div>
+    </MarketingPage>
   );
 }
 
@@ -374,11 +362,11 @@ function InstallationStep({
 }) {
   return (
     <li className="flex gap-4 sm:gap-6">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#c57d3980] bg-[#c57d3918] font-mono text-sm font-semibold text-[#9f5a2d]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#c57d3980] bg-[#c57d3918] font-mono text-sm font-semibold text-annotation">
         {number}
       </span>
-      <div className="min-w-0 flex-1 text-[#5f665f]">
-        <h3 className="text-xl font-semibold text-[#1d212a]">{title}</h3>
+      <div className="min-w-0 flex-1 text-muted-foreground">
+        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
         <div className="mt-2 leading-7">{children}</div>
       </div>
     </li>
@@ -395,13 +383,13 @@ function DetailCard({
   children: React.ReactNode;
 }) {
   return (
-    <Card className="border-[#d8c7a7] bg-[#fffaf2] shadow-none">
+    <Card className="border-border bg-card shadow-none">
       <CardHeader>
-        <Icon aria-hidden="true" className="mb-2 h-7 w-7 text-[#234d5e]" />
+        <Icon aria-hidden="true" className="mb-2 h-7 w-7 text-evidence" />
         <CardTitle className="text-2xl">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <ul className="space-y-2 text-sm leading-6 text-[#5f665f]">
+        <ul className="space-y-2 text-sm leading-6 text-muted-foreground">
           {children}
         </ul>
       </CardContent>

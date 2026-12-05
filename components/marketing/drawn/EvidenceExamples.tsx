@@ -26,6 +26,6 @@ export function EvidenceExamples({ showAll = true }: { showAll?: boolean }) {
       <h4>Saved context available to your AI</h4><ul>{example.context.map(line => <li key={line}>{line}</li>)}</ul>
       <p className="fh-difficulty">{example.difficulty}</p><p>{example.next}</p>
     </article>)}</div>
-    {showAll && <SafeLink className="fh-more" href="/ideas-and-usage">Explore Ideas and Usage →</SafeLink>}
+    {showAll && <SafeLink className="fh-more inline-flex min-h-6 items-center" href="/ideas-and-usage">Explore Ideas and Usage →</SafeLink>}
   </section>;
 }

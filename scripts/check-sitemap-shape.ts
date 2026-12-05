@@ -54,46 +54,64 @@ if (!normalizeSiteUrl("").length || /\s/.test(normalizeSiteUrl(""))) {
 }
 
 // -- 2. Live output: every sitemap <loc> is whitespace-free and parseable -----
-const sitemapEntries = sitemap();
+async function checkRoutes() {
+  // Run against a keyless local build. Convex tests cover private story exclusions.
+  delete process.env.NEXT_PUBLIC_CONVEX_URL;
+  const sitemapEntries = await sitemap();
 
-if (sitemapEntries.length === 0) {
-  failures.push("sitemap() returned no entries");
+  if (sitemapEntries.length === 0) {
+    failures.push("sitemap() returned no entries");
+  }
+
+  for (const entry of sitemapEntries) {
+    const url = String(entry.url);
+    if (/\s/.test(url)) {
+      failures.push(`sitemap <loc> contains whitespace: ${JSON.stringify(url)}`);
+    }
+    if (!isAbsoluteUrl(url)) {
+      failures.push(`sitemap <loc> is not a valid absolute URL: ${JSON.stringify(url)}`);
+    }
+    if (!url.startsWith(SITE_URL)) {
+      failures.push(`sitemap <loc> is not rooted at SITE_URL (${SITE_URL}): ${JSON.stringify(url)}`);
+    }
+  }
+
+  const sitemapPaths = sitemapEntries.flatMap(({ url }) =>
+    URL.canParse(url) ? [new URL(url).pathname] : [],
+  );
+  for (const path of ["/ai", "/privacy", "/support", "/terms"]) {
+    if (!sitemapPaths.includes(path)) failures.push(`Sitemap omits ${path}`);
+  }
+  for (const path of sitemapPaths) {
+    if (/^\/(?:app|api|sign-in|sign-up)(?:\/|$)/.test(path)) {
+      failures.push(`Sitemap exposes a non-public page: ${path}`);
+    }
+  }
+
+  // -- 3. robots.txt sitemap reference is also whitespace-free + parseable -------
+  const robotsResult = robots();
+  const robotsSitemaps = Array.isArray(robotsResult.sitemap)
+    ? robotsResult.sitemap
+    : robotsResult.sitemap
+      ? [robotsResult.sitemap]
+      : [];
+
+  for (const url of robotsSitemaps) {
+    if (/\s/.test(url)) {
+      failures.push(`robots sitemap URL contains whitespace: ${JSON.stringify(url)}`);
+    }
+    if (!isAbsoluteUrl(url)) {
+      failures.push(`robots sitemap URL is not a valid absolute URL: ${JSON.stringify(url)}`);
+    }
+  }
+
+  if (failures.length > 0) {
+    console.error("Sitemap/robots URL-shape assertions failed:");
+    for (const failure of failures) console.error(`- ${failure}`);
+    process.exit(1);
+  }
+
+  console.log("Sitemap/robots URL-shape assertions passed");
 }
 
-for (const entry of sitemapEntries) {
-  const url = String(entry.url);
-  if (/\s/.test(url)) {
-    failures.push(`sitemap <loc> contains whitespace: ${JSON.stringify(url)}`);
-  }
-  if (!isAbsoluteUrl(url)) {
-    failures.push(`sitemap <loc> is not a valid absolute URL: ${JSON.stringify(url)}`);
-  }
-  if (!url.startsWith(SITE_URL)) {
-    failures.push(`sitemap <loc> is not rooted at SITE_URL (${SITE_URL}): ${JSON.stringify(url)}`);
-  }
-}
-
-// -- 3. robots.txt sitemap reference is also whitespace-free + parseable -------
-const robotsResult = robots();
-const robotsSitemaps = Array.isArray(robotsResult.sitemap)
-  ? robotsResult.sitemap
-  : robotsResult.sitemap
-    ? [robotsResult.sitemap]
-    : [];
-
-for (const url of robotsSitemaps) {
-  if (/\s/.test(url)) {
-    failures.push(`robots sitemap URL contains whitespace: ${JSON.stringify(url)}`);
-  }
-  if (!isAbsoluteUrl(url)) {
-    failures.push(`robots sitemap URL is not a valid absolute URL: ${JSON.stringify(url)}`);
-  }
-}
-
-if (failures.length > 0) {
-  console.error("Sitemap/robots URL-shape assertions failed:");
-  for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
-}
-
-console.log("Sitemap/robots URL-shape assertions passed");
+void checkRoutes();
