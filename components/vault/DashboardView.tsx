@@ -1,3 +1,4 @@
+import { FirstAiSetupCard } from "@/components/ai/FirstAiSetupCard";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import type { FunctionReturnType } from "convex/server";
 import { Badge } from "@/components/ui/badge";
@@ -21,24 +22,21 @@ function lifeYears(person: { birth?: { date?: { year?: number } }; death?: { dat
 }
 
 /** A desk of evidence-first trays, backed only by the existing dashboard summary. */
-export function DashboardView({ summary }: { summary: DashboardSummary }) {
+export function DashboardView({ summary, showFirstAiSetup = false }: { summary: DashboardSummary; showFirstAiSetup?: boolean }) {
   const isEmptyWorkspace = summary.firstStartEligible;
   const priorities = summary.operationsHighlights;
   return <div className="min-w-0 p-4 sm:p-8">
-    {isEmptyWorkspace ? <section className="rounded-lg border border-primary/30 bg-primary px-6 py-6 text-primary-foreground sm:px-8 sm:py-8">
-      <Badge className="mb-4 border-current/20 bg-transparent text-inherit">Your private workspace is ready</Badge>
+    {isEmptyWorkspace ? <><section className="rounded-lg border border-primary/30 bg-primary px-6 py-6 text-primary-foreground sm:px-8 sm:py-8">
       <h1 className="max-w-3xl text-3xl font-semibold leading-tight sm:text-5xl">Begin with someone you know. Build the evidence from there.</h1>
       <p className="mt-4 max-w-2xl text-sm leading-7 sm:text-base">Your workspace is empty and private. Start with two people and one known connection. Sources, dates, places, and stories can grow around them when you are ready.</p>
       <div className="mt-5 flex flex-wrap gap-2">
         <Button asChild className="min-h-11 bg-card text-card-foreground hover:bg-card/90"><Link href="/app/people/new">Add your first connection <span aria-hidden="true">→</span></Link></Button>
-        <Button asChild variant="outline" className="min-h-11 border-current/30 bg-transparent text-inherit hover:bg-background/10 hover:text-inherit"><Link href="/ai">Connect your AI</Link></Button>
       </div>
       <Link href="/app/imports" className="mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">Or bring in a capture you have reviewed</Link>
       <p className="mt-4 max-w-2xl border-l border-current/40 pl-4 text-sm leading-6">Nothing is imported, researched, or published automatically. You choose what enters this family workspace and what may leave it.</p>
-    </section> : <>
+    </section>{showFirstAiSetup && <FirstAiSetupCard />}</> : <>
       <header className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
-          <p className="mb-2 font-mono text-xs uppercase tracking-[.16em] text-annotation">Your research desk</p>
           <h1 className="text-4xl font-semibold leading-tight sm:text-5xl">Your family workspace</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Pick up a person, work a research gap, or move a finished draft into Story Studio.</p>
         </div>

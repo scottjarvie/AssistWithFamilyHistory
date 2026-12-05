@@ -1,5 +1,5 @@
 import { countsReady } from "./vaultCounts";
-import { readDashboard, dashboardFromSnapshot, type DashboardSummary } from "./dashboard";
+import { readDashboard, dashboardFromSnapshot, withFirstAiSetup, type DashboardSummary } from "./dashboard";
 import {buildAuditRecordPage} from "../lib/audit/records";
 import {auditMetrics} from "../lib/audit/contract";
 import { v } from "convex/values";
@@ -1839,9 +1839,9 @@ export const getDashboardSummary = internalQuery({
   args: {
     vaultOwnerId: v.string(),
   },
-  handler: async (ctx, args):Promise<DashboardSummary> => {
+  handler: async (ctx, args): Promise<DashboardSummary & { firstAiSetupEligible: boolean }> => {
     const owner = normalizeVaultOwnerId(args.vaultOwnerId);
-    if (await countsReady(ctx)) return readDashboard(ctx, owner);
+    if (await countsReady(ctx)) return withFirstAiSetup(ctx, owner, await readDashboard(ctx, owner));
     const tables = ["persons", "places", "stories", "documents", "importRuns", "researchTasks", "provisionalRelatives"] as const;
     const [people, places, stories, documents, importRuns, researchTasks, provisionalRelatives] = await Promise.all([
       activeOwnerRows(ctx, "persons", owner),
@@ -1862,7 +1862,7 @@ export const getDashboardSummary = internalQuery({
       }));
       firstStartEligible = other.every(row => row === null);
     }
-    return dashboardFromSnapshot(snapshot, firstStartEligible);
+    return withFirstAiSetup(ctx, owner, dashboardFromSnapshot(snapshot, firstStartEligible));
   },
 });
 

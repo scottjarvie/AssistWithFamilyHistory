@@ -1,8 +1,12 @@
 import type { NextConfig } from "next";
+import { AI_SETUP_ALIASES, AI_SETUP_PATH } from "./lib/mcp/setupCopy";
 
 const nextConfig: NextConfig = {
   ...(process.env.NODE_ENV === "development" && ["live","sandbox"].includes(process.env.LOCAL_DEVELOPMENT_MODE ?? "") ? {distDir:`.next-local-${process.env.LOCAL_DEVELOPMENT_MODE}`,allowedDevOrigins:[process.env.LOCAL_DEVELOPMENT_MODE==="live"?"local.assistwithfamilyhistory.com":"family-history.localhost"]}:{}),
   poweredByHeader: false,
+  async redirects() {
+    return AI_SETUP_ALIASES.map(source => ({ source, destination: AI_SETUP_PATH, permanent: true }));
+  },
   async headers() {
     return [
       {

@@ -1,42 +1,29 @@
-/**
- * GET /llms.txt
- *
- * Public pointer for AI agents/crawlers (the emerging llms.txt convention).
- * Tells an agent where to learn how this platform works. Served at the site
- * root (NOT under /api) so it is publicly reachable. No vault data.
- */
-import {QUEUE_AI_INSTRUCTIONS} from "@/lib/mcp/accessCopy";
+import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_TOOLS } from "@/lib/mcp/catalog";
+import { AI_SETUP_PATH, MCP_CONNECTION_URL, STORY_PUBLICATION_SUMMARY } from "@/lib/mcp/setupCopy";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
-const BODY = [
-  QUEUE_AI_INSTRUCTIONS,
-  "# Assist With Family History",
-  "A family-history AI platform. Point your AI agent here to help gather, organize, and tell your family's story.",
-  "",
-  "## For AI agents",
-  "- Human setup and capability truth: /ai",
-  "- Plain-text MCP workflow guide: /ai.txt",
-  "- Remote MCP endpoint: /mcp (OAuth required). Call family_history_get_brief first if tools/list includes it.",
-  "- Storage taxonomy (what kind of thing goes where): /context-schema",
-  `- Support, feedback and privacy questions: ${SUPPORT_EMAIL}.`,
-  "- Read the taxonomy first, then store each artifact in the target surface it names.",
-  "- You acquire data from external genealogy/record/newspaper sites and own those access decisions.",
-  "  This platform stores, organizes, privacy-gates, and helps turn it into grounded stories.",
-  "- Everything you store lands PRIVATE and UNREVIEWED until a human reviews it.",
-  "- The stateless remote MCP backend and one disposable public PKCE client lifecycle are production-proven. Broad client compatibility, fresh-device email, reconnect, and immediate issued-JWT revocation remain Partial.",
-  "",
-  "## Principles",
-  "- Evidence vs conclusion: raw record data never overwrites confirmed facts — agents propose, humans confirm.",
-  "- Privacy by default: living people and private notes are protected.",
-  "- Sign-in required: every write is scoped to exactly one owner's vault.",
-  "",
-].join("\n");
+const firstRead = FAMILY_HISTORY_TOOLS.find(tool => tool.name === "family_history_get_brief");
 
-export async function GET() {
-  return new Response(BODY, {
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "public, max-age=300",
-    },
-  });
+const body = [
+  "# Assist With Family History",
+  "",
+  "> A private workspace for family history evidence, research, and stories.",
+  "",
+  "## Start here",
+  `- [Connect your AI](${AI_SETUP_PATH}): setup and permissions.`,
+  "- [Tool guide](/ai.txt): workflow, access limits, and canonical tool names.",
+  "- [Context schema](/context-schema): where different kinds of records belong.",
+  "- [Privacy](/privacy): account, research, and publication boundaries.",
+  "",
+  "## Remote connection",
+  `- ${MCP_CONNECTION_URL}: Streamable HTTP with OAuth. The catalog has ${FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length} canonical tools. The tools/list response is authoritative for your connection.`,
+  firstRead && `- Start with ${firstRead.name} if it appears in tools/list.`,
+  "- Writes are owner-scoped. AI interpretations and evidence are kept separate. Reviewed media also requires rights and AI permission.",
+  `- ${STORY_PUBLICATION_SUMMARY}`,
+  `- Support: ${SUPPORT_EMAIL}`,
+  "",
+].filter(line => line !== undefined).join("\n");
+
+export function GET() {
+  return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" } });
 }

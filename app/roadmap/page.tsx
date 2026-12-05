@@ -1,39 +1,39 @@
 import type { Metadata } from "next";
 import { ArrowRight, CheckCircle2, Clock3, FlaskConical } from "lucide-react";
 import { MarketingPage } from "@/components/layout/MarketingPage";
+import { SafeLink } from "@/components/layout/SafeLink";
 import { createPageMetadata } from "@/lib/seo";
 
 const roadmap = [
   {
     phase: "Current",
     icon: CheckCircle2,
-    copy: "Enough is in place for real beta work: capture, merge, browse, inspect, draft, review, and publish intentionally.",
+    copy: "Use the private workspace to keep evidence together and share stories when they are ready.",
     items: [
-      "Vault-backed people, places, events, sources, memories, documents, stories, and research tasks",
-      "Person context packs for AI-assisted writing and planning",
-      "Operations queue based on current research checks",
-      "Saved story drafts and private review workflow",
+      "Import a reviewed capture and browse the people, places, and records in your workspace.",
+      "Give your AI context for research and writing through a connection you manage.",
+      "Track research gaps and ask your AI to work on a specific question in the Queue.",
+      "Review drafts in Story Studio, publish by link, and choose separately whether to allow search indexing.",
     ],
   },
   {
     phase: "Coming soon",
     icon: Clock3,
-    copy: "The next layer is making the app feel like a story workshop instead of just a data store.",
+    copy: "Upcoming work makes it easier to bring a tree in and find the evidence you already saved.",
     items: [
-      "Story-first dashboard and person overview hierarchy",
-      "Story Studio review pages with explicit publish and unpublish actions",
-      "Public story pages at /stories/[id] with evidence and context",
-      "Clear beta-facing copy across homepage, features, and roadmap",
+      "Review a whole-tree import before it creates records or links.",
+      "Browse sources, stories, and memories from the Library.",
+      "Build timelines from dated events and their sources.",
     ],
   },
   {
     phase: "Later",
     icon: FlaskConical,
-    copy: "These are likely side tools, but they need to serve the main goal: better researched ancestor stories.",
+    copy: "Longer-term directions for working with historical material and sharing it with family.",
     items: [
       "Photo, handwriting, and document transcription workflows",
       "Locality, church, era, migration, newspaper, and historical context builders",
-      "Richer story publishing controls, prettier slugs, and collaborative review",
+      "Review stories with other family members",
       "Book, exhibit, and family-sharing surfaces built from the same evidence graph",
     ],
   },
@@ -90,10 +90,10 @@ export default function RoadmapPage() {
                 Make the private app excellent at research readiness and make public stories clear, grounded, and beautiful.
               </p>
             </div>
-            <a href="/app" className="inline-flex items-center gap-2 text-sm font-semibold text-annotation">
-              Open the workspace
+            <SafeLink href="/sign-in" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-annotation">
+              Sign in to your workspace
               <ArrowRight className="h-4 w-4" />
-            </a>
+            </SafeLink>
           </div>
         </section>
       </main>

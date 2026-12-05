@@ -1,26 +1,4 @@
-/**
- * Public chosen-AI truth contract.
- *
- * Two promises this product has made, checked instead of remembered:
- *
- *   1. **The public tool and permission list is generated, not retyped.** `/ai`
- *      and `/ai.txt` build their tool names, permission names, and never-lists
- *      from `lib/mcp/catalog.ts` — the module the MCP edge actually enforces
- *      with. A tool that exists must be published; a tool that is published must
- *      exist. Nobody has to remember to update a page.
- *
- *   2. **No assistant is named as working.** Claude, ChatGPT, Codex, Grok,
- *      Hermes and the rest are intended clients, never current compatibility.
- *      A name may only appear once that exact assistant has completed the whole
- *      lifecycle with receipts. Until then, naming one is a guess dressed up as
- *      a promise, and the reader is the one who finds out it was wrong.
- *
- * This check also polices the residue in both directions. The connection IS
- * deployed, so a public surface may say so — but it may not claim any assistant
- * has been verified, and it may no longer claim it is "awaiting deployed proof",
- * which was true for a while and then quietly became the least true sentence on
- * the site.
- */
+/** Keep the public setup and compact text guides aligned with enforced capabilities. */
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -36,6 +14,14 @@ import {
 } from "../lib/mcp/catalog";
 import { GET as aiTxtGet } from "../app/ai.txt/route";
 import AiSetupPage from "../app/ai/page";
+import { GET as llmsTxtGet } from "../app/llms.txt/route";
+import {
+  AI_SIGN_IN_SUMMARY,
+  CLAUDE_PLUGINS_HELP,
+  CLAUDE_REMOTE_HELP,
+  MCP_CONNECTION_URL,
+  STORY_PUBLICATION_SUMMARY,
+} from "../lib/mcp/setupCopy";
 
 const root = process.cwd();
 const failures: string[] = [];
@@ -47,47 +33,43 @@ const catalogNames = new Set([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL
  * The route is called rather than read, so this checks the bytes a crawler
  * actually receives — not a source file that merely looks like it generates them.
  */
-async function checkGeneratedAgentGuide(aiTxt: string) {
-for (const tool of FAMILY_HISTORY_TOOLS) {
-  assert.ok(aiTxt.includes(tool.name), `/ai.txt must publish the tool ${tool.name}`);
-  assert.ok(
-    aiTxt.includes(tool.description),
-    `/ai.txt must publish what ${tool.name} is for, in the catalog's own words`,
-  );
-  if (tool.alias) {
-    assert.ok(!aiTxt.includes(`[alias: ${tool.alias}]`), `/ai.txt must only list canonical tools (${tool.alias})`);
+async function checkGeneratedGuides() {
+  const [aiTxt, llmsTxt] = await Promise.all([aiTxtGet().text(), llmsTxtGet().text()]);
+  assert.ok(aiTxt.startsWith("# Assist With Family History\n"));
+  assert.ok(llmsTxt.startsWith("# Assist With Family History\n"));
+  assert.ok(Buffer.byteLength(aiTxt) < 8_000, "/ai.txt is a compact bootstrap, not a schema reference");
+  assert.ok(Buffer.byteLength(llmsTxt) < 1_500, "/llms.txt is a concise route index");
+
+  for (const tool of [...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS]) {
+    assert.ok(aiTxt.includes(`- ${tool.name}: ${tool.title} (`), `/ai.txt must list ${tool.name}`);
   }
-}
-for (const scope of FAMILY_HISTORY_SCOPE_INFO) {
-  assert.ok(aiTxt.includes(scope.scope), `/ai.txt must publish the permission ${scope.scope}`);
-  assert.ok(aiTxt.includes(scope.grants), `/ai.txt must publish what ${scope.scope} grants`);
-  assert.ok(aiTxt.includes(scope.limit), `/ai.txt must publish the limit on ${scope.scope}`);
-}
-for (const entry of [...NEVER_EXPOSED, ...NEVER_PERMITTED]) {
-  assert.ok(aiTxt.includes(entry), `/ai.txt must publish the never-list entry: "${entry}"`);
-}
-// A name that is not in the catalog must not be advertised either.
-const advertisedToolNames = aiTxt.match(/\bfamily_history_[a-z_]+\b/g) ?? [];
-for (const name of new Set(advertisedToolNames)) {
-  assert.ok(catalogNames.has(name), `/ai.txt advertises ${name}, which is not in the catalog`);
-}
-assert.ok(
-  aiTxt.includes("/app/settings/ai") || aiTxt.includes("/settings/ai"),
-  "/ai.txt must tell an AI where the person approves a connection",
-);
+  for (const scope of FAMILY_HISTORY_SCOPE_INFO) {
+    assert.ok(aiTxt.includes(`- ${scope.scope}: ${scope.label}`), `/ai.txt must list ${scope.scope}`);
+  }
+  for (const body of [aiTxt, llmsTxt]) {
+    assert.ok(body.includes(MCP_CONNECTION_URL));
+    assert.ok(body.includes(STORY_PUBLICATION_SUMMARY));
+    for (const name of new Set(body.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) {
+      assert.ok(catalogNames.has(name), `Public guide advertises an unknown tool: ${name}`);
+    }
+  }
+  assert.ok(aiTxt.includes("/settings/ai"), "The agent guide must retain the access settings link");
+  assert.ok(llmsTxt.includes(`${catalogNames.size} canonical tools`));
 }
 
 /* ---------------------------------------------------- /ai is generated too */
 
 const aiPage = readFileSync(path.join(root, "app/ai/page.tsx"), "utf8");
 const aiPageMarkup = renderToStaticMarkup(React.createElement(AiSetupPage));
-assert.ok(aiPageMarkup.includes("current permission categories — full access includes future tools"));
-assert.ok(!aiPageMarkup.includes("this is the whole list"));
-assert.ok(
-  aiPageMarkup.includes("Signing in approves full access to current and future tools with no end date by default. You can deliberately limit the scope or set an end date in Settings;"),
-  "/ai must describe full current and future tool access with no end date by default and deliberate scope/date limits in Settings",
-);
-assert.ok(!aiPageMarkup.includes("ordinary research permissions"));
+assert.ok(aiPageMarkup.includes(AI_SIGN_IN_SUMMARY));
+assert.ok(aiPageMarkup.includes(STORY_PUBLICATION_SUMMARY));
+assert.ok(aiPageMarkup.includes(MCP_CONNECTION_URL));
+assert.match(aiPageMarkup, /<h1[^>]*>Connect your AI to your family history\.<\/h1>/);
+assert.match(aiPageMarkup, /Customize → Connectors/);
+assert.match(aiPageMarkup, /href="https:\/\/claude\.ai\/plugins"/);
+assert.ok(aiPageMarkup.includes(CLAUDE_PLUGINS_HELP) && aiPageMarkup.includes(CLAUDE_REMOTE_HELP));
+assert.match(aiPageMarkup, /A full Family History lifecycle in Claude has not been verified/);
+assert.doesNotMatch(aiPageMarkup.slice(0, aiPageMarkup.indexOf('id="setup"')), /ai_on_request|acknowledgeContactDetails|opId/);
 const aiPageText = aiPageMarkup
   .replaceAll("&#x27;", "'")
   .replaceAll("&quot;", '"')
@@ -111,9 +93,7 @@ assert.doesNotMatch(
   /\b(Twelve|twelve|Fourteen|fourteen)\b/,
   "/ai must count its tools from the catalog, not spell a number that will go stale",
 );
-for (const tool of FAMILY_HISTORY_TOOLS) {
-  assert.ok(aiPageText.includes(tool.name), `/ai must render the tool ${tool.name}`);
-}
+assert.ok(aiPageText.includes(`${catalogNames.size} tools`));
 const hardCodedToolNames = (aiPage.match(/\bfamily_history_[a-z_]+\b/g) ?? []).filter(
   (name) => !catalogNames.has(name),
 );
@@ -194,6 +174,7 @@ for (const target of PUBLIC_SURFACE_ROOTS) {
     const source = readFileSync(file, "utf8");
     const relative = path.relative(root, file);
     for (const name of CLIENT_NAMES) {
+      if (relative === "app/ai/page.tsx" && name === "Claude") continue;
       // Word boundary so "codex-test:" run keys and the like do not trip this.
       const pattern = new RegExp(`(^|[^\\w-])${name.replace(/[-]/g, "\\-")}([^\\w-]|$)`, "g");
       if (pattern.test(source)) {
@@ -216,7 +197,7 @@ const DEPLOYED_PROOF_CLAIMS = [
   /works with your assistant/i,
   /any assistant works/i,
 ];
-for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.txt/route.ts")]) {
+for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.txt/route.ts"), path.join(root, "app/llms.txt/route.ts")]) {
   const source = readFileSync(file, "utf8");
   for (const claim of DEPLOYED_PROOF_CLAIMS) {
     if (claim.test(source)) {
@@ -227,14 +208,9 @@ for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.
     }
   }
 }
-assert.match(
-  aiPage,
-  /no assistant has yet completed a whole\s+connection here/i,
-  "/ai must say plainly that being deployed is not proof that a reader's own assistant works",
-);
 // The residue is real-client proof, not deployed proof. The code IS deployed, so
 // a public surface that still says "awaiting deployed proof" is now the lie.
-for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.txt/route.ts")]) {
+for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.txt/route.ts"), path.join(root, "app/llms.txt/route.ts")]) {
   const source = readFileSync(file, "utf8");
   if (/awaiting deployed proof|not (?:yet )?(?:been )?proved against the live site/i.test(source)) {
     failures.push(
@@ -243,14 +219,6 @@ for (const file of [path.join(root, "app/ai/page.tsx"), path.join(root, "app/ai.
     );
   }
 }
-assert.match(
-  aiPage,
-  /We do not name assistants that work here/i,
-  "/ai must state the no-named-client rule where a reader will actually see it",
-);
-
-
-
 function report() {
   if (failures.length > 0) {
     console.error("Public chosen-AI truth contract failed:");
@@ -260,14 +228,11 @@ function report() {
   console.log(
   `Public chosen-AI truth contract passed (${FAMILY_HISTORY_TOOLS.length} tools and ` +
     `${FAMILY_HISTORY_SCOPE_INFO.length} permissions published from the catalog; ` +
-    `${scanned} public files carry no named-client claim)`,
+    `${scanned} public files checked for compatibility claims)`,
   );
 }
 
-const aiTxtBody = aiTxtGet() as Response;
-aiTxtBody
-  .text()
-  .then(checkGeneratedAgentGuide)
+checkGeneratedGuides()
   .then(report)
   .catch((error) => {
     console.error(error);

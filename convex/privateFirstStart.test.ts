@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api } from "./_generated/api";
+import { seedGrant } from "../lib/mcp/testSupport";
 
 const modules = import.meta.glob("./**/*.ts");
 const OWNER = "user_codex_first_start_owner";
@@ -20,6 +21,17 @@ function firstStartArgs(operationId = "codex-first-start-001") {
 }
 
 describe("private first start", () => {
+  test("offers AI setup only before an empty workspace has a connection of its own", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
+    const t = convexTest(schema, modules);
+    const dashboard = () => t.withIdentity({ subject: OWNER })
+      .action(api.vaultReads.getDashboardSummary, { vaultOwnerId: OWNER });
+    await seedGrant(t, { vaultOwnerId: OTHER_OWNER, expiresAt: null });
+    await expect(dashboard()).resolves.toMatchObject({ firstStartEligible: true, firstAiSetupEligible: true });
+    await seedGrant(t, { vaultOwnerId: OWNER, expiresAt: null });
+    await expect(dashboard()).resolves.toMatchObject({ firstStartEligible: true, firstAiSetupEligible: false });
+  });
+
   test("locks the existing canonical people and relationship behavior into one owner-scoped transaction", async () => {
     vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
     const t = convexTest(schema, modules);

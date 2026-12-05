@@ -49,7 +49,7 @@ export function Footer() {
               Updates
             </SafeLink>
             <SafeLink href="/ai" className="inline-flex min-h-11 items-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6">
-              Connect AI
+              Connect your AI
             </SafeLink>
             <SafeLink href="/privacy" className="inline-flex min-h-11 items-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6">
               Privacy

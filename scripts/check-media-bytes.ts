@@ -197,7 +197,7 @@ assert.ok(
 );
 assert.match(
   aiTxt,
-  /real bytes for media the person uploaded/,
+  /Uploaded media can deliver real bytes/,
   "/ai.txt must say that uploaded media is delivered as real bytes",
 );
 

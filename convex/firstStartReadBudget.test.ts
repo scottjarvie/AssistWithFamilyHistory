@@ -98,7 +98,8 @@ test("an empty dashboard checks all owner tables while collecting only the seven
   const result = await getDashboardSummary._handler(f.ctx, { vaultOwnerId: OWNER });
   expect(result.firstStartEligible).toBe(true);
   expect(f.reads.filter(read => read.endsWith(":collect"))).toHaveLength(7);
-  expect(f.reads.map(read => read.replace(":collect", "")).sort()).toEqual([...FIRST_START_EMPTY_TABLES].sort());
+  expect(result.firstAiSetupEligible).toBe(true);
+  expect(f.reads.map(read => read.replace(":collect", "")).sort()).toEqual([...FIRST_START_EMPTY_TABLES, "mcpGrants"].sort());
 });
 
 test("a populated fallback dashboard skips unrelated records altogether", async () => {

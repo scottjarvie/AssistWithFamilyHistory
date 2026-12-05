@@ -11,7 +11,7 @@ export default function NotFound() {
           <SafeLink href="/" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 font-semibold text-primary-foreground">
             Back to home
           </SafeLink>
-          <SafeLink href="/ai" className="inline-flex min-h-11 items-center rounded-full border px-5">Connect AI</SafeLink>
+          <SafeLink href="/ai" className="inline-flex min-h-11 items-center rounded-full border px-5">Connect your AI</SafeLink>
           <SafeLink href="/support" className="inline-flex min-h-11 items-center rounded-full border px-5">Support</SafeLink>
         </div>
       </main>

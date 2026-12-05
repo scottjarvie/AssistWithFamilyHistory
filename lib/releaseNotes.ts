@@ -42,6 +42,58 @@ export const appVersion = "2.1.0";
 
 export const releaseNotes: ReleaseEntry[] = [
   {
+    version: "2.3.0",
+    status: "Public & live",
+    releasedAt: "2026-12-04T18:41:47-07:00",
+    timezone: "America/Phoenix",
+    title: "Find your research faster and share stories with clearer safeguards",
+    summary: "People Explorer makes a growing tree easier to browse. Story edits require fresh approval when a second review applies. Public pages now include clearer privacy and support information.",
+    items: [
+      {
+        id: "people-explorer",
+        category: "upgraded",
+        impactTier: "major",
+        impactRank: 1,
+        short: "Find people as your tree grows.",
+        long: {
+          what: "Search and load more people in People Explorer, then open the records and evidence for the person you want.",
+          why: "You can pick up a family line without loading the whole tree at once.",
+          where: "People Explorer",
+        },
+        sourceRefs: ["#147", "family-history-9"],
+        audiences: ["signed-in"],
+      },
+      {
+        id: "story-and-import-review",
+        category: "fixed",
+        impactTier: "major",
+        impactRank: 2,
+        short: "Keep story approval and imported relationships tied to their evidence.",
+        long: {
+          what: "Edits to a story or its linked material invalidate the old second approval. FamilySearch imports keep distinct identities and preserve reviewed relationships.",
+          why: "A stale review or a role inferred from a capture should not silently change what you can publish.",
+          where: "Story Studio and Imports",
+        },
+        sourceRefs: ["#189"],
+        audiences: ["signed-in"],
+      },
+      {
+        id: "public-help-and-navigation",
+        category: "created",
+        impactTier: "meaningful",
+        impactRank: 1,
+        short: "Added a Terms page and clearer public help.",
+        long: {
+          what: "Public pages share device, light, and dark theme settings. Support uses the Assist With Life email, and Privacy and Terms explain the workspace and story publication.",
+          why: "You can see how the service works before you sign in.",
+          where: "Public navigation, Support, Privacy, and Terms",
+        },
+        sourceRefs: ["#190"],
+        audiences: ["public"],
+      },
+    ],
+  },
+  {
     version: "2.2.0",
     // "Public & live": this release is deployed. Pushing to `main` deploys
     // production through `scripts/vercel-build.mjs`, and the live site serves

@@ -14,6 +14,16 @@ async function bounded<T>(range: AsyncIterable<T>, limit:number, bytes:number):P
 const priorityScope = "Up to five people by assigned research priority. This covers assigned priorities only, not every evidence gap.";
 export type DashboardSummary = {firstStartEligible:boolean;counts:{people:number;places:number;stories:number;documents:number;imports:number;openTasks:number;provisionalRelatives:number};recentPeople:ReturnType<typeof personRow>[];recentImports:ReturnType<typeof importRow>[];operationsHighlights:ReturnType<typeof personRow>[];waitingTasks:ReturnType<typeof taskRow>[];priorityScope:string};
 export type DashboardRows = Pick<VaultSnapshot, "people" | "places" | "stories" | "documents" | "importRuns" | "researchTasks" | "provisionalRelatives">;
+export async function withFirstAiSetup(
+  ctx: QueryCtx,
+  owner: string,
+  summary: DashboardSummary,
+): Promise<DashboardSummary & { firstAiSetupEligible: boolean }> {
+  const firstAiSetupEligible = summary.firstStartEligible &&
+    !(await ctx.db.query("mcpGrants").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).first());
+  return { ...summary, firstAiSetupEligible };
+}
+
 export function dashboardFromSnapshot(snapshot:DashboardRows,firstStartEligible:boolean):DashboardSummary {
   const people = new Map(snapshot.people.map(p=>[String(p._id),p]));
   const byId = (id:unknown)=>people.get(String(id))??null;

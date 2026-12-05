@@ -39,8 +39,8 @@ const extraQuestions = [
 ] as const;
 
 export const questions = [
-  { question: "Which AI can I use?", answer: "Use a compatible MCP client. Family History is not an AI itself. The Connect AI page has setup steps for supported clients." },
-  { question: "How does my AI connect?", answer: "Follow your client’s steps on Connect AI, sign in and allow the connection. Your AI can then work with the records you deliberately save here; it does not inherit access to genealogy providers." },
+  { question: "Which AI can I use?", answer: "Use a compatible MCP client. Family History is not an AI itself. Connect your AI has setup steps and the connection requirements." },
+  { question: "How does my AI connect?", answer: "Follow the guide on Connect your AI and sign in to Family History. You can inspect, limit, or turn off a connection in AI Connections." },
   { question: "What can it do, and can I limit access?", answer: "Your first AI starts with full tool access and no end date: reading, saving, drafting, archiving and guarded story publishing. Limit or revoke access in Settings → AI, or ask the AI to narrow its own access. Only you can restore it. Permanent deletion and spending are never allowed." },
   { question: "Can I use Family History without AI?", answer: "Yes. Add, inspect, correct and organise records yourself. An AI connection is optional." },
   { question: "Is my family information private?", answer: "Your vault is private by default. An authorised AI can read core living-person details, with notes withheld. Loose context and media need review and AI-use permission. Publishing a story is explicit and does not publish the surrounding tree or sources." },

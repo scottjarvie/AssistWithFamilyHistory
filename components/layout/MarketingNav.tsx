@@ -10,7 +10,7 @@ import { useId, useRef, useState } from "react";
 const navLinks = [
   { href: "/features", label: "Features" },
   { href: "/extension", label: "Extension" },
-  { href: "/ai", label: "Connect AI" },
+  { href: "/ai", label: "Connect your AI" },
   { href: "/about", label: "About" },
   { href: "/roadmap", label: "Roadmap" },
   { href: "/support", label: "Support" },

@@ -33,7 +33,7 @@ export default async function DashboardPage() {
   }
 
   const client = await getAuthedConvexClient();
-  const { vaultOwnerId } = await getVaultAccessContext();
+  const { vaultOwnerId, mode } = await getVaultAccessContext();
   let summary;
 
   try {
@@ -48,5 +48,5 @@ export default async function DashboardPage() {
     );
   }
 
-  return <DashboardView summary={summary} />;
+  return <DashboardView summary={summary} showFirstAiSetup={mode === "user" && summary.firstAiSetupEligible === true} />;
 }
