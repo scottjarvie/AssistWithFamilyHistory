@@ -577,6 +577,42 @@ describe("Issue #104: raw role text is never stored as an accepted Biological re
     expect(citationLinks).toHaveLength(1);
   });
 
+  test("re-import replaces a legacy inferred Biological subtype with a proposed Unknown", async () => {
+    const t = convexTest(schema, modules);
+    const client = makeTestClient(t);
+    const capture = makeSyntheticCapture({
+      captureId: "cap-legacy-inferred-parent",
+      person: child,
+      sources: [makeCensusSource({ sourceKey: "legacy-census", relatedPeople: [parent] })],
+    });
+    const importCapture = () => importCapturePackageToConvex({
+      client, vaultOwnerId: OWNER, capture, compatibilityMode: false, artifactPaths: {},
+    });
+
+    await importCapture();
+    const importKey = "fs-rel:legacy-census:parent:arthur cedar";
+    const relationshipId = await t.run(async ctx => {
+      const relationship = await ctx.db.query("relationships").unique();
+      if (!relationship) throw new Error("Expected an imported parent relationship");
+      await ctx.db.patch(relationship._id, {
+        childRelationType: "Biological",
+        creationProvenance: undefined,
+        reviewStatus: undefined,
+        importKey,
+      });
+      return relationship._id;
+    });
+
+    await importCapture();
+    await importCapture();
+
+    expect(await t.run(ctx => ctx.db.query("relationships").collect())).toEqual([
+      expect.objectContaining({
+        _id: relationshipId, childRelationType: "Unknown", reviewStatus: "proposed", importKey,
+      }),
+    ]);
+  });
+
   test("a less specific census role leaves an earlier imported subtype and key intact", async () => {
     const t = convexTest(schema, modules);
     const client = makeTestClient(t);

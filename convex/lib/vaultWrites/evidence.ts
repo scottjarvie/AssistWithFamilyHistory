@@ -238,7 +238,11 @@ export async function writeRelationship(
       : existing.importKey?.startsWith("fs-rel:");
     if (imported && !existing.familySearchId &&
         existing.reviewStatus !== "accepted" && existing.reviewStatus !== "rejected") {
-      const childRelationType = args.childRelationType === "Unknown"
+      // Pre-review imports could infer Biological from any parent role.
+      // Preserve a specific subtype only when the current importer proposed it.
+      const preserveProposalSubtype = args.childRelationType === "Unknown" &&
+        existing.reviewStatus === "proposed";
+      const childRelationType = preserveProposalSubtype
         ? existing.childRelationType ?? args.childRelationType
         : args.childRelationType ?? existing.childRelationType;
       if (childRelationType !== existing.childRelationType || existing.reviewStatus !== "proposed") {
