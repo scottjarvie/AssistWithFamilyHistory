@@ -1,5 +1,6 @@
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
+import { STORY_PUBLICATION_SUMMARY } from "@/lib/mcp/setupCopy";
 import { createPageMetadata } from "@/lib/seo";
 import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 
@@ -33,7 +34,7 @@ export default function PrivacyPage() {
 
         <h2 className="text-2xl font-semibold">What can be published</h2>
         <p>
-          Public story pages are separate from the private workspace. Publishing is subject to
+          {STORY_PUBLICATION_SUMMARY} Publishing is subject to
           review and privacy checks for living people and sensitive material. A public story does
           not grant access to the rest of the tree. You can unpublish a story from the workspace.
         </p>

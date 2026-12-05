@@ -11,6 +11,7 @@ import { buildCaptureImportReview } from "@/lib/familysearch/importReview";
 import { importCapturePackageToConvex } from "@/lib/familysearch/importer";
 import {
   getPerson,
+  isLocalFsEnabled,
   saveCapturePackage,
   saveEvidencePack,
   savePerson,
@@ -59,32 +60,35 @@ export async function POST(request: NextRequest) {
 
     const personId = capture.person.familySearchId;
     const runId = new Date(capture.capturedAt).toISOString().replace(/[:.]/g, "-");
-    const existingPerson = await getPerson(personId, vaultOwnerId);
-    const now = new Date().toISOString();
-
-    const personMetadata: PersonMetadata = {
-      familySearchId: personId,
-      name: capture.person.name,
-      birthDate: capture.person.birthDate,
-      deathDate: capture.person.deathDate,
-      createdAt: existingPerson?.createdAt || now,
-      updatedAt: now,
-    };
-
-    await savePerson(personMetadata, vaultOwnerId);
-
-    const capturePackagePath = await saveCapturePackage(personId, runId, capture, vaultOwnerId);
+    const localArtifacts = isLocalFsEnabled();
+    let capturePackagePath: string | undefined;
     let evidencePackPath: string | undefined;
     let rawDocumentPath: string | undefined;
 
-    if (legacyEvidencePack) {
-      evidencePackPath = await saveEvidencePack(personId, runId, legacyEvidencePack, vaultOwnerId);
-      const rawDocument = generateRawDocument(legacyEvidencePack);
-      await saveRawDocument(personId, runId, rawDocument, vaultOwnerId);
-      rawDocumentPath = `${evidencePackPath}/raw-document.md`;
-    }
+    if (localArtifacts) {
+      const existingPerson = await getPerson(personId, vaultOwnerId);
+      const now = new Date().toISOString();
+      const personMetadata: PersonMetadata = {
+        familySearchId: personId,
+        name: capture.person.name,
+        birthDate: capture.person.birthDate,
+        deathDate: capture.person.deathDate,
+        createdAt: existingPerson?.createdAt || now,
+        updatedAt: now,
+      };
 
-    await setLatestRun(personId, runId, vaultOwnerId);
+      await savePerson(personMetadata, vaultOwnerId);
+      capturePackagePath = await saveCapturePackage(personId, runId, capture, vaultOwnerId);
+
+      if (legacyEvidencePack) {
+        evidencePackPath = await saveEvidencePack(personId, runId, legacyEvidencePack, vaultOwnerId);
+        const rawDocument = generateRawDocument(legacyEvidencePack);
+        await saveRawDocument(personId, runId, rawDocument, vaultOwnerId);
+        rawDocumentPath = `${evidencePackPath}/raw-document.md`;
+      }
+
+      await setLatestRun(personId, runId, vaultOwnerId);
+    }
 
     let importResult = null;
     let backendIssue = !isConvexConfigured() ? getConvexRuntimeIssue() : null;
@@ -110,10 +114,11 @@ export async function POST(request: NextRequest) {
     const backendStatus = backendIssue ?? getConvexReadyStatus();
     const responseWarnings = [...readiness.warnings, ...(importResult?.warnings ?? [])];
 
+    if (!capturePackagePath) {
+      responseWarnings.push("The original capture file was not saved. Keep your downloaded copy.");
+    }
     if (backendIssue) {
-      responseWarnings.push(
-        `Structured vault merge is pending. Raw artifacts were saved, but the Convex backend still needs attention: ${backendIssue.description}`
-      );
+      responseWarnings.push(`Structured vault merge is pending. ${backendIssue.description}`);
     }
 
     return NextResponse.json({

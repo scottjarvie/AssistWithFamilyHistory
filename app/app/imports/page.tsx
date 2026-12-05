@@ -280,7 +280,7 @@ export default function ImportsPage() {
               {
                 icon: FolderSync,
                 title: "Merge history",
-                text: "Every import run tracks warnings, merge status, page types, and artifact paths.",
+                text: "Each import run records warnings, merge status, page types, and any saved artifact paths.",
               },
             ].map((item) => (
               <div key={item.title} className="rounded-2xl bg-stone-50 px-4 py-4">

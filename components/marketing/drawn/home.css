@@ -115,9 +115,7 @@
 .fh-freedom-faq {
   display: grid;
   gap: 40px;
-  margin-top: 48px;
-  padding-top: 32px;
-  border-top: 1px solid var(--border);
+  margin-top: 24px;
 }
 .fh-pair {
   font-size: 28px;
@@ -392,16 +390,6 @@
   color: var(--muted-foreground);
   font-size: 14px;
 }
-.fh-home .fh-status section {
-  background: var(--card);
-  padding: 24px 0;
-}
-.fh-home .fh-status section > div > div {
-  display: block;
-}
-.fh-home .fh-status section h2 {
-  font-size: 26px;
-}
 .fh-extra {
   display: none;
 }
@@ -595,8 +583,7 @@
   .fh-freedom-faq {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 60px;
-    margin-top: 64px;
-    padding-top: 40px;
+    margin-top: 32px;
   }
   .fh-extra {
     display: block;
@@ -706,23 +693,10 @@
   stroke-width: 3;
   stroke-linecap: round;
 }
-/* The retained status disclosure uses the same surfaces when opened after dark. */
-.fh-home .fh-status section,
-.fh-home .fh-status [class*="bg-"] {
-  background: var(--card);
-}
-.fh-home .fh-status :is(p, h2, h3, span, a, svg) {
-  color: var(--foreground);
-}
 
-/* Stand-alone links keep a full target, including the retained status disclosure. */
+/* Stand-alone links keep a full target. */
 .fh-home > nav a,
 .fh-home footer a,
-.fh-home .fh-status a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
 
 /* Homes pattern: records first, compact portability, then evidence-backed prompts. */
 .fh-record-map { margin-top: 26px; }

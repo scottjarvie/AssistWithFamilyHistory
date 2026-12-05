@@ -201,6 +201,9 @@ assert(
 );
 
 const importRouteSource = readFileSync("app/api/import/route.ts", "utf8");
+assert.match(importRouteSource, /if \(localArtifacts\) \{[\s\S]*capturePackagePath = await saveCapturePackage\(/);
+assert.match(importRouteSource, /if \(!capturePackagePath\) \{[\s\S]*The original capture file was not saved/);
+assert.doesNotMatch(importRouteSource, /Raw artifacts were saved/);
 for (const envelopeField of [
   "preview: true",
   "canImport: readiness.canImport",

@@ -1,7 +1,6 @@
 import { SafeLink } from "@/components/layout/SafeLink";
 import { RecordMap } from "./RecordMap";
 import { EvidenceExamples } from "./EvidenceExamples";
-import { FeatureShowcase } from "../FeatureShowcase";
 import {
   DrawingDefs,
   HeroDrawing,
@@ -86,10 +85,7 @@ export function HomeLanding() {
                 can return to the same source before drafting a story.
               </p>
             </details>
-            <details className="fh-status">
-              <summary>Honest soft-launch status</summary>
-              <FeatureShowcase />
-            </details>
+            <SafeLink href="/roadmap" className="fh-more inline-flex min-h-6 items-center">See the roadmap →</SafeLink>
             <IdeasButton />
           </section>
           <Faq />
@@ -103,14 +99,13 @@ export function HomeLanding() {
           <div>
             <h2 id="fh-connect-heading">Connect your AI</h2>
             <p>
-              Each AI app connects in its own way. The connect page has the
-              steps for yours.
+              Use the setup guide to connect the AI you choose.
             </p>
           </div>
           <ConnectDrawing />
           <div>
             <SafeLink className="fh-button" href="/ai">
-              Find your AI’s steps →
+              See setup steps →
             </SafeLink>
             <p className="fh-ai-note">
               AI reading this page? Start with <a href="/ai.txt">/ai.txt</a>.
