@@ -4,8 +4,9 @@ import {buildAuditRecordPage} from "../lib/audit/records";
 import {auditMetrics} from "../lib/audit/contract";
 import { v } from "convex/values";
 import { internalQuery, query, type QueryCtx } from "./_generated/server";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { buildStoryPublicSlug } from "../lib/stories/slug";
+import { canonicalJson } from "../lib/mcp/contract";
 import { PERSON_STORY_PAGE_SIZE } from "../lib/records/personStories";
 import { redactPublicText } from "../lib/privacy/publicTextRedaction";
 import { buildContextPack } from "./contextPackBuilder";
@@ -483,6 +484,77 @@ function getStoryWorkflowStatus(params: {
     return "ready_to_review" as const;
   }
   return "ready_to_draft" as const;
+}
+
+/** Bind approval to the scoped records and any evidence explicitly cited by the story. */
+export async function hashStoryReviewContent(
+  ctx: QueryCtx,
+  owner: string,
+  snapshot: VaultSnapshot,
+  story: Doc<"stories">,
+): Promise<string> {
+  async function owned<Table extends TableNames>(
+    table: Table,
+    ids: readonly string[],
+  ) {
+    const rows = await Promise.all([...new Set(ids)].map(async (id) => {
+      const normalized = ctx.db.normalizeId(table, id);
+      return normalized ? ctx.db.get(normalized) : null;
+    }));
+    return rows.filter((row) => row && "vaultOwnerId" in row && matchesVaultOwner(row.vaultOwnerId, owner));
+  }
+
+  const [directRelationships, directFacts, directContexts] = await Promise.all([
+    owned("relationships", story.relationshipId ? [story.relationshipId] : []),
+    owned("sourceFacts", story.sourceFactIds ?? []),
+    owned("historicalContext", story.contextPackIds ?? []),
+  ]);
+  const relationships = new Map(snapshot.relationships.map(row => [row._id, row]));
+  for (const row of directRelationships) if (row) relationships.set(row._id, row);
+  const related = [...relationships.values()];
+  const [linkedPeople, extraCitationLinks] = await Promise.all([
+    owned("persons", related.flatMap(row => [row.person1, row.person2])
+      .filter(id => !snapshot.people.some(row => row._id === id))),
+    Promise.all([
+      ...related.map(row => ({ type: "relationship" as const, id: row._id })),
+      ...snapshot.places.map(row => ({ type: "place" as const, id: row._id })),
+    ].map(({ type, id }) => ctx.db.query("citationLinks")
+      .withIndex("by_target", q => q.eq("targetType", type).eq("targetId", id)).collect())),
+  ]);
+  const citationLinks = extraCitationLinks.flat().filter(row => matchesVaultOwner(row.vaultOwnerId, owner));
+  const citations = await owned("citations", [
+    ...story.citationIds,
+    ...citationLinks.map(row => row.citationId),
+    ...[...snapshot.sourceFacts, ...directFacts].flatMap(row => row?.citationId ? [row.citationId] : []),
+  ]);
+  const sources = await owned("sources", [
+    ...citations.flatMap(row => row ? [row.sourceId] : []),
+    ...[...snapshot.sourceFacts, ...directFacts].flatMap(row => row?.sourceId ? [row.sourceId] : []),
+  ]);
+  const records = [
+    ...snapshot.people, ...linkedPeople, ...related, ...snapshot.events, ...snapshot.personEvents,
+    ...snapshot.places, ...snapshot.citationLinks, ...citationLinks, ...snapshot.citations, ...citations,
+    ...snapshot.sources, ...sources, ...snapshot.sourceFacts, ...directFacts, ...snapshot.media,
+    ...snapshot.historicalContext, ...directContexts, ...snapshot.provisionalRelatives,
+  ];
+  const uniqueRecords = new Map(records.flatMap(row => row ? [[String(row._id), row] as const] : []));
+  const content = canonicalJson({
+    version: 1,
+    story: {
+      title: story.title,
+      content: story.content,
+      type: story.type,
+      tags: story.tags ?? [],
+      personId: story.personId ?? null,
+      relationshipId: story.relationshipId ?? null,
+      citationIds: story.citationIds,
+      sourceFactIds: story.sourceFactIds ?? [],
+      contextPackIds: story.contextPackIds ?? [],
+    },
+    records: [...uniqueRecords.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row),
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // Exported for the GEN-92FU-COV parity test, which deep-equals the
@@ -1148,20 +1220,15 @@ export const getStoryReview = internalQuery({
     storyId: v.id("stories"),
   },
   handler: async (ctx, args) => {
-    // GEN-92FU-COV: story-scoped loader instead of the whole vault.
-    // buildStoryBundle only ever reads this story, its person's scoped data,
-    // the person's other stories (relatedStories), and this story's
-    // storyReviewEvents — all of which loadStoryScopedSnapshot provides.
-    // scripts/test-context-coverage-parity.ts deep-equals this path against the
-    // full-snapshot buildStoryBundle on the fixture vault.
-    const snapshot = await loadStoryScopedSnapshot(
-      ctx,
-      normalizeVaultOwnerId(args.vaultOwnerId),
-      args.storyId
-    );
+    const owner = normalizeVaultOwnerId(args.vaultOwnerId);
+    const snapshot = await loadStoryScopedSnapshot(ctx, owner, args.storyId);
     if (!snapshot) return null;
     const story = snapshot.stories.find((entry) => entry._id === args.storyId);
-    return story ? buildStoryBundle(snapshot, story) : null;
+    if (!story) return null;
+    return {
+      ...buildStoryBundle(snapshot, story),
+      reviewContentHash: await hashStoryReviewContent(ctx, owner, snapshot, story),
+    };
   },
 });
 

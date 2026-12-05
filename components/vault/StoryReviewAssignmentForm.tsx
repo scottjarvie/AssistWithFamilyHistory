@@ -12,12 +12,14 @@ export function StoryReviewAssignmentForm({
   secondReviewRequired,
   secondReviewer,
   secondReviewedAt,
+  reviewContentHash,
 }: {
   storyId: string;
   assignedReviewer?: string;
   secondReviewRequired?: boolean;
   secondReviewer?: string;
   secondReviewedAt?: number;
+  reviewContentHash?: string;
 }) {
   const router = useRouter();
   const [reviewer, setReviewer] = useState(assignedReviewer ?? "");
@@ -44,13 +46,14 @@ export function StoryReviewAssignmentForm({
           secondReviewRequired: requiresSecondReview,
           secondReviewer: requiresSecondReview ? secondReviewerName.trim() || undefined : undefined,
           secondReviewApproved: requiresSecondReview ? secondReviewApproved : false,
+          reviewContentHash,
           note: note.trim() || undefined,
         }),
       });
       const payload = await response.json();
 
       if (!response.ok || !payload?.success) {
-        throw new Error(payload?.error || "Unable to assign reviewer");
+        throw new Error(payload?.details || payload?.error || "Unable to assign reviewer");
       }
 
       toast.success("Reviewer assignment saved");

@@ -10,7 +10,11 @@ import {
   resolveStoryActor,
 } from "@/lib/stories/capabilities";
 import { buildStoryHandoffPacket } from "@/lib/stories/handoff";
-import { assessStoryPublishReadiness, type StoryPublishReadiness } from "@/lib/stories/publishSafety";
+import {
+  assessStoryPublishReadiness,
+  getSecondReviewPublishError,
+  type StoryPublishReadiness,
+} from "@/lib/stories/publishSafety";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
 function isStoryStatus(value: unknown): value is "draft" | "review" | "published" {
@@ -186,12 +190,12 @@ export async function PATCH(
       }
 
       fromStatus = bundle.story.status;
-      if (bundle.story.secondReviewRequired && !bundle.story.secondReviewedAt) {
+      const secondReviewError = getSecondReviewPublishError(bundle.story, bundle.reviewContentHash);
+      if (secondReviewError) {
         return NextResponse.json(
           {
             error: "Second review required",
-            details:
-              "This story is marked high-risk and needs second reviewer approval before public publish.",
+            details: secondReviewError,
           },
           { status: 400 }
         );

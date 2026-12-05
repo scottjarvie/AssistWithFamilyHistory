@@ -18,7 +18,7 @@ import {
   getTrustBoundaryMode,
   handlePolicyViolationMutation,
 } from "./access";
-import { buildStoryBundle, isFirstStartEligible, loadStoryScopedSnapshot } from "./vault";
+import { buildStoryBundle, hashStoryReviewContent, isFirstStartEligible, loadStoryScopedSnapshot } from "./vault";
 import {
   buildProvisionalDedupeKey,
   filterByVaultOwner,
@@ -282,6 +282,17 @@ async function enforceStoryPolicyViolation(
   throw new Error(`Story publishing policy denied: ${reason}`);
 }
 
+function normalizeFsId(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function hasConflictingFsId(existingFsId: string | undefined, incomingFsId: string | undefined): boolean {
+  const left = normalizeFsId(existingFsId);
+  const right = normalizeFsId(incomingFsId);
+  return Boolean(left && right && left !== right);
+}
+
 export const upsertPerson = mutation({
   args: {
     vaultOwnerId: v.string(),
@@ -317,11 +328,12 @@ export const upsertPerson = mutation({
       );
     }
     const now = Date.now();
+    const incomingFsId = normalizeFsId(args.fsId);
     let existing: Doc<"persons"> | null = null;
 
-    if (args.fsId) {
+    if (incomingFsId) {
       const owners = vaultOwnerId === DEFAULT_LOCAL_VAULT_OWNER ? [vaultOwnerId, undefined] : [vaultOwnerId];
-      const matches = await Promise.all(owners.map(owner => ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", args.fsId)).first()));
+      const matches = await Promise.all(owners.map(owner => ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", incomingFsId)).first()));
       existing = matches.filter((row): row is Doc<"persons"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
     }
 
@@ -330,10 +342,19 @@ export const upsertPerson = mutation({
       const owners = vaultOwnerId === DEFAULT_LOCAL_VAULT_OWNER ? [vaultOwnerId, undefined] : [vaultOwnerId];
       const matches = await Promise.all(owners.map(async owner => {
         const given = args.name.given.trim().toLowerCase();
-        if (!args.birth?.date?.year) return await ctx.db.query("persons").withIndex("by_owner_name", q => q.eq("vaultOwnerId", owner).eq("name.surname", args.name.surname).eq("nameGivenKey", given)).first();
-        const years = [undefined, 0, args.birth.date.year];
-        const candidates = await Promise.all(years.map(year => ctx.db.query("persons").withIndex("by_owner_name", q => q.eq("vaultOwnerId", owner).eq("name.surname", args.name.surname).eq("nameGivenKey", given).eq("birth.date.year", year)).first()));
-        return candidates.filter((row): row is Doc<"persons"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
+        // FH-R001: inspect all homonym candidates in the slice so a candidate
+        // with a distinct non-empty fsId is never matched or allowed to shadow
+        // an unlinked candidate.
+        const rows = !args.birth?.date?.year
+          ? await ctx.db.query("persons").withIndex("by_owner_name", q => q.eq("vaultOwnerId", owner).eq("name.surname", args.name.surname).eq("nameGivenKey", given)).collect()
+          : (await Promise.all(
+              [undefined, 0, args.birth.date.year].map(year =>
+                ctx.db.query("persons").withIndex("by_owner_name", q => q.eq("vaultOwnerId", owner).eq("name.surname", args.name.surname).eq("nameGivenKey", given).eq("birth.date.year", year)).collect()
+              )
+            )).flat();
+        return rows
+          .filter((candidate) => !hasConflictingFsId(candidate.fsId, incomingFsId))
+          .sort((a, b) => a._creationTime - b._creationTime)[0] ?? null;
       }));
       existing = matches.filter((row): row is Doc<"persons"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
     }
@@ -345,6 +366,9 @@ export const upsertPerson = mutation({
 
       existing =
         filterByVaultOwner(candidates, vaultOwnerId).find((candidate) => {
+          // FH-R001: never match/merge two people with distinct non-empty fsIds.
+          if (hasConflictingFsId(candidate.fsId, incomingFsId)) return false;
+
           const sameName =
             candidate.name.given.trim().toLowerCase() === args.name.given.trim().toLowerCase() &&
             candidate.name.surname.trim().toLowerCase() === args.name.surname.trim().toLowerCase();
@@ -361,7 +385,8 @@ export const upsertPerson = mutation({
 
     const payload = {
       vaultOwnerId,
-      fsId: args.fsId ?? existing?.fsId,
+      // FH-R001: never overwrite an existing non-empty FamilySearch ID.
+      fsId: normalizeFsId(existing?.fsId) ?? incomingFsId,
       name: args.name,
       sex: args.sex,
       // A source mention often has no evidence of living status.
@@ -703,6 +728,13 @@ export const upsertRelationship = mutation({
         v.literal("Foster"),
         v.literal("Guardianship"),
         v.literal("Unknown")
+      )
+    ),
+    reviewStatus: v.optional(
+      v.union(
+        v.literal("proposed"),
+        v.literal("accepted"),
+        v.literal("rejected")
       )
     ),
     person1: v.id("persons"),
@@ -1377,6 +1409,8 @@ export const upsertStoryDraft = mutation({
       await ctx.db.patch(match._id, {
         ...payload,
         publicSlug: match.status === "published" ? match.publicSlug : publicSlug,
+        secondReviewedAt: undefined,
+        secondReviewContentHash: undefined,
       });
       return { storyId: match._id, created: false };
     }
@@ -1441,6 +1475,7 @@ export const updateStoryStatus = mutation({
         story: {
           secondReviewRequired: story.secondReviewRequired,
           secondReviewedAt: story.secondReviewedAt,
+          secondReviewContentHash: story.secondReviewContentHash,
         },
         readiness: {
           story: bundle.story,
@@ -1455,6 +1490,9 @@ export const updateStoryStatus = mutation({
           provisionalRelatives: bundle.provisionalRelatives,
           publishWarnings: bundle.publishWarnings,
         },
+        currentContentHash: story.secondReviewRequired
+          ? await hashStoryReviewContent(ctx, vaultOwnerId, snapshot, currentStory)
+          : undefined,
         humanReviewConfirmed: args.humanReviewConfirmed,
         humanReviewNote: args.humanReviewNote,
       });
@@ -1572,6 +1610,8 @@ export const updateStoryDraft = mutation({
       tags: args.tags,
       publicSlug,
       generatedBy,
+      secondReviewedAt: undefined,
+      secondReviewContentHash: undefined,
       updatedAt: now,
     });
 
@@ -1623,6 +1663,7 @@ export const assignStoryReviewer = mutation({
     secondReviewRequired: v.optional(v.boolean()),
     secondReviewer: v.optional(v.string()),
     secondReviewApproved: v.optional(v.boolean()),
+    expectedReviewContentHash: v.optional(v.string()),
     actorRole: storyReviewActorRoleValidator,
     actorName: v.optional(v.string()),
     note: v.optional(v.string()),
@@ -1642,15 +1683,33 @@ export const assignStoryReviewer = mutation({
     const assignedReviewer = args.assignedReviewer.trim();
     const secondReviewer = args.secondReviewer?.trim();
     const secondReviewRequired = args.secondReviewRequired ?? story.secondReviewRequired ?? false;
+    const snapshot =
+      secondReviewRequired && args.secondReviewApproved
+        ? await loadStoryScopedSnapshot(ctx, vaultOwnerId, args.storyId)
+        : null;
+    if (secondReviewRequired && args.secondReviewApproved && !snapshot) {
+      throw new Error("Story is unavailable for second review.");
+    }
+    const currentContentHash = snapshot
+      ? await hashStoryReviewContent(ctx, vaultOwnerId, snapshot, story)
+      : undefined;
+    if (currentContentHash && args.expectedReviewContentHash !== currentContentHash) {
+      throw new Error("The story or its linked material changed. Refresh and review the current version.");
+    }
+    // Issue #100: only preserve a prior second-review timestamp when its bound
+    // content+links hash still matches the current story state and reviewer.
+    const approvalStillCurrent = Boolean(
+      story.secondReviewedAt &&
+        currentContentHash &&
+        story.secondReviewContentHash === currentContentHash &&
+        story.secondReviewer === secondReviewer,
+    );
     await ctx.db.patch(args.storyId, {
       assignedReviewer,
       secondReviewRequired,
       secondReviewer: secondReviewRequired ? secondReviewer : undefined,
-      secondReviewedAt: secondReviewRequired
-        ? args.secondReviewApproved
-          ? story.secondReviewedAt ?? now
-          : undefined
-        : undefined,
+      secondReviewedAt: currentContentHash ? (approvalStillCurrent ? story.secondReviewedAt : now) : undefined,
+      secondReviewContentHash: currentContentHash,
       reviewRequestedAt: story.reviewRequestedAt ?? now,
       updatedAt: now,
     });

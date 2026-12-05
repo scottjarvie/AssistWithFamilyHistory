@@ -205,7 +205,9 @@ export async function importCapturePackageToConvex({
 
         const relation = await maybeCreateRelationship(client, vaultOwnerId, {
           personId: personResult.personId,
+          anchorPersonFsId: capture.person.familySearchId,
           relatedPersonId: relatedPerson.personId,
+          relatedPersonFsId: relatedFamilySearchId,
           relatedName: related.name,
           role: related.role,
           sourceKey: source.sourceKey,
@@ -573,51 +575,191 @@ function inferEventType(source: CaptureSource) {
   return null;
 }
 
+export type ImportedRelationshipClassification =
+  | {
+      kind: "spouse";
+      type: "Couple";
+      direction: "anchor_first";
+      reviewStatus: "proposed";
+    }
+  | {
+      kind: "parent" | "child";
+      type: "ParentChild";
+      direction: "related_is_parent" | "anchor_is_parent";
+      childRelationType: "Biological" | "Adopted" | "Step" | "Foster" | "Guardianship" | "Unknown";
+      reviewStatus: "proposed";
+    }
+  | {
+      kind: "godparent";
+      type: "Godparent";
+      direction: "related_is_parent";
+      reviewStatus: "proposed";
+    }
+  | {
+      kind: "guardian";
+      type: "Guardian";
+      direction: "related_is_parent";
+      reviewStatus: "proposed";
+    };
+
+export function buildImportedRelationshipKey(args: {
+  anchorPersonKey: string;
+  sourceKey: string;
+  kind: ImportedRelationshipClassification["kind"];
+  relatedPersonKey: string;
+}): string {
+  const anchor = args.anchorPersonKey.trim().toLowerCase();
+  const source = args.sourceKey.trim().toLowerCase();
+  const related = args.relatedPersonKey.trim().toLowerCase();
+  return `fs-rel:${anchor}:${source}:${args.kind}:${related}`;
+}
+
+function inferExplicitChildRelationType(
+  normalizedRole: string,
+): "Biological" | "Adopted" | "Step" | "Foster" | "Guardianship" | "Unknown" {
+  // Issue #104: never treat raw source role text ("Father", "Mother", "Son",
+  // "Daughter") as an accepted Biological claim. Only assign a specific
+  // ParentChild subtype when the captured role explicitly states it.
+  if (/\bstep[-\s]?(?:father|mother|parent|son|daughter|child)\b/.test(normalizedRole)) {
+    return "Step";
+  }
+  if (/\badopt(?:ed|ive)?\b/.test(normalizedRole)) {
+    return "Adopted";
+  }
+  if (/\bfoster\b/.test(normalizedRole)) {
+    return "Foster";
+  }
+  if (/\bguardianship\b/.test(normalizedRole)) {
+    return "Guardianship";
+  }
+  if (
+    /\bbiological\b|\bbirth\s+(?:father|mother|parent)\b|\bnatural\s+(?:father|mother|parent|son|daughter|child)\b/.test(
+      normalizedRole,
+    )
+  ) {
+    return "Biological";
+  }
+  return "Unknown";
+}
+
+export function classifyImportedRelationshipRole(
+  role?: string,
+): ImportedRelationshipClassification | null {
+  const normalized = role?.trim().toLowerCase() ?? "";
+  if (!normalized) return null;
+
+  // Compound/indirect roles must not be flattened into direct ParentChild or Couple links.
+  if (
+    /\bgrand(?:father|mother|parent|son|daughter|child)\b/.test(normalized) ||
+    /\bgreat[-\s]/.test(normalized) ||
+    /\bin[-\s]law\b/.test(normalized) ||
+    /\b(?:father|mother|parent|son|daughter|child|brother|sister|uncle|aunt)['’]s\s+(?:wife|husband|spouse|brother|sister|father|mother|son|daughter)\b/.test(
+      normalized,
+    )
+  ) {
+    return null;
+  }
+
+  if (/\bgod(?:father|mother|parent)\b/.test(normalized)) {
+    return {
+      kind: "godparent",
+      type: "Godparent",
+      direction: "related_is_parent",
+      reviewStatus: "proposed",
+    };
+  }
+
+  if (
+    /\bguardian\b/.test(normalized) &&
+    !/\b(?:step[-\s]?)?(?:father|mother|parent|son|daughter|child)\b/.test(normalized)
+  ) {
+    return {
+      kind: "guardian",
+      type: "Guardian",
+      direction: "related_is_parent",
+      reviewStatus: "proposed",
+    };
+  }
+
+  if (/\b(?:spouse|wife|husband)\b/.test(normalized)) {
+    return {
+      kind: "spouse",
+      type: "Couple",
+      direction: "anchor_first",
+      reviewStatus: "proposed",
+    };
+  }
+
+  if (/\b(?:step[-\s]?)?(?:father|mother|parent)\b/.test(normalized)) {
+    return {
+      kind: "parent",
+      type: "ParentChild",
+      direction: "related_is_parent",
+      childRelationType: inferExplicitChildRelationType(normalized),
+      reviewStatus: "proposed",
+    };
+  }
+
+  if (/\b(?:step[-\s]?)?(?:child|son|daughter)\b/.test(normalized)) {
+    return {
+      kind: "child",
+      type: "ParentChild",
+      direction: "anchor_is_parent",
+      childRelationType: inferExplicitChildRelationType(normalized),
+      reviewStatus: "proposed",
+    };
+  }
+
+  return null;
+}
+
 async function maybeCreateRelationship(
   client: ConvexHttpClient,
   vaultOwnerId: string,
   args: {
     personId: unknown;
+    anchorPersonFsId?: string;
     relatedPersonId: unknown;
+    relatedPersonFsId?: string;
     relatedName: string;
     role?: string;
     sourceKey: string;
   }
 ) {
-  const role = args.role?.toLowerCase() || "";
-  if (role.includes("spouse") || role.includes("wife") || role.includes("husband")) {
-    const result = await client.mutation(api.vaultMutations.upsertRelationship, {
-      vaultOwnerId,
-      type: "Couple",
-      person1: args.personId as never,
-      person2: args.relatedPersonId as never,
-      importKey: `fs-rel:${args.sourceKey}:spouse:${args.relatedName.toLowerCase()}`,
-    });
-    return { relationshipId: String(result.relationshipId), created: result.created };
-  }
-  if (role.includes("father") || role.includes("mother") || role.includes("parent")) {
-    const result = await client.mutation(api.vaultMutations.upsertRelationship, {
-      vaultOwnerId,
-      type: "ParentChild",
-      childRelationType: "Biological",
-      person1: args.relatedPersonId as never,
-      person2: args.personId as never,
-      importKey: `fs-rel:${args.sourceKey}:parent:${args.relatedName.toLowerCase()}`,
-    });
-    return { relationshipId: String(result.relationshipId), created: result.created };
-  }
-  if (role.includes("child") || role.includes("son") || role.includes("daughter")) {
-    const result = await client.mutation(api.vaultMutations.upsertRelationship, {
-      vaultOwnerId,
-      type: "ParentChild",
-      childRelationType: "Biological",
-      person1: args.personId as never,
-      person2: args.relatedPersonId as never,
-      importKey: `fs-rel:${args.sourceKey}:child:${args.relatedName.toLowerCase()}`,
-    });
-    return { relationshipId: String(result.relationshipId), created: result.created };
-  }
-  return null;
+  const classified = classifyImportedRelationshipRole(args.role);
+  if (!classified) return null;
+
+  // FH-R003: include both the anchor person and the related person in the
+  // relationship importKey so two children from the same source record never
+  // collide and overwrite each other's parent link.
+  const anchorPersonKey = args.anchorPersonFsId?.trim() || String(args.personId);
+  const relatedPersonKey = args.relatedPersonFsId?.trim() || args.relatedName.trim();
+  const importKey = buildImportedRelationshipKey({
+    anchorPersonKey,
+    sourceKey: args.sourceKey,
+    kind: classified.kind,
+    relatedPersonKey,
+  });
+
+  const person1 =
+    classified.direction === "related_is_parent"
+      ? (args.relatedPersonId as never)
+      : (args.personId as never);
+  const person2 =
+    classified.direction === "related_is_parent"
+      ? (args.personId as never)
+      : (args.relatedPersonId as never);
+
+  const result = await client.mutation(api.vaultMutations.upsertRelationship, {
+    vaultOwnerId,
+    type: classified.type,
+    childRelationType: classified.type === "ParentChild" ? classified.childRelationType : undefined,
+    reviewStatus: classified.reviewStatus,
+    person1,
+    person2,
+    importKey,
+  });
+  return { relationshipId: String(result.relationshipId), created: result.created };
 }
 
 async function importMemory(

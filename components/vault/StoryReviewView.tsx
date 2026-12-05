@@ -15,7 +15,10 @@ import { StoryReviewHistoryPanel } from "@/components/vault/StoryReviewHistoryPa
 import { StoryStatusActions } from "@/components/vault/StoryStatusActions";
 import { Prose } from "@/components/prose/Prose";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
-import { assessStoryPublishReadiness } from "@/lib/stories/publishSafety";
+import {
+  assessStoryPublishReadiness,
+  getSecondReviewPublishError,
+} from "@/lib/stories/publishSafety";
 import { publicStoryPath } from "@/lib/stories/slug";
 export type StoryReviewBundle = NonNullable<FunctionReturnType<typeof api.vaultReads.getStoryReview>>;
 type GlyphProps=ComponentProps<"svg">;
@@ -249,7 +252,9 @@ export function StoryReviewView({bundle,readonlyPreview=false}:{bundle:StoryRevi
               </p>
             </CardContent>
           </Card>);
- const panel3=(<Card className="border-border">
+  const secondReviewError = getSecondReviewPublishError(story, bundle.reviewContentHash);
+  const currentSecondReviewedAt = secondReviewError ? undefined : story.secondReviewedAt;
+  const panel3=(<Card className="border-border">
             <CardHeader>
               <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
                 <UserCheck className="h-5 w-5 text-annotation" />
@@ -265,15 +270,18 @@ export function StoryReviewView({bundle,readonlyPreview=false}:{bundle:StoryRevi
                 assignedReviewer={story.assignedReviewer}
                 secondReviewRequired={story.secondReviewRequired}
                 secondReviewer={story.secondReviewer}
-                secondReviewedAt={story.secondReviewedAt}
+                key={bundle.reviewContentHash}
+                reviewContentHash={bundle.reviewContentHash}
+                secondReviewedAt={currentSecondReviewedAt}
               /></fieldset>
               {story.secondReviewRequired ? (
                 <div className="mt-4 border border-annotation/30 bg-annotation-surface px-3 py-3 text-sm text-annotation">
                   <p className="font-medium">Second approval is required before publishing.</p>
                   <p className="mt-1 text-xs leading-5">
-                    {story.secondReviewedAt
+                    {currentSecondReviewedAt
                       ? "Second approval has been marked complete."
-                      : "Publishing remains blocked until second approval is marked complete."}
+                      : secondReviewError ??
+                        "Publishing remains blocked until second approval is marked complete."}
                   </p>
                 </div>
               ) : null}

@@ -89,9 +89,30 @@ export type StoryPublishSafetyInput = {
   nowYear?: number;
 };
 
+type SecondReviewState = {
+  secondReviewRequired?: boolean;
+  secondReviewedAt?: number | null;
+  secondReviewContentHash?: string | null;
+};
+
+export function getSecondReviewPublishError(
+  story: SecondReviewState,
+  currentContentHash?: string,
+): string | null {
+  if (!story.secondReviewRequired) return null;
+  if (!story.secondReviewedAt) {
+    return "Second review required before publishing this high-risk story.";
+  }
+  if (!story.secondReviewContentHash || story.secondReviewContentHash !== currentContentHash) {
+    return "Second review required: approve the current story and its linked material before publishing.";
+  }
+  return null;
+}
+
 export type StoryPublishGateDecisionInput = {
   // Raw story row fields the writer already has in hand.
-  story: { secondReviewRequired?: boolean; secondReviewedAt?: number | null };
+  story: SecondReviewState;
+  currentContentHash?: string;
   // The same bundle shape `assessStoryPublishReadiness` consumes.
   readiness: StoryPublishSafetyInput;
   humanReviewConfirmed: unknown;
@@ -469,11 +490,8 @@ export function assessStoryPublishReadiness(input: StoryPublishSafetyInput): Sto
 export function evaluateStoryPublishGate(input: StoryPublishGateDecisionInput): string[] {
   const errors: string[] = [];
 
-  if (input.story.secondReviewRequired && !input.story.secondReviewedAt) {
-    errors.push(
-      "Second review required: this story is marked high-risk and needs second reviewer approval before public publish.",
-    );
-  }
+  const secondReviewError = getSecondReviewPublishError(input.story, input.currentContentHash);
+  if (secondReviewError) errors.push(secondReviewError);
 
   const readiness = assessStoryPublishReadiness(input.readiness);
   if (!readiness.canPublish) {

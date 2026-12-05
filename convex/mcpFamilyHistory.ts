@@ -2,8 +2,8 @@ import { searchText, type SearchTable } from "./searchWrites";
 import { searchRows, type SearchRowCoverage } from "./searchRows";
 import { summaryFor, limitsFor, assertWriteBatch, fileCapsFor } from "./usageLimits";
 import {queueIdentity,suggestionWithinPeople} from "../lib/queue/identity";
-import { loadStoryScopedSnapshot, buildStoryBundle, buildPublicStoryBundle, buildAiStoryContext } from "./vault";
-import { assessStoryPublishReadiness } from "../lib/stories/publishSafety";
+import { loadStoryScopedSnapshot, buildStoryBundle, buildPublicStoryBundle, buildAiStoryContext, hashStoryReviewContent } from "./vault";
+import { assessStoryPublishReadiness, getSecondReviewPublishError } from "../lib/stories/publishSafety";
 import { assertSafePublication } from "../lib/stories/sensitiveInfo";
 import { buildStoryPublicSlug } from "../lib/stories/slug";
 import { authorizeTenantMutation } from "./access";
@@ -13,7 +13,7 @@ import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./searchServer";
 import { mutation, internalMutation, internalQuery } from "./searchServer";
 import { anyApi } from "convex/server";
-import { FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
+import { canonicalJson, FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
 import { matchesVaultOwner } from "./vaultCore";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
 import { assertGrantPermits } from "./mcpGrants";
@@ -418,8 +418,12 @@ async function assertStoryPublicationReady(ctx: MutationCtx, owner: string, row:
   if (!snapshot) machineError("PUBLISH_GATE_FAILED", "Story could not be inspected.", "Restore as private with restoreAsPrivate: true.");
   const bundle = buildStoryBundle(snapshot, row);
   const readiness = assessStoryPublishReadiness({ ...bundle, story: { ...bundle.story, status: reviewStatus } });
-  if (!readiness.canPublish || (row.secondReviewRequired && !row.secondReviewedAt)) {
-    machineError("PUBLISH_GATE_FAILED", !readiness.canPublish ? readiness.summary : "Second review is pending.", "Resolve the living-person, readiness and second-review gates, or restore as private with restoreAsPrivate: true.");
+  const secondReviewError = getSecondReviewPublishError(
+    row, row.secondReviewRequired ? await hashStoryReviewContent(ctx, owner, snapshot, row) : undefined,
+  );
+  const publishError = secondReviewError ?? (readiness.canPublish ? null : readiness.summary);
+  if (publishError) {
+    machineError("PUBLISH_GATE_FAILED", publishError, "Resolve the living-person, readiness and second-review gates, or restore as private with restoreAsPrivate: true.");
   }
 }
 
@@ -475,7 +479,13 @@ async function operation(
   const afterIds = await affectedStoryIds(ctx,owner,args.toolName,args.input,completed.result);
   const afterExposure = await publicExposures(ctx, owner, new Set([...beforeIds,...afterIds]));
   const direct = new Set(storyInputs.flatMap((item: any) => item.storyId ? [String(item.storyId)] : []));
-  let changed = [...afterExposure.values()].filter(entry => !beforeExposure.has(String(entry.row._id)) || ((entry.visible || direct.has(String(entry.row._id))) && beforeExposure.get(String(entry.row._id))?.signature !== entry.signature));
+  let changed = [...afterExposure.values()].filter(entry => {
+    const id = String(entry.row._id);
+    const before = beforeExposure.get(id);
+    if (!before) return true;
+    if (direct.has(id) && before.row.secondReviewedAt !== entry.row.secondReviewedAt) return true;
+    return (entry.visible || direct.has(id)) && before.signature !== entry.signature;
+  });
   if (changed.length && args.toolName === "family_history_archive_record" && args.input.action === "restore" && args.input.restoreAsPrivate === true) {
     for (const { row } of changed) {
       await ctx.db.patch(row._id, { status: "draft", updatedAt: Date.now() });
@@ -1025,6 +1035,26 @@ async function saveStoryRecord(ctx: MutationCtx, owner: string, input: any, prov
   assertFresh(row, input.expectedUpdatedAt, "Story");
   const patch = pickDefined(input, ["personId", "relationshipId", "type", "title", "content", "citationIds", "sourceFactIds", "contextPackIds", "status", "publicIndexing", "promptUsed", "modelUsed", "tags"]);
   if (patch.content !== undefined) patch.content = cleanText(patch.content, "story content", FAMILY_HISTORY_MCP_LIMITS.story, true);
+  // Issue #100: any change to story content, linked people, or linked evidence
+  // clears prior second-review approval so stale approvals cannot survive MCP edits.
+  const reviewInvalidatingFields = [
+    "personId",
+    "relationshipId",
+    "type",
+    "title",
+    "content",
+    "citationIds",
+    "sourceFactIds",
+    "contextPackIds",
+    "tags",
+  ] as const;
+  const contentOrLinksChanged = reviewInvalidatingFields.some(
+    (field) => field in patch && canonicalJson(row[field] ?? null) !== canonicalJson(patch[field] ?? null),
+  );
+  if (contentOrLinksChanged && (row.secondReviewedAt !== undefined || row.secondReviewContentHash !== undefined)) {
+    patch.secondReviewedAt = undefined;
+    patch.secondReviewContentHash = undefined;
+  }
   if ((input.status ?? row.status) === "published") { patch.publicSlug = row.publicSlug ?? buildStoryPublicSlug({ storyId: String(row._id), title: input.title ?? row.title }); patch.lastPublishedAt = now; }
   await ctx.db.patch(row._id, { ...patch, generatedBy: row.generatedBy === "human" ? "ai_edited" : row.generatedBy, updatedAt: now });
   if ((patch.status ?? row.status) !== "published") await ctx.db.insert("storyReviewEvents", {

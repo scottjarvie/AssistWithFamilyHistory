@@ -167,12 +167,34 @@ export async function writePersonEvent(
   });
 }
 
+function relationshipMatchesEndpoints(
+  existing: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
+  incoming: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
+): boolean {
+  if (existing.type !== incoming.type) return false;
+  if (existing.person1 === incoming.person1 && existing.person2 === incoming.person2) {
+    return true;
+  }
+  if (
+    existing.type === "Couple" &&
+    existing.person1 === incoming.person2 &&
+    existing.person2 === incoming.person1
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function writeRelationship(
   ctx: MutationCtx,
-  args: Pick<Doc<"relationships">, "type" | "childRelationType" | "person1" | "person2" | "facts" | "familySearchId" | "importKey">,
+  args: Pick<
+    Doc<"relationships">,
+    "type" | "childRelationType" | "reviewStatus" | "person1" | "person2" | "facts" | "familySearchId" | "importKey"
+  >,
   vaultOwnerId: string,
 ) {
   const now = Date.now();
+  const isImportProposal = args.reviewStatus === "proposed";
   let existing: Doc<"relationships"> | null = null;
 
   if (args.familySearchId) {
@@ -188,20 +210,52 @@ export async function writeRelationship(
       .query("relationships")
       .withIndex("by_import_key", (q) => q.eq("importKey", args.importKey))
       .collect();
-    existing = filterByVaultOwner(matches, vaultOwnerId)[0] ?? null;
+    // FH-R003: never reuse a relationship row for a different pair of people
+    // even if an import key collides across siblings or legacy captures.
+    existing =
+      filterByVaultOwner(matches, vaultOwnerId).find((relationship) =>
+        relationshipMatchesEndpoints(relationship, args),
+      ) ?? null;
   }
 
   if (!existing) {
-    const rows = await ctx.db
+    const anchors = isImportProposal && args.type === "Couple"
+      ? [args.person1, args.person2]
+      : [args.person1];
+    const rows = await Promise.all(anchors.map((person1) => ctx.db
       .query("relationships")
-      .withIndex("by_type_person1", (q) => q.eq("type", args.type).eq("person1", args.person1))
-      .collect();
-    existing =
-      filterByVaultOwner(rows, vaultOwnerId).find((relationship) => relationship.person2 === args.person2) || null;
+      .withIndex("by_type_person1", (q) => q.eq("type", args.type).eq("person1", person1))
+      .collect()));
+    existing = filterByVaultOwner(rows.flat(), vaultOwnerId)
+      .find((relationship) => relationshipMatchesEndpoints(relationship, args)) ?? null;
+  }
+
+  if (existing && isImportProposal) {
+    // Older FamilySearch imports recorded their origin only in the import key.
+    // Explicit provenance takes precedence over that fallback.
+    const imported = existing.creationProvenance
+      ? existing.creationProvenance.method === "import"
+      : existing.importKey?.startsWith("fs-rel:");
+    if (imported && !existing.familySearchId &&
+        existing.reviewStatus !== "accepted" && existing.reviewStatus !== "rejected") {
+      // Pre-review imports could infer Biological from any parent role.
+      // Preserve a specific subtype only when the current importer proposed it.
+      const preserveProposalSubtype = args.childRelationType === "Unknown" &&
+        existing.reviewStatus === "proposed";
+      const childRelationType = preserveProposalSubtype
+        ? existing.childRelationType ?? args.childRelationType
+        : args.childRelationType ?? existing.childRelationType;
+      if (childRelationType !== existing.childRelationType || existing.reviewStatus !== "proposed") {
+        await ctx.db.patch(existing._id, { childRelationType, reviewStatus: "proposed", updatedAt: now });
+      }
+    }
+    return { relationshipId: existing._id, created: false };
   }
 
   const payload = {
     ...args,
+    childRelationType: args.childRelationType ?? existing?.childRelationType,
+    reviewStatus: args.reviewStatus ?? existing?.reviewStatus,
     vaultOwnerId,
     updatedAt: now,
   };
