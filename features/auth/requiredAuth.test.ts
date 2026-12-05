@@ -175,9 +175,27 @@ describe("required auth session guard", () => {
     await expect(getAuthedConvexClient()).rejects.toThrow("Unable to authenticate");
   });
 
-  it.each(["enforce", "explicit requirement"])("still requires the issuer for %s", async (mode) => {
-    if (mode === "enforce") vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
-    await expect(getAuthedConvexClient({ requireAuthentication: mode === "explicit requirement" }))
+  it.each([undefined, "", "SHADOW", "enforce"])("requires the issuer in mode %j", async (mode) => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", mode);
+    await expect(getAuthedConvexClient()).rejects.toThrow("CLERK_JWT_ISSUER_DOMAIN");
+  });
+
+  it("requires the issuer when explicitly requested in shadow", async () => {
+    await expect(getAuthedConvexClient({ requireAuthentication: true }))
       .rejects.toThrow("CLERK_JWT_ISSUER_DOMAIN");
+  });
+
+  it("requires and attaches a Convex token with enforcement left at its default", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", undefined);
+    vi.stubEnv("REQUIRE_AUTH", "");
+    vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://synthetic-issuer.example");
+    mocks.auth.mockResolvedValue({ userId: "user_synthetic", getToken: mocks.getToken });
+    mocks.getToken.mockResolvedValueOnce(null).mockResolvedValueOnce("synthetic-jwt");
+
+    await expect(getAuthedConvexClient()).rejects.toThrow("Unable to authenticate");
+    expect(mocks.setAuth).not.toHaveBeenCalled();
+    await getAuthedConvexClient();
+    expect(mocks.getToken).toHaveBeenLastCalledWith({ template: "convex" });
+    expect(mocks.setAuth).toHaveBeenCalledWith("synthetic-jwt");
   });
 });

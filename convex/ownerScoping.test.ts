@@ -19,7 +19,7 @@
  *      ever changes that semantics, so the limitation is locked into the suite.
  *   3. MIGRATION RUNTIME — runs the real migrateGuestVault mutation end-to-end.
  */
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -31,6 +31,8 @@ import { PERSON_STORY_PAGE_SIZE } from "../lib/records/personStories";
 // Pass the module map explicitly so convex-test can find the function modules
 // regardless of cwd (this file sits in convex/, the default functions dir).
 const modules = import.meta.glob("./**/*.ts");
+
+afterEach(() => vi.unstubAllEnvs());
 
 const OWNER_A = "user_ownerAAAAAAAAAAAAAAAAA";
 const OWNER_B = "user_ownerBBBBBBBBBBBBBBBBB";
@@ -413,6 +415,7 @@ describe("migrateGuestVault (real mutation)", () => {
   const USER = "user_2migrationTargetUser";
 
   test("re-tags only the guest's rows to the user and leaves others alone", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
     const t = convexTest(schema, modules);
 
     // Seed a guest vault, a foreign guest vault, and an existing user vault.
@@ -657,6 +660,7 @@ describe("guarded private reads", () => {
   });
 
   test("shadow mode refuses a mismatched identity and logs the denial", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
     const t = convexTest(schema, modules);
     const a = await seedOwner(t, OWNER_A, "A");
     await seedOwner(t, OWNER_B, "B");

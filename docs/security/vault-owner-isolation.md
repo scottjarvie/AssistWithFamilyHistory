@@ -78,7 +78,8 @@ The API and page keep their checks, but cannot broaden the Convex response.
 
 ## Shadow rollout
 
-TRUST_BOUNDARY_MODE defaults to shadow. Since 2026-11-24 the owner checks in
+`TRUST_BOUNDARY_MODE` defaults to enforce and requires an exact `shadow` to
+enable shadow logging. Since 2026-11-24 the owner checks in
 convex/access.ts (`authorizeTenantMutation`, `authorizeTenantAction`,
 `authorizeOwnedReferenceMutation`) refuse in **both** modes; shadow no longer
 preserves the legacy call. Shadow records each refusal in one of two places:

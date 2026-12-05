@@ -36,13 +36,13 @@ TRUST_BOUNDARY_MODE accepts two values:
 
 | Mode | Tenant or reference denial | Guest-source rule | Where a shadow refusal is recorded |
 | --- | --- | --- | --- |
-| unset or shadow | Throw before protected data is read or changed | Log and allow | Actions: one trustBoundaryShadowLog row (function, caller, reason, timestamp). Mutations: a `Trust boundary shadow denial` Convex function-log line, because the refused mutation rolls back any row |
-| enforce | Throw before protected data is read or changed | Throw | Nothing; use Convex and Vercel error logs |
+| exact `shadow` | Throw before protected data is read or changed | Log and allow | Actions: one trustBoundaryShadowLog row (function, caller, reason, timestamp). Mutations: a `Trust boundary shadow denial` Convex function-log line, because the refused mutation rolls back any row |
+| `enforce`, unset, or any unrecognized value | Throw before protected data is read or changed | Throw | Nothing; use Convex and Vercel error logs |
 
 Before 2026-11-24 shadow logged the tenant denial and preserved the legacy
 call. Pull request 170 made the tenant and reference checks refuse in every
-mode, in code, without changing any deployment setting. Only the exact value
-enforce enables enforcement. Every other value means shadow.
+mode, in code, without changing any deployment setting. Shadow logging
+requires an explicit `shadow` value.
 
 The Next server mirrors this value. In enforce mode,
 getAuthedConvexClient() fails closed when Clerk, the issuer, the session, or
