@@ -27,6 +27,11 @@ export async function PATCH(
     const note = typeof body.note === "string" ? body.note.trim() : undefined;
     const secondReviewer = typeof body.secondReviewer === "string" ? body.secondReviewer.trim() : undefined;
 
+    const expectedReviewContentHash = typeof body.reviewContentHash === "string" ? body.reviewContentHash : undefined;
+    if (body.secondReviewApproved === true && !expectedReviewContentHash) {
+      return NextResponse.json({ error: "Refresh and review the current story before approving it." }, { status: 409 });
+    }
+
     if (!assignedReviewer) {
       return NextResponse.json({ error: "Reviewer name is required" }, { status: 400 });
     }
@@ -39,6 +44,7 @@ export async function PATCH(
       secondReviewRequired: body.secondReviewRequired === true,
       secondReviewer,
       secondReviewApproved: body.secondReviewApproved === true,
+      expectedReviewContentHash,
       actorRole: actor.role,
       actorName: actor.name,
       note,

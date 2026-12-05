@@ -167,9 +167,30 @@ export async function writePersonEvent(
   });
 }
 
+function relationshipMatchesEndpoints(
+  existing: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
+  incoming: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
+): boolean {
+  if (existing.person1 === incoming.person1 && existing.person2 === incoming.person2) {
+    return true;
+  }
+  if (
+    existing.type === "Couple" &&
+    incoming.type === "Couple" &&
+    existing.person1 === incoming.person2 &&
+    existing.person2 === incoming.person1
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function writeRelationship(
   ctx: MutationCtx,
-  args: Pick<Doc<"relationships">, "type" | "childRelationType" | "person1" | "person2" | "facts" | "familySearchId" | "importKey">,
+  args: Pick<
+    Doc<"relationships">,
+    "type" | "childRelationType" | "reviewStatus" | "person1" | "person2" | "facts" | "familySearchId" | "importKey"
+  >,
   vaultOwnerId: string,
 ) {
   const now = Date.now();
@@ -188,7 +209,12 @@ export async function writeRelationship(
       .query("relationships")
       .withIndex("by_import_key", (q) => q.eq("importKey", args.importKey))
       .collect();
-    existing = filterByVaultOwner(matches, vaultOwnerId)[0] ?? null;
+    // FH-R003: never reuse a relationship row for a different pair of people
+    // even if an import key collides across siblings or legacy captures.
+    existing =
+      filterByVaultOwner(matches, vaultOwnerId).find((relationship) =>
+        relationshipMatchesEndpoints(relationship, args),
+      ) ?? null;
   }
 
   if (!existing) {
@@ -200,8 +226,13 @@ export async function writeRelationship(
       filterByVaultOwner(rows, vaultOwnerId).find((relationship) => relationship.person2 === args.person2) || null;
   }
 
+  const keepReviewedRelationship = args.reviewStatus === "proposed" &&
+    (existing?.reviewStatus === "accepted" || existing?.reviewStatus === "rejected");
+
   const payload = {
     ...args,
+    childRelationType: keepReviewedRelationship ? existing?.childRelationType : args.childRelationType ?? existing?.childRelationType,
+    reviewStatus: keepReviewedRelationship ? existing?.reviewStatus : args.reviewStatus ?? existing?.reviewStatus,
     vaultOwnerId,
     updatedAt: now,
   };

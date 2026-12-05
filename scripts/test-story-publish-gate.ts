@@ -72,9 +72,22 @@ describe("evaluateStoryPublishGate", () => {
 
   test("second review required AND satisfied is not blocked on that gate", () => {
     const errors = evaluateStoryPublishGate(
-      gateInput({ story: { secondReviewRequired: true, secondReviewedAt: 1_700_000_000_000 } }),
+      gateInput({
+        story: { secondReviewRequired: true, secondReviewedAt: 1_700_000_000_000, secondReviewContentHash: "reviewed" },
+        currentContentHash: "reviewed",
+      }),
     );
     assert.ok(!errors.some((e) => e.includes("Second review required")), errors.join(" | "));
+  });
+
+  test("legacy or stale second-review approval is blocked", () => {
+    for (const secondReviewContentHash of [undefined, "previous"]) {
+      const errors = evaluateStoryPublishGate(gateInput({
+        story: { secondReviewRequired: true, secondReviewedAt: 1_700_000_000_000, secondReviewContentHash },
+        currentContentHash: "current",
+      }));
+      assert.ok(errors.some(error => error.includes("Second review required")));
+    }
   });
 
   test("missing human-review confirmation is blocked", () => {

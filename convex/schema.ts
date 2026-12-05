@@ -318,6 +318,13 @@ export default defineSchema({
         v.literal("Unknown")
       )
     ),
+    reviewStatus: v.optional(
+      v.union(
+        v.literal("proposed"),
+        v.literal("accepted"),
+        v.literal("rejected")
+      )
+    ),
     
     // Direct person references
     person1: v.id("persons"),                   // Parent or Spouse1
@@ -1721,6 +1728,7 @@ export default defineSchema({
     secondReviewRequired: v.optional(v.boolean()),
     secondReviewer: v.optional(v.string()),
     secondReviewedAt: v.optional(v.number()),
+    secondReviewContentHash: v.optional(v.string()),
     reviewRequestedAt: v.optional(v.number()),
     reviewedAt: v.optional(v.number()),
     lastPublishPreviewAt: v.optional(v.number()),
