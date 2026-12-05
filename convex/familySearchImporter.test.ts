@@ -515,4 +515,89 @@ describe("Issue #104: raw role text is never stored as an accepted Biological re
     expect(refreshedFatherRel?.childRelationType).toBe("Biological");
     expect(refreshedFatherRel?.reviewStatus).toBe("accepted");
   });
+
+  const parent = { familySearchId: "FATH-301", name: "Arthur Cedar", role: "Father" };
+  const child = { familySearchId: "CHLD-302", name: "Nora Cedar", birthDate: "1860", deathDate: "1932" };
+
+  test.each([
+    {
+      name: "person-entered with manual provenance",
+      importKey: "fs-rel:manually-entered",
+      creationProvenance: {
+        actorKind: "user",
+        actorId: OWNER,
+        method: "manual_first_start",
+        evidenceStatus: "unsourced",
+        operationId: "manual-relationship",
+        recordedAt: 1,
+      },
+    },
+    { name: "legacy with no provenance or import key" },
+    { name: "legacy keyed by another writer", importKey: "mcp:legacy-parent" },
+    { name: "linked by a FamilySearch relationship ID", familySearchId: "FS-REL-301", importKey: "fs-rel:older" },
+    { name: "accepted", importKey: "fs-rel:accepted", reviewStatus: "accepted" },
+    { name: "rejected", importKey: "fs-rel:rejected", reviewStatus: "rejected" },
+  ] as const)("re-import preserves an existing $name relationship", async ({ name, ...authority }) => {
+    const t = convexTest(schema, modules);
+    const relationshipId = await t.run(async ctx => {
+      const person = {
+        vaultOwnerId: OWNER, living: false, sex: "unknown" as const,
+        researchStatus: "basic" as const, createdAt: 1, updatedAt: 1,
+      };
+      const person1 = await ctx.db.insert("persons", {
+        ...person, fsId: parent.familySearchId, name: { given: "Arthur", surname: "Cedar" },
+      });
+      const person2 = await ctx.db.insert("persons", {
+        ...person, fsId: child.familySearchId, name: { given: "Nora", surname: "Cedar" },
+      });
+      return ctx.db.insert("relationships", {
+        ...authority,
+        vaultOwnerId: OWNER, person1, person2, type: "ParentChild",
+        childRelationType: "Adopted", createdAt: 1, updatedAt: 1,
+      });
+    });
+    const original = await t.run(ctx => ctx.db.get(relationshipId));
+    const capture = makeSyntheticCapture({
+      captureId: "cap-existing-relationship",
+      person: child,
+      sources: [makeCensusSource({ sourceKey: "existing-census", relatedPeople: [parent] })],
+    });
+
+    const client = makeTestClient(t);
+    for (const replay of [capture, capture]) {
+      await importCapturePackageToConvex({
+        client, vaultOwnerId: OWNER, capture: replay, compatibilityMode: false, artifactPaths: {},
+      });
+    }
+
+    expect(await t.run(ctx => ctx.db.query("relationships").collect()), name).toEqual([original]);
+    const citationLinks = await t.run(ctx => ctx.db.query("citationLinks")
+      .withIndex("by_target", q => q.eq("targetType", "relationship").eq("targetId", relationshipId))
+      .collect());
+    expect(citationLinks).toHaveLength(1);
+  });
+
+  test("a less specific census role leaves an earlier imported subtype and key intact", async () => {
+    const t = convexTest(schema, modules);
+    const client = makeTestClient(t);
+    const importParent = (sourceKey: string, role: string) => importCapturePackageToConvex({
+      client,
+      vaultOwnerId: OWNER,
+      capture: makeSyntheticCapture({
+        captureId: sourceKey,
+        person: child,
+        sources: [makeCensusSource({ sourceKey, relatedPeople: [{ ...parent, role }] })],
+      }),
+      compatibilityMode: false,
+      artifactPaths: {},
+    });
+
+    await importParent("specific-census", "Adoptive Father");
+    const original = await t.run(ctx => ctx.db.query("relationships").unique());
+    expect(original).toMatchObject({ childRelationType: "Adopted", reviewStatus: "proposed" });
+
+    await importParent("raw-census", "Father");
+    await importParent("specific-census", "Adoptive Father");
+    expect(await t.run(ctx => ctx.db.query("relationships").collect())).toEqual([original]);
+  });
 });

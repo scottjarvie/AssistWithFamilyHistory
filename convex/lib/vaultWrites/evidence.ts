@@ -171,12 +171,12 @@ function relationshipMatchesEndpoints(
   existing: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
   incoming: Pick<Doc<"relationships">, "type" | "person1" | "person2">,
 ): boolean {
+  if (existing.type !== incoming.type) return false;
   if (existing.person1 === incoming.person1 && existing.person2 === incoming.person2) {
     return true;
   }
   if (
     existing.type === "Couple" &&
-    incoming.type === "Couple" &&
     existing.person1 === incoming.person2 &&
     existing.person2 === incoming.person1
   ) {
@@ -194,6 +194,7 @@ export async function writeRelationship(
   vaultOwnerId: string,
 ) {
   const now = Date.now();
+  const isImportProposal = args.reviewStatus === "proposed";
   let existing: Doc<"relationships"> | null = null;
 
   if (args.familySearchId) {
@@ -218,21 +219,39 @@ export async function writeRelationship(
   }
 
   if (!existing) {
-    const rows = await ctx.db
+    const anchors = isImportProposal && args.type === "Couple"
+      ? [args.person1, args.person2]
+      : [args.person1];
+    const rows = await Promise.all(anchors.map((person1) => ctx.db
       .query("relationships")
-      .withIndex("by_type_person1", (q) => q.eq("type", args.type).eq("person1", args.person1))
-      .collect();
-    existing =
-      filterByVaultOwner(rows, vaultOwnerId).find((relationship) => relationship.person2 === args.person2) || null;
+      .withIndex("by_type_person1", (q) => q.eq("type", args.type).eq("person1", person1))
+      .collect()));
+    existing = filterByVaultOwner(rows.flat(), vaultOwnerId)
+      .find((relationship) => relationshipMatchesEndpoints(relationship, args)) ?? null;
   }
 
-  const keepReviewedRelationship = args.reviewStatus === "proposed" &&
-    (existing?.reviewStatus === "accepted" || existing?.reviewStatus === "rejected");
+  if (existing && isImportProposal) {
+    // Older FamilySearch imports recorded their origin only in the import key.
+    // Explicit provenance takes precedence over that fallback.
+    const imported = existing.creationProvenance
+      ? existing.creationProvenance.method === "import"
+      : existing.importKey?.startsWith("fs-rel:");
+    if (imported && !existing.familySearchId &&
+        existing.reviewStatus !== "accepted" && existing.reviewStatus !== "rejected") {
+      const childRelationType = args.childRelationType === "Unknown"
+        ? existing.childRelationType ?? args.childRelationType
+        : args.childRelationType ?? existing.childRelationType;
+      if (childRelationType !== existing.childRelationType || existing.reviewStatus !== "proposed") {
+        await ctx.db.patch(existing._id, { childRelationType, reviewStatus: "proposed", updatedAt: now });
+      }
+    }
+    return { relationshipId: existing._id, created: false };
+  }
 
   const payload = {
     ...args,
-    childRelationType: keepReviewedRelationship ? existing?.childRelationType : args.childRelationType ?? existing?.childRelationType,
-    reviewStatus: keepReviewedRelationship ? existing?.reviewStatus : args.reviewStatus ?? existing?.reviewStatus,
+    childRelationType: args.childRelationType ?? existing?.childRelationType,
+    reviewStatus: args.reviewStatus ?? existing?.reviewStatus,
     vaultOwnerId,
     updatedAt: now,
   };
