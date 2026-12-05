@@ -137,22 +137,25 @@ describe("TRUST_BOUNDARY_MODE", () => {
     await expect(t.action(read, args)).rejects.toThrow(/missing_identity/);
   });
 
-  test("unset mode defaults to shadow, refuses an anonymous private read, and persists the denial", async () => {
-    vi.stubEnv("TRUST_BOUNDARY_MODE", "");
+  test.each([undefined, "", "SHADOW"])("mode %j enforces by default", async (mode) => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", mode);
+    vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", OWNER_A);
     const t = convexTest(schema, modules);
     await seedPerson(t);
+    const owner = t.withIdentity({ subject: OWNER_A });
+    const args = { vaultOwnerId: OWNER_A, cursor: null };
 
-    await expect(t.action(api.vaultReads.getPeopleExplorerPage, {
-      vaultOwnerId: OWNER_A, cursor: null,
-    })).rejects.toThrow("Trust boundary denied: missing_identity");
+    await expect(owner.action(api.vaultReads.getPeopleExplorerPage, args))
+      .resolves.not.toBeUndefined();
+    await expect(t.action(api.vaultReads.getPeopleExplorerPage, args))
+      .rejects.toThrow("Trust boundary denied: missing_identity");
+    await expect(owner.mutation(api.vaultMigration.migrateGuestVault, {
+      toVaultOwnerId: OWNER_A, fromVaultOwnerId: "guest_synthetic",
+    })).rejects.toThrow("Trust boundary denied: guest_source_unverified");
 
-    const logs = await t.run((ctx) => ctx.db.query("trustBoundaryShadowLog").collect());
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({
-      functionName: "vault.getPeopleExplorer",
-      caller: "<anonymous>",
-      callerKind: "anonymous",
-      reason: "missing_identity",
+    await expect(owner.query(api.trustBoundary.getShadowLogSummary, {})).resolves.toMatchObject({
+      mode: "enforce",
+      total: 0,
     });
   });
 

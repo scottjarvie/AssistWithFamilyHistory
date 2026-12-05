@@ -6,8 +6,8 @@
 // `npx convex env set ...`), not from Next's .env. `applicationID` must equal
 // the JWT template name / `aud` claim ("convex").
 //
-// Defensive: an unset issuer registers no provider. Shadow mode then records
-// missing_identity while preserving the call; enforce mode denies it.
+// An unset issuer registers no provider. Private calls refuse the missing
+// identity in both modes. Shadow also records the refusal.
 const LEGACY_PRODUCTION_ISSUER = "https://clerk.discovertheirstories.com";
 const CANONICAL_PRODUCTION_ISSUER = "https://clerk.assistwithfamilyhistory.com";
 

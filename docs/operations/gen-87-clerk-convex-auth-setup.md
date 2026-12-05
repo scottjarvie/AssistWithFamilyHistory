@@ -6,10 +6,16 @@ shadow to enforce. Do not skip the observation window.
 Since 2026-11-24 (pull request 170) Convex refuses a missing identity, a
 mismatched owner or a foreign reference in **both** modes. Shadow no longer
 lets those calls through, so a legitimate flow that lacks a token already fails
-in shadow. The flip still changes two things: the Next server refuses to call
-Convex without a token (lib/convex/server.ts), and the legacy guest-source
-transfer is refused (`guest_source_unverified`). The observation window below
-is how you prove legitimate traffic carries a token before that.
+in shadow. Only the exact value `shadow` selects the observation mode. An unset
+or unrecognized value selects enforcement. In enforce mode, the Next server
+requires a Convex token for private calls and Convex refuses legacy guest-source
+transfers (`guest_source_unverified`).
+
+Before merging the default change, confirm the production settings on both
+Vercel and Convex. If either setting is unset or unrecognized and the shadow
+trial is pending, the release owner must explicitly pin both environments to
+`shadow` before the merge. Use the observation window and exit criteria below
+before switching production to enforce.
 
 ## 1. Configure Clerk identity
 
@@ -40,16 +46,16 @@ deployment.
 
 TRUST_BOUNDARY_MODE is server-only. Do not create a public-prefixed twin.
 
-Configure Convex and deploy the shadow implementation:
+Configure Convex and Vercel for the observation window:
 
 ~~~bash
 pnpm exec convex env set --prod CLERK_JWT_ISSUER_DOMAIN 'https://production-clerk-issuer'
 pnpm exec convex env set --prod TRUST_BOUNDARY_MODE shadow
 pnpm exec convex env set --prod TRUST_BOUNDARY_SUPER_ADMIN_IDS 'user_superadmin_clerk_id'
-pnpm exec convex deploy --message 'GEN-87/88 shadow trust boundary'
 ~~~
 
-Then redeploy Vercel with its matching shadow value.
+Set the matching shadow value in Vercel Production and follow the
+[normal coordinated release path](how-production-deploys.md).
 
 ## 3. Observe representative traffic
 

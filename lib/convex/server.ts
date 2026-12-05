@@ -4,6 +4,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { auth } from "@clerk/nextjs/server";
 import { isClerkEnabled } from "@/lib/clerk/config";
 import { logServerFailure } from "@/lib/server/safeLog";
+import { getTrustBoundaryMode } from "./trustBoundaryMode";
 
 export type ConvexBackendState = "ready" | "missing" | "stale" | "error";
 
@@ -49,7 +50,7 @@ export async function getAuthedConvexClient(options?: {
     client.setAuth(verified.token);
     return client;
   }
-  const enforcing = process.env.TRUST_BOUNDARY_MODE === "enforce";
+  const enforcing = getTrustBoundaryMode() === "enforce";
   const requireAuthentication = options?.requireAuthentication === true || enforcing;
   const requireSession = process.env.REQUIRE_AUTH === "true";
 

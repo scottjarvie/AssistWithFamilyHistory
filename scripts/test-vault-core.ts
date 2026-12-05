@@ -83,11 +83,11 @@ test("decideTenantAccess: anonymous callers are denied and classified for loggin
   });
 });
 
-test("TRUST_BOUNDARY_MODE is fail-safe: only exact enforce enables enforcement", () => {
-  assert.equal(getTrustBoundaryMode("enforce"), "enforce");
+test("TRUST_BOUNDARY_MODE opts into shadow only on an exact match", () => {
   assert.equal(getTrustBoundaryMode("shadow"), "shadow");
-  assert.equal(getTrustBoundaryMode("ENFORCE"), "shadow");
-  assert.equal(getTrustBoundaryMode(undefined), "shadow");
+  for (const value of ["enforce", "", "SHADOW", "shadow ", "shdaow"]) {
+    assert.equal(getTrustBoundaryMode(value), "enforce");
+  }
 });
 
 test("buildOperationSummary aggregates required/recommended/critical and next actions", () => {

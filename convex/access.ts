@@ -1,7 +1,8 @@
 import type { ActionCtx, MutationCtx } from "./_generated/server";
+import { getTrustBoundaryMode, type TrustBoundaryMode } from "../lib/convex/trustBoundaryMode";
 import { matchesVaultOwner, normalizeVaultOwnerId } from "./vaultCore";
 
-export type TrustBoundaryMode = "shadow" | "enforce";
+export { getTrustBoundaryMode };
 
 export type TrustBoundaryDenialReason =
   | "missing_identity"
@@ -30,10 +31,6 @@ export type TenantAccessDecision = {
 };
 
 type AuthContext = Pick<MutationCtx, "auth"> | Pick<ActionCtx, "auth">;
-
-export function getTrustBoundaryMode(value = process.env.TRUST_BOUNDARY_MODE): TrustBoundaryMode {
-  return value === "enforce" ? "enforce" : "shadow";
-}
 
 export function decideTenantAccess(input: {
   identitySubject?: string | null;
