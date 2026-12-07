@@ -51,7 +51,7 @@ const sendHandoff = componentSource.slice(
   componentSource.indexOf("async function sendHandoff("),
   componentSource.indexOf("async function retryHandoff("),
 );
-assert.match(sendHandoff, /try \{[\s\S]*fetch\("\/api\/queue"[\s\S]*\} catch \{\s*setHandoffStatus\("failed"\);/);
+assert.match(sendHandoff, /try \{[\s\S]*fetch\("\/api\/queue"[\s\S]*\} catch \{[^}]*setHandoffStatus\("unconfirmed"\);/);
 assert.match(sendHandoff, /idempotencyKey: `\$\{operationId\}:first-handoff`/);
 assert.doesNotMatch(sendHandoff, /\/api\/first-start/, "a handoff retry never resends the family records");
 assert.match(componentSource, /Retry the AI handoff only/);
@@ -60,6 +60,16 @@ assert.match(componentSource, /Retry the AI handoff only/);
 assert.match(componentSource, /operationIdRef\.current \?\?= crypto\.randomUUID\(\)/);
 assert.match(componentSource, /if \(next === "details"\) operationIdRef\.current = null;/);
 assert.match(componentSource, /could not confirm the save/);
+// Only the route's explicit not_saved refusal may produce "Nothing was saved";
+// an unknown outcome switches Review away from "Nothing has been written yet".
+assert.match(componentSource, /!response\.ok && result\?\.outcome === "not_saved"/);
+assert.match(componentSource, /saveUnconfirmed \? REVIEW_UNCONFIRMED : REVIEW_FRESH/);
+assert.match(sendHandoff, /result\?\.outcome === "not_saved" \? "refused" : "unconfirmed"/);
+assert.doesNotMatch(componentSource, /create it later|later from Your Queue/, "never invite a duplicate hand-made directive");
+const firstStartRoute = readFileSync(new URL("../app/api/first-start/route.ts", import.meta.url), "utf8");
+assert.match(firstStartRoute, /sent = true;\s*const result = await client\.mutation\(api\.vaultMutations\.startPrivateWorkspace/);
+assert.match(firstStartRoute, /classifyConvexWriteFailure\(error, \{ sent/);
+assert.match(firstStartRoute, /outcome: "unknown"/);
 
 // Paired palette: the private dark theme must never inherit a dark label onto
 // the brand fill or keep a light-theme stone text colour on a dark surface.

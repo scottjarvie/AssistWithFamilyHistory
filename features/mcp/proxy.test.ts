@@ -73,6 +73,18 @@ describe("branded Family History MCP proxy", () => {
     expect(oversized.status).toBe(413);
     expect(oversized.headers.get("access-control-allow-origin")).toBe("*");
     expect(oversized.headers.get("access-control-expose-headers")).toContain("www-authenticate");
+    expect(oversized.headers.get("access-control-allow-credentials")).toBeNull();
+  });
+
+  test("the branded GET keeps its 405 and method semantics with the same non-credentialed browser policy", async () => {
+    const { GET } = await import("../../app/mcp/route");
+    const refused = GET();
+    expect(refused.status).toBe(405);
+    expect(refused.headers.get("allow")).toBe("POST,OPTIONS");
+    expect(refused.headers.get("access-control-allow-origin")).toBe("*");
+    expect(refused.headers.get("access-control-expose-headers")).toContain("www-authenticate");
+    expect(refused.headers.get("access-control-allow-credentials")).toBeNull();
+    await expect(refused.text()).resolves.toContain("uses POST");
   });
 
   test("returns a live upstream stream without forwarding stale framing headers", async () => {

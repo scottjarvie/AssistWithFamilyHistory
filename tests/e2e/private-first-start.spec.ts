@@ -67,12 +67,30 @@ async function completeDetails(page: Page, { handoff }: { handoff: boolean }) {
 const savedHeading = (page: Page) => page.getByRole("heading", { name: "Your first family connection is saved." });
 const personLink = (page: Page) => page.getByRole("link", { name: "Open Ada Synthetic's workspace" });
 
-for (const failure of ["network rejection", "HTTP refusal"] as const) {
-  test(`a ${failure} of the optional handoff keeps the saved confirmation, link and a scoped retry`, async ({ page }) => {
+const HANDOFF_CASES = [
+  {
+    name: "network rejection",
+    respond: (route: Route) => route.abort("failed"),
+    copy: "We could not confirm whether your optional AI handoff reached Your Queue.",
+  },
+  {
+    name: "bare server error",
+    respond: (route: Route) => route.fulfill({ status: 503, json: { success: false, error: "Synthetic outage" } }),
+    copy: "We could not confirm whether your optional AI handoff reached Your Queue.",
+  },
+  {
+    name: "known refusal",
+    respond: (route: Route) => route.fulfill({ status: 400, json: { success: false, outcome: "not_saved", error: "Invalid Queue directive" } }),
+    copy: "Your optional AI handoff was not added to Your Queue.",
+  },
+] as const;
+
+for (const failure of HANDOFF_CASES) {
+  test(`a handoff ${failure.name} keeps the saved confirmation, link and a scoped retry`, async ({ page }) => {
     const calls = await intercept(page, {
       firstStart: saveOk,
       queue: (route, attempt) => attempt === 1
-        ? failure === "network rejection" ? route.abort("failed") : route.fulfill({ status: 503, json: { success: false, error: "Synthetic outage" } })
+        ? failure.respond(route)
         : route.fulfill({ status: 201, json: { success: true, itemId: "synthetic-queue-item" } }),
     });
     await openForm(page);
@@ -81,9 +99,12 @@ for (const failure of ["network rejection", "HTTP refusal"] as const) {
 
     await expect(savedHeading(page)).toBeVisible();
     await expect(personLink(page)).toHaveAttribute("href", "/app/people/synthetic-start");
-    await expect(page.locator("main").getByRole("alert")).toContainText("The people and relationship were saved, but the optional AI handoff was not.");
+    const alert = page.locator("main").getByRole("alert");
+    await expect(alert).toContainText("Your family records are saved.");
+    await expect(alert).toContainText(failure.copy);
+    // Never invite a second, hand-made directive: the scoped retry is the path.
+    await expect(alert).not.toContainText(/create it|add it again|later from Your Queue/i);
     await expect(page.getByText("Failed to fetch")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Open Your Queue" })).toBeVisible();
 
     await page.getByRole("button", { name: "Retry the AI handoff only" }).click();
     const waiting = page.getByText("Your chosen handoff is waiting in Your Queue.");
@@ -96,6 +117,7 @@ for (const failure of ["network rejection", "HTTP refusal"] as const) {
     expect(calls.queue).toHaveLength(2);
     const operationId = calls.firstStart[0].operationId;
     expect(calls.queue.map((body) => body.idempotencyKey)).toEqual([`${operationId}:first-handoff`, `${operationId}:first-handoff`]);
+    expect(calls.queue[1]).toEqual(calls.queue[0]);
     expect(calls.queue[1].context).toEqual([
       { kind: "person", refId: "synthetic-start" },
       { kind: "person", refId: "synthetic-related" },
@@ -125,12 +147,17 @@ test("a successful handoff and a save without a handoff both confirm normally", 
   expect(calls.queue).toHaveLength(1);
 });
 
-test("a failed or unconfirmed save stays on Review, never sends the handoff, and retries the same operation", async ({ page }) => {
+const reviewIntro = (page: Page) => page.getByRole("heading", { name: "Review before saving" }).locator("xpath=following-sibling::p[1]");
+const FRESH_REVIEW = "Nothing has been written yet. Correct anything now, or cancel without leaving a record.";
+const UNCONFIRMED_REVIEW = "An earlier save could not be confirmed, so it may already be in your workspace.";
+
+test("an unconfirmed save stays on Review with honest copy, never sends the handoff, and retries the same operation", async ({ page }) => {
   const calls = await intercept(page, {
     firstStart: (route, attempt) => attempt === 1
       ? route.abort("failed")
       : attempt === 2
-        ? route.fulfill({ status: 503, json: { success: false, error: "Synthetic backend unavailable", details: "Nothing was saved. Review the form and try again." } })
+        // The route's own uncertain answer after its Convex call failed.
+        ? route.fulfill({ status: 503, json: { success: false, outcome: "unknown", error: "We could not confirm whether this save finished.", details: "Save again with the same request. It cannot create a second copy." } })
         : attempt === 3
           ? route.fulfill({ status: 504, contentType: "text/html", body: "<h1>Synthetic gateway timeout</h1>" })
           : saveOk(route),
@@ -138,31 +165,48 @@ test("a failed or unconfirmed save stays on Review, never sends the handoff, and
   });
   await openForm(page);
   await completeDetails(page, { handoff: true });
+  await expect(reviewIntro(page)).toHaveText(FRESH_REVIEW);
   const save = page.getByRole("button", { name: "Save this private connection" });
+  const alert = page.locator("main").getByRole("alert");
 
-  await save.click();
-  await expect(page.locator("main").getByRole("alert")).toContainText("We could not confirm the save.");
-  await expect(page.getByRole("heading", { name: "Review before saving" })).toBeVisible();
-  await expect(savedHeading(page)).toHaveCount(0);
-
-  await save.click();
-  await expect(page.locator("main").getByRole("alert")).toHaveText("Synthetic backend unavailable Nothing was saved. Review the form and try again.");
-  expect(calls.queue).toHaveLength(0);
-
-  // A bare gateway error cannot prove the write rolled back.
-  await save.click();
-  await expect(page.locator("main").getByRole("alert")).toContainText("We could not confirm the save.");
-  expect(calls.queue).toHaveLength(0);
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await save.click();
+    await expect(alert).toContainText("We could not confirm the save.");
+    await expect(alert).not.toContainText(/Nothing was saved/i);
+    await expect(reviewIntro(page)).toContainText(UNCONFIRMED_REVIEW);
+    await expect(page.getByText(FRESH_REVIEW)).toHaveCount(0);
+    await expect(savedHeading(page)).toHaveCount(0);
+    expect(calls.queue).toHaveLength(0);
+  }
 
   await save.click();
   await expect(savedHeading(page)).toBeVisible();
+  expect(calls.firstStart).toHaveLength(4);
   expect(new Set(calls.firstStart.map((body) => body.operationId)).size).toBe(1);
   expect(calls.queue).toHaveLength(1);
 });
 
-test("correcting the details after a failed save starts a new operation", async ({ page }) => {
+test("a known refusal says nothing was saved and keeps the fresh Review copy", async ({ page }) => {
   const calls = await intercept(page, {
-    firstStart: (route, attempt) => attempt === 1 ? route.fulfill({ status: 503, json: { success: false } }) : saveOk(route),
+    firstStart: (route, attempt) => attempt === 1
+      ? route.fulfill({ status: 503, json: { success: false, outcome: "not_saved", error: "Vault backend request failed", details: "Nothing was saved. Review the form and try again." } })
+      : saveOk(route),
+    queue: (route) => route.fulfill({ status: 201, json: { success: true } }),
+  });
+  await openForm(page);
+  await completeDetails(page, { handoff: true });
+  await page.getByRole("button", { name: "Save this private connection" }).click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Vault backend request failed Nothing was saved. Review the form and try again.");
+  await expect(reviewIntro(page)).toHaveText(FRESH_REVIEW);
+  expect(calls.queue).toHaveLength(0);
+  await page.getByRole("button", { name: "Save this private connection" }).click();
+  await expect(savedHeading(page)).toBeVisible();
+  expect(calls.firstStart[0].operationId).toBe(calls.firstStart[1].operationId);
+});
+
+test("correcting the details after a refused save starts a new operation", async ({ page }) => {
+  const calls = await intercept(page, {
+    firstStart: (route, attempt) => attempt === 1 ? route.fulfill({ status: 400, json: { success: false, outcome: "not_saved" } }) : saveOk(route),
     queue: (route) => route.fulfill({ status: 201, json: { success: true } }),
   });
   await openForm(page);

@@ -121,13 +121,20 @@ export function PrivateFirstStartIntro() {
   );
 }
 
-type HandoffStatus = "not_requested" | "sending" | "waiting" | "failed";
+type HandoffStatus = "not_requested" | "sending" | "waiting" | "refused" | "unconfirmed";
 
 const SAVE_FAILED = "Nothing was saved. Please try again.";
 const SAVE_UNCONFIRMED =
   "We could not confirm the save. Try again: the same request is reused, so it cannot create a second copy.";
-const HANDOFF_FAILED =
-  "The people and relationship were saved, but the optional AI handoff was not. Retry the handoff below, or create it later from Your Queue. Your family records will not be entered again.";
+const REVIEW_FRESH = "Nothing has been written yet. Correct anything now, or cancel without leaving a record.";
+const REVIEW_UNCONFIRMED =
+  "An earlier save could not be confirmed, so it may already be in your workspace. Saving again reuses that request and cannot create a second copy.";
+// Retrying never resends the family records, and reuses the original Queue
+// key, so it cannot add a second handoff. Never send people to re-create it.
+const HANDOFF_REFUSED =
+  "Your family records are saved. Your optional AI handoff was not added to Your Queue. You can retry just the handoff.";
+const HANDOFF_UNCONFIRMED =
+  "Your family records are saved. We could not confirm whether your optional AI handoff reached Your Queue. Retrying reuses the same request, so it cannot add a second handoff.";
 
 async function readJson(response: Response): Promise<Record<string, unknown> | null> {
   try {
@@ -160,6 +167,9 @@ export function PrivateFamilyStart() {
   const [error, setError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<HandoffStatus>("not_requested");
   const [saved, setSaved] = useState<SavedStart | null>(null);
+  // Sticky for this visit: once a save attempt's outcome is unknown, Review
+  // must not promise that nothing has been written.
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const stageHeading = useRef<HTMLHeadingElement>(null);
   const handoffStatusRef = useRef<HTMLParagraphElement>(null);
   // One operation per reviewed draft. A retry after an unconfirmed or failed
@@ -206,11 +216,16 @@ export function PrivateFamilyStart() {
           idempotencyKey: `${operationId}:first-handoff`,
         }),
       });
-      const ok = queueResponse.ok;
-      setHandoffStatus(ok ? "waiting" : "failed");
-      return ok;
+      if (queueResponse.ok) {
+        setHandoffStatus("waiting");
+        return true;
+      }
+      const result = await readJson(queueResponse);
+      setHandoffStatus(result?.outcome === "not_saved" ? "refused" : "unconfirmed");
+      return false;
     } catch {
-      setHandoffStatus("failed");
+      // The request may have reached the Queue before the connection dropped.
+      setHandoffStatus("unconfirmed");
       return false;
     }
   }
@@ -250,15 +265,22 @@ export function PrivateFamilyStart() {
         });
       } catch {
         // The request may or may not have reached the server.
+        setSaveUnconfirmed(true);
         setError(SAVE_UNCONFIRMED);
         return;
       }
       const result = await readJson(response);
       if (!response.ok || !isSavedStart(result)) {
-        const reason = [result?.error, result?.details].filter((part) => typeof part === "string" && part).join(" ");
-        // Only the route's own JSON refusal proves the write rolled back. A
-        // success without the saved ids, or a bare gateway error, is unknown.
-        setError(response.ok || !result ? SAVE_UNCONFIRMED : reason || SAVE_FAILED);
+        // Only the route's explicit not_saved refusal proves nothing was
+        // written. Anything else, including a success without the saved ids
+        // or a bare gateway error, is unknown: keep the operation for retry.
+        if (!response.ok && result?.outcome === "not_saved") {
+          const reason = [result.error, result.details].filter((part) => typeof part === "string" && part).join(" ");
+          setError(reason || SAVE_FAILED);
+        } else {
+          setSaveUnconfirmed(true);
+          setError(SAVE_UNCONFIRMED);
+        }
         return;
       }
       start = {
@@ -301,9 +323,9 @@ export function PrivateFamilyStart() {
             Your chosen handoff is waiting in Your Queue. Nothing runs until your AI picks it up.
           </p>
         ) : null}
-        {handoffStatus === "failed" ? (
+        {handoffStatus === "refused" || handoffStatus === "unconfirmed" ? (
           <div className="mt-4 border border-amber-300 dark:border-[#e2aa7c]/50 bg-amber-50 dark:bg-[#33281f] p-4 text-sm leading-6 text-amber-900 dark:text-foreground">
-            <p ref={handoffStatusRef} tabIndex={-1} role="alert" className="outline-none">{HANDOFF_FAILED}</p>
+            <p ref={handoffStatusRef} tabIndex={-1} role="alert" className="outline-none">{handoffStatus === "refused" ? HANDOFF_REFUSED : HANDOFF_UNCONFIRMED}</p>
             <Button type="button" variant="outline" onClick={retryHandoff} className="mt-3 min-h-11 bg-white dark:bg-background">
               Retry the AI handoff only
             </Button>
@@ -398,7 +420,7 @@ export function PrivateFamilyStart() {
         ) : (
           <section className="border border-[#d8c7a7] dark:border-border bg-[#fffaf2] dark:bg-card p-6 shadow-[0_24px_60px_rgba(70,55,35,0.1)] sm:p-8">
             <h2 ref={stageHeading} tabIndex={-1} className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-stone-900 dark:text-foreground outline-none">Review before saving</h2>
-            <p className="mt-2 leading-7 text-stone-600 dark:text-muted-foreground">Nothing has been written yet. Correct anything now, or cancel without leaving a record.</p>
+            <p className="mt-2 leading-7 text-stone-600 dark:text-muted-foreground">{saveUnconfirmed ? REVIEW_UNCONFIRMED : REVIEW_FRESH}</p>
 
             <div className="relative mt-8 grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
               <div className="border border-stone-200 dark:border-border bg-white dark:bg-background p-5">
