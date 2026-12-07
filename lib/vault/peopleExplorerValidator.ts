@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values";
 export const peopleExplorerPayload = v.object({
-  _id: v.string(), routeId: v.string(), displayName: v.string(), living: v.boolean(),
+  _id: v.string(), routeId: v.string(), displayName: v.string(), living: v.boolean(), livingStatusUnknown: v.optional(v.literal(true)),
   researchStatus: v.union(v.literal("not_started"), v.literal("basic"), v.literal("in_progress"), v.literal("thorough"), v.literal("complete")),
   birth: v.optional(v.object({date: v.object({year: v.optional(v.number())})})),
   death: v.optional(v.object({date: v.object({year: v.optional(v.number())})})),

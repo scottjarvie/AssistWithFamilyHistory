@@ -202,7 +202,12 @@ export async function writeRelationship(
       .query("relationships")
       .withIndex("by_familySearchId", (q) => q.eq("familySearchId", args.familySearchId))
       .collect();
-    existing = filterByVaultOwner(rows, vaultOwnerId)[0] ?? null;
+    const owned = filterByVaultOwner(rows, vaultOwnerId);
+    const matching = owned.filter(row => relationshipMatchesEndpoints(row, args));
+    if (owned.length && matching.length !== 1) {
+      throw new Error("The FamilySearch relationship ID needs review before it can be linked to this pair.");
+    }
+    existing = matching[0] ?? null;
   }
 
   if (!existing && args.importKey) {
@@ -254,6 +259,7 @@ export async function writeRelationship(
 
   const payload = {
     ...args,
+    familySearchId: args.familySearchId ?? existing?.familySearchId,
     childRelationType: args.childRelationType ?? existing?.childRelationType,
     reviewStatus: args.reviewStatus ?? existing?.reviewStatus,
     vaultOwnerId,

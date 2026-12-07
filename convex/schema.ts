@@ -227,6 +227,9 @@ export default defineSchema({
     // Basic attributes
     sex: v.union(v.literal("male"), v.literal("female"), v.literal("unknown")),
     living: v.boolean(),
+    // Keep unknown people behind the existing living-person privacy gates.
+    livingStatusUnknown: v.optional(v.literal(true)),
+    treeImportNameHash: v.optional(v.string()),
     
     // Embedded common facts for fast reads (GEDCOM X: Facts)
     // These are duplicated in the events table for complex queries
@@ -335,6 +338,7 @@ export default defineSchema({
     
     // FamilySearch integration
     familySearchId: v.optional(v.string()),
+    treeImportParentSlot: v.optional(v.union(v.literal("parent1"), v.literal("parent2"))),
     importKey: v.optional(v.string()),
 
     creationProvenance: v.optional(
@@ -359,7 +363,9 @@ export default defineSchema({
     .index("by_type_person1", ["type", "person1"])     // Find all relationships of a type for person1
     .index("by_type_person2", ["type", "person2"])    // Find all relationships of a type for person2
     .index("by_import_key", ["importKey"])
-    .index("by_familySearchId", ["familySearchId"]),
+    .index("by_familySearchId", ["familySearchId"])
+    .index("by_owner_fs_id", ["vaultOwnerId", "familySearchId"])
+    .index("by_owner_type_pair", ["vaultOwnerId", "type", "person1", "person2"]),
 
   /**
    * EVENTS
@@ -2170,6 +2176,32 @@ export default defineSchema({
   })
     .index("by_clientId", ["clientId"])
     .index("by_provenance_validated", ["provenance", "validatedAt"]),
+
+  treeImports: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    importKey: v.string(),
+    nextBatchIndex: v.number(),
+    cursor: v.optional(v.string()),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_key", ["vaultOwnerId", "importKey"]),
+
+  treeImportBatches: defineTable({
+    vaultOwnerId: v.string(),
+    importId: v.id("treeImports"),
+    batchIndex: v.number(),
+    requestHash: v.string(),
+    // Ordered outcomes only. The caller retains the input until acknowledgement.
+    outcomes: v.array(v.object({
+      status: v.union(v.literal("created"), v.literal("updated"), v.literal("linked"), v.literal("unchanged"), v.literal("kept"), v.literal("failed")),
+      code: v.optional(v.string()),
+      suggestions: v.optional(v.number()),
+    })),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_import_batch", ["importId", "batchIndex"]),
 
   /**
    * MCP OPERATION RECEIPTS

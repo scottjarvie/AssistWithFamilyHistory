@@ -19,6 +19,7 @@ const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "stories", numeric: true, compactLabel: p => p.stats.stories === 1 ? "story" : "stories", label: "Story outputs", headerLabel: "Stories", render: (p) => p.stats.stories, sortValue: (p) => p.stats.stories },
   { key: "lastImport", fact: p => p.latestImport ? "prefix" : "bare", compactLabel: "Imported", label: "Last import (UTC)", render: (p) => p.latestImport ? <UtcDate value={p.latestImport.importedAt}/> : "Never imported", sortValue: (p) => p.latestImport?.importedAt || 0 },
 ];
+const livingStatus = (person: PeopleExplorerRow) => person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased";
 const researchStates = [["not_started", "Not started"], ["basic", "Basic"], ["in_progress", "In progress"], ["thorough", "Thorough"], ["complete", "Complete"]];
 
 /** Search across the vault; compare and arrange its bounded loaded result without dropping fields. */
@@ -37,11 +38,11 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
     <CollectionWorkspace
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
       groups={[
-        { key: "living", label: "Living / deceased", value: (p) => p.living ? "Living" : "Deceased" },
+        { key: "living", label: "Living status", value: livingStatus },
         { key: "state", label: "Research state", value: (p) => p.researchStatus.replace(/_/g, " ") },
       ]}
       rowKey={(p) => String(p._id)} rowTitle={(p) => p.displayName} rowHref={(p) => `/app/people/${p.routeId}`}
-      renderIdentity={(p) => <><span className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]">{p.displayName}</span><span className="text-xs font-normal text-muted-foreground">{p.living ? "Living" : "Deceased"}</span></>}
+      renderIdentity={(p) => <><span className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]">{p.displayName}</span><span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span></>}
       renderDetail={(p) => p.creationProvenance?.evidenceStatus === "unsourced" ? <p className="mt-1 text-sm text-annotation">Starting statement · needs a source</p> : null}
       searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Name, FamilySearch ID, or years" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:researchStates.map(([value,label])=>({value,label}))}]}/>}
       emptyState={searching ? null : filtered ? (

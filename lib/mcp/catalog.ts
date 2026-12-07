@@ -173,6 +173,8 @@ export type CatalogTool = {
   requiredScope: FamilyHistoryScope;
   /** Exposure reduction only: active grant and ownership suffice. */
   activeGrantOnly?: boolean;
+  /** This tool cannot narrow its work to selected records. */
+  wholeWorkspaceOnly?: boolean;
   /** Extra scopes required only when the call carries certain input. */
   conditionalScopes?: readonly ConditionalScope[];
   writes: boolean;
@@ -342,6 +344,24 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     description:
       "Preferred batch for real sources. Save original record content and personas as written, with attribution. Claims quote originalText and may cite personaKey. Store interpretations as ai_reading or via family_history_save_research_work. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Per-item results report failed rows and reasons while successful rows are saved. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
     implementedBy: "convex/mcpFamilyHistory.saveRecords",
+  },
+  {
+    name: "family_history_import_tree_batch",
+    requiredScope: "family_history:research:write",
+    wholeWorkspaceOnly: true,
+    writes: true,
+    title: "Import a FamilySearch tree batch",
+    description: "Save up to 500 people and relationships combined in the active private tree, using FamilySearch IDs. Send people before their links. New people have unknown living status; relationships and possible matches are proposals. Start at batchIndex 0 with a stable importKey. Keep each payload until acknowledged; retry the identical batch after interruption. The cursor records where to continue after this batch. dryRun previews the rows without saving or advancing.",
+    implementedBy: "convex/treeImport.importBatch",
+  },
+  {
+    name: "family_history_get_tree_import",
+    requiredScope: "family_history:context:read",
+    wholeWorkspaceOnly: true,
+    writes: false,
+    title: "Read FamilySearch tree import progress",
+    description: "Look up an importKey on this connection to recover its next batch index and last saved cursor. If pendingRowsApplied is positive, resend that index with its original payload before continuing.",
+    implementedBy: "convex/treeImport.getImport",
   },
   {
     name: "family_history_add_source_content",

@@ -621,7 +621,7 @@ export function buildStoryBundle(
         : (operations?.relatedMedia ?? [])
     ).slice(0, 6),
     relationships: operations?.relatedRelationships.map((relationship) => {
-      if (!person) return null;
+      if (!person || (options.publicView && (relationship.reviewStatus === "proposed" || relationship.reviewStatus === "rejected"))) return null;
       const relatedId = relationship.person1 === person._id ? relationship.person2 : relationship.person1;
       const relatedPerson = snapshot.people.find((entry) => entry._id === relatedId);
       return relatedPerson
@@ -806,7 +806,7 @@ export function buildPublicStoryBundle(
     // Relationships — `relatedName` only, no full `relatedPerson` Doc.
     // The public page only needs the display string.
     relationships: (operations?.relatedRelationships ?? []).map((relationship) => {
-      if (!person) return null;
+      if (!person || relationship.reviewStatus === "proposed" || relationship.reviewStatus === "rejected") return null;
       const relatedId = relationship.person1 === person._id ? relationship.person2 : relationship.person1;
       const relatedPerson = snapshot.people.find((entry) => entry._id === relatedId);
       return relatedPerson && !relatedPerson.living

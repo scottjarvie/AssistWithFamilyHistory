@@ -419,7 +419,7 @@ export function decideToolAccess(params: {
     recovery: `Only the person can restore this power at ${CONNECTION_SETTINGS_URL}.`,
   };
 
-  if (tool.name === "family_history_get_brief" && !allowsWorkspaceBrief(grant.boundary)) {
+  if ((tool.name === "family_history_get_brief" || tool.wholeWorkspaceOnly) && !allowsWorkspaceBrief(grant.boundary)) {
     return refusal("OUTSIDE_GRANT_BOUNDARY");
   }
 

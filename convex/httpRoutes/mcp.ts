@@ -1,3 +1,4 @@
+import { treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
@@ -240,13 +241,13 @@ function toolResult(data: unknown) {
   };
 }
 
-function toolError(error: unknown) {
+function toolError(error: unknown, retry?: string) {
   const raw = error instanceof Error ? error.message : String(error);
   const marker = "MCP_FAMILY_HISTORY_ERROR:";
   let payload: Record<string, unknown> = {
     code: "INTERNAL_ERROR",
     message: "Assist With Family History could not complete the MCP operation.",
-    recovery: "Retry once with the same operation ID, then report the failure without exposing private data.",
+    recovery: retry ?? "Retry once with the same operation ID, then report the failure without exposing private data.",
   };
   const index = raw.indexOf(marker);
   if (index >= 0) {
@@ -429,11 +430,17 @@ const storySave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), storyId: id, expectedUpdatedAt: z.number(), ...storyFields }).strict(),
 ]);
 
-function compactPersonWorkspace(workspace: FunctionReturnType<typeof internal.vault.getPersonWorkspace>) {
+function compactPersonWorkspace(
+  workspace: FunctionReturnType<typeof internal.vault.getPersonWorkspace>,
+  personIds?: readonly string[],
+) {
   if (!workspace) return null;
   const cap = FAMILY_HISTORY_MCP_LIMITS.contextRows;
   const living = workspace.person.living !== false;
-  const deceasedRelationships = new Set(workspace.relationships.flatMap(relationship =>
+  const relationships = personIds ? workspace.relationships.filter(relationship =>
+    relationship && personIds.includes(relationship.relatedPerson._id),
+  ) : workspace.relationships;
+  const deceasedRelationships = new Set(relationships.flatMap(relationship =>
     relationship?.relatedPerson.living === false && relationship.relatedPerson.archivedAt === undefined ? [relationship._id] : [],
   ));
   const checks = workspace.researchChecks.map(check => ({
@@ -447,7 +454,7 @@ function compactPersonWorkspace(workspace: FunctionReturnType<typeof internal.va
   }));
   return {
     person: living ? { ...workspace.person, notes: undefined } : workspace.person,
-    relationships: workspace.relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: relationship.relatedPerson.living !== false ? { ...relationship.relatedPerson, notes: undefined } : relationship.relatedPerson })),
+    relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: relationship.relatedPerson.living !== false ? { ...relationship.relatedPerson, notes: undefined } : relationship.relatedPerson })),
     events: (workspace.events ?? []).slice(0, cap),
     sources: (workspace.sources ?? []).slice(0, cap),
     citations: (workspace.citations ?? []).slice(0, cap),
@@ -691,13 +698,13 @@ export function createFamilyHistoryServer(
     }
   };
 
-  const read = async (toolName: string, run: () => Promise<unknown>) => {
+  const read = async (toolName: string, run: () => Promise<unknown>, { touchGrant = true, retry }: { touchGrant?: boolean; retry?: string } = {}) => {
     try {
       const result = toolResult(await run());
-      await touch(toolName);
+      if (touchGrant) await touch(toolName);
       return result;
     } catch (error) {
-      return toolError(error);
+      return toolError(error, retry);
     }
   };
 
@@ -804,13 +811,14 @@ export function createFamilyHistoryServer(
     if (!decision.allowed) return refusalResult(decision);
     return read("family_history_get_context", async () => {
       if (input.kind === "person") {
+        const personIds = grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined;
         const workspace = compactPersonWorkspace(await actionCtx.runQuery(vault.getPersonWorkspace, {
           vaultOwnerId: principal.subject,
           personIdentifier: input.id,
-        }));
+        }), personIds);
         if (!workspace?.person?._id) return workspace;
         // The person as each record names them, and their typed connections.
-        const originals = await actionCtx.runQuery(mcp.getPersonOriginals, { principal, personId: String(workspace.person._id) });
+        const originals = await actionCtx.runQuery(mcp.getPersonOriginals, { principal, personId: String(workspace.person._id), personIds });
         return { ...workspace, ...originals, truncated: workspace.truncated || originals.truncated };
       }
       return await actionCtx.runQuery(mcp.getRecordContext, { principal, grantId, kind: input.kind, id: input.id });
@@ -940,6 +948,19 @@ export function createFamilyHistoryServer(
     }).strict(),
     annotations: writeSafe,
   }, (input: any) => write("family_history_save_records", mcp.saveRecords, input));
+
+  registerTool("family_history_import_tree_batch", {
+    inputSchema: treeImportBatchSchema,
+    annotations: writeSafe,
+  }, (input) => read("family_history_import_tree_batch", () =>
+    actionCtx.runAction(internal.treeImport.importBatch, { principal, grantId, input }),
+  { touchGrant: !input.dryRun, retry: "Retry with the same import key, batch index and payload." }));
+
+  registerTool("family_history_get_tree_import", {
+    inputSchema: treeImportStatusSchema,
+    annotations: readOnly,
+  }, ({ importKey }) => read("family_history_get_tree_import", () =>
+    actionCtx.runQuery(internal.treeImport.getImport, { principal, grantId, importKey })));
 
   registerTool("family_history_add_source_content", {
     inputSchema: z.object({

@@ -568,7 +568,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   // this is. An AI proposes a different name, sex, living state or date as a
   // candidate source fact; it does not rewrite the person's record.
   const identityChanges = PERSON_IDENTITY_FIELDS.filter((field) => input[field] !== undefined);
-  if (identityChanges.length > 0 && row.creationProvenance?.actorKind !== "chosen_ai") {
+  if (identityChanges.length > 0 && (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import")) {
     machineError(
       "FORBIDDEN",
       `Only the person can change ${identityChanges.join(", ")} on a person they entered or imported.`,
@@ -620,7 +620,7 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
   }
   const row = await owned(ctx, "relationships", input.relationshipId, owner, "Relationship");
   assertFresh(row, input.expectedUpdatedAt, "Relationship");
-  if (row.creationProvenance?.actorKind !== "chosen_ai") {
+  if (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import") {
     machineError("FORBIDDEN", "Only the person can change a relationship they entered or imported.", "Propose the correction as a candidate source fact or research finding.");
   }
   if (input.person1) await owned(ctx, "persons", input.person1, owner, "Relationship person");
@@ -1460,12 +1460,15 @@ function contentForRead(row: Doc<"sourceContents">, maxChars: number) {
   };
 }
 
-async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: string, max: number) {
+async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: string, max: number, personIds?: string[]) {
   const [outgoing, incoming] = await Promise.all([
     ctx.db.query("connections").withIndex("by_from", (q) => q.eq("from.kind", kind as any).eq("from.id", id)).take(max + 1),
     ctx.db.query("connections").withIndex("by_to", (q) => q.eq("to.kind", kind as any).eq("to.id", id)).take(max + 1),
   ]);
-  const rows = [...outgoing, ...incoming].filter((row) => row.vaultOwnerId === owner && row.state !== "rejected");
+  const rows = [...outgoing, ...incoming].filter((row) =>
+    row.vaultOwnerId === owner && row.state !== "rejected" &&
+    (!personIds || [row.from, row.to].every(end => end.kind !== "person" || personIds.includes(end.id))),
+  );
   return {
     connections: rows.slice(0, max).map((row) => ({
       id: row._id, from: row.from, to: row.to, relation: row.relation, reason: row.reason, state: row.state, updatedAt: row.updatedAt,
@@ -2216,14 +2219,14 @@ export const addSourceContent = internalMutation({
 
 /** The records-as-written and connections that sit beside a person's workspace. */
 export const getPersonOriginals = internalQuery({
-  args: { principal: principalValidator, personId: v.string() },
+  args: { principal: principalValidator, personId: v.string(), personIds: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
     const owner = ownerFromPrincipal(args.principal);
     const max = FAMILY_HISTORY_MCP_LIMITS.contextRows;
     const person = await owned(ctx, "persons", args.personId, owner, "Person");
     const [personas, related] = await Promise.all([
       ctx.db.query("recordPersonas").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
-      connectionsFor(ctx, owner, "person", String(person._id), max),
+      connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
     ]);
     return {
       recordPersonas: personas.filter((row) => row.vaultOwnerId === owner && row.linkState !== "rejected").slice(0, max),
