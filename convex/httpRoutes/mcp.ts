@@ -1121,16 +1121,37 @@ function grantRefusalResponse(body: unknown, resolution: GrantResolution): Respo
   );
 }
 
+/**
+ * One browser policy for the preflight and every actual response, including the
+ * anonymous 401. A browser-origin client can only start OAuth discovery if it
+ * may read `WWW-Authenticate` on the challenge, and the challenge must allow the
+ * same origins the preflight already allowed. Authority comes from the bearer
+ * token and the durable grant, never from cookies or the Origin, so the
+ * existing wildcard stays the approved-origin policy (no credentials mode).
+ */
+const MCP_CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Expose-Headers": "www-authenticate,mcp-protocol-version,content-type",
+});
+
+function withMcpCors(response: Response) {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(MCP_CORS_HEADERS)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 async function handleMcp(actionCtx: ActionCtx, request: Request) {
+  return withMcpCors(await handleMcpRequest(actionCtx, request));
+}
+
+async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   const resource = requiredUrl("MCP_RESOURCE_URL");
   const issuer = requiredUrl("MCP_AUTH_SERVER_URL");
   const url = new URL(request.url);
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Headers": "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name",
-      "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-    } });
+    return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
   }
   if (
     url.pathname === "/.well-known/oauth-protected-resource/mcp" ||

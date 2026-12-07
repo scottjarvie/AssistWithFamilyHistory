@@ -40,8 +40,38 @@ assert.match(markup, /Known is not yet proven/);
 assert.match(markup, /min-h-11|min-h-12/);
 assert.doesNotMatch(markup, /type="checkbox"[^>]*checked/);
 
-assert.match(componentSource, /if \(createHandoff\) \{[\s\S]*fetch\("\/api\/queue"/);
-assert.match(componentSource, /fetch\("\/api\/first-start"[\s\S]*if \(createHandoff\)/);
+// The records save first. Once saved, the confirmation and person link are
+// shown before the optional handoff runs, and a handoff failure of any kind
+// (HTTP refusal or network rejection) is contained to the handoff.
+assert.match(
+  componentSource,
+  /fetch\("\/api\/first-start"[\s\S]*setSaved\(start\);[\s\S]*moveTo\("saved"\);\s*if \(createHandoff\) await sendHandoff\(start, operationId\)/,
+);
+const sendHandoff = componentSource.slice(
+  componentSource.indexOf("async function sendHandoff("),
+  componentSource.indexOf("async function retryHandoff("),
+);
+assert.match(sendHandoff, /try \{[\s\S]*fetch\("\/api\/queue"[\s\S]*\} catch \{\s*setHandoffStatus\("failed"\);/);
+assert.match(sendHandoff, /idempotencyKey: `\$\{operationId\}:first-handoff`/);
+assert.doesNotMatch(sendHandoff, /\/api\/first-start/, "a handoff retry never resends the family records");
+assert.match(componentSource, /Retry the AI handoff only/);
+// A failed or unconfirmed save keeps one operation, so a retry replays the
+// first write. Correcting the details starts a new one.
+assert.match(componentSource, /operationIdRef\.current \?\?= crypto\.randomUUID\(\)/);
+assert.match(componentSource, /if \(next === "details"\) operationIdRef\.current = null;/);
+assert.match(componentSource, /could not confirm the save/);
+
+// Paired palette: the private dark theme must never inherit a dark label onto
+// the brand fill or keep a light-theme stone text colour on a dark surface.
+const formSource = componentSource.slice(0, componentSource.indexOf("<aside "));
+for (const literal of formSource.match(/"[^"\n]*"|`[^`\n]*`/g) ?? []) {
+  if (/(^|\s|["`])bg-\[#234d5e\]/.test(literal)) {
+    assert.match(literal, /dark:bg-primary/, literal);
+    assert.match(literal, /dark:text-primary-foreground/, literal);
+  }
+  if (/(^|\s|["`])text-stone-\d+/.test(literal)) assert.match(literal, /dark:text-/, literal);
+  assert.doesNotMatch(literal, /(^|\s|["`])text-stone-[34]00\b/, `ordinary text below 4.5:1: ${literal}`);
+}
 assert.match(componentSource, /Correct details/);
 assert.match(componentSource, /Nothing has been written yet/);
 assert.match(componentSource, /Nothing was saved/);

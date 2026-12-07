@@ -23,7 +23,13 @@ export async function proxyFamilyHistoryMcpRequest(request: Request, path: strin
   if (body && body.byteLength > 256 * 1024) {
     return new Response("Family History MCP requests are limited to 256 KiB.", {
       status: 413,
-      headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": "text/plain",
+        "Cache-Control": "no-store",
+        // Match the upstream browser policy so a browser client can read the refusal.
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "www-authenticate,mcp-protocol-version,content-type",
+      },
     });
   }
   const upstream = await fetch(target, {

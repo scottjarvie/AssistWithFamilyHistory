@@ -263,6 +263,71 @@ describe("stateless Family History MCP transport", () => {
     await expect(anonymous.json()).resolves.toMatchObject({ error: "invalid_token" });
   });
 
+  describe("browser-origin clients can read the OAuth challenge", () => {
+    const BROWSER_ORIGINS = ["https://claude.ai", "https://chatgpt.com", "https://assistwithfamilyhistory.com"];
+
+    function exposed(response: Response) {
+      return (response.headers.get("access-control-expose-headers") ?? "")
+        .split(",").map((name) => name.trim().toLowerCase());
+    }
+
+    test.each(BROWSER_ORIGINS)("preflight and the anonymous POST challenge agree for %s", async (origin) => {
+      const t = convexTest(schema, modules);
+      const preflight = await t.fetch("/mcp", {
+        method: "OPTIONS",
+        headers: {
+          origin,
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name",
+        },
+      });
+      expect(preflight.status).toBe(204);
+      const allowedOrigin = preflight.headers.get("access-control-allow-origin");
+      expect(allowedOrigin === "*" || allowedOrigin === origin).toBe(true);
+      expect(preflight.headers.get("access-control-allow-methods")).toContain("POST");
+      for (const header of ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name"]) {
+        expect(preflight.headers.get("access-control-allow-headers")).toContain(header);
+      }
+
+      const init = modernRequest("initialize");
+      const anonymous = await t.fetch("/mcp", { ...init, headers: { ...(init.headers as Record<string, string>), origin } });
+      expect(anonymous.status).toBe(401);
+      expect(anonymous.headers.get("access-control-allow-origin")).toBe(allowedOrigin);
+      expect(exposed(anonymous)).toContain("www-authenticate");
+      expect(anonymous.headers.get("www-authenticate")).toContain(
+        'resource_metadata="https://family-history.example.test/.well-known/oauth-protected-resource/mcp"',
+      );
+      await expect(anonymous.json()).resolves.toMatchObject({ error: "invalid_token" });
+    });
+
+    test("an invalid bearer challenge and an authenticated response carry the same browser policy", async () => {
+      const t = convexTest(schema, modules);
+      const origin = "https://claude.ai";
+      const invalid = await t.fetch("/mcp", {
+        ...modernRequest("tools/list", "not-a-jwt"),
+        headers: { ...(modernRequest("tools/list", "not-a-jwt").headers as Record<string, string>), origin },
+      });
+      expect(invalid.status).toBe(401);
+      expect(invalid.headers.get("access-control-allow-origin")).toBe("*");
+      expect(exposed(invalid)).toContain("www-authenticate");
+
+      const token = await accessToken();
+      const listed = await t.fetch("/mcp", {
+        ...modernRequest("tools/list", token),
+        headers: { ...(modernRequest("tools/list", token).headers as Record<string, string>), origin },
+      });
+      expect(listed.headers.get("access-control-allow-origin")).toBe("*");
+      expect(exposed(listed)).toContain("www-authenticate");
+    });
+
+    test("the metadata preflight shares the browser policy", async () => {
+      const t = convexTest(schema, modules);
+      const metadataPreflight = await t.fetch("/.well-known/oauth-protected-resource/mcp", { method: "OPTIONS", headers: { origin: "https://claude.ai" } });
+      expect(metadataPreflight.status).toBe(204);
+      expect(exposed(metadataPreflight)).toContain("www-authenticate");
+    });
+  });
+
   test("publishes the same protected-resource metadata at the root compatibility path", async () => {
     const t = convexTest(schema, modules);
     const canonical = await t.fetch("/.well-known/oauth-protected-resource/mcp");

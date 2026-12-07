@@ -46,6 +46,35 @@ describe("branded Family History MCP proxy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  test("keeps the browser CORS policy on a proxied browser-origin challenge and on its own refusal", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", SITE_URL);
+    vi.stubGlobal("fetch", vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get("origin")).toBe("https://claude.ai");
+      return Response.json({ error: "invalid_token" }, {
+        status: 401,
+        headers: {
+          "www-authenticate": 'Bearer resource_metadata="https://assistwithfamilyhistory.com/.well-known/oauth-protected-resource/mcp"',
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "www-authenticate,mcp-protocol-version,content-type",
+        },
+      });
+    }));
+    const { POST } = await import("../../app/mcp/route");
+    const challenge = await POST(new Request("https://assistwithfamilyhistory.com/mcp", {
+      method: "POST", headers: { "content-type": "application/json", origin: "https://claude.ai" }, body: "{}",
+    }));
+    expect(challenge.status).toBe(401);
+    expect(challenge.headers.get("access-control-allow-origin")).toBe("*");
+    expect(challenge.headers.get("access-control-expose-headers")).toContain("www-authenticate");
+
+    const oversized = await POST(new Request("https://assistwithfamilyhistory.com/mcp", {
+      method: "POST", headers: { origin: "https://claude.ai" }, body: "x".repeat(256 * 1024 + 1),
+    }));
+    expect(oversized.status).toBe(413);
+    expect(oversized.headers.get("access-control-allow-origin")).toBe("*");
+    expect(oversized.headers.get("access-control-expose-headers")).toContain("www-authenticate");
+  });
+
   test("returns a live upstream stream without forwarding stale framing headers", async () => {
     vi.stubEnv("CONVEX_SITE_URL", SITE_URL);
     let releaseChunk!: () => void;
