@@ -88,7 +88,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isConvexConfigured()) return backendUnavailable();
+  if (!isConvexConfigured()) {
+    // No backend means nothing could have been written.
+    const unavailable = backendUnavailable();
+    return NextResponse.json({ ...(await unavailable.json()), outcome: "not_saved" }, { status: unavailable.status });
+  }
   // Becomes true just before the mutation leaves this server; see writeOutcome.
   let sent = false;
   try {

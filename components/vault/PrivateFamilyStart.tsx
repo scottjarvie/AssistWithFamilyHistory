@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Link2, LockKeyhole, PencilLine, Sparkles } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
@@ -129,6 +129,8 @@ const SAVE_UNCONFIRMED =
 const REVIEW_FRESH = "Nothing has been written yet. Correct anything now, or cancel without leaving a record.";
 const REVIEW_UNCONFIRMED =
   "An earlier save could not be confirmed, so it may already be in your workspace. Saving again reuses that request and cannot create a second copy.";
+const REVIEW_UNCONFIRMED_CHANGED =
+  "An earlier save could not be confirmed, so it may already be in your workspace. You changed the details, so saving now sends a new request, not the earlier one. Check People first to confirm whether the earlier save arrived.";
 // Retrying never resends the family records, and reuses the original Queue
 // key, so it cannot add a second handoff. Never send people to re-create it.
 const HANDOFF_REFUSED =
@@ -143,6 +145,12 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   } catch {
     return null;
   }
+}
+
+/** Only a well-formed Queue success proves the handoff exists. */
+function isQueueItemSaved(value: Record<string, unknown> | null) {
+  const item = value?.item as Record<string, unknown> | null | undefined;
+  return Boolean(value && value.success === true && item && typeof item === "object" && typeof item._id === "string");
 }
 
 function isSavedStart(value: Record<string, unknown> | null): value is Record<string, unknown> & SavedStart {
@@ -167,15 +175,35 @@ export function PrivateFamilyStart() {
   const [error, setError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<HandoffStatus>("not_requested");
   const [saved, setSaved] = useState<SavedStart | null>(null);
-  // Sticky for this visit: once a save attempt's outcome is unknown, Review
-  // must not promise that nothing has been written.
-  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
-  const stageHeading = useRef<HTMLHeadingElement>(null);
-  const handoffStatusRef = useRef<HTMLParagraphElement>(null);
   // One operation per reviewed draft. A retry after an unconfirmed or failed
   // save reuses it, so the server replays the first write instead of making a
   // second pair of people. Correcting the details starts a new operation.
-  const operationIdRef = useRef<string | null>(null);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  // Every operation whose outcome is unknown. Only a confirmed, well-formed
+  // success clears this; a later definite refusal does not, because a refusal
+  // that never reached the server says nothing about an earlier attempt.
+  const [unconfirmedOperations, setUnconfirmedOperations] = useState<string[]>([]);
+  // The same rule for the one optional handoff key of this saved start.
+  const handoffUnconfirmed = useRef(false);
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  const handoffStatusRef = useRef<HTMLParagraphElement>(null);
+  // Focus moves run after React commits the new screen. A frame callback can
+  // fire before an update scheduled after an await has rendered, and would
+  // focus the outgoing heading instead.
+  const focusStageHeading = useRef(false);
+  const focusHandoffStatus = useRef(false);
+
+  useEffect(() => {
+    if (!focusStageHeading.current) return;
+    focusStageHeading.current = false;
+    stageHeading.current?.focus();
+  }, [stage]);
+
+  useEffect(() => {
+    if (!focusHandoffStatus.current || handoffStatus === "sending") return;
+    focusHandoffStatus.current = false;
+    handoffStatusRef.current?.focus();
+  }, [handoffStatus]);
 
   const firstName = displayName(startingPerson) || "the first person";
   const secondName = displayName(relatedPerson) || "the related person";
@@ -187,15 +215,21 @@ export function PrivateFamilyStart() {
     (!createHandoff || Boolean(directive.trim()));
 
   function moveTo(next: Stage) {
-    if (next === "details") operationIdRef.current = null;
+    if (next === "details") setOperationId(null);
+    focusStageHeading.current = true;
     setStage(next);
     setError(null);
-    requestAnimationFrame(() => stageHeading.current?.focus());
   }
 
   function currentOperationId() {
-    operationIdRef.current ??= crypto.randomUUID();
-    return operationIdRef.current;
+    if (operationId) return operationId;
+    const created = crypto.randomUUID();
+    setOperationId(created);
+    return created;
+  }
+
+  function markUnconfirmed(id: string) {
+    setUnconfirmedOperations((ids) => (ids.includes(id) ? ids : [...ids, id]));
   }
 
   /** Sends only the optional Queue handoff for records that are already saved. */
@@ -216,31 +250,39 @@ export function PrivateFamilyStart() {
           idempotencyKey: `${operationId}:first-handoff`,
         }),
       });
-      if (queueResponse.ok) {
+      const result = await readJson(queueResponse);
+      if (queueResponse.ok && isQueueItemSaved(result)) {
+        handoffUnconfirmed.current = false;
         setHandoffStatus("waiting");
         return true;
       }
-      const result = await readJson(queueResponse);
-      setHandoffStatus(result?.outcome === "not_saved" ? "refused" : "unconfirmed");
+      // A definite refusal of this try cannot clear an earlier unknown one.
+      if (!queueResponse.ok && result?.outcome === "not_saved" && !handoffUnconfirmed.current) {
+        setHandoffStatus("refused");
+        return false;
+      }
+      handoffUnconfirmed.current = true;
+      setHandoffStatus("unconfirmed");
       return false;
     } catch {
       // The request may have reached the Queue before the connection dropped.
+      handoffUnconfirmed.current = true;
       setHandoffStatus("unconfirmed");
       return false;
     }
   }
 
   async function retryHandoff() {
-    if (!saved || !operationIdRef.current || handoffStatus === "sending") return;
-    await sendHandoff(saved, operationIdRef.current);
-    requestAnimationFrame(() => handoffStatusRef.current?.focus());
+    if (!saved || !operationId || handoffStatus === "sending") return;
+    focusHandoffStatus.current = true;
+    await sendHandoff(saved, operationId);
   }
 
   async function saveStart() {
     if (!detailsComplete || isSaving) return;
     setIsSaving(true);
     setError(null);
-    const operationId = currentOperationId();
+    const attemptId = currentOperationId();
     let start: SavedStart;
     try {
       let response: Response;
@@ -249,7 +291,7 @@ export function PrivateFamilyStart() {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            operationId,
+            operationId: attemptId,
             startingPerson: {
               given: startingPerson.given,
               surname: startingPerson.surname || undefined,
@@ -265,20 +307,32 @@ export function PrivateFamilyStart() {
         });
       } catch {
         // The request may or may not have reached the server.
-        setSaveUnconfirmed(true);
+        markUnconfirmed(attemptId);
         setError(SAVE_UNCONFIRMED);
         return;
       }
       const result = await readJson(response);
       if (!response.ok || !isSavedStart(result)) {
-        // Only the route's explicit not_saved refusal proves nothing was
-        // written. Anything else, including a success without the saved ids
+        // Only the route's explicit not_saved refusal proves this try wrote
+        // nothing. Anything else, including a success without the saved ids
         // or a bare gateway error, is unknown: keep the operation for retry.
         if (!response.ok && result?.outcome === "not_saved") {
-          const reason = [result.error, result.details].filter((part) => typeof part === "string" && part).join(" ");
-          setError(reason || SAVE_FAILED);
+          const error = typeof result.error === "string" && result.error ? result.error : null;
+          if (unconfirmedOperations.length === 0) {
+            const details = typeof result.details === "string" ? result.details : "";
+            setError(error ? [error, details].filter(Boolean).join(" ") : SAVE_FAILED);
+          } else {
+            // Never "nothing was saved": an earlier try may have landed.
+            setError(
+              `This try did not go through${error ? `: ${error}` : "."} ${
+                unconfirmedOperations.includes(attemptId)
+                  ? "The earlier save still could not be confirmed. Saving again reuses that request."
+                  : "An earlier save still could not be confirmed. Check People before trying again."
+              }`,
+            );
+          }
         } else {
-          setSaveUnconfirmed(true);
+          markUnconfirmed(attemptId);
           setError(SAVE_UNCONFIRMED);
         }
         return;
@@ -296,10 +350,20 @@ export function PrivateFamilyStart() {
     // The family records are saved from here on. Nothing below can undo or
     // hide that: the optional handoff succeeds or fails on its own.
     setSaved(start);
+    setUnconfirmedOperations([]);
     setHandoffStatus(createHandoff ? "sending" : "not_requested");
     moveTo("saved");
-    if (createHandoff) await sendHandoff(start, operationId);
+    if (createHandoff) await sendHandoff(start, attemptId);
   }
+
+  // "same": the pending operation is the only uncertain one, so saving again
+  // replays it. "changed": the details (and operation) changed since then.
+  const reviewUncertainty =
+    unconfirmedOperations.length === 0
+      ? "none"
+      : unconfirmedOperations.length === 1 && unconfirmedOperations[0] === operationId
+        ? "same"
+        : "changed";
 
   if (stage === "saved" && saved) {
     return (
@@ -420,7 +484,12 @@ export function PrivateFamilyStart() {
         ) : (
           <section className="border border-[#d8c7a7] dark:border-border bg-[#fffaf2] dark:bg-card p-6 shadow-[0_24px_60px_rgba(70,55,35,0.1)] sm:p-8">
             <h2 ref={stageHeading} tabIndex={-1} className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-stone-900 dark:text-foreground outline-none">Review before saving</h2>
-            <p className="mt-2 leading-7 text-stone-600 dark:text-muted-foreground">{saveUnconfirmed ? REVIEW_UNCONFIRMED : REVIEW_FRESH}</p>
+            <p className="mt-2 leading-7 text-stone-600 dark:text-muted-foreground">{reviewUncertainty === "none" ? REVIEW_FRESH : reviewUncertainty === "same" ? REVIEW_UNCONFIRMED : REVIEW_UNCONFIRMED_CHANGED}</p>
+            {reviewUncertainty === "changed" ? (
+              <SafeLink href="/app/people" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-[#234d5e] dark:text-primary underline underline-offset-4">
+                Check People for the earlier save
+              </SafeLink>
+            ) : null}
 
             <div className="relative mt-8 grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
               <div className="border border-stone-200 dark:border-border bg-white dark:bg-background p-5">

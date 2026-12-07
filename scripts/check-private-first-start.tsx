@@ -45,7 +45,7 @@ assert.doesNotMatch(markup, /type="checkbox"[^>]*checked/);
 // (HTTP refusal or network rejection) is contained to the handoff.
 assert.match(
   componentSource,
-  /fetch\("\/api\/first-start"[\s\S]*setSaved\(start\);[\s\S]*moveTo\("saved"\);\s*if \(createHandoff\) await sendHandoff\(start, operationId\)/,
+  /fetch\("\/api\/first-start"[\s\S]*setSaved\(start\);[\s\S]*moveTo\("saved"\);\s*if \(createHandoff\) await sendHandoff\(start, attemptId\)/,
 );
 const sendHandoff = componentSource.slice(
   componentSource.indexOf("async function sendHandoff("),
@@ -57,15 +57,23 @@ assert.doesNotMatch(sendHandoff, /\/api\/first-start/, "a handoff retry never re
 assert.match(componentSource, /Retry the AI handoff only/);
 // A failed or unconfirmed save keeps one operation, so a retry replays the
 // first write. Correcting the details starts a new one.
-assert.match(componentSource, /operationIdRef\.current \?\?= crypto\.randomUUID\(\)/);
-assert.match(componentSource, /if \(next === "details"\) operationIdRef\.current = null;/);
+assert.match(componentSource, /if \(operationId\) return operationId;\s*const created = crypto\.randomUUID\(\)/);
+assert.match(componentSource, /if \(next === "details"\) setOperationId\(null\);/);
 assert.match(componentSource, /could not confirm the save/);
 // Only the route's explicit not_saved refusal may produce "Nothing was saved";
 // an unknown outcome switches Review away from "Nothing has been written yet".
 assert.match(componentSource, /!response\.ok && result\?\.outcome === "not_saved"/);
-assert.match(componentSource, /saveUnconfirmed \? REVIEW_UNCONFIRMED : REVIEW_FRESH/);
-assert.match(sendHandoff, /result\?\.outcome === "not_saved" \? "refused" : "unconfirmed"/);
+assert.match(componentSource, /reviewUncertainty === "none" \? REVIEW_FRESH : reviewUncertainty === "same" \? REVIEW_UNCONFIRMED : REVIEW_UNCONFIRMED_CHANGED/);
+assert.match(sendHandoff, /setHandoffStatus\("refused"\)/);
+assert.match(sendHandoff, /setHandoffStatus\("unconfirmed"\)/);
 assert.doesNotMatch(componentSource, /create it later|later from Your Queue/, "never invite a duplicate hand-made directive");
+// A configured vault must never be reachable from the dev-only fixture.
+const fixturePage = readFileSync(new URL("../app/design-council-preview/page.tsx", import.meta.url), "utf8");
+assert.match(fixturePage, /\[[^\]]*"first-start"[^\]]*\]\.includes\(surface\)&&isConvexConfigured\(\)\)notFound\(\)/);
+// Uncertainty is only cleared by a confirmed, well-formed success.
+assert.match(componentSource, /queueResponse\.ok && isQueueItemSaved\(result\)/);
+assert.match(componentSource, /!queueResponse\.ok && result\?\.outcome === "not_saved" && !handoffUnconfirmed\.current/);
+assert.match(componentSource, /if \(unconfirmedOperations\.length === 0\) \{/);
 const firstStartRoute = readFileSync(new URL("../app/api/first-start/route.ts", import.meta.url), "utf8");
 assert.match(firstStartRoute, /sent = true;\s*const result = await client\.mutation\(api\.vaultMutations\.startPrivateWorkspace/);
 assert.match(firstStartRoute, /classifyConvexWriteFailure\(error, \{ sent/);

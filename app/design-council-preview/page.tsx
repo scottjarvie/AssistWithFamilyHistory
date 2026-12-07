@@ -67,7 +67,7 @@ export default async function DesignPreview({searchParams}:{searchParams:Promise
  const {surface:requested,page,theme,fixtureOwner,q="",status="",workflow="",state="",view="",priority="",condition="",actor="",item="",suggestions="",archived=""}=await searchParams;
  const surface=requested||page||"home";
  // The intercepted-controller fixture must never read a configured vault.
- if(["queue-live-controller","operations-live-controller","audit-live-controller"].includes(surface)&&isConvexConfigured())notFound();
+ if(["queue-live-controller","operations-live-controller","audit-live-controller","first-start"].includes(surface)&&isConvexConfigured())notFound();
  const baseline=surface.startsWith("baseline-");
  const displaySurface=baseline?surface.slice(9):surface;
  const isSettings=displaySurface.startsWith("settings-");

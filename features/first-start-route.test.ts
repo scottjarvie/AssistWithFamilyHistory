@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   transport: "pass" as Transport,
   refusal: null as Error | null,
   sentArgs: [] as Record<string, unknown>[],
+  configured: true,
 }));
 
 vi.mock("@/lib/vault/server", () => ({
@@ -23,7 +24,7 @@ vi.mock("@/lib/vault/server", () => ({
   },
 }));
 vi.mock("@/lib/convex/server", () => ({
-  isConvexConfigured: () => true,
+  isConvexConfigured: () => state.configured,
   getAuthedConvexClient: async () => {
     const real = state.client.withIdentity({ subject: state.owner! });
     return {
@@ -54,6 +55,7 @@ beforeEach(() => {
   state.transport = "pass";
   state.refusal = null;
   state.sentArgs = [];
+  state.configured = true;
 });
 
 const post = (path: string, body: unknown) => new NextRequest(`https://family.test${path}`, {
@@ -155,4 +157,14 @@ test("a Queue handoff whose response is lost reports unknown, and the original k
   const invalid = await createQueueItem(post("/api/queue", { idempotencyKey: "bad" }));
   expect(invalid.status).toBe(400);
   await expect(invalid.json()).resolves.toMatchObject({ outcome: "not_saved" });
+});
+
+test("with no configured backend, both write routes say definitely not saved", async () => {
+  state.configured = false;
+  const start = await firstStart(post("/api/first-start", firstStartBody("op-no-backend")));
+  await expect(start.json()).resolves.toMatchObject({ success: false, outcome: "not_saved" });
+  const queue = await createQueueItem(post("/api/queue", { directive: "[synthetic]", idempotencyKey: "no-backend" }));
+  expect(queue.ok).toBe(false);
+  await expect(queue.json()).resolves.toMatchObject({ success: false, outcome: "not_saved", surfaceState: "error" });
+  expect(state.sentArgs).toHaveLength(0);
 });
