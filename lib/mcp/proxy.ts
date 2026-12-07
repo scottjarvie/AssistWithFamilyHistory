@@ -14,6 +14,15 @@ function resolveConvexSiteOrigin() {
   return url.origin;
 }
 
+/**
+ * The upstream Convex MCP browser policy (convex/httpRoutes/mcp.ts), for the
+ * few answers this site gives itself. Bearer-only, never credentialed.
+ */
+export const MCP_BROWSER_CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "www-authenticate,mcp-protocol-version,content-type",
+});
+
 export async function proxyFamilyHistoryMcpRequest(request: Request, path: string) {
   const target = new URL(path, resolveConvexSiteOrigin());
   const headers = new Headers(request.headers);
@@ -23,7 +32,11 @@ export async function proxyFamilyHistoryMcpRequest(request: Request, path: strin
   if (body && body.byteLength > 256 * 1024) {
     return new Response("Family History MCP requests are limited to 256 KiB.", {
       status: 413,
-      headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": "text/plain",
+        "Cache-Control": "no-store",
+        ...MCP_BROWSER_CORS_HEADERS,
+      },
     });
   }
   const upstream = await fetch(target, {

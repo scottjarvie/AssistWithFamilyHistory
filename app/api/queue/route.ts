@@ -4,6 +4,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getAuthedConvexClient, getConvexRuntimeIssue, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
+import { classifyConvexWriteFailure } from "@/lib/convex/writeOutcome";
 import { readWebsiteQueueList } from "@/lib/queue/websiteReads";
 
 const ContextSchema = z.discriminatedUnion("kind", [
@@ -87,12 +88,18 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isConvexConfigured()) return backendUnavailable();
+  if (!isConvexConfigured()) {
+    // No backend means nothing could have been written.
+    const unavailable = backendUnavailable();
+    return NextResponse.json({ ...(await unavailable.json()), outcome: "not_saved" }, { status: unavailable.status });
+  }
+  // Becomes true just before the mutation leaves this server; see writeOutcome.
+  let sent = false;
   try {
     const parsed = CreateQueueItemSchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json(
-        { success: false, surfaceState: "error", error: "Invalid Queue directive", issues: parsed.error.issues },
+        { success: false, outcome: "not_saved", surfaceState: "error", error: "Invalid Queue directive", issues: parsed.error.issues },
         { status: 400 },
       );
     }
@@ -116,6 +123,7 @@ export async function POST(request: NextRequest) {
         case "provisional_relative": return { ...ref, refId: ref.refId as Id<"provisionalRelatives"> };
       }
     });
+    sent = true;
     const result = await client.mutation(api.queue.createQueueItem, {
       vaultOwnerId,
       ...input,
@@ -126,7 +134,14 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
     return NextResponse.json(
-      { success: false, surfaceState: issue.statusCode === 403 ? "permission_denied" : "error", error: issue.title, details: issue.description },
+      {
+        success: false,
+        // Additive: lets a caller avoid claiming "not added" when it cannot know.
+        outcome: classifyConvexWriteFailure(error, { sent }),
+        surfaceState: issue.statusCode === 403 ? "permission_denied" : "error",
+        error: issue.title,
+        details: issue.description,
+      },
       { status: issue.statusCode },
     );
   }
