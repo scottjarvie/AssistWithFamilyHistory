@@ -1,0 +1,208 @@
+import { expect, test } from "vitest";
+import { convexTest } from "convex-test";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+import { seedGrant, type SeedGrantOptions } from "../lib/mcp/testSupport";
+import { hashMcpInput } from "../lib/mcp/contract";
+import { treeImportBatchSchema, type TreeImportBatch } from "../lib/mcp/treeImport";
+
+const modules = import.meta.glob("./**/*.ts");
+const owner = "user_synthetic_tree_a";
+const principal = { subject: owner, issuer: "https://identity.example.test", clientId: "synthetic-mcp-client", scopes: [] };
+const person = (n: number, given = `Synthetic ${n}`) => ({ fsId: `TEST-${n}`, name: { given, surname: "Fixture" } });
+const parent = (n: number) => ({
+  fsId: `edge-${n}`, type: "ParentChild" as const, person1FsId: person(n - 1).fsId, person2FsId: person(n).fsId,
+});
+
+async function setup(options: Partial<SeedGrantOptions> = {}) {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  const grantId = await seedGrant(t, { vaultOwnerId: owner, ...options });
+  const identity = { principal: { ...principal, subject: options.vaultOwnerId ?? owner, clientId: options.clientId ?? principal.clientId }, grantId };
+  return {
+    t, identity,
+    send: (input: TreeImportBatch) => t.action(internal.treeImport.importBatch, { ...identity, input }),
+    status: (importKey: string) => t.query(internal.treeImport.getImport, { ...identity, importKey }),
+    async interruptAfterFirstChunk(input: TreeImportBatch) {
+      const parsed = treeImportBatchSchema.parse(input);
+      return t.mutation(internal.treeImport.applyBatchChunk, { ...identity, input: parsed, requestHash: await hashMcpInput(parsed) });
+    },
+  };
+}
+
+test("previews a mixed batch with no writes and retains separate same-name identities", async () => {
+  const { t, send, status } = await setup();
+  const input: TreeImportBatch = {
+    importKey: "synthetic-preview",
+    batchIndex: 0,
+    cursor: "after-fixture-1",
+    people: [person(0), person(1, "Synthetic 0"), person(2, " "), { fsId: "OTHER-2", name: { given: "", surname: "" } }],
+    relationships: [parent(1), { ...parent(2), person2FsId: "OTHER-2" }, { ...parent(3), person2FsId: person(2).fsId }],
+  };
+  const preview = await send({ ...input, dryRun: true });
+  expect(preview).toMatchObject({ dryRun: true, nextBatchIndex: 0, cursor: null });
+  expect(await status(input.importKey)).toEqual({ exists: false, cursor: null, nextBatchIndex: 0, pendingRowsApplied: 0 });
+  expect(await t.run(async ctx => ({
+    people: await ctx.db.query("persons").collect(),
+    links: await ctx.db.query("relationships").collect(),
+    suggestions: await ctx.db.query("connections").collect(),
+    receipts: await ctx.db.query("treeImportBatches").collect(),
+    history: await ctx.db.query("agentActivity").collect(),
+  }))).toEqual({ people: [], links: [], suggestions: [], receipts: [], history: [] });
+  const result = await send(input);
+  expect(result.results).toEqual(preview.results);
+  expect(result.results.map(row => row.status)).toEqual(["created", "created", "created", "failed", "created", "failed", "failed"]);
+  expect(result.results[1].suggestions).toBe(1);
+  const { people, links, suggestions } = await t.run(async ctx => ({
+    people: await ctx.db.query("persons").collect(),
+    links: await ctx.db.query("relationships").collect(),
+    suggestions: await ctx.db.query("connections").collect(),
+  }));
+  expect(people.every(row => row.living && row.livingStatusUnknown && row.creationProvenance?.method === "import")).toBe(true);
+  expect(links[0]).toMatchObject({ person1: people[0]._id, person2: people[1]._id, reviewStatus: "proposed" });
+  expect(suggestions[0]).toMatchObject({
+    from: { id: people[1]._id }, to: { id: people[0]._id }, state: "proposed", relation: "possibly_same_as",
+  });
+});
+
+test("holds conflicting and archived IDs and preserves manual corrections and review decisions", async () => {
+  const { t, send, identity } = await setup();
+  const foreign = "user_synthetic_tree_b";
+  const { accepted, imported } = await t.run(async ctx => {
+    const payload = { sex: "unknown" as const, living: false, researchStatus: "basic" as const, createdAt: 1, updatedAt: 1 };
+    const existing = await ctx.db.insert("persons", { ...payload, vaultOwnerId: owner, ...person(0, "Owner name") });
+    const other = await ctx.db.insert("persons", { ...payload, vaultOwnerId: owner, ...person(1) });
+    const child = await ctx.db.insert("persons", { ...payload, vaultOwnerId: owner, ...person(2) });
+    await ctx.db.insert("persons", { ...payload, vaultOwnerId: foreign, ...person(3) });
+    await ctx.db.insert("persons", { ...payload, vaultOwnerId: owner, ...person(4), archivedAt: 2 });
+    for (const label of ["Duplicate one", "Duplicate two"]) await ctx.db.insert("persons", { ...payload, vaultOwnerId: owner, ...person(5, label) });
+    const accepted = await ctx.db.insert("relationships", {
+      ...{ createdAt: 1, updatedAt: 1 }, vaultOwnerId: owner, person1: existing, person2: child, type: "ParentChild",
+      childRelationType: "Adopted", reviewStatus: "accepted",
+    });
+    return { accepted, imported: other };
+  });
+  const alternate = { ...parent(2), fsId: "pair", parentSlot: "parent1" as const, person1FsId: person(0).fsId };
+  const otherParent = { ...alternate, parentSlot: "parent2" as const, person1FsId: person(1).fsId };
+  const reverse = { ...alternate, person1FsId: person(2).fsId, person2FsId: person(0).fsId };
+  const info = await send({
+    importKey: "synthetic-identities", batchIndex: 0,
+    people: [person(0), person(3), person(4), person(5), person(6), person(6, "Other candidate"), person(7)],
+    relationships: [{ ...alternate, childRelationType: "Biological" }, otherParent, parent(3), parent(4), parent(6)],
+  });
+  expect(info.results.map(row => [row.status, row.code])).toEqual([
+    ["kept", "PERSON_NAME_DIFFERS"], ["created", undefined], ["failed", "ARCHIVED_PERSON"],
+    ["failed", "AMBIGUOUS_PERSON_ID"], ["failed", "DUPLICATE_BATCH_ID"], ["failed", "DUPLICATE_BATCH_ID"],
+    ["created", undefined], ["linked", "RELATIONSHIP_LINEAGE_DIFFERS"], ["created", undefined], ["created", undefined],
+    ["failed", "UNRESOLVED_PERSON"], ["failed", "UNRESOLVED_PERSON"],
+  ]);
+  expect(await t.run(ctx => ctx.db.get(accepted))).toMatchObject({ reviewStatus: "accepted", childRelationType: "Adopted", familySearchId: "pair", treeImportParentSlot: "parent1" });
+  const next = await send({
+    importKey: "synthetic-identities", batchIndex: 1, people: [person(7, "Refreshed")],
+    relationships: [reverse, { ...parent(2), fsId: "different-source", person1FsId: person(0).fsId }],
+  });
+  expect(next.results.map(row => [row.status, row.code])).toEqual([
+    ["updated", undefined], ["failed", "RELATIONSHIP_ID_CONFLICT"], ["failed", "RELATIONSHIP_PAIR_CONFLICT"],
+  ]);
+
+  const fresh = await t.run(ctx => ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", person(7).fsId)).unique());
+  expect(fresh?.name.given).toBe("Refreshed");
+  await expect(t.mutation(internal.mcpFamilyHistory.savePerson, {
+    ...identity, operationId: "bypass-tree-identity", requestHash: "tree-identity-hash",
+    input: { mode: "update", personId: fresh!._id, expectedUpdatedAt: fresh!.updatedAt, living: false },
+  })).rejects.toThrow(/FORBIDDEN/);
+  await t.run(ctx => ctx.db.patch(fresh!._id, { name: person(7, "Owner correction").name }));
+  const kept = await send({ importKey: "synthetic-identities", batchIndex: 2, people: [person(7, "Changed upstream")] });
+  expect(kept.results[0]).toMatchObject({ status: "kept", code: "PERSON_NAME_DIFFERS" });
+  expect(await t.run(ctx => ctx.db.get(imported))).toMatchObject(person(1));
+});
+
+test("isolates sessions, lookups and exports by vault and refuses selected-people grants", async () => {
+  const { t, send, identity } = await setup();
+  const input = { importKey: "synthetic-scope", batchIndex: 0, cursor: "cursor-a", people: [person(0)] };
+  await send(input);
+  const restricted = await seedGrant(t, { vaultOwnerId: owner, clientId: "restricted-tree-client", boundary: { kind: "selected_people", personIds: [] } });
+  const limited = { principal: { ...principal, clientId: "restricted-tree-client" }, grantId: restricted };
+  await expect(t.action(internal.treeImport.importBatch, { ...limited, input: { ...input, dryRun: true } })).rejects.toThrow(/OUTSIDE_GRANT_BOUNDARY/);
+  await expect(t.query(internal.treeImport.getImport, { ...limited, importKey: input.importKey })).rejects.toThrow(/OUTSIDE_GRANT_BOUNDARY/);
+  const second = await seedGrant(t, { vaultOwnerId: owner, clientId: "second-tree-client" });
+  await expect(t.query(internal.treeImport.getImport, {
+    principal: { ...principal, clientId: "second-tree-client" }, grantId: second, importKey: input.importKey,
+  })).rejects.toThrow(/NOT_FOUND/);
+  const other = "user_synthetic_tree_b";
+  const grantId = await seedGrant(t, { vaultOwnerId: other });
+  const foreign = { principal: { ...principal, subject: other }, grantId };
+  await expect(t.query(internal.treeImport.getImport, {
+    ...foreign, grantId: identity.grantId, importKey: input.importKey,
+  })).rejects.toThrow(/GRANT_REQUIRED/);
+  expect(await t.query(internal.treeImport.getImport, { ...foreign, importKey: input.importKey })).toMatchObject({ exists: false });
+  await t.action(internal.treeImport.importBatch, { ...foreign, input: { ...input, cursor: "cursor-b" } });
+
+  for (const table of ["treeImports", "treeImportBatches", "persons"]) {
+    const result = await t.withIdentity({ subject: owner }).action(api.yourData.exportPage, { vaultOwnerId: owner, table, cursor: null });
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ vaultOwnerId: owner });
+    expect(JSON.stringify(result)).not.toContain("cursor-b");
+  }
+});
+
+test("concurrent retries commit each chunk and its completion once", async () => {
+  const { t, send, status } = await setup();
+  const input = {
+    importKey: "concurrent-synthetic-tree", batchIndex: 0, cursor: "after-concurrent-batch",
+    people: Array.from({ length: 34 }, (_, index) => person(index)),
+  };
+  const [first, second] = await Promise.all([send(input), send(input)]);
+  expect(first.results).toEqual(second.results);
+  expect([first.replayed, second.replayed].sort()).toEqual([false, true]);
+  expect(await status(input.importKey)).toMatchObject({ nextBatchIndex: 1, cursor: input.cursor });
+  expect(await t.run(async ctx => ({
+    people: (await ctx.db.query("persons").collect()).length,
+    activity: (await ctx.db.query("agentActivity").collect()).length,
+  }))).toEqual({ people: 34, activity: 1 });
+});
+
+test.runIf(process.env.AWF_TEST_TREE_IMPORT_5K === "1")("5,000 synthetic people plus links survive interruption, replay and conflicts", { timeout: 600_000 }, async () => {
+  const { t, send, status, interruptAfterFirstChunk } = await setup();
+  const importKey = "synthetic-5000-tree";
+  const create = (batchIndex: number): TreeImportBatch => {
+    const first = batchIndex * 250;
+    const people = Array.from({ length: 250 }, (_, i) => person(first + i));
+    const relationships = people.map((_, i) => first + i).filter(n => n > 0).map(parent);
+    return { importKey, batchIndex, cursor: `next-${first + 250}`, people, relationships };
+  };
+  await expect(send(create(1))).rejects.toThrow(/Expected batch index 0/);
+  const first = create(0);
+  expect((await interruptAfterFirstChunk(first)).done).toBe(false);
+  expect(await status(importKey)).toEqual({ exists: true, nextBatchIndex: 0, cursor: null, pendingRowsApplied: 32 });
+  await expect(send({ ...first, cursor: "changed" })).rejects.toThrow(/IDEMPOTENCY_CONFLICT/);
+  const result = await send(first);
+  expect(result.results).toHaveLength(499);
+  expect(result.results.every(row => row.status === "created")).toBe(true);
+  for (let index = 1; index < 20; index++) {
+    const batch = create(index);
+    const result = await send(batch);
+    expect(result.results).toHaveLength(500);
+    expect(result.results.every(row => row.status === "created")).toBe(true);
+    if (index === 9) {
+      const replay = await send(batch);
+      expect(replay).toEqual({ ...result, replayed: true });
+    }
+  }
+  const old = await send(first);
+  expect(old).toEqual({ ...result, nextBatchIndex: 20, cursor: "next-5000", replayed: true });
+  const conflict = await send({
+    importKey, batchIndex: 20, cursor: "checked-conflicts",
+    people: [person(5000, person(0).name.given), person(18), person(18, "Competing name")],
+    relationships: [{ ...parent(5), person2FsId: person(6).fsId }],
+  });
+  expect(conflict.results.map(row => [row.status, row.code])).toEqual([
+    ["created", undefined], ["failed", "DUPLICATE_BATCH_ID"], ["failed", "DUPLICATE_BATCH_ID"], ["failed", "RELATIONSHIP_ID_CONFLICT"],
+  ]);
+  expect(conflict.results[0].suggestions).toBe(1);
+  expect(await t.run(async ctx => ({
+    people: (await ctx.db.query("persons").collect()).length,
+    relationships: (await ctx.db.query("relationships").collect()).length,
+    receipts: (await ctx.db.query("treeImportBatches").collect()).length,
+    activity: (await ctx.db.query("agentActivity").collect()).length,
+  }))).toEqual({ people: 5001, relationships: 4999, receipts: 21, activity: 21 });
+});

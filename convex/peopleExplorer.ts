@@ -54,7 +54,7 @@ async function rowForPerson(ctx: Pick<QueryCtx, "db">, person: Doc<"persons">, e
   const sources = (await Promise.all([...new Set(citations.map(c => c.sourceId))].map(id => ctx.db.get(id)))).filter(visible);
   const imports = sortByTimestampDesc([...new Map([...importsById, ...importsByFsId].filter(visible).map(r => [String(r._id), r])).values()].sort((a,b) => a._creationTime - b._creationTime));
   return {
-    _id: String(person._id), routeId: person.fsId || String(person._id), displayName: formatPersonName(person), living: person.living, researchStatus: person.researchStatus,
+    _id: String(person._id), routeId: person.fsId || String(person._id), displayName: formatPersonName(person), living: person.living, livingStatusUnknown: person.livingStatusUnknown, researchStatus: person.researchStatus,
     birth: person.birth ? {date: {year: person.birth.date?.year}} : undefined,
     death: person.death ? {date: {year: person.death.date?.year}} : undefined,
     creationProvenance: person.creationProvenance ? {evidenceStatus: person.creationProvenance.evidenceStatus} : undefined,

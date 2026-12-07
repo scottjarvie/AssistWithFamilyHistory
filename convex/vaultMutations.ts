@@ -391,6 +391,7 @@ export const upsertPerson = mutation({
       sex: args.sex,
       // A source mention often has no evidence of living status.
       living: args.living ?? existing?.living ?? true,
+      livingStatusUnknown: args.living === undefined ? existing?.livingStatusUnknown : undefined,
       birth: args.birth ?? existing?.birth,
       death: args.death ?? existing?.death,
       notes: args.notes ?? existing?.notes,

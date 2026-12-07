@@ -131,7 +131,7 @@ describe("stateless Family History MCP transport", () => {
     const response = await t.fetch("/mcp", request("tools/list"));
     expect(response.status).toBe(200);
     const raw = await response.text();
-    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(83_000);
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(85_000);
     const parseWire = (body: string) => JSON.parse(
       body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
     );
@@ -146,6 +146,11 @@ describe("stateless Family History MCP transport", () => {
       annotations: Record<string, boolean>;
       inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> };
     }[];
+    const treeTools = new Set(["family_history_import_tree_batch", "family_history_get_tree_import"]);
+    const treeBytes = tools.filter(tool => treeTools.has(tool.name))
+      .reduce((bytes, tool) => bytes + Buffer.byteLength(JSON.stringify(tool)) + 1, 0);
+    expect(treeBytes).toBeLessThanOrEqual(2_700);
+    expect(Buffer.byteLength(raw) - treeBytes).toBeLessThanOrEqual(83_000);
     const catalog: [string, boolean][] = [
       ["family_history_connection", true],
       ["family_history_limit_connection", false],
@@ -164,6 +169,8 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_save_story_work", false],
       ["family_history_unpublish_story", false],
       ["family_history_save_records", false],
+      ["family_history_import_tree_batch", false],
+      ["family_history_get_tree_import", true],
       ["family_history_add_source_content", false],
       ["family_history_save_complete_result", false],
       ["family_history_add_queue", false],
@@ -192,7 +199,7 @@ describe("stateless Family History MCP transport", () => {
         }
         return value;
       });
-      schemaDigests[tool.name] = createHash("sha256").update(expanded).digest("hex");
+      if (!treeTools.has(tool.name)) schemaDigests[tool.name] = createHash("sha256").update(expanded).digest("hex");
     }
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
@@ -471,6 +478,47 @@ describe("stateless Family History MCP transport", () => {
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({ person: { created: true } });
     await client.close();
+  });
+
+  test("tree import discovery, dry run, combined limit and resume work through the official client", async () => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const client = await connectOfficialClient(t, await accessToken());
+    try {
+      const batch = "family_history_import_tree_batch";
+      const progress = "family_history_get_tree_import";
+      const tools = await client.listTools();
+      expect(tools.tools.find(tool => tool.name === batch)?.inputSchema).toMatchObject({
+        type: "object", properties: { people: { maxItems: 500 }, relationships: { maxItems: 500 } },
+      });
+      const input = {
+        importKey: "synthetic-transport", batchIndex: 0, cursor: "after-transport",
+        people: [{ fsId: "test-client", name: { given: "Synthetic", surname: "Client" } }],
+      };
+      const preview = await client.callTool({ name: batch, arguments: { ...input, dryRun: true } });
+      expect(preview.structuredContent).toMatchObject({ dryRun: true, results: [{ status: "created" }] });
+      expect(await t.run(ctx => ctx.db.query("treeImports").collect())).toEqual([]);
+
+      const invalid = await client.callTool({ name: batch, arguments: {
+        ...input, people: Array(500).fill(input.people[0]),
+        relationships: [{ fsId: "edge", type: "Couple", person1FsId: "TEST-A", person2FsId: "TEST-B" }],
+      } });
+      expect(invalid.isError).toBe(true);
+
+      const saved = await client.callTool({ name: batch, arguments: input });
+      expect(saved.structuredContent).toMatchObject({ nextBatchIndex: 1, results: [{ status: "created" }] });
+      const cursor = await client.callTool({ name: progress, arguments: { importKey: input.importKey } });
+      expect(cursor.structuredContent).toMatchObject({ nextBatchIndex: 1, cursor: input.cursor, pendingRowsApplied: 0 });
+      const replay = await client.callTool({ name: batch, arguments: input });
+      expect(replay.structuredContent).toMatchObject({ replayed: true, results: [{ status: "created" }] });
+      const conflict = await client.callTool({ name: batch, arguments: { ...input, cursor: "different-cursor" } });
+      expect(conflict.structuredContent).toMatchObject({ error: { code: "IDEMPOTENCY_CONFLICT" } });
+      expect(await t.run(ctx => ctx.db.query("persons").collect())).toEqual([
+        expect.objectContaining({ fsId: "TEST-CLIENT", livingStatusUnknown: true }),
+      ]);
+    } finally {
+      await client.close();
+    }
   });
 
   test("an authenticated modern client writes a canonical person without supplying tenant identity", async () => {

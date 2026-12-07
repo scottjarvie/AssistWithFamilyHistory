@@ -120,6 +120,8 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
       const old = key === "patch" ? await target.get(id) : {};
       if (old === null) return (target[key] as any).apply(target, args);
       const updated = { ...value, ...searchFields(table, { ...old, ...value }) };
+      if (table === "persons" && "livingStatusUnknown" in old && old.livingStatusUnknown &&
+          typeof value.living === "boolean" && !Object.prototype.hasOwnProperty.call(value, "livingStatusUnknown")) updated.livingStatusUnknown = undefined;
       const result = await (target[key] as any).apply(target, explicitTable ? [table, id, updated] : [id, updated]);
       if (countTable) await maintain(countTable, id, await target.get(id));
       if (explorerTable && changes) changes.push({table: explorerTable, before, after: await target.get(id)});

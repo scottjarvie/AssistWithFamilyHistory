@@ -4,7 +4,7 @@ import type { internal } from "../../convex/_generated/api";
 type RawPersonRow = FunctionReturnType<typeof internal.vault.getPeopleExplorer>[number];
 
 /** Only fields actually displayed by the client collection. No raw Convex documents. */
-export type PeopleCollectionRow = Pick<RawPersonRow, "routeId" | "displayName" | "living" | "researchStatus"> & {
+export type PeopleCollectionRow = Pick<RawPersonRow, "routeId" | "displayName" | "living" | "livingStatusUnknown" | "researchStatus"> & {
   _id: string;
   birth?: { date: { year?: number } };
   death?: { date: { year?: number } };
@@ -20,6 +20,7 @@ export function projectPeopleCollectionRow(person: RawPersonRow): PeopleCollecti
     routeId: person.routeId,
     displayName: person.displayName,
     living: person.living,
+    ...(person.livingStatusUnknown ? { livingStatusUnknown: true as const } : {}),
     researchStatus: person.researchStatus,
     birth: person.birth ? { date: { year: person.birth.date?.year } } : undefined,
     death: person.death ? { date: { year: person.death.date?.year } } : undefined,
