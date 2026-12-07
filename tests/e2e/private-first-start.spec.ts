@@ -266,18 +266,24 @@ test("first save: unknown, then a definite refusal, then a confirmed success kee
 });
 
 test("first save: a malformed 2xx never confirms the save", async ({ page }) => {
+  const malformed = [
+    { status: 200, json: { success: true } },
+    { status: 200, contentType: "text/html", body: "<p>Synthetic proxy page</p>" },
+    { status: 200, json: { ...SAVED, startingPersonId: "", personPath: "/app/people/" } },
+    { status: 200, json: { ...SAVED, relatedPersonId: " " } },
+    { status: 200, json: { ...SAVED, relationshipId: "" } },
+    { status: 200, json: { ...SAVED, personPath: "/app/people/different-person" } },
+  ];
   const calls = await intercept(page, {
-    firstStart: (route, attempt) => attempt === 1
-      ? route.fulfill({ status: 200, json: { success: true } })
-      : attempt === 2
-        ? route.fulfill({ status: 200, contentType: "text/html", body: "<p>Synthetic proxy page</p>" })
-        : saveOk(route),
+    firstStart: (route, attempt) => attempt <= malformed.length
+      ? route.fulfill(malformed[attempt - 1])
+      : saveOk(route),
     queue: queueOk,
   });
   await openForm(page);
   await completeDetails(page, { handoff: true });
   const save = page.getByRole("button", { name: "Save this private connection" });
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (let remaining = malformed.length; remaining > 0; remaining -= 1) {
     await save.click();
     await expect(page.locator("main").getByRole("alert")).toContainText("We could not confirm the save.");
     await expect(savedHeading(page)).toHaveCount(0);
@@ -353,24 +359,27 @@ test("handoff: unknown, then a definite refusal, then a confirmed item stays unc
 });
 
 test("handoff: a 2xx without a Queue item never confirms the handoff", async ({ page }) => {
+  const malformed = [
+    { status: 200, contentType: "text/html", body: "<p>Synthetic proxy page</p>" },
+    { status: 201, json: { success: true, surfaceState: "ready" } },
+    { status: 201, json: { success: true, surfaceState: "ready", item: { _id: " " } } },
+  ];
   const calls = await intercept(page, {
     firstStart: saveOk,
-    queue: (route, attempt) => attempt === 1
-      ? route.fulfill({ status: 200, contentType: "text/html", body: "<p>Synthetic proxy page</p>" })
-      : attempt === 2
-        ? route.fulfill({ status: 201, json: { success: true, surfaceState: "ready" } })
-        : queueOk(route),
+    queue: (route, attempt) => attempt <= malformed.length
+      ? route.fulfill(malformed[attempt - 1])
+      : queueOk(route),
   });
   await saveWithHandoff(page);
   const alert = page.locator("main").getByRole("alert");
   const retry = page.getByRole("button", { name: "Retry the AI handoff only" });
-  await expect(alert).toContainText(HANDOFF_UNCONFIRMED_COPY);
-  await retry.click();
-  await expect(alert).toContainText(HANDOFF_UNCONFIRMED_COPY);
-  await expect(page.getByText("Your chosen handoff is waiting in Your Queue.")).toHaveCount(0);
-  await retry.click();
+  for (let remaining = malformed.length; remaining > 0; remaining -= 1) {
+    await expect(alert).toContainText(HANDOFF_UNCONFIRMED_COPY);
+    await expect(page.getByText("Your chosen handoff is waiting in Your Queue.")).toHaveCount(0);
+    await retry.click();
+  }
   await expect(page.getByText("Your chosen handoff is waiting in Your Queue.")).toBeVisible();
-  expect(calls.queue.map((body) => body.idempotencyKey)).toEqual(Array(3).fill(`${calls.firstStart[0].operationId}:first-handoff`));
+  expect(calls.queue.map((body) => body.idempotencyKey)).toEqual(Array(malformed.length + 1).fill(`${calls.firstStart[0].operationId}:first-handoff`));
 });
 
 type ContrastRow = { text: string; ratio: number; large: boolean; fg: string; bg: string };

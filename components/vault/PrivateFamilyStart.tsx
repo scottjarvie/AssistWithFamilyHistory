@@ -147,20 +147,24 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
   }
 }
 
+function isRecordId(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 /** Only a well-formed Queue success proves the handoff exists. */
 function isQueueItemSaved(value: Record<string, unknown> | null) {
   const item = value?.item as Record<string, unknown> | null | undefined;
-  return Boolean(value && value.success === true && item && typeof item === "object" && typeof item._id === "string");
+  return Boolean(value && value.success === true && item && typeof item === "object" && isRecordId(item._id));
 }
 
 function isSavedStart(value: Record<string, unknown> | null): value is Record<string, unknown> & SavedStart {
   return Boolean(
     value &&
       value.success === true &&
-      typeof value.personPath === "string" &&
-      typeof value.startingPersonId === "string" &&
-      typeof value.relatedPersonId === "string" &&
-      typeof value.relationshipId === "string",
+      isRecordId(value.startingPersonId) &&
+      isRecordId(value.relatedPersonId) &&
+      isRecordId(value.relationshipId) &&
+      value.personPath === `/app/people/${encodeURIComponent(value.startingPersonId)}`,
   );
 }
 
