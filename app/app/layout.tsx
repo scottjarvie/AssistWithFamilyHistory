@@ -1,3 +1,4 @@
+import { HomeTheme } from "@/components/marketing/drawn/HomeTheme";
 import {localPublicAuthEnabled} from "@/lib/localLiveAuth";
 /**
  * App Layout
@@ -43,6 +44,7 @@ export default async function AppLayout({
   const accessContext = await getVaultAccessContext();
 
   return (
+    <HomeTheme>
     <QueueNavCountsProvider key={accessContext.vaultOwnerId}>
     <div className="min-h-screen bg-background text-foreground">
       <AppSidebar
@@ -80,5 +82,6 @@ export default async function AppLayout({
       </main>
     </div>
     </QueueNavCountsProvider>
+    </HomeTheme>
   );
 }

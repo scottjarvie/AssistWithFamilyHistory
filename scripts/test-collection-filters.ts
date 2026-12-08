@@ -81,7 +81,44 @@ test("older hard-coded light pages keep the light tokens inside the dark workspa
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /:root,\s*\.dark \.light-island \{/);
   assert.match(css, /\.light-island \{[^}]*background-color: var\(--background\);[^}]*color: var\(--foreground\);/);
-  for (const page of ["library", "me", "settings/data", "imports", "experiments", "people/new"]) {
+  for (const page of ["library", "me", "settings/data", "imports", "experiments", "timeline"]) {
     assert.match(readFileSync(`app/app/${page}/page.tsx`, "utf8"), /className="light-island /, page);
   }
+});
+
+const LIGHT_ISLAND_FILES = [
+  "app/app/library/page.tsx", "app/app/me/page.tsx", "app/app/settings/data/page.tsx", "app/app/imports/page.tsx",
+  "app/app/experiments/page.tsx", "app/app/timeline/page.tsx", "app/app/people/[personId]/ai/page.tsx",
+  "app/app/people/[personId]/contextualized/page.tsx", "app/app/people/[personId]/raw/page.tsx",
+  "app/app/people/[personId]/story-writer/page.tsx", "components/vault/StoryWriterStudio.tsx",
+];
+
+test("the workspace follows the device or saved theme, including portals", () => {
+  const theme = readFileSync("components/marketing/drawn/HomeTheme.tsx", "utf8");
+  assert.match(theme, /document\.documentElement/);
+  assert.match(theme, /classList\.toggle\("dark", theme === "dark"\)/);
+  const shell = readFileSync("app/app/layout.tsx", "utf8");
+  assert.match(shell, /<HomeTheme>[\s\S]*<QueueNavCountsProvider[\s\S]*<\/QueueNavCountsProvider>[\s\S]*<\/HomeTheme>/);
+});
+
+test("dark: utilities switch off inside light islands; dark-ready pages are not islands", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.match(css, /@custom-variant dark \(&:is\(\.dark \*\):not\(\.light-island, \.light-island \*\)\);/);
+  assert.doesNotMatch(readFileSync("app/app/people/new/page.tsx", "utf8"), /light-island/);
+});
+
+test("light-island labels clear 4.5:1 on parchment, white and stone-50", () => {
+  const stone600 = "#57534e";
+  for (const surface of ["#f7f3e8", "#ffffff", "#fafaf9", "#fdf9f0"]) {
+    const ratio = contrast(stone600, surface);
+    assert.ok(ratio >= 4.5, `stone-600 on ${surface} is ${ratio.toFixed(2)}:1`);
+  }
+  for (const file of LIGHT_ISLAND_FILES) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /(?<![:\w-])text-stone-(300|400|500)(?![^"]*bg-stone-9)/, file);
+  }
+});
+
+test("compact (drawer) collection options open inline so View radios stay inside the drawer", () => {
+  const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
+  assert.match(source, /className=\{compactPanel\?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4/);
 });

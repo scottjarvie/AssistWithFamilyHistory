@@ -149,7 +149,7 @@ export default function RawDocumentPage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-stone-400">
+      <div className="p-8 text-center text-stone-600">
         Generating raw document...
       </div>
     );
@@ -189,7 +189,7 @@ export default function RawDocumentPage({ params }: PageProps) {
         <div>
           <Link 
             href={`/app/people/${personId}`}
-            className="inline-flex items-center gap-1 text-stone-500 hover:text-stone-900 mb-2"
+            className="inline-flex items-center gap-1 text-stone-600 hover:text-stone-900 mb-2"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to {personName}

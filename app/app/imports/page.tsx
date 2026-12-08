@@ -227,7 +227,7 @@ export default function ImportsPage() {
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="text-3xl font-bold text-stone-900 sm:text-4xl">Imports</h1>
-            <p className="mt-2 max-w-3xl text-stone-500">
+            <p className="mt-2 max-w-3xl text-stone-600">
               Bring FamilySearch source captures and memories into the vault. Raw capture artifacts stay on disk, while the structured person, place, source, and memory graph is merged into Convex.
             </p>
           </div>
@@ -286,7 +286,7 @@ export default function ImportsPage() {
               <div key={item.title} className="rounded-2xl bg-stone-50 px-4 py-4">
                 <item.icon className="mb-3 h-5 w-5 text-amber-700" />
                 <p className="font-medium text-stone-900">{item.title}</p>
-                <p className="mt-2 text-sm leading-6 text-stone-500">{item.text}</p>
+                <p className="mt-2 text-sm leading-6 text-stone-600">{item.text}</p>
               </div>
             ))}
           </CardContent>
@@ -299,7 +299,7 @@ export default function ImportsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             {recentImports.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-stone-200 px-4 py-10 text-center text-sm text-stone-500">
+              <div className="rounded-2xl border border-dashed border-stone-200 px-4 py-10 text-center text-sm text-stone-600">
                 No capture packages imported yet.
               </div>
             ) : (
@@ -317,13 +317,13 @@ export default function ImportsPage() {
                         >
                           {run.personName}
                         </Link>
-                        <p className="text-sm text-stone-500">{run.pageTypes.join(" + ")}</p>
+                        <p className="text-sm text-stone-600">{run.pageTypes.join(" + ")}</p>
                       </div>
                       <Badge variant={run.mergeStatus === "partial" ? "destructive" : "secondary"}>
                         {run.mergeStatus}
                       </Badge>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-4 text-sm text-stone-500">
+                    <div className="mt-3 flex flex-wrap gap-4 text-sm text-stone-600">
                       <span>{run.counts.sources} sources</span>
                       <span>{run.counts.memories} memories</span>
                       <span>{run.counts.warnings} warnings</span>

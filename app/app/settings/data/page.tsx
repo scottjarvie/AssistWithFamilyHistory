@@ -20,7 +20,7 @@ export default function YourDataPage() {
   return (
     <div className="light-island mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-stone-500">Settings</p>
+        <p className="text-sm font-medium text-stone-600">Settings</p>
         <h1 className="text-3xl font-semibold text-stone-900">Your data</h1>
         <p className="text-stone-600">Everything in your workspace is yours. Take a copy whenever you like.</p>
       </header>

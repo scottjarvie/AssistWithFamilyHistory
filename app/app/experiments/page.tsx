@@ -87,7 +87,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="border border-stone-200 bg-stone-50 px-4 py-4">
-            <p className="text-xs font-semibold text-stone-500">Required data</p>
+            <p className="text-xs font-semibold text-stone-600">Required data</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-700">
               {experiment.requiredData.map((item) => (
                 <li key={item} className="flex gap-2">
@@ -98,7 +98,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
             </ul>
           </div>
           <div className="border border-stone-200 bg-white px-4 py-4">
-            <p className="text-xs font-semibold text-stone-500">Review signals</p>
+            <p className="text-xs font-semibold text-stone-600">Review signals</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-700">
               {experiment.reviewSignals.map((item) => (
                 <li key={item} className="flex gap-2">
@@ -182,7 +182,7 @@ export default function ExperimentalToolsPage() {
               ["Review", privacyReviewCount],
             ].map(([label, value]) => (
               <div key={label} className="border-r border-stone-200 px-4 py-4 last:border-r-0">
-                <p className="text-xs text-stone-400">{label}</p>
+                <p className="text-xs text-stone-600">{label}</p>
                 <p className="mt-2 text-2xl font-semibold text-stone-950">{value}</p>
               </div>
             ))}

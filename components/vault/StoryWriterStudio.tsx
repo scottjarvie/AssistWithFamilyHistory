@@ -223,7 +223,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="text-3xl font-bold text-stone-900 sm:text-4xl">Story Writer</h1>
-            <p className="mt-2 max-w-3xl text-stone-500">
+            <p className="mt-2 max-w-3xl text-stone-600">
               Turn {personName}&apos;s context pack into a short story, a longer narrative draft, or research-gap notes without leaving the vault.
             </p>
           </div>
@@ -235,7 +235,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               ["Packs", researchPackCount],
             ].map(([label, value]) => (
               <div key={label} className="rounded-2xl bg-stone-50 px-4 py-4 text-center">
-                <p className="text-xs text-stone-400">{label}</p>
+                <p className="text-xs text-stone-600">{label}</p>
                 <p className="mt-2 text-2xl font-semibold text-stone-900">{value}</p>
               </div>
             ))}
@@ -297,7 +297,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 }`}
               >
                 <p className="font-medium text-stone-900">{STORY_WRITER_MODES[option].title}</p>
-                <p className="mt-2 text-sm leading-6 text-stone-500">{STORY_WRITER_MODES[option].description}</p>
+                <p className="mt-2 text-sm leading-6 text-stone-600">{STORY_WRITER_MODES[option].description}</p>
               </button>
             ))}
 
