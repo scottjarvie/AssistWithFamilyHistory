@@ -133,17 +133,22 @@ test("person loading states outside the light island use theme text (>= 4.5:1 in
   }
 });
 
-test("80-character saved-view names shrink and truncate instead of clipping at 390px", () => {
+test("80-character saved-view names wrap in full inside the pill at 390px", () => {
   const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
-  // Button's base classes are whitespace-nowrap + shrink-0, so a saved-view pill must opt back
-  // into shrinking (twMerge resolves shrink over shrink-0), cap at the row width, and truncate
-  // the name inside with the full name on hover. The workspace shell clips x-overflow, so an
-  // unshrinkable pill would hide ~175px of an accepted 80-character name with no scroll.
+  // Button's base classes are h-9 + whitespace-nowrap + shrink-0 + justify-center. A saved-view
+  // pill must override each (twMerge resolves the later class) so an accepted 80-character name
+  // wraps across lines inside the pill, shown in full with no ellipsis and no hover, and the pill
+  // never exceeds the row width (the workspace shell clips x-overflow) at any breakpoint.
   const pill = source.match(/\{saved\.map\(\(value\) => <Button [^]*?<\/Button>\)\}/)?.[0] ?? "";
   assert.ok(pill, "saved-view pill not found");
-  assert.match(pill, /className="min-h-11 min-w-0 max-w-full shrink"/);
-  assert.match(pill, /title=\{value\.name\}/);
-  assert.match(pill, /<span className="min-w-0 truncate">\{value\.name\}<\/span>/);
+  const pillClass = pill.match(/<Button [^>]*?className="([^"]*)"/)?.[1] ?? "";
+  for (const cls of ["h-auto", "min-h-11", "min-w-0", "max-w-full", "shrink", "justify-start", "whitespace-normal", "rounded-xl", "text-left", "leading-snug"]) {
+    assert.ok(pillClass.split(" ").includes(cls), `pill missing ${cls}`);
+  }
+  assert.match(pill, /<span className="min-w-0 max-w-full whitespace-normal break-words text-left leading-snug">\{value\.name\}<\/span>/);
+  // No single-line truncation or overflow-hiding anywhere in the pill.
+  assert.doesNotMatch(pill, /truncate|text-ellipsis|line-clamp|whitespace-nowrap[^"]*">\{value\.name|overflow-hidden|overflow-x-/);
+  assert.match(pill, /<span className="shrink-0 whitespace-nowrap">· edited<\/span>/);
   assert.match(source, /<Input id=\{`\$\{id\}-name`\}.*?maxLength=\{80\}/);
   assert.match(source, /aria-label="Saved views" className="[^"]*flex-wrap/);
   // Manage views and the save confirmation wrap long unbroken names instead of overflowing.
