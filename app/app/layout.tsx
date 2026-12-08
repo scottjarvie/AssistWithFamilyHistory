@@ -46,7 +46,7 @@ export default async function AppLayout({
   return (
     <HomeTheme>
     <QueueNavCountsProvider key={accessContext.vaultOwnerId}>
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">
       <AppSidebar
         accountMode={accessContext.mode}
         vaultOwnerId={accessContext.vaultOwnerId}
@@ -62,7 +62,7 @@ export default async function AppLayout({
           auth. Mounting it unconditionally crashed env-less prerenders (CI build)
           and would crash any Clerk-disabled deploy at runtime. */}
       {isClerkEnabled() && !localPublicAuthEnabled() && <GuestVaultMigrationGate />}
-      <main className="min-h-screen transition-all duration-300 md:ml-64">
+      <main className="min-h-screen min-w-0 overflow-x-clip transition-all duration-300 md:ml-64">
         <AppTopBar clerkEnabled={isClerkEnabled()} />
         {children}
         <div className="pb-[env(safe-area-inset-bottom)]"><AppFamilyRow signedIn={accessContext.mode === "user"} /><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">

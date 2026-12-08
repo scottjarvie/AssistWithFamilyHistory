@@ -71,7 +71,9 @@ test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark",
   // The workspace shell must follow the theme; a hard-coded light surface left
   // dark-mode text on a light page (1.64:1).
   const shell = readFileSync("app/app/layout.tsx", "utf8");
-  assert.match(shell, /<div className="min-h-screen bg-background text-foreground">/);
+  assert.match(shell, /<div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">/);
+  // Horizontal overflow stays inside the workspace (clip keeps sticky headers working).
+  assert.match(shell, /<main className="min-h-screen min-w-0 overflow-x-clip [^"]*md:ml-64">/);
   assert.doesNotMatch(shell, /min-h-screen bg-stone-/);
   const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
   assert.match(filters, /aria-disabled="true" className="[^"]*\btext-muted-foreground"[^>]*>Clear all/);
