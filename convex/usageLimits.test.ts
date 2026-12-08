@@ -2,11 +2,43 @@ import { afterEach, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { internal } from "./_generated/api";
-import { reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, planFor, limitsFor } from "./usageLimits";
+import { reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, limitsFor } from "./usageLimits";
+import { ADMIN_UNBOUNDED_BYTES } from "./lib/usageLimits/proGates";
 const modules=import.meta.glob("./**/*.ts");
 afterEach(()=>vi.unstubAllEnvs());
 const setup=()=>convexTest(schema,modules);
-test("plans resolve free and administrator pro",()=>{vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS","synthetic-admin");expect(planFor("synthetic-admin")).toBe("pro");expect(planFor("synthetic")).toBe("free");});
+test("administrators get Pro and bypass the Pro storage cap by default", async () => {
+  vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", "synthetic-admin");
+  const t = setup();
+  await t.run(async ctx => {
+    expect(await limitsFor(ctx, "synthetic")).toMatchObject({
+      plan: "free", limits: { storedBytesPerUser: 1_000_000_000 },
+    });
+    expect(await limitsFor(ctx, "synthetic-admin")).toMatchObject({
+      plan: "pro", limits: { storedBytesPerUser: ADMIN_UNBOUNDED_BYTES },
+    });
+  });
+});
+
+test("stored site caps and owner overrides still take precedence", async () => {
+  vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", "synthetic-admin");
+  const t = setup();
+  await t.run(async ctx => {
+    await ctx.db.insert("usageLimitSettings", {
+      key: "site", planStoredBytes: { free: 20, pro: 40, admin: 60 },
+      enforcement: "on", updatedAt: 0, updatedBy: "synthetic-admin",
+    });
+    expect(await limitsFor(ctx, "synthetic")).toMatchObject({
+      enforcement: "on", limits: { storedBytesPerUser: 20 },
+    });
+    expect((await limitsFor(ctx, "synthetic-admin")).limits.storedBytesPerUser).toBe(60);
+    await ctx.db.insert("usageLimitOverrides", {
+      ownerId: "synthetic-admin", storedBytesPerUser: 10,
+      reason: "Synthetic fixture", updatedAt: 0, updatedBy: "synthetic-admin",
+    });
+    expect((await limitsFor(ctx, "synthetic-admin")).limits.storedBytesPerUser).toBe(10);
+  });
+});
 test("reserve retry, real-size commit, copies and confirmed removal",async()=>{const t=setup();await t.run(async ctx=>{await reserveOperation(ctx,"synthetic","operation",10,"web","web");await reserveOperation(ctx,"synthetic","operation",10,"web","web");expect((await counterNumbers(ctx,"synthetic")).usedBytes).toBe(10);await commitOperation(ctx,"synthetic","operation",12);await addCopies(ctx,"synthetic",7);expect((await counterNumbers(ctx,"synthetic")).usedBytes).toBe(19);await removeStoredBytes(ctx,"synthetic",19);expect((await counterNumbers(ctx,"synthetic")).usedBytes).toBe(0);});});
 test("on refuses with remaining; same operation succeeds after room made",async()=>{const t=setup();await t.run(async ctx=>{await ctx.db.insert("usageLimitSettings",{key:"site",planStoredBytes:{free:20},enforcement:"on",backfillCompletedAt:1,updatedBy:"synthetic-admin",updatedAt:0});await reserveOperation(ctx,"synthetic","first",20,"web","web");await commitOperation(ctx,"synthetic","first",20);});await expect(t.run(ctx=>reserveOperation(ctx,"synthetic","second",1,"mcp","image"))).rejects.toMatchObject({data:{usage:{code:"USAGE_LIMIT_REACHED"}}});await t.run(async ctx=>{await removeStoredBytes(ctx,"synthetic",20);await reserveOperation(ctx,"synthetic","second",1,"mcp","image");});});
 test("finish larger size rechecked atomically; release idempotent",async()=>{const t=setup();await t.run(async ctx=>{await ctx.db.insert("usageLimitSettings",{key:"site",planStoredBytes:{free:20},enforcement:"on",backfillCompletedAt:1,updatedBy:"synthetic-admin",updatedAt:0});await reserveOperation(ctx,"synthetic","operation",10,"web","web");});await expect(t.run(ctx=>commitOperation(ctx,"synthetic","operation",21))).rejects.toMatchObject({data:{usage:{code:"USAGE_LIMIT_REACHED"}}});await t.run(async ctx=>{await releaseOperation(ctx,"synthetic","operation");await releaseOperation(ctx,"synthetic","operation");expect((await counterNumbers(ctx,"synthetic")).usedBytes).toBe(0);});});

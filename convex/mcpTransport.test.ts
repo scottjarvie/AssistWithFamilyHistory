@@ -11,6 +11,7 @@ import schema from "./schema";
 import { api } from "./_generated/api";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HISTORY_TOOLS } from "../lib/mcp/catalog";
 import { seedGrant } from "../lib/mcp/testSupport";
+import { SITE_BRIEF } from "../lib/mcp/siteBrief";
 import { assertConnectorContract } from "./lib/mcpConnector/contract";
 import { hasEmbeddedImageMetadata } from "../lib/media/evidenceStandard";
 import { AI_COPY_MAX_BYTES } from "./lib/mcpConnector/mediaRead";
@@ -63,11 +64,11 @@ function modernRequest(
   };
 }
 
-async function accessToken(clientId = "synthetic-client", audience = RESOURCE) {
+async function accessToken(clientId = "synthetic-client", audience = RESOURCE, subject = SUBJECT) {
   return new SignJWT({ scope: "family_history:read family_history:write", client_id: clientId })
     .setProtectedHeader({ alg: "RS256", kid: "synthetic-key", typ: "at+jwt" })
     .setIssuer(ISSUER)
-    .setSubject(SUBJECT)
+    .setSubject(subject)
     .setAudience(audience)
     .setIssuedAt()
     .setExpirationTime("5m")
@@ -88,6 +89,12 @@ async function connectOfficialClient(t: ReturnType<typeof convexTest>, token: st
     },
   }));
   return client;
+}
+
+function parseWire(body: string) {
+  return JSON.parse(
+    body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
+  );
 }
 
 beforeAll(async () => {
@@ -133,9 +140,6 @@ describe("stateless Family History MCP transport", () => {
     const raw = await response.text();
     // Two-tier discovery keeps the full list under 58 KB with every tool present.
     expect(Buffer.byteLength(raw)).toBeLessThan(58 * 1024);
-    const parseWire = (body: string) => JSON.parse(
-      body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
-    );
     const { result } = parseWire(raw);
     const allowedKeys = ["tools", "nextCursor", "_meta", "instructions"];
     // The modern wire codec requires these standard result/cache fields.
@@ -261,6 +265,45 @@ describe("stateless Family History MCP transport", () => {
       for (const tool of tools) expect(tool.description).toBe(descriptions.get(tool.name));
     },
   );
+
+  test("site_brief matches public discovery for different accounts and grants", async () => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const secondSubject = "user_site_brief_synthetic";
+    await seedGrant(t, {
+      vaultOwnerId: secondSubject, clientId: CLIENT_ID, issuer: ISSUER,
+      scopes: ["family_history:context:read"],
+    });
+    const metadata = await t.fetch("/.well-known/oauth-protected-resource/mcp");
+    const publicBrief = (await metadata.json())["x-assistwithfamilyhistory.site_brief"];
+    expect(publicBrief).toBe(SITE_BRIEF);
+    expect(Buffer.byteLength(JSON.stringify({ site_brief: publicBrief }))).toBeLessThan(1_500);
+
+    for (const subject of [SUBJECT, secondSubject]) {
+      const token = await accessToken(CLIENT_ID, RESOURCE, subject);
+      const response = await t.fetch("/mcp", modernRequest("server/discover", token));
+      expect(response.status).toBe(200);
+      const { result } = await response.json();
+      expect(result._meta["io.modelcontextprotocol/serverInfo"].description).toBe(publicBrief);
+    }
+
+    const version = "2025-11-25";
+    const legacy = await t.fetch("/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": version,
+        authorization: `Bearer ${await accessToken()}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: version, capabilities: {}, clientInfo: { name: "synthetic-legacy", version: "1.0.0" } },
+      }),
+    });
+    expect(legacy.status).toBe(200);
+    expect(parseWire(await legacy.text()).result.serverInfo.description).toBe(publicBrief);
+  });
 
   test("publishes protected-resource metadata and a real anonymous OAuth challenge", async () => {
     const t = convexTest(schema, modules);

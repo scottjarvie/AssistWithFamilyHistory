@@ -17,8 +17,8 @@ import {
   CLAUDE_PLUGINS_HELP,
   CLAUDE_REMOTE_HELP,
   MCP_CONNECTION_URL,
-  STORY_PUBLICATION_SUMMARY,
 } from "@/lib/mcp/setupCopy";
+import { SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { createPageMetadata } from "@/lib/seo";
 
 export const metadata = createPageMetadata({
@@ -96,10 +96,7 @@ export default function AiSetupPage() {
           <section aria-labelledby="permissions-title" className="space-y-4">
             <h2 id="permissions-title" className="text-3xl font-semibold">What the connection can do</h2>
             <p className="text-muted-foreground">{AI_SIGN_IN_SUMMARY}</p>
-            <p className="text-muted-foreground">
-              Your AI can use reviewed evidence where you’ve allowed it, save proposed findings, and draft stories.
-              It may publish with the required authority and review checks. {STORY_PUBLICATION_SUMMARY}
-            </p>
+            <p id="site-brief" className="text-muted-foreground">{SITE_BRIEF}</p>
             <SafeAnchor href={AI_SETTINGS_URL} className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
               Manage AI connections
             </SafeAnchor>

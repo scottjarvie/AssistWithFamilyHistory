@@ -3,6 +3,7 @@ import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInp
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
 import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../../lib/mcp/catalog";
+import { SITE_BRIEF } from "../../lib/mcp/siteBrief";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
 import type { FunctionReturnType, HttpRouter } from "convex/server";
 import { EVIDENCE_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
@@ -125,6 +126,7 @@ function protectedResourceMetadata(resource: URL, issuer: URL) {
     // None of this changes the authority model: durable product grants approved
     // by the person are resolved fresh on every request.
     "x-assistwithfamilyhistory.productScopes": [...FAMILY_HISTORY_SCOPES],
+    "x-assistwithfamilyhistory.site_brief": SITE_BRIEF,
     resource_documentation: new URL("/ai", resource.origin).toString(),
   }), {
     headers: {
@@ -707,6 +709,7 @@ export function createFamilyHistoryServer(
   actionCtx: ActionCtx,
   principal: VerifiedPrincipal,
   resolution: GrantResolution,
+  includeSiteBrief = false,
 ) {
   const permitted = permittedTools(resolution, Date.now());
   const permittedNames = new Set(permitted.map((tool) => tool.name));
@@ -726,7 +729,13 @@ export function createFamilyHistoryServer(
     ],
   });
 
-  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, {
+  const server = new McpServer({
+    name: SERVER_NAME,
+    version: SERVER_VERSION,
+    // The SDK echoes serverInfo on every modern response. Keep the brief on
+    // discovery and initialize so record reads retain their wire budgets.
+    ...(includeSiteBrief ? { description: SITE_BRIEF } : {}),
+  }, {
     instructions,
     maxToolInputElements: MAX_MCP_TOOL_INPUT_ELEMENTS,
   });
@@ -1500,13 +1509,14 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
     clientId: auth.clientId,
     scopes: auth.scopes,
   };
+  const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
+  const includeSiteBrief = call?.method === "server/discover" || call?.method === "initialize";
   const handler = createMcpHandler(
-    () => createFamilyHistoryServer(actionCtx, principal, resolution),
+    () => createFamilyHistoryServer(actionCtx, principal, resolution, includeSiteBrief),
     { legacy: "stateless", responseMode: "json", maxRequestBodySize: FAMILY_HISTORY_MCP_LIMITS.requestBytes, onerror: () => console.error("[MCP] Family History protocol error") },
   );
   // Old names are callable with the exact same schema, authorization, and
   // idempotency envelope, but only canonical registrations enter tools/list.
-  const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
   const requested = call?.method === "tools/call" && typeof call.params?.name === "string" ? call.params.name : undefined;
   const canonical = requested && findTool(requested);
   if (!canonical || canonical.name === requested) return await normalizeToolResponse(await handler.fetch(request, { authInfo: auth }));

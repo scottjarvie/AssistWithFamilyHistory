@@ -1,4 +1,4 @@
-// assist-usage-limits-core v1.5.0 sha256:cf15d62ef4f00396794a7ead175fa2a8f52b0614532f7280bff9f99aab49ac7d
+// assist-usage-limits-core v2.0.0 sha256:c9e38095b8688b9098cf93088332d9f7f76d0bca53b0bcb0b894ab075714baac
 // Synced from assistwithlife shared/usage-limits/core.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family upload and usage limits — framework-free core.
@@ -6,7 +6,7 @@
  * sites receive it through scripts/sync-usage-limits.mjs and must not edit it locally.
  */
 
-export const USAGE_LIMITS_CORE_VERSION = "1.5.0";
+export const USAGE_LIMITS_CORE_VERSION = "2.0.0";
 
 export type Enforcement = "off" | "warn" | "on";
 
@@ -38,6 +38,17 @@ export const DEFAULT_LIMITS: Readonly<UsageLimits> = Object.freeze({
 export const DEFAULT_PLAN_STORED_BYTES: Readonly<Record<string, number>> = Object.freeze({
   free: 1_000_000_000,
   pro: 10_000_000_000,
+});
+
+/**
+ * v2 Pro plan storage presets (decimal bytes), read by `pro-gates.ts`. They are the code default
+ * under a site's `proPlan` settings, never a change to `DEFAULT_PLAN_STORED_BYTES` above, so a
+ * v1.x consumer that never adopts the Pro plan config sees exactly the same caps as before.
+ */
+export const PRO_PLAN_STORED_BYTES_PRESETS = Object.freeze({
+  standard: Object.freeze({ free: 1_000_000_000, pro: 50_000_000_000 }),
+  /** Research- and Memory-style sites whose free tier keeps more source material. */
+  large: Object.freeze({ free: 2_000_000_000, pro: 50_000_000_000 }),
 });
 
 // Unknown keys must not resolve to inherited Object properties.
@@ -216,6 +227,15 @@ export const roomLeft = (r: RefusalInput): number =>
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+const isAmount = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
+/**
+ * Fail-closed "would go over": any NaN, infinite or negative used/requested amount, or a NaN cap,
+ * refuses. A plain `used + requested > cap` is false for NaN and would let the request through.
+ */
+const overCap = (used: number, requested: number, cap: number) =>
+  !(isAmount(used) && isAmount(requested) && used + requested <= cap);
+
 /** First limit a new upload of `bytes` would break, or null. Counters must already be rolled. */
 export function checkUpload(
   c: UsageCounters, limits: UsageLimits, bytes: number, now: number, opts: { countUpload?: boolean } = {},
@@ -230,23 +250,24 @@ export function checkUpload(
     { limit: "uploadsPerDay", unit: "uploads", used: c.dayUploads, cap: limits.uploadsPerDay, requested: counted, resetsAt: day },
     { limit: "uploadBytesPerDay", unit: "bytes", used: c.dayUploadBytes, cap: limits.uploadBytesPerDay, requested: bytes, resetsAt: day },
   ];
-  const refusal = checks.find((r) => r.requested > 0 && r.used + r.requested > r.cap);
+  // A zero request (an empty file, or a re-reserve that adds no upload) never trips its meter.
+  const refusal = checks.find((r) => r.requested !== 0 && overCap(r.used, r.requested, r.cap));
   return refusal ? { ...refusal, remaining: Math.max(0, refusal.cap - refusal.used) } : null;
 }
 
 export function checkDownload(c: UsageCounters, limits: UsageLimits, bytes: number, now: number): Refusal | null {
   const used = c.dayDownloadBytes;
-  if (used + bytes <= limits.downloadBytesPerDay) return null;
+  if (!overCap(used, bytes, limits.downloadBytesPerDay)) return null;
   return { limit: "downloadBytesPerDay", unit: "bytes", used, cap: limits.downloadBytesPerDay, requested: bytes, remaining: Math.max(0, limits.downloadBytesPerDay - used), resetsAt: iso(nextDayStart(now)) };
 }
 
 /** Re-check the extra actual bytes at finish. Callers refuse and clean up on a non-null result. */
 export function checkCommit(c: UsageCounters, limits: UsageLimits, reservedBytes: number, actualBytes: number): Refusal | null {
-  if (actualBytes <= reservedBytes) return null;
+  if (isAmount(actualBytes) && isAmount(reservedBytes) && actualBytes <= reservedBytes) return null;
   const requested = actualBytes - reservedBytes;
   const used = c.storedBytes + c.reservedBytes;
   const cap = limits.storedBytesPerUser;
-  if (used + requested <= cap) return null;
+  if (isAmount(actualBytes) && !overCap(used, requested, cap)) return null;
   return { limit: "storedBytesPerUser", unit: "bytes", used, cap, requested, remaining: Math.max(0, cap - used), resetsAt: null };
 }
 
@@ -414,6 +435,11 @@ const LIMIT_LABELS: Record<LimitName, string> = {
   mcpBatchMaxBytes: "size per call",
 };
 
+// A refusal can arrive from JSON with any `limit`; never read an inherited Object.prototype member.
+const ownLabel = (table: Partial<Record<string, string>>, key: string): string | undefined =>
+  Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+const limitLabel = (limit: string) => ownLabel(LIMIT_LABELS, limit) ?? "usage";
+
 const amount = (r: Pick<Refusal, "unit">, n: number) => (r.unit === "bytes" ? formatBytes(n) : count(n));
 
 /**
@@ -441,7 +467,7 @@ export function usageLimitError(input: RefusalInput, opts: { timeZone?: string; 
       : `Not enough storage to make this: it needs up to ${formatBytes(r.requested)} and you have ${formatBytes(r.remaining)} left of ${formatBytes(r.cap)}. Nothing was made and nothing was charged.`;
   }
   const refusal: Refusal = { limit: r.limit, unit: r.unit, used: r.used, cap: r.cap, requested: r.requested, remaining: r.remaining, resetsAt: r.resetsAt };
-  return { code: "USAGE_LIMIT_REACHED", ...refusal, retryable: true, nothingSaved: true, message: messages[r.limit] ?? `Limit reached: ${LIMIT_LABELS[r.limit]}.` };
+  return { code: "USAGE_LIMIT_REACHED", ...refusal, retryable: true, nothingSaved: true, message: ownLabel(messages, r.limit) ?? `Limit reached: ${limitLabel(r.limit)}.` };
 }
 
 /** One line for an AI: which limit, the numbers, and exactly how to retry. Times are UTC. */
@@ -453,7 +479,7 @@ export function mcpLimitText(e: RefusalInput, opts: { subject?: RefusalSubject }
     return `Upload refused: storage needs ${formatBytes(e.requested)}, with ${formatBytes(roomLeft(e))} left of ${formatBytes(e.cap)}. Nothing was saved and this connection is unaffected. Retry the same call with the same operationId once the person has more room.`;
   }
   const when = e.resetsAt ? ` after ${e.resetsAt}` : " once the person has more room";
-  return `Upload refused: ${LIMIT_LABELS[e.limit]} limit reached (${amount(e, e.used)} of ${amount(e, e.cap)}). Nothing was saved and this connection is unaffected. Retry the same call with the same operationId${when}.`;
+  return `Upload refused: ${limitLabel(e.limit)} limit reached (${amount(e, e.used)} of ${amount(e, e.cap)}). Nothing was saved and this connection is unaffected. Retry the same call with the same operationId${when}.`;
 }
 
 // ---- Per-request batch size -----------------------------------------------------

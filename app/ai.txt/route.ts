@@ -5,15 +5,15 @@ import {
   FAMILY_HISTORY_SCOPE_INFO,
   FAMILY_HISTORY_TOOLS,
 } from "@/lib/mcp/catalog";
-import { AI_SETUP_PATH, MCP_CONNECTION_URL, STORY_PUBLICATION_SUMMARY } from "@/lib/mcp/setupCopy";
+import { AI_SETUP_PATH, MCP_CONNECTION_URL } from "@/lib/mcp/setupCopy";
+import { SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 export function GET() {
   const body = [
     "# Assist With Family History",
     "",
-    "A private family history workspace for evidence, research, and stories.",
-    `MCP: ${MCP_CONNECTION_URL} (remote Streamable HTTP with OAuth)`,
+    SITE_BRIEF,
     `Setup: ${new URL(AI_SETUP_PATH, MCP_CONNECTION_URL)}`,
     `Support: ${SUPPORT_EMAIL}`,
     "",
@@ -33,7 +33,6 @@ export function GET() {
     "",
     "## Publishing",
     "Publication requires the right permission and current review and privacy checks. Secrets are refused. Provide the exact acknowledgeContactDetails counts for the batch when needed. An active connection can unpublish without publish permission.",
-    STORY_PUBLICATION_SUMMARY,
     "",
     "## Product permissions",
     ...FAMILY_HISTORY_SCOPE_INFO.map(({ scope, label }) => `- ${scope}: ${label}`),

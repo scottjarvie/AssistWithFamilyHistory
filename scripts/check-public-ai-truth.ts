@@ -16,6 +16,7 @@ import {
 import { GET as aiTxtGet } from "../app/ai.txt/route";
 import AiSetupPage from "../app/ai/page";
 import { GET as llmsTxtGet } from "../app/llms.txt/route";
+import { SITE_BRIEF } from "../lib/mcp/siteBrief";
 import {
   AI_SIGN_IN_SUMMARY,
   CLAUDE_PLUGINS_HELP,
@@ -48,6 +49,7 @@ async function checkGeneratedGuides() {
     assert.ok(aiTxt.includes(`- ${scope.scope}: ${scope.label}`), `/ai.txt must list ${scope.scope}`);
   }
   for (const body of [aiTxt, llmsTxt]) {
+    assert.ok(body.split("\n").includes(SITE_BRIEF), "The public guides must publish the MCP site brief verbatim");
     assert.ok(body.includes(MCP_CONNECTION_URL));
     assert.ok(body.includes(STORY_PUBLICATION_SUMMARY));
     for (const name of new Set(body.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) {
@@ -75,6 +77,7 @@ const aiPageText = aiPageMarkup
   .replaceAll("&#x27;", "'")
   .replaceAll("&quot;", '"')
   .replaceAll("&amp;", "&");
+assert.equal(aiPageText.match(/<p id="site-brief"[^>]*>([^<]*)<\/p>/)?.[1], SITE_BRIEF);
 assert.match(
   aiPage,
   /from "@\/lib\/mcp\/catalog"/,

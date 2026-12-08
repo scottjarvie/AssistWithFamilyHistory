@@ -10,7 +10,7 @@ import { EVIDENCE_RELAY_BODY_BYTES } from "../lib/media/evidenceStandard";
 import { siteDefaults, normalizedBound } from "../lib/media/siteDefaults";
 
 import {
-  LIMIT_NAMES, DEFAULT_PLAN_STORED_BYTES, ownerReady, ownerEnforcement, aiStorage, checkCommit, applyStoredAddition, storageSummary, effectiveFileCap, checkFileSize, validateFileCaps,
+  LIMIT_NAMES, ownerReady, ownerEnforcement, aiStorage, checkCommit, applyStoredAddition, storageSummary, effectiveFileCap, checkFileSize, validateFileCaps,
   applyCommit,
   applyRelease,
   applyReserve,
@@ -30,6 +30,7 @@ import {
   type UsageLimitError,
   type UsageLimits,
 } from "./lib/usageLimits/core";
+import { defineProPlanConfig, planKey, storageLimitInputs } from "./lib/usageLimits/proGates";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
 
 /**
@@ -62,6 +63,7 @@ function normalizedUploadSettings<T extends { maxFileBytes?: Record<string, numb
 const RECOMPUTE_PAGE = 100;
 const ADMIN_ROW_LIMIT = 500;
 const EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const PRO_PLAN_DEFAULTS = defineProPlanConfig();
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -74,7 +76,26 @@ async function overrideFor(ctx: Ctx, ownerId: string) {
 }
 
 export async function limitsFor(ctx: Ctx, ownerId: string): Promise<EffectiveLimits> {
-  return effectiveLimits(sitePolicy(await siteSettings(ctx)), await overrideFor(ctx, ownerId), planFor(ownerId));
+  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId);
+}
+
+function ownerLimits(
+  settings: Doc<"usageLimitSettings"> | null,
+  override: Doc<"usageLimitOverrides"> | null,
+  ownerId: string,
+): EffectiveLimits {
+  const access = { isAdmin: isConvexAdmin(ownerId) };
+  // Family History used the pro key exclusively for admins before v2. Keep
+  // explicit legacy caps in force until an admin cap is set at that layer.
+  const { site, plan } = storageLimitInputs(PRO_PLAN_DEFAULTS, access, sitePolicy(withLegacyAdminCap(settings)));
+  return { ...effectiveLimits(site, withLegacyAdminCap(override), plan), plan: planKey(access) };
+}
+
+function withLegacyAdminCap<T extends { planStoredBytes?: Record<string, number> }>(settings: T | null): T | null {
+  if (!settings) return settings;
+  const caps = settings.planStoredBytes;
+  if (!caps || caps.admin !== undefined || caps.pro === undefined) return settings;
+  return { ...settings, planStoredBytes: { ...caps, admin: caps.pro } };
 }
 
 async function counterRow(ctx: Ctx, ownerId: string) {
@@ -313,7 +334,7 @@ export const adminOverviewInternal = internalQuery({
     const byCounter = new Map(rows.map((row) => [String(row._id), labelOf(row.ownerId)]));
     const people = rows.slice(0, ADMIN_ROW_LIMIT).map((row) => {
       const override = overrideBy.get(row.ownerId) ?? null;
-      const effective = effectiveLimits(sitePolicy(settings), override, planFor(row.ownerId));
+      const effective = ownerLimits(settings, override, row.ownerId);
       const counters = rollBuckets(countersOf(row), now);
       return {
         id: row._id,
@@ -334,7 +355,7 @@ export const adminOverviewInternal = internalQuery({
     const audit = (await ctx.db.query("usageLimitAudit").withIndex("by_at").order("desc").take(50))
       .map((entry) => ({ id: entry._id, at: entry.at, target: entry.target === "site" ? "Site" : byCounter.get(entry.target) ?? "An account", field: entry.field, before: entry.before, after: entry.after, reason: entry.reason }));
     return {
-      site: { planStoredBytes:{...DEFAULT_PLAN_STORED_BYTES,...settings?.planStoredBytes}, maxFileBytes:settings?.maxFileBytes ?? {}, limits: site.limits, enforcement: site.enforcement, downloadEnforcement: site.downloadEnforcement, saved: settings !== null },
+      site: { planStoredBytes:{...PRO_PLAN_DEFAULTS.planStoredBytes,...settings?.planStoredBytes}, maxFileBytes:settings?.maxFileBytes ?? {}, limits: site.limits, enforcement: site.enforcement, downloadEnforcement: site.downloadEnforcement, saved: settings !== null },
       people,
       truncated: rows.length > ADMIN_ROW_LIMIT,
       events,
@@ -445,7 +466,6 @@ export const adminSetPersonLimits = mutation({
   },
 });
 
-export const planFor = (ownerId: string) => isConvexAdmin(ownerId) ? "pro" : "free";
 export function mediaBytes(row: Doc<"media">): number {
   const manifests = (x: {original: {sizeBytes:number}; renditions?: {tiny:{sizeBytes:number};medium:{sizeBytes:number};large:{sizeBytes:number}}}) => x.original.sizeBytes + Object.values(x.renditions ?? {}).reduce((n,r)=>n+r.sizeBytes,0);
   return (row.storageId ? row.sizeBytes ?? 0 : 0) + (row.b2Original ? manifests({original:row.b2Original,renditions:row.b2Renditions}) : 0) + (row.replacedB2Files ?? []).reduce((n,x)=>n+manifests(x),0);

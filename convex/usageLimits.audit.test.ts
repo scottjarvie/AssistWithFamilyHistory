@@ -3,7 +3,7 @@ import {afterEach,beforeEach,expect,test,vi} from "vitest";
 import {convexTest} from "convex-test";
 import schema from "./schema";
 import {api,internal} from "./_generated/api";
-import {planFor,summaryFor,limitsFor,assertWriteBatch} from "./usageLimits";
+import {summaryFor,limitsFor,assertWriteBatch} from "./usageLimits";
 import {ownerReady,formatBytes} from "./lib/usageLimits/core";
 const modules=import.meta.glob("./**/*.ts");
 const owner="user_synthetic_allowance",admin="user_synthetic_operator",issuer="https://identity.example.test";
@@ -17,7 +17,7 @@ async function start(t:ReturnType<typeof setup>,operationId="upload-one",sizeByt
 async function attach(t:ReturnType<typeof setup>,operationId:string,storageId:Awaited<ReturnType<typeof blob>>){return person(t).mutation(api.vaultMutations.attachMediaFile,{vaultOwnerId:owner,operationId,storageId,title:"Invented scan",type:"document",mimeType:"text/plain",sizeBytes:999});}
 const numbers=(t:ReturnType<typeof setup>)=>t.run(ctx=>ctx.db.query("usageCounters").withIndex("by_owner",q=>q.eq("ownerId",owner)).unique());
 test("B1: Convex administrator list decides Pro and admin access without a Next allowlist stub",async()=>{
- const t=setup();expect(planFor(admin)).toBe("pro");expect(planFor(owner)).toBe("free");
+ const t=setup();expect(await t.run(ctx=>limitsFor(ctx,admin))).toMatchObject({plan:"pro"});expect(await t.run(ctx=>limitsFor(ctx,owner))).toMatchObject({plan:"free"});
  await person(t,admin).mutation(api.usageLimits.adminSetSiteLimits,{limits:{planStoredBytes:{pro:30}},reason:"Synthetic policy"});
  expect(await person(t,admin).action(api.usageLimits.adminOverview,{})).toMatchObject({site:{planStoredBytes:{pro:30}}});
 });
