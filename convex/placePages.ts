@@ -36,13 +36,28 @@ async function ownedPlace(ctx:QueryCtx,owner:string,id:Id<"places">){const p=awa
 export const list = internalQuery({args:{...placePageArgs,search:v.optional(v.string())},handler:async(ctx,args):Promise<PlaceListPage>=>{
  const owner=normalizeVaultOwnerId(args.vaultOwnerId),needle=args.search?.trim().toLowerCase();
  if(!await countsReady(ctx)) {
-   const [places, events, citationLinks, media] = await Promise.all([
-     activeOwnerRows(ctx, "places", owner), activeOwnerRows(ctx, "events", owner),
-     activeOwnerRows(ctx, "citationLinks", owner), activeOwnerRows(ctx, "media", owner),
-   ]);
-   const offset=args.cursor?.startsWith("s:")?Number(args.cursor.slice(2)):0;
-   const matches = places.filter(p=>!needle||`${p.name} ${p.fullName}`.toLowerCase().includes(needle));
-   const page=matches.slice(offset,offset+50).map(p=>({_id:p._id,name:p.name,fullName:p.fullName,type:p.type,stats:{events:events.filter(e=>e.place?.placeId===p._id).length,citations:citationLinks.filter(l=>l.targetType==="place"&&l.targetId===String(p._id)).length,media:media.filter(m=>m.description?.includes(p.name)||m.title.includes(p.name)).length}}));
+   const places = await activeOwnerRows(ctx, "places", owner);
+   const offset = args.cursor?.startsWith("s:") ? Number(args.cursor.slice(2)) : 0;
+   const matches = places.filter(p => !needle || `${p.name} ${p.fullName}`.toLowerCase().includes(needle));
+   const visiblePlaces = matches.slice(offset, offset + 50);
+   const media = visiblePlaces.length ? await activeOwnerRows(ctx, "media", owner) : [];
+   const mediaCounts = new Map<string, number>();
+   const page = await Promise.all(visiblePlaces.map(async p => {
+     const [events, citations] = await Promise.all([
+       ctx.db.query("events").withIndex("by_owner_place", q =>
+         q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("place.placeId", p._id)
+       ).collect(),
+       ctx.db.query("citationLinks").withIndex("by_owner_target", q =>
+         q.eq("vaultOwnerId", owner).eq("targetType", "place").eq("targetId", String(p._id))
+       ).collect(),
+     ]);
+     let mentions = mediaCounts.get(p.name);
+     if (mentions === undefined) {
+       mentions = media.filter(m => m.description?.includes(p.name) || m.title.includes(p.name)).length;
+       mediaCounts.set(p.name, mentions);
+     }
+     return {_id:p._id,name:p.name,fullName:p.fullName,type:p.type,stats:{events:events.length,citations:citations.length,media:mentions}};
+   }));
    return {page,continueCursor:`s:${offset+50}`,isDone:offset+50>=matches.length,total:places.length,mediaMode:"mentions"};
  }
  const result=await ctx.db.query("places").withIndex("by_owner_active",q=>q.eq("vaultOwnerId",owner).eq("archivedAt",undefined)).paginate({cursor:nativeCursor(args.cursor),numItems:50,maximumRowsRead:50,maximumBytesRead:250_000});

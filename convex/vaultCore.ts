@@ -56,6 +56,9 @@ export function filterByVaultOwner<T extends { vaultOwnerId?: string }>(
   return rows.filter((row) => matchesVaultOwner(row.vaultOwnerId, vaultOwnerId));
 }
 
+/** How many rows one FamilySearch ID lookup reads before giving up. */
+const FS_ID_SCAN = 25;
+
 export async function findPersonByIdentifier(
   ctx: QueryCtx,
   vaultOwnerId: string,
@@ -70,7 +73,8 @@ export async function findPersonByIdentifier(
   const byFsId = await ctx.db
     .query("persons")
     .withIndex("by_owner_fsId", (q) => q.eq("vaultOwnerId", vaultOwnerId).eq("fsId", personIdentifier))
-    .collect();
+    // Bounded: an owner holds at most a few rows per FamilySearch ID (archived copies included).
+    .take(FS_ID_SCAN);
   return (
     byFsId.find((person) => person.archivedAt === undefined && matchesVaultOwner(person.vaultOwnerId, vaultOwnerId)) ?? null
   );

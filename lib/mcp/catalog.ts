@@ -194,6 +194,9 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
   { name: "family_history_archive_record", requiredScope: "family_history:records:archive", writes: true,
     title: "Archive or restore a record", description: "Move a record into Archive or restore it. This is a reversible soft delete; never purges records, files or evidence. Use context to read updatedAt first. Restoring a public item repeats publishing checks, including current publish power. Use restoreAsPrivate: true to recover without exposing it.",
     implementedBy: "convex/mcpFamilyHistory.archiveRecord" },
+  { name: "family_history_archive_records_batch", requiredScope: "family_history:records:archive", writes: true,
+    title: "Archive or restore several records", description: "BATCH. Archive or restore up to 25 records in one call, each exactly as family_history_archive_record (kind, id, expectedUpdatedAt, action, optional restoreAsPrivate). Reversible only. Each item is checked and saved on its own under operationId:index; per-item results report what changed and what was refused.",
+    implementedBy: "convex/mcpFamilyHistory.archiveRecord" },
   {
     name: "family_history_get_brief",
     alias: "get_family_history_brief",
@@ -212,7 +215,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Search Family History",
     description:
-      "Search owner-scoped summaries across people (including alternate names, tags and FamilySearch IDs), sources, places, topics, stories, research tasks/findings, and events. After search migration completes, uses word matching with final-word prefix matching across all records; during migration uses substring matching in the newest 251 per type. Selected-people connections search only their approved people using substring matching. Blank queries return recent records. Accepts at most 16 terms. Returns at most 50 summaries. Hydrate a returned stable ID before editing.",
+      "Search owner-scoped summaries across people (including alternate names, tags and FamilySearch IDs), sources, places, topics, stories, research tasks/findings, and events. All requested kinds are searched together. After search migration completes, uses word matching with final-word prefix matching across all records; during migration uses substring matching in the newest 251 per type. Selected-people connections search only their approved people using substring matching. Accepts at most 16 terms. Returns at most 50 summaries per page with totalCount; pass nextCursor back as cursor (same query and kinds) for the next page. Hydrate returned IDs with family_history_get_contexts before editing.",
     implementedBy: "convex/mcpFamilyHistory.search",
     sunsetNote: ALIAS_SUNSET,
   },
@@ -223,9 +226,18 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get Family History context",
     description:
-      "Hydrate one person, story, source, source_content, place, topic, event, relationship, research task, or research finding. A source comes back with its original content (each labelled with who made it), the people as the record names them, its claims and connections; a long text is cut and can be read whole as kind source_content. Living-person notes stay withheld and only reviewed AI-allowed loose context and media metadata are included.",
+      "Hydrate one person, story, source, source_content, place, topic, event, relationship, research task, or research finding. Returns a compact summary by default: the record, section counts and the section names. Pass sections (e.g. [\"relationships\",\"events\"]) for just those parts, or view \"full\" for everything. A full source includes its original content (labelled with who made it), the people as the record names them, its claims and connections; a long text is cut and can be read whole as kind source_content. Living-person notes stay withheld and only reviewed AI-allowed loose context and media metadata are included.",
     implementedBy: "convex/mcpFamilyHistory.getRecordContext",
     sunsetNote: ALIAS_SUNSET,
+  },
+  {
+    name: "family_history_get_contexts",
+    requiredScope: "family_history:context:read",
+    writes: false,
+    title: "Get several Family History contexts",
+    description:
+      "BATCH. Hydrate up to 15 records in one call, each {kind,id} with optional view and sections exactly as family_history_get_context. Summaries by default. Each item is checked against this connection's record boundary on its own; a refused or missing item comes back with its error while the others still return.",
+    implementedBy: "convex/mcpFamilyHistory.getRecordContext",
   },
   {
     name: "family_history_get_evidence",
@@ -342,7 +354,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save Family History records in one batch",
     description:
-      "Preferred batch for real sources. Save original record content and personas as written, with attribution. Claims quote originalText and may cite personaKey. Store interpretations as ai_reading or via family_history_save_research_work. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Per-item results report failed rows and reasons while successful rows are saved. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
+      "Preferred batch for real sources. Save original record content and personas as written, with attribution. Claims quote originalText and may cite personaKey. Store interpretations as ai_reading or via family_history_save_research_work. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Per-item results report failed rows and reasons while successful rows are saved; atomic: true instead saves every row in one fast all-or-nothing transaction. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
     implementedBy: "convex/mcpFamilyHistory.saveRecords",
   },
   {
@@ -414,7 +426,25 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     implementedBy: "convex/queue.agentClaimQueueItem",
     sunsetNote: ALIAS_SUNSET,
   },
+  {
+    name: "family_history_update_queue_batch",
+    requiredScope: "family_history:queue:work",
+    writes: true,
+    title: "Update several Queue items",
+    description:
+      "BATCH. Apply up to 25 Queue updates in one call, each exactly as family_history_update_queue (action, queueItemId, expectedVersion and that action's fields). Each item is checked and applied on its own under operationId:index; per-item results report the new version or the refusal.",
+    implementedBy: "convex/queue.writeFromConnection",
+  },
 ];
+
+/**
+ * Permission-free progressive discovery. They describe only what this
+ * connection's tools/list already permits, so they never widen anything.
+ */
+export const FAMILY_HISTORY_DISCOVERY_TOOLS = [
+  { name: "family_history_list_tools", title: "List this connection's tools", description: "Compact index of the tools this connection may call: name, title, permission, whether it writes, and its compatibility alias. Call family_history_describe_tools for the full description and input schema of the ones you need." },
+  { name: "family_history_describe_tools", title: "Describe tools in full", description: "Full description and JSON input schema for up to 10 named tools this connection may call." },
+] as const;
 
 /** Canonical names, in catalog order. */
 export const FAMILY_HISTORY_CANONICAL_TOOL_NAMES = FAMILY_HISTORY_TOOLS.map((tool) => tool.name);

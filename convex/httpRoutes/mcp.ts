@@ -1,8 +1,8 @@
 import { treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
-import { compactInputSchema } from "../../lib/mcp/compactInputSchema";
+import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
-import { FAMILY_HISTORY_CONTROL_TOOLS } from "../../lib/mcp/catalog";
+import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../../lib/mcp/catalog";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
 import type { FunctionReturnType, HttpRouter } from "convex/server";
 import { EVIDENCE_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
@@ -15,6 +15,7 @@ import { httpAction, type ActionCtx } from "../_generated/server";
 import {
   FAMILY_HISTORY_MCP_LIMITS,
   EVIDENCE_ORIGINAL_PATH,
+  GRANT_USE_TOUCH_DEBOUNCE_MS,
   hashMcpInput,
 } from "../../lib/mcp/contract";
 import { FAMILY_HISTORY_SCOPES, findTool } from "../../lib/mcp/catalog";
@@ -29,6 +30,7 @@ import { effectiveScopes } from "../../lib/mcp/grantDefaults";
 import { deliverEvidence } from "./evidenceDelivery";
 import { buildInstructions } from "../lib/mcpConnector/contract";
 import { storyWorkForAi } from "../vault";
+import { PERSON_CONTEXT_SECTIONS } from "../mcpFamilyHistory";
 import { buildOperationSummary, RESEARCH_CHECK_DEFINITIONS } from "../vaultCore";
 
 const SERVER_NAME = "assist-with-family-history";
@@ -638,6 +640,67 @@ const batchStorySave = z.discriminatedUnion("mode", [
 
 /* --------------------------------------------------------- content encoding */
 
+/* ---------------------------------------------------------- context views */
+
+const contextKind = z.enum(["person", "story", "source", "source_content", "place", "topic", "event", "relationship", "research_task", "research_finding"]);
+const contextView = z.enum(["summary", "full"]).describe("summary (default): record, counts and section names. full: everything.");
+const contextSections = z.array(z.string().min(1).max(40)).min(1).max(20).describe("Only these sections, beside the summary.");
+const contextRequest = z.object({ kind: contextKind, id, view: contextView.optional(), sections: contextSections.optional() }).strict();
+type ContextRequest = z.infer<typeof contextRequest>;
+const batchOperationId = z.string().min(8).max(150);
+
+function machineFailure(code: string, message: string, recovery: string): never {
+  throw new Error(`MCP_FAMILY_HISTORY_ERROR:${JSON.stringify({ code, message, recovery })}`);
+}
+
+/** The machine payload a failed call would have returned, for per-item results. */
+function errorPayload(error: unknown): Record<string, unknown> {
+  return toolError(error).structuredContent.error;
+}
+
+function unknownSections(requested: readonly string[], available: readonly string[]): never {
+  const missing = requested.filter(name => !available.includes(name));
+  machineFailure("VALIDATION_ERROR", `Unknown context section: ${missing.join(", ")}.`, `Use any of: ${available.join(", ")}.`);
+}
+
+/**
+ * Summary-first projection of a non-person record context. Scalar and object
+ * fields (the record itself) stay; every list becomes a count and a section
+ * name, and comes back in full only when asked for by name.
+ */
+/** Long text in a summary is a preview; view "full" returns it whole. */
+const SUMMARY_TEXT_CHARS = 600;
+function previewLongText(value: unknown, path: string, shortened: { field: string; chars: number }[], depth = 0): unknown {
+  if (typeof value === "string") {
+    if (value.length <= SUMMARY_TEXT_CHARS) return value;
+    shortened.push({ field: path, chars: value.length });
+    return `${value.slice(0, SUMMARY_TEXT_CHARS)}…`;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value) || depth >= 3) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, previewLongText(child, `${path}.${key}`, shortened, depth + 1)]));
+}
+
+function projectRecordContext(full: Record<string, unknown>, wanted: Set<string> | null) {
+  const record: Record<string, unknown> = {};
+  const shortened: { field: string; chars: number }[] = [];
+  const counts: Record<string, number> = {};
+  const sections: string[] = [];
+  for (const [key, value] of Object.entries(full)) {
+    if (Array.isArray(value)) {
+      sections.push(key);
+      counts[key] = value.length;
+      if (wanted?.has(key)) record[key] = value;
+    } else {
+      record[key] = previewLongText(value, key, shortened);
+    }
+  }
+  if (wanted && [...wanted].some(name => !sections.includes(name))) unknownSections([...wanted], sections);
+  return {
+    ...record, view: wanted ? "sections" : "summary", counts, sections,
+    ...(shortened.length ? { shortenedText: shortened, fullText: "Ask again with view \"full\" for the complete text." } : {}),
+  };
+}
+
 /* ------------------------------------------------------------------- server */
 
 export function createFamilyHistoryServer(
@@ -668,27 +731,44 @@ export function createFamilyHistoryServer(
     maxToolInputElements: MAX_MCP_TOOL_INPUT_ELEMENTS,
   });
 
+  const OUTLINE_NOTE = "Outline: call family_history_describe_tools with this tool name for every item field. Calls are validated against the full schema.";
+
+  /** Exactly what was registered, for family_history_describe_tools. */
+  const registeredSchemas = new Map<string, { schema: z.ZodType; annotations: Record<string, boolean> }>();
+
   /** The transport dispatches old names to these canonical registrations. */
   const registerTool = (
     canonicalName: string,
-    config: { inputSchema: z.ZodType; annotations: Record<string, boolean> },
+    config: { inputSchema: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
     handler: (input: any) => Promise<any>,
   ) => {
     const tool = findTool(canonicalName);
     if (!tool || !permittedNames.has(tool.name)) return;
+    registeredSchemas.set(tool.name, { schema: config.inputSchema, annotations: config.annotations });
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
-      inputSchema: compactInputSchema(config.inputSchema),
+      // The three largest write tools publish an outline so the whole list stays
+      // small; the full schema is one family_history_describe_tools call away.
+      inputSchema: config.outline
+        ? outlineInputSchema(config.inputSchema, OUTLINE_NOTE)
+        : compactInputSchema(config.inputSchema),
       annotations: config.annotations,
     }, handler as any);
   };
 
+  // Real calls only; listing tools is not use. Last-used is bookkeeping, not
+  // authority: a stamp the resolver already read as fresh costs nothing, and a
+  // stale one is refreshed by a scheduled mutation so no read path ever holds a
+  // write lock on the grant row (or retries on its conflicts).
+  let touchScheduled = false;
   const touch = async (toolName: string) => {
-    if (!grantId) return;
-    // Real calls only; listing tools is not use.
+    if (!grantId || touchScheduled) return;
+    const lastUsedAt = grant?.lastUsedAt;
+    if (typeof lastUsedAt === "number" && Date.now() - lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS) return;
+    touchScheduled = true;
     try {
-      await actionCtx.runMutation(grants.touchGrantUse, {
+      await actionCtx.scheduler.runAfter(0, grants.touchGrantUse, {
         grantId: grantId as any,
         vaultOwnerId: principal.subject,
         toolName,
@@ -748,11 +828,15 @@ export function createFamilyHistoryServer(
     action: z.enum(["limit", "pause", "revoke"]), revision: z.number().int().nonnegative(), opId: z.string().min(1).max(160),
     removeScopes: z.array(z.string()).optional(), endsAt: z.number().optional(), reason: z.string().max(300).optional(),
   }).strict();
+  /** Connection and discovery tools, described by family_history_describe_tools too. */
+  const connectionTools = new Map<string, { title: string; description: string; power: string; writes: boolean }>();
   for (const tool of FAMILY_HISTORY_CONTROL_TOOLS) {
     const isRead = tool.name === "family_history_connection";
-    server.registerTool(tool.name, { title: tool.title, description: tool.description,
-      inputSchema: isRead ? z.object({}).strict() : limitConnectionInputSchema,
-      annotations: { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true },
+    const inputSchema = isRead ? z.object({}).strict() : limitConnectionInputSchema;
+    const annotations = { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true };
+    registeredSchemas.set(tool.name, { schema: inputSchema, annotations });
+    connectionTools.set(tool.name, { title: tool.title, description: tool.description, power: "connection control", writes: !isRead });
+    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema, annotations,
     }, (async (input: Record<string, unknown>) => {
       try {
         const result = isRead ? await actionCtx.runQuery(grants.describeCallingConnection, identity)
@@ -760,8 +844,15 @@ export function createFamilyHistoryServer(
             ...identity,
             ...(input as z.infer<typeof limitConnectionInputSchema>),
           });
-        try { await actionCtx.runMutation(grants.touchCallingConnection, { ...identity, toolName: tool.name }); }
-        catch { /* Usage bookkeeping cannot change a control result. */ }
+        // Reading the connection is a read: its use stamp is debounced and
+        // scheduled, never written inline. Narrowing it is a write already.
+        try {
+          if (!isRead) await actionCtx.runMutation(grants.touchCallingConnection, { ...identity, toolName: tool.name });
+          else if (!touchScheduled && !(typeof grant?.lastUsedAt === "number" && Date.now() - grant.lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS)) {
+            touchScheduled = true;
+            await actionCtx.scheduler.runAfter(0, grants.touchCallingConnection, { ...identity, toolName: tool.name });
+          }
+        } catch { /* Usage bookkeeping cannot change a control result. */ }
         return toolResult(result);
       } catch (error) { return toolError(error); }
     }) as any);
@@ -770,10 +861,101 @@ export function createFamilyHistoryServer(
   const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
   const writeSafe = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
 
+  // Two-tier discovery. Both describe only this connection's permitted tools,
+  // so neither can reveal or widen anything tools/list would not.
+  // A refused connection (no permitted tools) keeps only its control tools.
+  const [listToolsInfo, describeToolsInfo] = FAMILY_HISTORY_DISCOVERY_TOOLS;
+  const listToolsSchema = z.object({}).strict();
+  const describeToolsSchema = z.object({ names: z.array(z.string().min(1).max(80)).min(1).max(FAMILY_HISTORY_MCP_LIMITS.describeToolsPerCall) }).strict();
+  if (permitted.length > 0) {
+    for (const [info, schema] of [[listToolsInfo, listToolsSchema], [describeToolsInfo, describeToolsSchema]] as const) {
+      registeredSchemas.set(info.name, { schema, annotations: readOnly });
+      connectionTools.set(info.name, { title: info.title, description: info.description, power: "tool discovery", writes: false });
+    }
+  }
+  if (permitted.length > 0) server.registerTool(listToolsInfo.name, {
+    title: listToolsInfo.title, description: listToolsInfo.description,
+    inputSchema: listToolsSchema, annotations: readOnly,
+  }, (async () => toolResult({
+    connection: [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => tool.name),
+    // Compact rows: power drops the shared "family_history:" prefix, and only
+    // tools that write say so.
+    tools: permitted.map(tool => ({
+      name: tool.name, title: tool.title,
+      power: tool.activeGrantOnly ? "active connection" : tool.requiredScope.replace(/^family_history:/, ""),
+      ...(tool.writes ? { writes: true } : {}), ...(tool.alias ? { alias: tool.alias } : {}),
+    })),
+    count: permitted.length,
+    nextRecommendedTool: describeToolsInfo.name,
+  })) as any);
+  if (permitted.length > 0) server.registerTool(describeToolsInfo.name, {
+    title: describeToolsInfo.title, description: describeToolsInfo.description,
+    inputSchema: describeToolsSchema,
+    annotations: readOnly,
+  }, (async ({ names }: { names: string[] }) => {
+    try {
+      return toolResult({ tools: names.map((requested) => {
+        const connectionTool = connectionTools.get(requested);
+        const connectionSchema = connectionTool && registeredSchemas.get(requested);
+        if (connectionTool && connectionSchema) {
+          return {
+            name: requested, ...connectionTool, annotations: connectionSchema.annotations,
+            inputSchema: (compactInputSchema(connectionSchema.schema) as any)["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
+          };
+        }
+        const tool = findTool(requested);
+        const registered = tool && registeredSchemas.get(tool.name);
+        if (!tool || !registered) {
+          return { name: requested, available: false, reason: "Not a tool this connection may call. Use family_history_list_tools." };
+        }
+        const standard = (compactInputSchema(registered.schema) as any)["~standard"];
+        return {
+          name: tool.name, ...(tool.alias ? { alias: tool.alias } : {}), title: tool.title,
+          description: tool.description, power: tool.activeGrantOnly ? "active connection" : tool.requiredScope,
+          writes: tool.writes, annotations: registered.annotations,
+          inputSchema: standard.jsonSchema.input({ target: "draft-2020-12" }),
+        };
+      }) });
+    } catch (error) { return toolError(error); }
+  }) as any);
+
   registerTool("family_history_archive_record", {
     inputSchema: z.object({ operationId, acknowledgeContactDetails: contactAcknowledgement.optional(), restoreAsPrivate: z.boolean().optional(), kind: z.enum(["person", "relationship", "event", "source", "place", "topic", "story", "research_task", "research_finding"]), id, expectedUpdatedAt: z.number(), action: z.enum(["archive", "restore"]) }).strict(),
     annotations: writeSafe,
   }, (input) => write("family_history_archive_record", mcp.archiveRecord, input));
+
+  registerTool("family_history_archive_records_batch", {
+    inputSchema: z.object({
+      operationId: batchOperationId,
+      acknowledgeContactDetails: contactAcknowledgement.optional(),
+      items: z.array(z.object({ restoreAsPrivate: z.boolean().optional(), kind: z.enum(["person", "relationship", "event", "source", "place", "topic", "story", "research_task", "research_finding"]), id, expectedUpdatedAt: z.number(), action: z.enum(["archive", "restore"]) }).strict()).min(1).max(FAMILY_HISTORY_MCP_LIMITS.archiveBatchItems),
+    }).strict(),
+    annotations: writeSafe,
+  }, async (input: any) => {
+    const now = Date.now();
+    const results: Array<Record<string, unknown>> = [];
+    // In order: a later item may restore what an earlier one archived.
+    for (const [index, item] of (input.items as Array<Record<string, unknown>>).entries()) {
+      const single = { operationId: `${input.operationId}:${index}`, ...(input.acknowledgeContactDetails ? { acknowledgeContactDetails: input.acknowledgeContactDetails } : {}), ...item };
+      const where = { index, kind: item.kind, id: item.id };
+      const decision = decideToolAccess({ toolName: "family_history_archive_record", resolution, now, input: single });
+      if (!decision.allowed) { results.push({ ...where, ok: false, error: { code: decision.code, message: decision.message, recovery: decision.recovery } }); continue; }
+      const { operationId: op, ...semanticInput } = single;
+      try {
+        const result = await actionCtx.runMutation(mcp.archiveRecord, {
+          principal, grantId, operationId: op,
+          requestHash: await hashMcpInput({ toolName: "family_history_archive_record", ...semanticInput }),
+          input: semanticInput,
+        });
+        results.push({ ...where, ok: true, result });
+      } catch (error) {
+        results.push({ ...where, ok: false, error: errorPayload(error) });
+      }
+    }
+    const ok = results.filter(result => result.ok).length;
+    if (ok > 0) await touch("family_history_archive_records_batch");
+    return toolResult({ results, counts: { ok, failed: results.length - ok } });
+  });
 
   registerTool("family_history_get_brief", {
     inputSchema: z.object({}).strict(),
@@ -789,15 +971,50 @@ export function createFamilyHistoryServer(
       query: z.string().trim().min(1).max(200),
       kinds: z.array(z.enum(["person", "source", "place", "topic", "story", "research_task", "research_finding", "event"])).max(8).optional(),
       limit: z.number().int().min(1).max(FAMILY_HISTORY_MCP_LIMITS.searchLimit).default(25),
+      cursor: z.string().max(40).describe("nextCursor from the previous page of the same search.").optional(),
     }).strict(),
     annotations: readOnly,
   }, (input: any) => read("family_history_search", () => actionCtx.runQuery(mcp.search, { principal, ...input, personIds: grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined })));
 
+  /**
+   * Summary first. A person summary is one query; named sections or view
+   * "full" add exactly the existing full reads, and "full" returns the same
+   * shape the tool always returned, so no detail was removed, only deferred.
+   */
+  const hydrateContext = async (input: ContextRequest, inBatch = false): Promise<unknown> => {
+    const wanted = input.sections?.length ? new Set(input.sections) : null;
+    const view = wanted ? "sections" : input.view ?? "summary";
+    const personIds = grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined;
+    if (input.kind === "person") {
+      if (wanted && [...wanted].some(name => !(PERSON_CONTEXT_SECTIONS as readonly string[]).includes(name))) {
+        unknownSections([...wanted], PERSON_CONTEXT_SECTIONS);
+      }
+      if (view === "summary") {
+        return await actionCtx.runQuery(mcp.getPersonSummary, {
+          principal, personIdentifier: input.id, personIds, ...(inBatch ? { relativeLimit: 6, compact: true } : {}),
+        });
+      }
+      const [rawWorkspace, summary] = await Promise.all([
+        actionCtx.runQuery(vault.getPersonWorkspace, { vaultOwnerId: principal.subject, personIdentifier: input.id }),
+        wanted ? actionCtx.runQuery(mcp.getPersonSummary, { principal, personIdentifier: input.id, personIds }) : null,
+      ]);
+      const workspace = compactPersonWorkspace(rawWorkspace, personIds);
+      if (!workspace?.person?._id) return workspace;
+      // The person as each record names them, and their typed connections.
+      const originals = !wanted || wanted.has("recordPersonas") || wanted.has("connections")
+        ? await actionCtx.runQuery(mcp.getPersonOriginals, { principal, personId: String(workspace.person._id), personIds })
+        : null;
+      const full: Record<string, unknown> = { ...workspace, ...originals, truncated: workspace.truncated || !!originals?.truncated };
+      if (!wanted) return full;
+      return { ...summary, view: "sections", ...Object.fromEntries([...wanted].map(name => [name, full[name]])), truncated: full.truncated };
+    }
+    const full = await actionCtx.runQuery(mcp.getRecordContext, { principal, grantId, kind: input.kind, id: input.id });
+    if (!full || view === "full") return full;
+    return projectRecordContext(full as Record<string, unknown>, wanted);
+  };
+
   registerTool("family_history_get_context", {
-    inputSchema: z.object({
-      kind: z.enum(["person", "story", "source", "source_content", "place", "topic", "event", "relationship", "research_task", "research_finding"]),
-      id,
-    }).strict(),
+    inputSchema: contextRequest,
     annotations: readOnly,
   }, async (input: any) => {
     // The boundary is decided before any lookup, so an out-of-boundary refusal
@@ -809,19 +1026,37 @@ export function createFamilyHistoryServer(
       input,
     });
     if (!decision.allowed) return refusalResult(decision);
-    return read("family_history_get_context", async () => {
-      if (input.kind === "person") {
-        const personIds = grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined;
-        const workspace = compactPersonWorkspace(await actionCtx.runQuery(vault.getPersonWorkspace, {
-          vaultOwnerId: principal.subject,
-          personIdentifier: input.id,
-        }), personIds);
-        if (!workspace?.person?._id) return workspace;
-        // The person as each record names them, and their typed connections.
-        const originals = await actionCtx.runQuery(mcp.getPersonOriginals, { principal, personId: String(workspace.person._id), personIds });
-        return { ...workspace, ...originals, truncated: workspace.truncated || originals.truncated };
-      }
-      return await actionCtx.runQuery(mcp.getRecordContext, { principal, grantId, kind: input.kind, id: input.id });
+    return read("family_history_get_context", () => hydrateContext(input));
+  });
+
+  registerTool("family_history_get_contexts", {
+    inputSchema: z.object({ items: z.array(contextRequest).min(1).max(FAMILY_HISTORY_MCP_LIMITS.contextBatchItems) }).strict(),
+    annotations: readOnly,
+  }, async (input: { items: ContextRequest[] }) => {
+    const now = Date.now();
+    return read("family_history_get_contexts", async () => {
+      const results = await Promise.all(input.items.map(async (item, index) => {
+        const where = { index, kind: item.kind, id: item.id };
+        // Each item gets the single-record decision, before any lookup.
+        const decision = decideToolAccess({ toolName: "family_history_get_context", resolution, now, input: item });
+        if (!decision.allowed) return { ...where, ok: false, error: { code: decision.code, message: decision.message, recovery: decision.recovery } };
+        try {
+          const context = await hydrateContext(item, true);
+          return context === null || context === undefined
+            ? { ...where, ok: false, error: { code: "NOT_FOUND", message: "No readable record has this id.", recovery: "Search again for a current id." } }
+            : { ...where, ok: true, context };
+        } catch (error) {
+          return { ...where, ok: false, error: errorPayload(error) };
+        }
+      }));
+      const ok = results.filter(result => result.ok).length;
+      return {
+        results, counts: { ok, failed: results.length - ok },
+        // Person summaries here name up to six closest relatives (parents first) and
+        // list section names once, here; counts.relationships gives the full total.
+        sections: PERSON_CONTEXT_SECTIONS,
+        next: "Ask family_history_get_context with sections, or view \"full\", for any one record.",
+      };
     });
   });
 
@@ -914,7 +1149,7 @@ export function createFamilyHistoryServer(
 
   registerTool("family_history_save_source_evidence", {
     inputSchema: withOperation(evidenceSave),
-    annotations: writeSafe,
+    annotations: writeSafe, outline: true,
   }, (input: any) => write("family_history_save_source_evidence", mcp.saveSourceEvidence, input));
 
   registerTool("family_history_save_research_work", {
@@ -945,8 +1180,9 @@ export function createFamilyHistoryServer(
       places: z.array(placeSave).max(FAMILY_HISTORY_MCP_LIMITS.batchPlaces).optional(),
       topics: z.array(topicSave).max(FAMILY_HISTORY_MCP_LIMITS.batchTopics).optional(),
       connections: z.array(connectionSave).max(FAMILY_HISTORY_MCP_LIMITS.batchConnections).optional(),
+      atomic: z.boolean().describe("true: one all-or-nothing transaction; any failed row saves nothing.").optional(),
     }).strict(),
-    annotations: writeSafe,
+    annotations: writeSafe, outline: true,
   }, (input: any) => write("family_history_save_records", mcp.saveRecords, input));
 
   registerTool("family_history_import_tree_batch", {
@@ -980,11 +1216,12 @@ export function createFamilyHistoryServer(
       relationships: z.array(relationshipSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
       events: z.array(eventSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
       evidence: z.array(evidenceSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
-      research: researchSave.optional(),
+      // Published as minProperties: 1 so the schema says what the refine enforces.
+      research: researchSave.meta({ minProperties: 1 }).optional(),
       acknowledgeContactDetails: contactAcknowledgement.optional(),
       stories: z.array(storySave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
     }).strict(),
-    annotations: writeSafe,
+    annotations: writeSafe, outline: true,
   }, (input: any) => write("family_history_save_complete_result", mcp.saveCompleteResult, input));
 
   // Queue scopes now derive from the grant. A queue:read-only connection gets a
@@ -1057,15 +1294,50 @@ export function createFamilyHistoryServer(
     });
   });
 
+  const queueUpdates = [
+    z.object({action:z.enum(["archive","restore"]),operationId,queueItemId:id,expectedVersion:z.number().int().min(1)}).strict(),
+    z.object({ action: z.literal("claim"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), leaseMs: z.number().int().min(60_000).max(1_800_000), nextStep: z.string().min(1).max(1_000) }).strict(),
+    z.object({ action: z.literal("checkpoint"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), leaseMs: z.number().int().min(60_000).max(1_800_000), nextStep: z.string().min(1).max(1_000) }).strict(),
+    z.object({ action: z.literal("request_user_action"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), requiredAction: z.string().min(1).max(1_000) }).strict(),
+    z.object({ action: z.literal("complete"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), resultSummary: z.string().min(1).max(4_000), resultRefs: z.array(z.string().max(500)).max(20).optional() }).strict(),
+    z.object({ action: z.literal("fail"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), failureCode: z.string().min(1).max(120), failureSummary: z.string().min(1).max(1_000), retryable: z.boolean(), nextRetryAt: z.number().int().positive().optional() }).strict(),
+  ] as const;
+  const [queueArchive, queueClaim, queueCheckpoint, queueAsk, queueComplete, queueFail] = queueUpdates;
+
+  registerTool("family_history_update_queue_batch", {
+    inputSchema: z.object({
+      operationId: batchOperationId,
+      items: z.array(z.discriminatedUnion("action", [
+        queueArchive.omit({ operationId: true }), queueClaim.omit({ operationId: true }), queueCheckpoint.omit({ operationId: true }),
+        queueAsk.omit({ operationId: true }), queueComplete.omit({ operationId: true }), queueFail.omit({ operationId: true }),
+      ])).min(1).max(FAMILY_HISTORY_MCP_LIMITS.queueBatchItems),
+    }).strict(),
+    annotations: writeSafe,
+  }, async (input: any) => {
+    const now = Date.now();
+    const top = decideToolAccess({ toolName: "family_history_update_queue_batch", resolution, now, input });
+    if (!top.allowed) return refusalResult(top);
+    const results: Array<Record<string, unknown>> = [];
+    // In order: a claim then a checkpoint on one item must apply in sequence.
+    for (const [index, item] of (input.items as Array<Record<string, unknown>>).entries()) {
+      const operation = `${input.operationId}:${index}`;
+      const where = { index, action: item.action, queueItemId: item.queueItemId };
+      const decision = decideToolAccess({ toolName: "family_history_update_queue", resolution, now, input: { ...item, operationId: operation } });
+      if (!decision.allowed) { results.push({ ...where, ok: false, error: { code: decision.code, message: decision.message, recovery: decision.recovery } }); continue; }
+      try {
+        const result = await actionCtx.runMutation(queue.writeFromConnection, { ...queueConnection, idempotencyKey: operation, command: item as any });
+        results.push({ ...where, ok: true, result });
+      } catch (error) {
+        results.push({ ...where, ok: false, error: errorPayload(error) });
+      }
+    }
+    const ok = results.filter(result => result.ok).length;
+    if (ok > 0) await touch("family_history_update_queue_batch");
+    return toolResult({ results, counts: { ok, failed: results.length - ok } });
+  });
+
   registerTool("family_history_update_queue", {
-    inputSchema: z.discriminatedUnion("action", [
-      z.object({action:z.enum(["archive","restore"]),operationId,queueItemId:id,expectedVersion:z.number().int().min(1)}).strict(),
-      z.object({ action: z.literal("claim"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), leaseMs: z.number().int().min(60_000).max(1_800_000), nextStep: z.string().min(1).max(1_000) }).strict(),
-      z.object({ action: z.literal("checkpoint"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), leaseMs: z.number().int().min(60_000).max(1_800_000), nextStep: z.string().min(1).max(1_000) }).strict(),
-      z.object({ action: z.literal("request_user_action"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), requiredAction: z.string().min(1).max(1_000) }).strict(),
-      z.object({ action: z.literal("complete"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), resultSummary: z.string().min(1).max(4_000), resultRefs: z.array(z.string().max(500)).max(20).optional() }).strict(),
-      z.object({ action: z.literal("fail"), operationId, queueItemId: id, expectedVersion: z.number().int().min(1), failureCode: z.string().min(1).max(120), failureSummary: z.string().min(1).max(1_000), retryable: z.boolean(), nextRetryAt: z.number().int().positive().optional() }).strict(),
-    ]),
+    inputSchema: z.discriminatedUnion("action", [...queueUpdates]),
     annotations: writeSafe,
   }, async (input: any) => {
     const decision = decideToolAccess({ toolName: "family_history_update_queue", resolution, now: Date.now(), input });
@@ -1103,7 +1375,7 @@ function grantRefusalResponse(body: unknown, resolution: GrantResolution): Respo
 
   if (message.method !== "tools/call") return null;
   const name = typeof message.params?.name === "string" ? message.params.name : "";
-  if (FAMILY_HISTORY_CONTROL_TOOLS.some(tool => tool.name === name)) return null;
+  if ([...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].some(tool => tool.name === name)) return null;
   const decision = decideToolAccess({ toolName: name, resolution, now: Date.now(), input: undefined });
   if (decision.allowed) return null;
   return Response.json(
@@ -1184,12 +1456,21 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   // this is what makes revocation immediate: an already-issued Clerk access
   // token stops mattering the moment the grant leaves `active`. We never wait
   // for a JWT to expire, and we never trust the token's lifetime as a grant.
-  const resolution: GrantResolution = await actionCtx.runMutation(grants.resolveForRequest, {
+  //
+  // Read-only first: an established connection resolves in a query and never
+  // takes a write lock. Only a request that would actually change a grant row
+  // (first connect, an automatic upgrade, a new client name...) runs the
+  // mutation, which re-decides everything inside its own transaction.
+  const resolveArgs = {
     issuer: principalIssuer,
     subject,
     clientId: auth.clientId,
     observedClientName: observedClientName(parsedBody),
-  });
+  };
+  const fast = await actionCtx.runQuery(grants.resolveActiveReadOnly, resolveArgs);
+  const resolution: GrantResolution = fast.needsWrite
+    ? await actionCtx.runMutation(grants.resolveForRequest, resolveArgs)
+    : fast.resolution;
 
   const refusal = grantRefusalResponse(parsedBody, resolution);
   if (refusal) {
@@ -1228,7 +1509,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
   const requested = call?.method === "tools/call" && typeof call.params?.name === "string" ? call.params.name : undefined;
   const canonical = requested && findTool(requested);
-  if (!canonical || canonical.name === requested) return await handler.fetch(request, { authInfo: auth });
+  if (!canonical || canonical.name === requested) return await normalizeToolResponse(await handler.fetch(request, { authInfo: auth }));
 
   const headers = new Headers(request.headers);
   headers.delete("content-length");
@@ -1237,18 +1518,48 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
     method: request.method, headers,
     body: JSON.stringify({ ...call, params: { ...call?.params, name: canonical.name } }),
   });
-  const response = await handler.fetch(canonicalRequest, { authInfo: auth });
+  const response = await normalizeToolResponse(await handler.fetch(canonicalRequest, { authInfo: auth }));
   try {
     const body = await response.clone().json();
-    await actionCtx.runMutation(grants.recordGrantActivity, {
+    const outcome = response.ok && !body.error && !body.result?.isError ? "ok" as const : "error" as const;
+    const activity = {
       vaultOwnerId: subject, requestId: `legacy-tool:${crypto.randomUUID()}`,
       grantId: resolution.state === "active" ? (resolution.grant.grantId as Id<"mcpGrants">) : undefined,
-      clientId: auth.clientId, toolName: requested,
-      outcome: response.ok && !body.error && !body.result?.isError ? "ok" : "error",
+      clientId: auth.clientId, toolName: requested, outcome,
       statusCode: response.status, detail: "Compatibility alias called.",
-    });
+    };
+    // A successful read alias stays as write-free as its canonical read: the
+    // usage row is scheduled, never a mutation held open on the request path.
+    if (outcome === "ok" && !canonical.writes) await actionCtx.scheduler.runAfter(0, grants.recordGrantActivity, activity);
+    else await actionCtx.runMutation(grants.recordGrantActivity, activity);
   } catch { /* Compatibility usage tracking must not disrupt calls. */ }
   return response;
+}
+
+/**
+ * The SDK refuses a call whose arguments fail the input schema with text only.
+ * Every other refusal carries the same machine error in structuredContent and
+ * content[0].text, so schema refusals are rewritten to that shape too.
+ */
+async function normalizeToolResponse(response: Response): Promise<Response> {
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) return response;
+  let body: { result?: { isError?: boolean; structuredContent?: unknown; content?: { type?: string; text?: unknown }[] } } | null;
+  try { body = await response.clone().json(); } catch { return response; }
+  const result = body?.result;
+  const text = result?.content?.[0]?.text;
+  if (!result?.isError || result.structuredContent !== undefined || typeof text !== "string") return response;
+  const detail = /Input validation error:?\s*([\s\S]*)/.exec(text)?.[1];
+  if (detail === undefined) return response;
+  const payload = {
+    code: "VALIDATION_ERROR",
+    message: `The arguments do not match this tool's input schema. ${detail.slice(0, 2_000)}`.trim(),
+    recovery: "Call family_history_describe_tools with this tool name for the full schema, fix the arguments, and retry with the same operationId.",
+  };
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify({ ...body, result: { ...result, content: [{ type: "text", text: JSON.stringify(payload) }], structuredContent: { error: payload } } }), {
+    status: response.status, statusText: response.statusText, headers,
+  });
 }
 
 /** Only initialize may supply a reported name. Per-request metadata, tool

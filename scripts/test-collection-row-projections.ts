@@ -55,6 +55,31 @@ test("Facet counts share one engine and apply search plus every other active fac
 });
 
 
+test("Facet counting visits search once per row and ignores only its own selection", () => {
+ const rows = [
+  { status: "draft", workflow: "ready" },
+  { status: "review", workflow: "evidence" },
+  { status: "draft", workflow: "evidence" },
+  { status: "review", workflow: "ready" },
+  { status: "unknown", workflow: "ready" },
+ ];
+ const definitions = [
+  { key: "status", label: "Status", read: (r: typeof rows[number]) => r.status,
+    options: [{ value: "draft", label: "Draft" }, { value: "review", label: "Review" }] },
+  { key: "workflow", label: "Workflow", read: (r: typeof rows[number]) => r.workflow,
+    options: [{ value: "ready", label: "Ready" }, { value: "evidence", label: "Evidence" }] },
+ ];
+ let searchCalls = 0;
+ const counts = countCollectionFacets(rows, definitions, { status: "review", workflow: "ready" }, row => {
+  searchCalls++;
+  return row !== rows[3];
+ });
+ assert.equal(searchCalls, rows.length);
+ assert.deepEqual(counts.map(facet => facet.count), [2, 1]);
+ assert.deepEqual(counts.map(facet => facet.options.map(option => option.count)), [[1, 0], [0, 1]]);
+});
+
+
 test("Shared activity wording distinguishes first-party and chosen AI without inventing unknown authors",()=>{
  assert.equal(activityAuthorLabel("first_party_ai"),"Family History AI");assert.equal(activityAuthorLabel("chosen_ai"),"Your AI");assert.equal(activityAuthorLabel(null),"Not attributed");assert.equal(activityKindLabel("tier2_sources"),"Sources");
 });

@@ -10,7 +10,7 @@
  * immediate. An already-issued Clerk access token stops mattering the moment
  * the grant leaves `active` — we never wait for the JWT to expire.
  */
-import { hashMcpInput } from "../lib/mcp/contract";
+import { GRANT_USE_TOUCH_DEBOUNCE_MS, hashMcpInput } from "../lib/mcp/contract";
 import { AI_SETTINGS_URL } from "../lib/mcp/accessCopy";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -27,6 +27,7 @@ import {
   FAMILY_HISTORY_SCOPES,
   FAMILY_HISTORY_TOOLS,
   FAMILY_HISTORY_CONTROL_TOOLS,
+  FAMILY_HISTORY_DISCOVERY_TOOLS,
   FAMILY_HISTORY_SCOPE_INFO,
   NEVER_EXPOSED,
   NEVER_PERMITTED,
@@ -44,8 +45,6 @@ import {
 
 import { untouchedAutomaticGrant, effectiveWithheldScopes, effectiveScopes, effectiveScopeChoice, effectiveExpiry, hasAutomaticLegacyExpiry, chosenExpiry } from "../lib/mcp/grantDefaults";
 
-/** Skip the last-used write when the same tool ran again inside this window. */
-const USE_TOUCH_THROTTLE_MS = 15_000;
 
 const boundaryValidator = v.object({
   kind: v.union(
@@ -82,6 +81,7 @@ function toResolvedGrant(row: Doc<"mcpGrants">): ResolvedGrant {
       queueItemIds: row.boundary.queueItemIds,
     },
     expiresAt: effectiveExpiry(row),
+    lastUsedAt: row.lastUsedAt,
   };
 }
 
@@ -197,21 +197,76 @@ function explicitApprovalTime(rows: Doc<"mcpGrants">[], now: number): number {
   return now; // Display only. Authority replacement and releases use revisions.
 }
 
+const resolveArgs = {
+  issuer: v.string(),
+  subject: v.string(),
+  clientId: v.string(),
+  observedClientName: v.optional(v.string()),
+  clientProvenance: v.optional(
+    v.union(v.literal("cimd"), v.literal("dcr"), v.literal("manual")),
+  ),
+  clientMetadataUrl: v.optional(v.string()),
+};
+
+export type ReadOnlyResolution =
+  | { needsWrite: true }
+  | { needsWrite: false; resolution: GrantResolution };
+
+/**
+ * The per-request fast path. A query, so a read-only tool call never takes a
+ * write lock on the grant row and cannot conflict with another call.
+ *
+ * It mirrors `resolveForRequest` branch for branch and answers only where that
+ * mutation would answer WITHOUT writing. Every branch that would patch, insert
+ * or schedule (a first connection, a pending row to activate, an untouched
+ * automatic upgrade, a new client name, an unhidden refusal, a pre-ledger
+ * owner) returns `needsWrite: true`, and the transport then runs the mutation.
+ * Authority is therefore identical either way; only the write lock differs.
+ */
+export const resolveActiveReadOnly = internalQuery({
+  args: resolveArgs,
+  handler: async (ctx, args): Promise<ReadOnlyResolution> => {
+    const owner = args.subject.trim();
+    const clientId = args.clientId.trim();
+    if (!owner || !clientId || !args.issuer.trim()) throw new Error("Verified owner, issuer and client id are required");
+    const now = Date.now();
+    const registration = await ctx.db.query("mcpClientRegistrations")
+      .withIndex("by_clientId", q => q.eq("clientId", clientId)).unique();
+    const registeredName = registration?.status === "valid" && registration.expiresAt > now
+      ? trimmed(registration.clientName, 120) : undefined;
+    const observedName = registeredName ?? trimmed(args.observedClientName, 120);
+    const carried = await carriedForOwner(ctx, owner);
+    // prepareCarriedRestrictions writes unless a v2 ledger already exists.
+    if (carried?.policyVersion !== 2) return { needsWrite: true };
+    if (!carried.ready) return { needsWrite: false, resolution: { state: "pending", at: now, reason: "Earlier connection limits are being prepared automatically. No new approval is required." } };
+    const current = await callingGrant(ctx, { subject: owner, clientId, issuer: args.issuer });
+    if (!current) return { needsWrite: true };
+    if (observedName && current.observedClientName !== observedName && !current.linkedByName) return { needsWrite: true };
+    if (current.status === "revoked" || current.status === "denied") {
+      if (current.hiddenAt !== undefined) return { needsWrite: true };
+      return { needsWrite: false, resolution: { state: current.status, at: refusalTime(current) } };
+    }
+    if (current.status === "pending") {
+      return current.scopeChoice === "chosen" || current.expiryChoice === "chosen" || current.scopes.length > 0
+        ? { needsWrite: false, resolution: { state: "pending", at: current.requestedAt } }
+        : { needsWrite: true };
+    }
+    if (untouchedAutomaticGrant(current)) return { needsWrite: true };
+    return {
+      needsWrite: false,
+      resolution: current.pausedAt ? { state: "paused", at: current.pausedAt }
+        : authorizesNow(current, now) ? { state: "active", grant: toResolvedGrant(current) }
+        : { state: "expired", at: effectiveExpiry(current) },
+    };
+  },
+});
+
 /**
  * Resolve the single grant that governs this request. Never sums scopes across
  * grants: exactly one active grant is returned, or a refusal state.
  */
 export const resolveForRequest = internalMutation({
-  args: {
-    issuer: v.string(),
-    subject: v.string(),
-    clientId: v.string(),
-    observedClientName: v.optional(v.string()),
-    clientProvenance: v.optional(
-      v.union(v.literal("cimd"), v.literal("dcr"), v.literal("manual")),
-    ),
-    clientMetadataUrl: v.optional(v.string()),
-  },
+  args: resolveArgs,
   handler: async (ctx, args): Promise<GrantResolution> => {
     const owner = args.subject.trim();
     const clientId = args.clientId.trim();
@@ -315,8 +370,10 @@ export const resolveForRequest = internalMutation({
 });
 
 /**
- * Record real use. Listing tools is not use; only a tools/call is. Throttled so
- * a chatty agent does not turn the grant row into a write hotspot.
+ * Record real use. Listing tools is not use; only a tools/call is. Debounced on
+ * time alone (whichever tool ran) so a chatty agent alternating tools cannot
+ * turn the grant row into a write hotspot. The transport schedules this only
+ * when the stamp it already read is stale, never inline on a read.
  */
 export const touchGrantUse = internalMutation({
   args: { grantId: v.id("mcpGrants"), vaultOwnerId: v.string(), toolName: v.string() },
@@ -324,13 +381,7 @@ export const touchGrantUse = internalMutation({
     const row = await authorityForId(ctx, args.grantId);
     if (row.vaultOwnerId !== args.vaultOwnerId) return;
     const now = Date.now();
-    if (
-      row.lastToolName === args.toolName &&
-      typeof row.lastUsedAt === "number" &&
-      now - row.lastUsedAt < USE_TOUCH_THROTTLE_MS
-    ) {
-      return;
-    }
+    if (typeof row.lastUsedAt === "number" && now - row.lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS) return;
     await ctx.db.patch(row._id, {
       lastUsedAt: now,
       lastToolName: args.toolName.slice(0, 120),
@@ -981,8 +1032,10 @@ function describeConnection(row: Doc<"mcpGrants"> | null) {
     || (tool.name === "family_history_get_brief" && !allowsWorkspaceBrief(row.boundary)),
   )
     .map(t => ({ tool: t.name, missingPower: t.requiredScope, reason: state === "active" ? "Power removed or outside the record boundary" : `Connection ${state}`, restore: `Only the person can restore access at ${AI_SETTINGS_URL}` }));
+  const available = FAMILY_HISTORY_TOOLS.filter(t => !heldBack.some(h => h.tool === t.name)).map(t => t.name);
   return { state, revision: row?.revision ?? 0, powers: scopes, boundary: row?.boundary ?? null, withheldScopes: row ? effectiveWithheldScopes(row) : [],
-    tools: [...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name), ...FAMILY_HISTORY_TOOLS.filter(t => !heldBack.some(h => h.tool === t.name)).map(t => t.name)],
+    // Discovery tools list only callable tools, so they appear only beside them.
+    tools: [...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name), ...(available.length ? FAMILY_HISTORY_DISCOVERY_TOOLS.map(t => t.name) : []), ...available],
     heldBack, endsAt: row ? effectiveExpiry(row) ?? null : null, pausedAt: row?.pausedAt ?? null,
     changedAt: !row ? null : state === "revoked" || state === "denied" ? row.revokedAt ?? row.updatedAt : state === "paused" ? row.pausedAt : state === "expired" ? effectiveExpiry(row) : row.updatedAt,
     reason: !row ? "No connection record" : state === "revoked" || state === "denied" ? row.revokedReason ?? `Connection ${state}` : state === "paused" ? "Connection paused" : state === "expired" ? "The chosen end date has passed" : state === "pending" ? "An earlier connection has saved choices awaiting review" : "Connection active",
@@ -1158,7 +1211,8 @@ export const touchCallingConnection = internalMutation({
     const row = await callingGrant(ctx, args);
     if (!row) return;
     const now = Date.now();
-    if (row.lastToolName === args.toolName && row.lastUsedAt && now - row.lastUsedAt < USE_TOUCH_THROTTLE_MS) return;
+    // The same time-only debounce as touchGrantUse: a tool name never bypasses it.
+    if (typeof row.lastUsedAt === "number" && now - row.lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS) return;
     await ctx.db.patch(row._id, { lastUsedAt: now, lastToolName: args.toolName, useCount: row.useCount + 1 });
   },
 });

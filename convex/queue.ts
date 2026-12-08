@@ -29,12 +29,32 @@ import {
   summarizeDirective,
   type QueueActorKind,
   type QueueCommand,
+  type QueueExpiryTransition,
 } from "../lib/queue/contract";
 import {
   authorizeQueueAgentTool,
   type QueueAgentToolName,
   type VerifiedQueuePrincipal,
 } from "../lib/queue/agentTools";
+
+/**
+ * How a lapsed handoff reads once its expiry lands. AI reads show this and
+ * schedule the expiry instead of writing it, so a read never takes the item lock.
+ */
+function asExpired<T extends object>(item: T, transition: QueueExpiryTransition, now: number): T {
+  return {
+    ...item,
+    state: transition.state,
+    needsInput: { question: transition.requiredAction, raisedAt: now, actorId: "queue-expiry" },
+    condition: transition.condition,
+    requiredAction: transition.requiredAction,
+    activeActorKind: undefined,
+    activeActorId: undefined,
+    activeCredentialId: undefined,
+    leaseExpiresAt: undefined,
+    nextStep: undefined,
+  };
+}
 
 const queueStateValidator = v.union(
   v.literal("needs_you"),
@@ -795,17 +815,17 @@ export const agentListQueueItems = internalAction({
     for (const item of result.page) {
       if(listArgs.actionable&&queueIdentity(item).needsInput)continue;
       if (args.suggestions && item.raisedByCredentialId !== args.principal.credentialId) continue;
-      const transition = queueExpiryTransition(queueIdentity(item), Date.now());
+      const now = Date.now();
+      const transition = queueExpiryTransition(queueIdentity(item), now);
       if (!transition) {
         page.push(item);
         continue;
       }
-      const reconciled = await ctx.runMutation(internal.queue.reconcileQueueItemExpiry, {
-        vaultOwnerId: actor.ownerId,
-        queueItemId: item._id,
-      });
-      if (reconciled.item && !(listArgs.actionable&&queueIdentity(reconciled.item).needsInput) && (!args.state || reconciled.item.state === args.state)) {
-        page.push(reconciled.item);
+      // Off the read path: the expiry is scheduled, and this page shows its result.
+      await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiry, { vaultOwnerId: actor.ownerId, queueItemId: item._id });
+      const expired = asExpired(item, transition, now);
+      if (!(listArgs.actionable&&queueIdentity(expired).needsInput) && (!args.state || expired.state === args.state)) {
+        page.push(expired);
       }
     }
     return { ...result, page: page.map(queueIdentity) };
@@ -823,15 +843,22 @@ export const agentGetQueueItem = internalAction({
     args,
   ): Promise<{ item: QueueItem; activity: PaginationResult<Doc<"queueActivity">> } | null> => {
     const actor = verifyPrincipal(args.principal, "get_queue_item");
-    await ctx.runMutation(internal.queue.reconcileQueueItemExpiry, {
-      vaultOwnerId: actor.ownerId,
-      queueItemId: args.queueItemId,
-    });
-    return ctx.runQuery(internal.queue.getQueueItemInternal, {
+    const read = () => ctx.runQuery(internal.queue.getQueueItemInternal, {
       vaultOwnerId: actor.ownerId,
       queueItemId: args.queueItemId,
       activityPagination: args.activityPagination,
     });
+    // A read never writes the item. A lapsed handoff is shown as expired and
+    // its expiry is scheduled (it was also scheduled when the lease was set).
+    const first = await read();
+    const now = Date.now();
+    const transition = first && queueExpiryTransition(queueIdentity(first.item), now);
+    if (!first || !transition) return first;
+    await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiry, {
+      vaultOwnerId: actor.ownerId,
+      queueItemId: args.queueItemId,
+    });
+    return { ...first, item: asExpired(first.item, transition, now) };
   },
 });
 

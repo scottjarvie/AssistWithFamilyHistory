@@ -51,7 +51,7 @@ import {
   FAMILY_HISTORY_ACCEPTANCE_MARKER,
   FAMILY_HISTORY_ACCEPTANCE_PREFIX,
 } from "../convex/mcpAcceptanceFixture";
-import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, findTool } from "../lib/mcp/catalog";
+import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS, findTool } from "../lib/mcp/catalog";
 
 const PROTOCOL_VERSION = "2026-07-28";
 const CONNECTION_SETTINGS_PATH = "/app/settings/ai";
@@ -274,7 +274,9 @@ async function main() {
     }
     assert(catalog.tools.length > 0, "After approval the connection must see its approved tools.");
     const names = new Set(catalog.tools.map((tool) => tool.name));
+    const connectionTools = new Set<string>([...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map((tool) => tool.name));
     for (const name of names) {
+      if (connectionTools.has(name)) continue;
       assert(findTool(name), `tools/list returned a name that is not in the catalog: ${name}`);
     }
     const canonicalShown = FAMILY_HISTORY_CANONICAL_TOOL_NAMES.filter((name) => names.has(name));

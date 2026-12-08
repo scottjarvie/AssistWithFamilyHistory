@@ -1,4 +1,4 @@
-import { FAMILY_HISTORY_CONTROL_TOOLS } from "../lib/mcp/catalog";
+import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../lib/mcp/catalog";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 /// <reference types="vite/client" />
@@ -131,7 +131,8 @@ describe("stateless Family History MCP transport", () => {
     const response = await t.fetch("/mcp", request("tools/list"));
     expect(response.status).toBe(200);
     const raw = await response.text();
-    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(85_000);
+    // Two-tier discovery keeps the full list under 58 KB with every tool present.
+    expect(Buffer.byteLength(raw)).toBeLessThan(58 * 1024);
     const parseWire = (body: string) => JSON.parse(
       body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
     );
@@ -150,14 +151,18 @@ describe("stateless Family History MCP transport", () => {
     const treeBytes = tools.filter(tool => treeTools.has(tool.name))
       .reduce((bytes, tool) => bytes + Buffer.byteLength(JSON.stringify(tool)) + 1, 0);
     expect(treeBytes).toBeLessThanOrEqual(2_700);
-    expect(Buffer.byteLength(raw) - treeBytes).toBeLessThanOrEqual(83_000);
+    expect(Buffer.byteLength(raw) - treeBytes).toBeLessThan(58 * 1024 - 2_000);
     const catalog: [string, boolean][] = [
       ["family_history_connection", true],
       ["family_history_limit_connection", false],
+      ["family_history_list_tools", true],
+      ["family_history_describe_tools", true],
       ["family_history_archive_record", false],
+      ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
       ["family_history_search", true],
       ["family_history_get_context", true],
+      ["family_history_get_contexts", true],
       ["family_history_get_evidence", true],
       ["family_history_begin_evidence_upload", false],
       ["family_history_finish_evidence_upload", false],
@@ -176,6 +181,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_add_queue", false],
       ["family_history_withdraw_suggestion", false],
       ["family_history_get_queue", true],
+      ["family_history_update_queue_batch", false],
       ["family_history_update_queue", false],
     ];
     expect(tools.map(({ name, annotations }) => [name, annotations.readOnlyHint])).toEqual(catalog);
@@ -201,10 +207,23 @@ describe("stateless Family History MCP transport", () => {
       });
       if (!treeTools.has(tool.name)) schemaDigests[tool.name] = createHash("sha256").update(expanded).digest("hex");
     }
+    // The largest write tools publish an outline; pin their full schemas from
+    // family_history_describe_tools so every constraint stays fingerprinted.
+    const outlined = tools.filter(tool => typeof tool.inputSchema.description === "string" && tool.inputSchema.description.startsWith("Outline:")).map(tool => tool.name);
+    expect(outlined.sort()).toEqual(["family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
+    const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined } }, "family_history_describe_tools"));
+    for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
+      const { $defs, ...root } = full.inputSchema;
+      const expanded = JSON.stringify(root, (key, value) => {
+        if (key === "description" && typeof value === "string") return undefined;
+        return value?.$ref ? $defs?.[value.$ref.slice("#/$defs/".length)] : value;
+      });
+      schemaDigests[full.name] = createHash("sha256").update(expanded).digest("hex");
+    }
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("fe3a4482f13e85190bd7c48c9dbd06c3998af23e740a1dc4d18ebe45fdcf2272");
+      .toBe("ecb71f48b85a7464967db26cf647950b13925960a5f7244c8be80263adc1224a");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -238,7 +257,7 @@ describe("stateless Family History MCP transport", () => {
       assertConnectorContract(text ?? "", authorityMarkers, tools, "family_history_");
       expect(text).toContain(`Actual connection: ${state === "full" || state === "limited" ? "active" : state}`);
       expect(tools.length).toBeGreaterThan(0);
-      const descriptions = new Map([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS].map(tool => [tool.name, tool.description]));
+      const descriptions = new Map([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => [tool.name, tool.description]));
       for (const tool of tools) expect(tool.description).toBe(descriptions.get(tool.name));
     },
   );
@@ -459,7 +478,7 @@ describe("stateless Family History MCP transport", () => {
     const payload = await response.json();
     expect(payload.error).toBeUndefined();
     expect(payload.result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(
-      [...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name)].sort(),
+      [...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name), ...FAMILY_HISTORY_DISCOVERY_TOOLS.map(t => t.name)].sort(),
     );
     for (const tool of payload.result.tools) {
       expect(tool.inputSchema?.properties?.ownerId).toBeUndefined();
@@ -528,7 +547,7 @@ describe("stateless Family History MCP transport", () => {
     await approvedConnection(t);
     const client = await connectOfficialClient(t, await accessToken());
     const catalog = await client.listTools();
-    expect(catalog.tools.map((tool) => tool.name).sort()).toEqual([...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name)].sort());
+    expect(catalog.tools.map((tool) => tool.name).sort()).toEqual([...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name), ...FAMILY_HISTORY_DISCOVERY_TOOLS.map(t => t.name)].sort());
     const result = await client.callTool({
       name: "save_person",
       arguments: {
@@ -737,8 +756,9 @@ test("selected-person search and its alias keep coverage independent of hidden r
   expect(await search(alias, { query: "Synthetic", kinds: ["source"] })).toMatchObject({
     results: [], coverage: { status: "unavailable" }, truncated: false,
   });
+  // One allowed match fills a one-row page exactly: nothing more exists, and hidden rows change nothing.
   expect(await search(alias, { query: "Synthetic", kinds, limit: 1 })).toMatchObject({
-    results: [{ id: personId }], coverage: { status: "unavailable" }, truncated: true,
+    results: [{ id: personId }], coverage: { status: "unavailable" }, truncated: false, nextCursor: null, totalCount: 1,
   });
 });
 
@@ -780,6 +800,11 @@ test("all 14 hidden compatibility names still run canonical tools and record the
   const aliases = FAMILY_HISTORY_TOOLS.flatMap(tool => tool.alias ? [tool.alias] : []);
   expect(aliases).toHaveLength(14);
   expect(new Set(used)).toEqual(new Set(aliases));
+  // Successful read aliases record usage in a scheduled job, off the request path.
+  await vi.waitFor(async () => {
+    const jobs = await t.run(ctx => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter(job => job.name.includes("recordGrantActivity") && job.state.kind !== "success")).toEqual([]);
+  }, { timeout: 10_000, interval: 25 });
   const activity = await t.run(ctx => ctx.db.query("agentActivity").collect());
   expect(new Set(activity.filter(row => row.detail === "Compatibility alias called.").map(row => row.scope))).toEqual(new Set(aliases));
 });
@@ -919,7 +944,7 @@ describe("reconnecting refreshes the tool list without a session to reset", () =
 
     const firstNames = (await first.json()).result.tools.map((tool: { name: string }) => tool.name).sort();
     const secondNames = (await second.json()).result.tools.map((tool: { name: string }) => tool.name).sort();
-    expect(firstNames).toEqual([...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name)].sort());
+    expect(firstNames).toEqual([...FAMILY_HISTORY_CANONICAL_TOOL_NAMES, ...FAMILY_HISTORY_CONTROL_TOOLS.map(t => t.name), ...FAMILY_HISTORY_DISCOVERY_TOOLS.map(t => t.name)].sort());
     expect(secondNames).toEqual(firstNames);
   });
 
@@ -929,7 +954,7 @@ describe("reconnecting refreshes the tool list without a session to reset", () =
     const token = await accessToken();
 
     const before = (await (await t.fetch("/mcp", modernRequest("tools/list", token))).json()).result.tools;
-    expect(before.length).toBe(FAMILY_HISTORY_CANONICAL_TOOL_NAMES.length + FAMILY_HISTORY_CONTROL_TOOLS.length);
+    expect(before.length).toBe(FAMILY_HISTORY_CANONICAL_TOOL_NAMES.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length);
 
     // The person narrows the connection to reading only.
     await t.run(async (ctx) => {
@@ -1029,7 +1054,7 @@ test.each(["person", "story"] as const)("%s context exports current media withou
   });
   const ownerReview = await t.withIdentity({ subject: SUBJECT }).action(api.vaultReads.getStoryReview, { vaultOwnerId: SUBJECT, storyId });
   expect(ownerReview?.media[0].replacedB2Files).toHaveLength(1);
-  const response = await t.fetch("/mcp", modernRequest("tools/call", await accessToken(), { name: "family_history_get_context", arguments: { kind, id: String(kind === "person" ? personId : storyId) } }, "family_history_get_context"));
+  const response = await t.fetch("/mcp", modernRequest("tools/call", await accessToken(), { name: "family_history_get_context", arguments: { kind, id: String(kind === "person" ? personId : storyId), view: "full" } }, "family_history_get_context"));
   expect(response.status).toBe(200); const payload = await response.json(); expect(payload.result.isError).not.toBe(true);
   const context = JSON.parse(payload.result.content[0].text); expect(context.media).toEqual([expect.objectContaining({ _id: mediaId, title: "Current reviewed replacement" })]);
   const text = JSON.stringify(payload); expect(text).not.toContain("replacedB2Files"); expect(text).not.toContain("synthetic-old-private"); expect(text).not.toContain("exact_private");
@@ -1410,7 +1435,7 @@ test("whole-person context keeps working drafts and withholds private review det
   const token = await accessToken();
   const read = async () => {
     const response = await t.fetch("/mcp", modernRequest("tools/call", token, {
-      name: "family_history_get_context", arguments: { kind: "person", id: personId },
+      name: "family_history_get_context", arguments: { kind: "person", id: personId, view: "full" },
     }, "family_history_get_context"));
     const { result } = await response.json();
     expect(result.isError).not.toBe(true);
@@ -1465,7 +1490,7 @@ test("story context includes approved material and withholds the human review bu
   const token = await accessToken();
   const read = async () => {
     const response = await t.fetch("/mcp", modernRequest("tools/call", token, {
-      name: "family_history_get_context", arguments: { kind: "story", id: String(storyId) },
+      name: "family_history_get_context", arguments: { kind: "story", id: String(storyId), view: "full" },
     }, "family_history_get_context"));
     return JSON.parse((await response.json()).result.content[0].text);
   };

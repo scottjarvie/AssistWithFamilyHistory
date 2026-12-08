@@ -522,7 +522,13 @@ describe("record boundaries", () => {
     const first = await list(null);
     expect(first.page).toEqual([]);
     expect(first.isDone).toBe(false);
-    expect(await t.run((ctx) => ctx.db.get(ordered[0]._id))).toMatchObject({ state: "working", needsInput: expect.objectContaining({actorId:"queue-expiry"}) });
+    // The read writes nothing: the lapsed row is unchanged and its expiry is scheduled.
+    const stored = await t.run((ctx) => ctx.db.get(ordered[0]._id));
+    expect(stored).toMatchObject({ state: "working" });
+    expect(stored?.needsInput).toBeUndefined();
+    const pending = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect())
+      .filter((job) => job.name.includes("reconcileQueueItemExpiry") && job.state.kind === "pending"));
+    expect(pending.some((job) => (job.args[0] as { queueItemId?: string }).queueItemId === ordered[0]._id)).toBe(true);
     const second = await list(first.continueCursor);
     expect(second.page.map((item) => item._id)).toEqual([String(ordered[1]._id)]);
     const third = await list(second.continueCursor);
