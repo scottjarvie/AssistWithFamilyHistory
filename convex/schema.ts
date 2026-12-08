@@ -359,6 +359,10 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_person1", ["person1"])
     .index("by_person2", ["person2"])
+    // Bounded relative reads: an exact endpoint pair, and each end by review state.
+    .index("by_person1_person2", ["person1", "person2"])
+    .index("by_person1_review", ["person1", "reviewStatus"])
+    .index("by_person2_review", ["person2", "reviewStatus"])
     .index("by_type", ["type"])
     .index("by_type_person1", ["type", "person1"])     // Find all relationships of a type for person1
     .index("by_type_person2", ["type", "person2"])    // Find all relationships of a type for person2

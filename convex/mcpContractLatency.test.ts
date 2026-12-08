@@ -581,6 +581,24 @@ describe("audit R3 regressions", () => {
     }
   }, 60_000);
 
+  test("501 rejected links never crowd a confirmed relative out of the window, and are counted apart", async () => {
+    const t = convexTest(schema, modules);
+    const { personId, confirmed } = await t.run(async (ctx) => {
+      const person = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const personId = await person("Center");
+      for (let i = 0; i < 501; i++) await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: await person(`RejectedChild${i}`), reviewStatus: "rejected" });
+      const confirmed = await person("ConfirmedChild");
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: confirmed });
+      return { personId: String(personId), confirmed: String(confirmed) };
+    });
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const context = (await ok(t, "family_history_get_context", { kind: "person", id: personId })).result.structuredContent;
+    expect(context.relatives).toEqual([expect.objectContaining({ personId: confirmed, role: "child" })]);
+    expect(context.counts.relationships).toBe(1);
+    expect(context.countsCapped ?? []).not.toContain("relationships");
+    expect(context.relationshipReview).toEqual({ proposed: 0, rejected: 500, rejectedCapped: true });
+  }, 60_000);
+
   test("a search cursor issued for three approved people is refused after the grant narrows to one", async () => {
     const t = convexTest(schema, modules);
     const ids = await t.run(async (ctx) => Promise.all(["A", "B", "C"].map(async letter =>

@@ -2345,18 +2345,54 @@ function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons"
  */
 const RELATIONSHIP_SCAN = 500;
 
-/** One direction of a person's relationships, reachable rows only, at most RELATIONSHIP_SCAN of them. */
-async function relationshipScan(ctx: QueryCtx, end: "person1" | "person2", personId: Id<"persons">, personIds?: string[]) {
-  const other = end === "person1" ? "person2" : "person1";
-  const allowed = personIds && [...new Set(personIds)];
-  if (allowed && !allowed.length) return [];
-  const query = end === "person1"
-    ? ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", personId))
-    : ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", personId));
-  return await query.filter((q) => {
-    const live = q.eq(q.field("archivedAt"), undefined);
-    return allowed ? q.and(live, q.or(...allowed.map(id => q.eq(q.field(other), id as Id<"persons">)))) : live;
-  }).take(RELATIONSHIP_SCAN);
+/** Rows for one exact pair of people; two people rarely share more than one link. */
+const PAIR_SCAN = 4;
+/** The most approved people a summary looks up, as search does. */
+const SELECTED_PEOPLE_SCAN = 500;
+
+/**
+ * A person's relationship rows, read only through bounded index ranges so the
+ * transaction's work never depends on rows it is about to drop.
+ *
+ * A selected-people grant reads each approved pair directly (by_person1_person2
+ * both ways), so hidden links are never read at all. A whole-workspace read
+ * takes each review state on its own range, so rejected links are counted for
+ * relationshipReview without ever sharing the window confirmed relatives use.
+ * `capped` says a range filled, so more rows may exist past it.
+ */
+async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personIds?: string[]) {
+  if (personIds) {
+    const allowed = [...new Set(personIds)].filter(id => id !== String(personId));
+    const others = allowed.slice(0, SELECTED_PEOPLE_SCAN).flatMap(id => {
+      const other = ctx.db.normalizeId("persons", id);
+      return other ? [other] : [];
+    });
+    const pairs = await Promise.all(others.flatMap(other => [
+      ctx.db.query("relationships").withIndex("by_person1_person2", (q) => q.eq("person1", personId).eq("person2", other)).take(PAIR_SCAN),
+      ctx.db.query("relationships").withIndex("by_person1_person2", (q) => q.eq("person1", other).eq("person2", personId)).take(PAIR_SCAN),
+    ]));
+    const rows = pairs.flat();
+    return {
+      active: rows.filter(row => row.reviewStatus !== "rejected"),
+      rejected: rows.filter(row => row.reviewStatus === "rejected"),
+      capped: allowed.length > SELECTED_PEOPLE_SCAN || pairs.some(pair => pair.length >= PAIR_SCAN),
+      rejectedCapped: false,
+    };
+  }
+  const range = (end: "person1" | "person2", status: "accepted" | "proposed" | "rejected" | undefined) => end === "person1"
+    ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => q.eq("person1", personId).eq("reviewStatus", status)).take(RELATIONSHIP_SCAN)
+    : ctx.db.query("relationships").withIndex("by_person2_review", (q) => q.eq("person2", personId).eq("reviewStatus", status)).take(RELATIONSHIP_SCAN);
+  const ends = ["person1", "person2"] as const;
+  const [active, rejected] = await Promise.all([
+    Promise.all(ends.flatMap(end => [range(end, undefined), range(end, "accepted"), range(end, "proposed")])),
+    Promise.all(ends.map(end => range(end, "rejected"))),
+  ]);
+  return {
+    active: active.flat(),
+    rejected: rejected.flat(),
+    capped: active.some(rows => rows.length >= RELATIONSHIP_SCAN),
+    rejectedCapped: rejected.some(rows => rows.length >= RELATIONSHIP_SCAN),
+  };
 }
 
 export const getPersonSummary = internalQuery({
@@ -2374,12 +2410,8 @@ export const getPersonSummary = internalQuery({
     const living = person.living !== false;
     const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
       rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
-    const [asPerson1, asPerson2, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
-      // The grant boundary and archive state are applied inside the scan, so the
-      // window only ever counts reachable rows: no number of hidden or archived
-      // links ahead of an approved one can starve it.
-      relationshipScan(ctx, "person1", person._id, args.personIds),
-      relationshipScan(ctx, "person2", person._id, args.personIds),
+    const [scan, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
+      relationshipRows(ctx, person._id, args.personIds),
       ctx.db.query("personEvents").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("citationLinks").withIndex("by_target", (q) => q.eq("targetType", "person").eq("targetId", String(person._id))).take(max + 1),
       living ? [] : ctx.db.query("stories").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
@@ -2389,14 +2421,13 @@ export const getPersonSummary = internalQuery({
       connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
     ]);
     const otherId = (row: Doc<"relationships">) => row.person1 === person._id ? row.person2 : row.person1;
-    // The grant boundary comes first, so hidden links can never crowd out allowed ones.
-    const reachable = live([...asPerson1, ...asPerson2])
-      .filter(row => !args.personIds || args.personIds.includes(String(otherId(row))));
-    // A relationship the person rejected is not a relative; proposed ones say so.
-    const relationships = reachable.filter(row => row.reviewStatus !== "rejected");
+    // Hidden links are never read; rejected ones are counted apart and are never relatives.
+    const relationships = live(scan.active);
+    const rejected = live(scan.rejected);
     const review = {
       proposed: relationships.filter(row => row.reviewStatus === "proposed").length,
-      rejected: reachable.length - relationships.length,
+      rejected: rejected.length,
+      ...(scan.rejectedCapped ? { rejectedCapped: true } : {}),
     };
     // Confirmed before proposed; then parents, spouses, children: a walk up a tree needs parents.
     const rank: Record<string, number> = { parent: 0, spouse: 1, child: 2 };
@@ -2423,8 +2454,8 @@ export const getPersonSummary = internalQuery({
       connections: related.connections.length,
     };
     const counts = Object.fromEntries(Object.entries(bounded).map(([key, n]) => [key, Math.min(n, max)]));
-    // A full scan window means more relationship rows may exist past it.
-    const scanFull = asPerson1.length >= RELATIONSHIP_SCAN || asPerson2.length >= RELATIONSHIP_SCAN;
+    // A full read range means more relationship rows may exist past it.
+    const scanFull = scan.capped;
     const countsCapped = Object.entries(bounded).filter(([key, n]) => n > max || (key === "connections" && related.truncated) || (key === "relationships" && scanFull)).map(([key]) => key);
     return {
       kind: "person" as const,
