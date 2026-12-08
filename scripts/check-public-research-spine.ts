@@ -61,4 +61,5 @@ assert.match(
   /<h2[^>]*>\s*How capture stays deliberate\s*<\/h2>/,
   "The capture safeguards section must have an accessible heading",
 );
+assert.doesNotMatch(extensionPage, /break-all/);
 console.log("Public Research Spine behavior assertions passed");
