@@ -5,7 +5,7 @@ test("home parts, chips and ideas preserve keyboard focus", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Assisting your AI to assist you with Family History.",
+    "Assist your AI to assist you with your family history.",
   );
   const parts = page.getByRole("group", { name: "Parts of family history" });
   await parts.getByRole("button", { name: "Name the household" }).focus();

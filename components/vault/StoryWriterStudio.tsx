@@ -235,7 +235,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               ["Packs", researchPackCount],
             ].map(([label, value]) => (
               <div key={label} className="rounded-2xl bg-stone-50 px-4 py-4 text-center">
-                <p className="text-xs uppercase tracking-[0.2em] text-stone-400">{label}</p>
+                <p className="text-xs text-stone-400">{label}</p>
                 <p className="mt-2 text-2xl font-semibold text-stone-900">{value}</p>
               </div>
             ))}

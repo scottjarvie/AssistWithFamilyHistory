@@ -60,7 +60,7 @@ export default async function LibraryPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-10 p-4 sm:p-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium uppercase tracking-wide text-stone-500">Library</p>
+        <p className="text-sm font-medium text-stone-500">Library</p>
         <h1 className="text-3xl font-semibold text-stone-900">Your Library</h1>
         <p className="max-w-2xl text-stone-600">
           Three shelves: the research you and your AI have done, prompts that work well, and the

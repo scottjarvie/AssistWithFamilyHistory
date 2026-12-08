@@ -275,7 +275,7 @@ function NeverLists() {
   return (
     <div className="grid gap-4 rounded-lg border border-border bg-muted/40 p-4 sm:grid-cols-2">
       <div>
-        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
           <Eye className="h-4 w-4" aria-hidden="true" /> Never shown to any AI
         </p>
         <ul className="mt-2 space-y-1.5">
@@ -287,7 +287,7 @@ function NeverLists() {
         </ul>
       </div>
       <div>
-        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
           <Lock className="h-4 w-4" aria-hidden="true" /> Never allowed, whatever you approve
         </p>
         <ul className="mt-2 space-y-1.5">
@@ -306,7 +306,7 @@ function ClientIdentity({ connection }: { connection: ConnectionRow }) {
   return (
     <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
       <div>
-        <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <dt className="text-xs font-semibold text-muted-foreground">
           What it called itself
         </dt>
         <dd className="mt-1 break-words text-foreground">
@@ -318,7 +318,7 @@ function ClientIdentity({ connection }: { connection: ConnectionRow }) {
         </dd>
       </div>
       <div>
-        <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <dt className="text-xs font-semibold text-muted-foreground">
           How it identified itself
         </dt>
         <dd className="mt-1 text-foreground">
@@ -371,7 +371,7 @@ function ApprovalForm({
   return (
     <div className="mt-6 space-y-6">
       <div>
-        <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        <h4 className="text-sm font-semibold text-muted-foreground">
           1 · What may it do?
         </h4>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -392,7 +392,7 @@ function ApprovalForm({
       </div>
 
       <div>
-        <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        <h4 className="text-sm font-semibold text-muted-foreground">
           2 · Which records?
         </h4>
         <ul className="mt-3 space-y-3">
@@ -444,7 +444,7 @@ function ApprovalForm({
       </div>
 
       <div>
-        <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        <h4 className="text-sm font-semibold text-muted-foreground">
           3 · For how long?
         </h4>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -473,7 +473,7 @@ function ApprovalForm({
       </div>
 
       <div>
-        <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        <h4 className="text-sm font-semibold text-muted-foreground">
           4 · What will you call it?
         </h4>
         <Input
@@ -590,7 +590,7 @@ function ActiveConnectionControls({
   return (
     <div className="mt-5 space-y-5">
       <div>
-        <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+        <h4 className="text-sm font-semibold text-muted-foreground">
           What you approved
         </h4>
         <ul className="mt-3 space-y-3">
@@ -839,19 +839,19 @@ export function AiConnectionCenter({
                   <ClientIdentity connection={connection} />
                   <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <dt className="text-xs font-semibold text-muted-foreground">
                         Records it may reach
                       </dt>
                       <dd className="mt-1 text-foreground">{boundarySummary(connection.boundary)}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <dt className="text-xs font-semibold text-muted-foreground">
                         Runs out
                       </dt>
                       <dd className="mt-1 text-foreground">{connection.expiresAt == null ? "No end date" : formatDate(connection.expiresAt)}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <dt className="text-xs font-semibold text-muted-foreground">
                         Last used
                       </dt>
                       <dd className="mt-1 text-foreground">
@@ -864,7 +864,7 @@ export function AiConnectionCenter({
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <dt className="text-xs font-semibold text-muted-foreground">
                         Times used
                       </dt>
                       <dd className="mt-1 text-foreground">{connection.useCount}</dd>
@@ -981,7 +981,7 @@ export function AiConnectionCenter({
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[32rem] border-collapse text-sm">
               <thead>
-                <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
+                <tr className="border-b border-border text-left text-xs text-muted-foreground">
                   <th scope="col" className="py-2 pr-4 font-semibold">
                     When
                   </th>

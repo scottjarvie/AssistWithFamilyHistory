@@ -58,12 +58,12 @@ export function FamilyHistoryFaq() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-[0.72fr_1.28fr]">
           <div>
-            <p className="text-xs uppercase tracking-[0.24em] text-[#6d6249]">Questions before you begin</p>
+            <p className="text-xs text-[#6d6249]">Questions before you begin</p>
             <h2 id="family-history-faq" className="mt-5 text-4xl leading-tight text-[#1d212a] sm:text-5xl" data-display="true">
               A careful workspace should be easy to understand.
             </h2>
             <p className="mt-5 text-base leading-8 text-[#4e5a64]">
-              Assisting your AI to assist you with Family History.
+              Assist your AI to assist you with your family history.
             </p>
             <SafeLink href="/ai" className="mt-7 inline-flex min-h-11 items-center rounded-full border border-[#234d5e] px-5 text-sm font-semibold text-[#234d5e] hover:bg-[#edf4f0]">
               See how the AI connection works

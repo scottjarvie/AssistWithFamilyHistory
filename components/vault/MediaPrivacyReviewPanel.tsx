@@ -404,7 +404,7 @@ function FieldSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="space-y-1 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+    <label className="space-y-1 text-xs font-medium text-muted-foreground">
       {label}
       <select
         value={value}

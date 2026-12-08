@@ -21,7 +21,7 @@ test("home parts cover every live idea exactly once", () => {
   }
 });
 test("family motto stays aligned with the guide and public metadata", () => {
-  assert.equal(MOTTO, "Assisting your AI to assist you with Family History.");
+  assert.equal(MOTTO, "Assist your AI to assist you with your family history.");
   for (const path of [
     "lib/site.ts",
     "app/about/page.tsx",

@@ -113,7 +113,7 @@ export function PrivateFirstStartIntro() {
     <>
       <SafeLink href="/app" className="mb-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-stone-600 dark:text-muted-foreground hover:text-stone-900 dark:hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Back to workspace</SafeLink>
       <header className="mb-8 max-w-4xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#9f5a2d] dark:text-[#e2aa7c]">Private first start</p>
+        <p className="text-xs font-semibold text-[#9f5a2d] dark:text-[#e2aa7c]">Private first start</p>
         <h1 className="mt-3 font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.95] text-stone-900 dark:text-foreground sm:text-6xl">Begin with two people who belong together.</h1>
         <p className="mt-5 max-w-3xl text-base leading-8 text-stone-600 dark:text-muted-foreground sm:text-lg">One person and one known relationship are enough to make the workspace useful. You stay in control of what counts as evidence, what stays private, and whether your AI receives a handoff.</p>
       </header>
@@ -420,7 +420,7 @@ export function PrivateFamilyStart() {
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
       <section>
-        <div className="mb-6 flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.18em] text-stone-600 dark:text-muted-foreground" aria-label={`Step ${stage === "details" ? 1 : 2} of 2`}>
+        <div className="mb-6 flex items-center gap-3 text-xs font-semibold text-stone-600 dark:text-muted-foreground" aria-label={`Step ${stage === "details" ? 1 : 2} of 2`}>
           <span className={stage === "details" ? "text-[#234d5e] dark:text-primary" : "text-stone-600 dark:text-muted-foreground"}>1 · People</span>
           <span aria-hidden="true">—</span>
           <span className={stage === "review" ? "text-[#234d5e] dark:text-primary" : "text-stone-600 dark:text-muted-foreground"}>2 · Review</span>
@@ -497,15 +497,15 @@ export function PrivateFamilyStart() {
 
             <div className="relative mt-8 grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
               <div className="border border-stone-200 dark:border-border bg-white dark:bg-background p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600 dark:text-muted-foreground">First person</p>
+                <p className="text-xs font-semibold text-stone-600 dark:text-muted-foreground">First person</p>
                 <p className="mt-2 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold text-stone-900 dark:text-foreground">{displayName(startingPerson)}</p>
                 <p className="mt-1 text-sm text-stone-600 dark:text-muted-foreground">{startingPerson.living === "living" ? "Living" : "Deceased"}</p>
               </div>
-              <div className="flex h-11 items-center justify-center rounded-full bg-[#234d5e] text-[#f7f3e8] dark:bg-primary dark:text-primary-foreground px-4 text-xs font-semibold uppercase tracking-[0.12em]">
+              <div className="flex h-11 items-center justify-center rounded-full bg-[#234d5e] text-[#f7f3e8] dark:bg-primary dark:text-primary-foreground px-4 text-xs font-semibold">
                 <Link2 className="mr-2 h-4 w-4" /> {relationship}
               </div>
               <div className="border border-stone-200 dark:border-border bg-white dark:bg-background p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600 dark:text-muted-foreground">Related person</p>
+                <p className="text-xs font-semibold text-stone-600 dark:text-muted-foreground">Related person</p>
                 <p className="mt-2 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold text-stone-900 dark:text-foreground">{displayName(relatedPerson)}</p>
                 <p className="mt-1 text-sm text-stone-600 dark:text-muted-foreground">{relatedPerson.living === "living" ? "Living" : "Deceased"}</p>
               </div>
@@ -536,7 +536,7 @@ export function PrivateFamilyStart() {
       </section>
 
       <aside className="h-fit border-t-4 border-[#c57d39] bg-[#1f2f35] p-6 text-stone-100 xl:sticky xl:top-24">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#d9cdb5]">The boundary</p>
+        <p className="text-xs font-semibold text-[#d9cdb5]">The boundary</p>
         <h2 className="mt-3 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold">Known is not yet proven.</h2>
         <div className="mt-5 space-y-4 text-sm leading-6 text-stone-300">
           <p>You are recording what you currently understand about two people and their connection.</p>

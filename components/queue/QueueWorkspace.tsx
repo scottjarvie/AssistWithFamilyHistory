@@ -123,7 +123,7 @@ function StateStamp({ item, compact = false }: { item: QueueItemRecord; compact?
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em]",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold ",
         compact && "px-2 py-0.5 text-[9px]",
       )}
       style={{ borderColor: `color-mix(in srgb, ${presentation.accent} 35%, transparent)`, color: presentation.accent, background: presentation.wash }}
@@ -154,7 +154,7 @@ function QueueProblemCard({ problem, onRetry }: { problem: QueueProblem; onRetry
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-annotation">
         {permissionDenied ? <ShieldCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
       </div>
-      <p className="mt-5 font-mono text-[11px] uppercase tracking-[0.2em] text-annotation">
+      <p className="mt-5 font-mono text-[11px] text-annotation">
         {permissionDenied ? "Private vault boundary" : "Continuity interrupted"}
       </p>
       <h2 className="mt-2 text-3xl font-semibold text-foreground">{problem.title}</h2>
@@ -203,10 +203,10 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
   }
 
   return (
-    <section className="queue-paper animate-rise-in rounded-lg border border-border " aria-labelledby="new-directive-title">
+    <section className="queue-paper animate-rise-in rounded-lg border border-border" aria-labelledby="new-directive-title">
       <div className="flex items-start justify-between gap-5 border-b border-border px-5 py-5 sm:px-7">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-annotation">New continuity record</p>
+          <p className="font-mono text-[10px] text-annotation">New continuity record</p>
           <h2 id="new-directive-title" className="mt-1 text-3xl font-semibold text-foreground">What should stay in the thread?</h2>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close new directive form">
@@ -345,14 +345,14 @@ function QueueDetail({
   }
 
   return (
-    <article className="queue-paper min-w-0 rounded-lg border border-border " aria-labelledby="queue-detail-title">
+    <article className="queue-paper min-w-0 rounded-lg border border-border" aria-labelledby="queue-detail-title">
       <header className="border-b border-border px-5 py-6 sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-center gap-2">
           <StateStamp item={item} />
-          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] text-muted-foreground">
             {item.suggestionStatus==="open"?"Awaiting your decision":queueConditionLabel(item.condition)}
           </Badge>
-          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] text-muted-foreground">
             {item.priority} priority
           </Badge>
         </div>
@@ -362,7 +362,7 @@ function QueueDetail({
       <div className="grid min-w-0 gap-0 xl:grid-cols-[minmax(0,1fr)_13rem]">
         <div className="flex min-w-0 flex-col"><section aria-label="Current answer and actions" className="order-1 px-5 py-6 sm:px-8 lg:order-2">
           <section className="rounded-lg border border-border bg-muted/72 p-5" aria-labelledby="queue-focus-heading">
-            <p id="queue-focus-heading" className="font-mono text-[10px] uppercase tracking-[0.2em] text-annotation">{queueFocusLabel(item)}</p>
+            <p id="queue-focus-heading" className="font-mono text-[10px] text-annotation">{queueFocusLabel(item)}</p>
             <p className="mt-2 text-lg font-semibold leading-7 text-foreground">{queueFocusText(item)}</p>
             <p className="mt-3 flex gap-2 text-sm leading-6 text-muted-foreground">
               {<FileClock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
@@ -370,7 +370,7 @@ function QueueDetail({
             </p>
             {resultLinks.length > 0 ? (
               <div className="mt-5 border-t border-border pt-4">
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-annotation">Saved in your workspace</p>
+                <p className="font-mono text-[10px] text-annotation">Saved in your workspace</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {resultLinks.map((link) => (
                     <SafeLink
@@ -440,17 +440,17 @@ function QueueDetail({
             <div className="mt-4"><InlineAction item={item} command="reopen" label="Reopen this handoff" prompt="Explain why the result needs another pass. It returns to Waiting for your AI; nothing runs automatically." placeholder="A new source changes the household interpretation." submitLabel="Reopen in Waiting" onDone={actionDone} onReload={onReload} onCancel={() => setAction(null)} /></div>
           ) : null}
 
-          </section><section aria-label="Original directive" className="order-2 border-b border-border px-5 py-5 sm:px-8 lg:order-1"><p className="mb-3 font-mono text-xs uppercase tracking-wider text-annotation">{item.suggestionStatus==="open"?"AI suggested":"You asked"}</p>        <p className="mt-4 whitespace-pre-wrap text-[15px] leading-7 text-foreground">{item.directive}</p>
+          </section><section aria-label="Original directive" className="order-2 border-b border-border px-5 py-5 sm:px-8 lg:order-1"><p className="mb-3 font-mono text-xs text-annotation">{item.suggestionStatus==="open"?"AI suggested":"You asked"}</p>        <p className="mt-4 whitespace-pre-wrap text-[15px] leading-7 text-foreground">{item.directive}</p>
         {item.requestedOutcome ? (
           <div className="mt-5 border-l-2 border-annotation pl-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-annotation">Useful result</p>
+            <p className="font-mono text-[10px] text-annotation">Useful result</p>
             <p className="mt-1 text-sm leading-6 text-foreground">{item.requestedOutcome}</p>
           </div>
         ) : null}
       </section><section className="order-3 border-t border-border px-5 py-6 sm:px-8" aria-labelledby="queue-activity-heading">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-annotation">Attributable history</p>
+                <p className="font-mono text-[10px] text-annotation">Attributable history</p>
                 <h3 id="queue-activity-heading" className="mt-1 text-2xl font-semibold text-foreground">Activity trail</h3><p className="mt-1 text-xs text-muted-foreground">Loaded history · oldest first{!activityDone?" · earlier entries available":""}</p>
               </div>
               <History className="h-5 w-5 text-annotation" aria-hidden="true" />
@@ -469,7 +469,7 @@ function QueueDetail({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <p className="text-sm font-semibold text-foreground">{entry.summary}</p>
-                      <time className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{formatQueueDate(entry.createdAt)}</time>
+                      <time className="font-mono text-[10px] text-muted-foreground">{formatQueueDate(entry.createdAt)}</time>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{queueActorLabel(entry.actorKind)} · version {entry.itemVersion}</p>
                     {entry.detail ? <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{entry.detail}</p> : null}
@@ -482,7 +482,7 @@ function QueueDetail({
         </div>
 
         <aside className="min-w-0 border-t border-border bg-muted/60 px-5 py-6 xl:border-l xl:border-t-0" aria-label="Queue item details">
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-annotation">Handoff ledger</p>
+          <p className="font-mono text-[10px] text-annotation">Handoff ledger</p>
           <dl className="mt-4 space-y-4 text-sm">
             <div><dt className="text-xs text-muted-foreground">Submitted</dt><dd className="mt-1 font-medium text-foreground">{formatQueueDate(item.submittedAt)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Last updated</dt><dd className="mt-1 font-medium text-foreground">{formatQueueDate(item.updatedAt)}</dd></div>
@@ -501,7 +501,7 @@ function QueueDetail({
             {item.authority.scopeNote&&<div><dt className="text-xs text-muted-foreground">Recorded authority note</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-5">{item.authority.scopeNote}</dd></div>}
           </dl>
           <div className="mt-7 border-t border-border pt-5">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-annotation">Attached context</p>
+            <p className="font-mono text-[10px] text-annotation">Attached context</p>
             {groupedContext.length === 0 ? (
               <p className="mt-3 text-sm leading-6 text-muted-foreground">Directive only. No person, evidence, or work-thread records are attached.</p>
             ) : (
@@ -748,7 +748,7 @@ function QueueController({preferenceKey,initialFilters={},initial,preview}:Queue
 
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <div><p className="font-mono text-xs uppercase tracking-[.14em] text-annotation">Private continuity ledger</p><h1 className="mt-2 text-4xl font-semibold sm:text-5xl">Your Queue</h1><p className="mt-2 text-xl">Keep the research thread.</p><p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Your Queue preserves directives, handoffs, next steps, and results across sessions. It is not the Research Queue and it does not run research on its own.</p></div>
+      <div><p className="text-sm font-medium text-muted-foreground">Private continuity ledger</p><h1 className="mt-2 text-4xl font-semibold sm:text-5xl">Your Queue</h1><p className="mt-2 text-xl">Keep the research thread.</p><p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Your Queue preserves directives, handoffs, next steps, and results across sessions. It is not the Research Queue and it does not run research on its own.</p></div>
       <Button className="min-h-11" onClick={()=>setShowNew(true)}><Plus/>Leave a directive</Button>
     </header>
     <p className="mb-5 max-w-3xl text-sm leading-6 text-muted-foreground"><Bot className="mr-2 inline h-4 w-4 text-primary"/>A compatible AI can connect through MCP and OAuth. <SafeLink href="/ai" className="text-primary underline">See setup</SafeLink>. Nothing runs until it deliberately claims a directive.</p>

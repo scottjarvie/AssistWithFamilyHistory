@@ -141,7 +141,7 @@ export default function ExtensionPage() {
         >
           <div className="mx-auto max-w-7xl">
             <div className="mb-9 max-w-3xl">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
+              <p className="font-mono text-xs text-annotation">
                 One research journey
               </p>
               <h2
@@ -163,7 +163,7 @@ export default function ExtensionPage() {
         <section className="px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-6xl">
             <div className="mx-auto mb-10 max-w-2xl text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
+              <p className="font-mono text-xs text-annotation">
                 What the extension does
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
@@ -195,7 +195,7 @@ export default function ExtensionPage() {
         <section className="border-y border-border bg-muted px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-5xl">
             <div className="mb-10 text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
+              <p className="font-mono text-xs text-annotation">
                 Capture workflow
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
@@ -231,7 +231,7 @@ export default function ExtensionPage() {
         <section id="installation" className="scroll-mt-24 px-4 py-16 sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-5xl">
             <div className="mb-10 text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-annotation">
+              <p className="font-mono text-xs text-annotation">
                 Installation
               </p>
               <h2 className="mt-3 text-4xl font-semibold md:text-5xl">
@@ -312,7 +312,7 @@ export default function ExtensionPage() {
 
         <section className="bg-[#234d5e] px-4 py-16 text-[#f7f3e8] sm:px-6 md:py-20 lg:px-8">
           <div className="mx-auto max-w-4xl text-center">
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#e7c99f]">
+            <p className="font-mono text-xs text-[#e7c99f]">
               Ready when you are
             </p>
             <h2 className="mt-3 text-4xl font-semibold md:text-5xl">

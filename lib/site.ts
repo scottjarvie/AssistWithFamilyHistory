@@ -2,7 +2,7 @@ const defaultSiteUrl = "http://127.0.0.1:3443";
 
 export const SITE_NAME = "Assist With Family History";
 export const SITE_DESCRIPTION =
-  "Assisting your AI to assist you with Family History. Keep evidence, questions and stories connected across conversations.";
+  "Assist your AI to assist you with your family history. Keep evidence, questions and stories connected across conversations.";
 
 /**
  * Normalize a configured site URL into a safe origin: no internal or trailing

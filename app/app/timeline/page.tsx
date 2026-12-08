@@ -41,11 +41,11 @@ export default function TimelinePlaceholderPage() {
           </div>
           <div className="grid grid-cols-2 border border-stone-200">
             <div className="border-r border-stone-200 px-4 py-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-400">Status</p>
+              <p className="text-xs text-stone-400">Status</p>
               <p className="mt-2 text-lg font-semibold text-stone-950">In design</p>
             </div>
             <div className="px-4 py-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-400">Track</p>
+              <p className="text-xs text-stone-400">Track</p>
               <p className="mt-2 text-lg font-semibold text-stone-950">Backlog</p>
             </div>
           </div>
