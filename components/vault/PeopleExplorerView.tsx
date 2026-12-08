@@ -31,7 +31,6 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
   const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Start with two people</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import FamilySearch Capture</Link></Button>;
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-3"><div>
-      <p className="mb-2 text-sm font-medium text-muted-foreground">The family vault</p>
       <h1 className="text-4xl font-semibold sm:text-5xl">People</h1>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Each ancestor is a research workspace with sources, places, memories, documents, and AI context packs.</p>
     </div>{action}</header>

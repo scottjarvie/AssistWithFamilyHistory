@@ -1,10 +1,12 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SafeLink } from "@/components/layout/SafeLink";
+import { collectionFilterHref } from "./filterHref";
 
 export type CollectionFacet = {
   key: string; label: string; picker?: boolean; count?: number;
@@ -26,9 +28,17 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   values?: Record<string, string>; facets?: CollectionFacet[]; searchLabel?: string;
 }) {
   const id = useId();
-  const href = (patch: Record<string, string>) => {
-    const search = new URLSearchParams(Object.entries({ q: query, ...values, ...patch }).filter(([, value]) => value));
-    return path + (search.size ? `?${search}` : "");
+  const router = useRouter();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const href = (patch: Record<string, string>) => collectionFilterHref(path, query, values, patch);
+  // Facet links carry the committed search for no-JS and new-tab use; a plain
+  // click also keeps any search text typed but not yet submitted.
+  const keepTyped = (patch: Record<string, string>) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const typed = searchInput.current?.value;
+    if (typed === undefined || "q" in patch || typed.trim() === query) return;
+    event.preventDefault();
+    router.push(collectionFilterHref(path, query, values, patch, typed));
   };
   const pickers = facets.filter(facet => facet.picker !== false);
   const active = facets.filter(facet => values[facet.key]);
@@ -41,7 +51,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
 
   return <div className="mb-3 min-w-0 space-y-2">
     <form key={JSON.stringify({ query, values })} role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
-      <Input name="q" defaultValue={query} aria-label={queryLabel} placeholder={placeholder} className="h-11 min-w-0 flex-1 bg-card" />
+      <Input ref={searchInput} name="q" defaultValue={query} aria-label={queryLabel} placeholder={placeholder} className="h-11 min-w-0 flex-1 bg-card" />
       {Object.entries(values).map(([key, value]) => value ? <input key={key} type="hidden" name={key} value={value} /> : null)}
       <Button type="submit" className="min-h-11 shrink-0">{searchLabel}</Button>
     </form>
@@ -51,7 +61,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
         {query && <SafeLink href={href({ q: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove search filter: ${query}`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span><span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
-        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove ${facet.label} filter`}>
+        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove ${facet.label} filter`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>)}
         {pickers.map(facet => {
@@ -64,7 +74,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
               {facet.count !== undefined && !chosen && <span className="font-mono text-xs tabular-nums">{facet.count}</span>}
               <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
             </button>
-            {chosen && <SafeLink href={href({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} rounded-l-none border-primary/40 bg-primary/10 px-2 text-foreground`}>
+            {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} rounded-l-none border-primary/40 bg-primary/10 px-2 text-foreground`}>
               <X aria-hidden="true" className="size-3.5" />
             </SafeLink>}
           </span>;
@@ -72,17 +82,17 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
       </div>
       {anyActive
         ? <SafeLink href={path} className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm text-primary underline underline-offset-4">Clear all</SafeLink>
-        : <span aria-disabled="true" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm text-muted-foreground/60">Clear all</span>}
+        : <span aria-disabled="true" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm text-muted-foreground">Clear all</span>}
     </div>}
 
     {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`} className={`${rail} border-l-2 border-border pl-2`}>
-      <SafeLink href={href({ [open.key]: "" })} aria-current={!values[open.key] ? "true" : undefined}
+      <SafeLink href={href({ [open.key]: "" })} onClick={keepTyped({ [open.key]: "" })} aria-current={!values[open.key] ? "true" : undefined}
         className={`${pill} ${!values[open.key] ? "border-foreground/30 bg-secondary font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
         <span className="truncate">{open.defaultLabel || `Any ${open.label.toLowerCase()}`}</span>{open.count !== undefined && <span className="font-mono text-xs tabular-nums">{open.count}</span>}
       </SafeLink>
       {open.options.map(option => {
         const selected = values[open.key] === option.value;
-        return <SafeLink key={option.value} href={href({ [open.key]: option.value })} aria-current={selected ? "true" : undefined}
+        return <SafeLink key={option.value} href={href({ [open.key]: option.value })} onClick={keepTyped({ [open.key]: option.value })} aria-current={selected ? "true" : undefined}
           className={`${pill} ${selected ? "border-primary/40 bg-primary/10 font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
           <span className="truncate first-letter:uppercase">{option.label}</span>{option.count !== undefined && <span className="font-mono text-xs tabular-nums">{option.count}</span>}
         </SafeLink>;
