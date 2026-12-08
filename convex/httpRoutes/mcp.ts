@@ -1509,7 +1509,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
   const requested = call?.method === "tools/call" && typeof call.params?.name === "string" ? call.params.name : undefined;
   const canonical = requested && findTool(requested);
-  if (!canonical || canonical.name === requested) return await handler.fetch(request, { authInfo: auth });
+  if (!canonical || canonical.name === requested) return await normalizeToolResponse(await handler.fetch(request, { authInfo: auth }));
 
   const headers = new Headers(request.headers);
   headers.delete("content-length");
@@ -1518,18 +1518,48 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
     method: request.method, headers,
     body: JSON.stringify({ ...call, params: { ...call?.params, name: canonical.name } }),
   });
-  const response = await handler.fetch(canonicalRequest, { authInfo: auth });
+  const response = await normalizeToolResponse(await handler.fetch(canonicalRequest, { authInfo: auth }));
   try {
     const body = await response.clone().json();
-    await actionCtx.runMutation(grants.recordGrantActivity, {
+    const outcome = response.ok && !body.error && !body.result?.isError ? "ok" as const : "error" as const;
+    const activity = {
       vaultOwnerId: subject, requestId: `legacy-tool:${crypto.randomUUID()}`,
       grantId: resolution.state === "active" ? (resolution.grant.grantId as Id<"mcpGrants">) : undefined,
-      clientId: auth.clientId, toolName: requested,
-      outcome: response.ok && !body.error && !body.result?.isError ? "ok" : "error",
+      clientId: auth.clientId, toolName: requested, outcome,
       statusCode: response.status, detail: "Compatibility alias called.",
-    });
+    };
+    // A successful read alias stays as write-free as its canonical read: the
+    // usage row is scheduled, never a mutation held open on the request path.
+    if (outcome === "ok" && !canonical.writes) await actionCtx.scheduler.runAfter(0, grants.recordGrantActivity, activity);
+    else await actionCtx.runMutation(grants.recordGrantActivity, activity);
   } catch { /* Compatibility usage tracking must not disrupt calls. */ }
   return response;
+}
+
+/**
+ * The SDK refuses a call whose arguments fail the input schema with text only.
+ * Every other refusal carries the same machine error in structuredContent and
+ * content[0].text, so schema refusals are rewritten to that shape too.
+ */
+async function normalizeToolResponse(response: Response): Promise<Response> {
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("application/json")) return response;
+  let body: { result?: { isError?: boolean; structuredContent?: unknown; content?: { type?: string; text?: unknown }[] } } | null;
+  try { body = await response.clone().json(); } catch { return response; }
+  const result = body?.result;
+  const text = result?.content?.[0]?.text;
+  if (!result?.isError || result.structuredContent !== undefined || typeof text !== "string") return response;
+  const detail = /Input validation error:?\s*([\s\S]*)/.exec(text)?.[1];
+  if (detail === undefined) return response;
+  const payload = {
+    code: "VALIDATION_ERROR",
+    message: `The arguments do not match this tool's input schema. ${detail.slice(0, 2_000)}`.trim(),
+    recovery: "Call family_history_describe_tools with this tool name for the full schema, fix the arguments, and retry with the same operationId.",
+  };
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify({ ...body, result: { ...result, content: [{ type: "text", text: JSON.stringify(payload) }], structuredContent: { error: payload } } }), {
+    status: response.status, statusText: response.statusText, headers,
+  });
 }
 
 /** Only initialize may supply a reported name. Per-request metadata, tool

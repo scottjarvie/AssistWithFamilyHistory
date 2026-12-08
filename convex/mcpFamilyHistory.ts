@@ -1554,9 +1554,12 @@ const SEARCH_SUMMARY: Record<SearchKind, (row: any) => Record<string, unknown>> 
 };
 
 /** A cursor is bound to the exact query, kinds and boundary it was issued for. */
-function searchCursorTag(needle: string, kinds: readonly string[], selected: boolean) {
+function searchCursorTag(needle: string, kinds: readonly string[], personIds?: readonly string[]) {
+  // A selected-people cursor also binds the exact approved set (order-free), so
+  // narrowing or changing the people invalidates it instead of resuming wrongly.
+  const scope = personIds ? `s:${[...new Set(personIds)].sort().join(",")}` : "w";
   let hash = 0x811c9dc5;
-  for (const char of `${selected ? "s" : "w"}|${needle}|${kinds.join(",")}`) {
+  for (const char of `${scope}|${needle}|${kinds.join(",")}`) {
     hash ^= char.codePointAt(0)!;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
@@ -1610,7 +1613,7 @@ export const search = internalQuery({
     // A selected-people grant reads only explicit allowed IDs; hidden rows
     // never enter a candidate window, counts or ranking.
     const kinds = SEARCH_ORDER.filter(kind => requested.has(kind) && (!args.personIds || kind === "person"));
-    const tag = searchCursorTag(needle, kinds, !!args.personIds);
+    const tag = searchCursorTag(needle, kinds, args.personIds);
     const start = kinds.length ? readSearchCursor(args.cursor, tag, kinds.length) : { kind: 0, offset: 0, seen: 0, incomplete: false };
     const remaining = kinds.slice(start.kind);
 
@@ -2342,6 +2345,20 @@ function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons"
  */
 const RELATIONSHIP_SCAN = 500;
 
+/** One direction of a person's relationships, reachable rows only, at most RELATIONSHIP_SCAN of them. */
+async function relationshipScan(ctx: QueryCtx, end: "person1" | "person2", personId: Id<"persons">, personIds?: string[]) {
+  const other = end === "person1" ? "person2" : "person1";
+  const allowed = personIds && [...new Set(personIds)];
+  if (allowed && !allowed.length) return [];
+  const query = end === "person1"
+    ? ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", personId))
+    : ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", personId));
+  return await query.filter((q) => {
+    const live = q.eq(q.field("archivedAt"), undefined);
+    return allowed ? q.and(live, q.or(...allowed.map(id => q.eq(q.field(other), id as Id<"persons">)))) : live;
+  }).take(RELATIONSHIP_SCAN);
+}
+
 export const getPersonSummary = internalQuery({
   args: {
     principal: principalValidator, personIdentifier: v.string(), personIds: v.optional(v.array(v.string())),
@@ -2358,10 +2375,11 @@ export const getPersonSummary = internalQuery({
     const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
       rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
     const [asPerson1, asPerson2, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
-      // Relationship rows are small. Read a wide window so a boundary or review
-      // filter applied next cannot be starved by rows it is about to drop.
-      ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", person._id)).take(RELATIONSHIP_SCAN),
-      ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", person._id)).take(RELATIONSHIP_SCAN),
+      // The grant boundary and archive state are applied inside the scan, so the
+      // window only ever counts reachable rows: no number of hidden or archived
+      // links ahead of an approved one can starve it.
+      relationshipScan(ctx, "person1", person._id, args.personIds),
+      relationshipScan(ctx, "person2", person._id, args.personIds),
       ctx.db.query("personEvents").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("citationLinks").withIndex("by_target", (q) => q.eq("targetType", "person").eq("targetId", String(person._id))).take(max + 1),
       living ? [] : ctx.db.query("stories").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),

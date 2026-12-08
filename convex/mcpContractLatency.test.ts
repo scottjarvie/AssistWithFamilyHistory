@@ -555,3 +555,82 @@ describe("audit R2 regressions", () => {
     expect(refused.result.isError).toBe(true);
   });
 });
+
+describe("audit R3 regressions", () => {
+  test("501 hidden links ahead of one approved link never starve it in either summary tool", async () => {
+    const t = convexTest(schema, modules);
+    const { personId, allowedChild } = await t.run(async (ctx) => {
+      const person = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const personId = await person("Center");
+      // More hidden links than the whole scan window, all ahead of the approved one in the index.
+      for (let i = 0; i < 501; i++) await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: await person(`HiddenChild${i}`) });
+      const allowedChild = await person("ApprovedChild");
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: allowedChild });
+      return { personId: String(personId), allowedChild: String(allowedChild) };
+    });
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, boundary: { kind: "selected_people", personIds: [personId, allowedChild] } });
+    for (const call of [
+      () => ok(t, "family_history_get_contexts", { items: [{ kind: "person", id: personId }] }).then(r => ({ raw: r.raw, context: r.result.structuredContent.results[0].context })),
+      () => ok(t, "family_history_get_context", { kind: "person", id: personId }).then(r => ({ raw: r.raw, context: r.result.structuredContent })),
+    ]) {
+      const { raw, context } = await call();
+      expect(context.relatives).toEqual([expect.objectContaining({ personId: allowedChild, role: "child" })]);
+      expect(context.counts.relationships).toBe(1);
+      expect(context.countsCapped ?? []).not.toContain("relationships");
+      expect(raw).not.toContain("HiddenChild");
+    }
+  }, 60_000);
+
+  test("a search cursor issued for three approved people is refused after the grant narrows to one", async () => {
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => Promise.all(["A", "B", "C"].map(async letter =>
+      String(await ctx.db.insert("persons", { ...base, name: { given: `Cursor${letter}`, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" })))));
+    const grantId = await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, boundary: { kind: "selected_people", personIds: ids } });
+    const first = (await ok(t, "family_history_search", { query: "synthetic", kinds: ["person"], limit: 1 })).result.structuredContent;
+    expect(first).toMatchObject({ totalCount: 3, totalCountExact: true, nextCursor: expect.any(String) });
+    // The same set in another order is the same scope: the cursor still resumes.
+    await t.run(async (ctx) => ctx.db.patch(grantId as never, { boundary: { kind: "selected_people", personIds: [...ids].reverse() } }));
+    expect((await ok(t, "family_history_search", { query: "synthetic", kinds: ["person"], limit: 1, cursor: first.nextCursor })).result.structuredContent.results).toHaveLength(1);
+    await t.run(async (ctx) => ctx.db.patch(grantId as never, { boundary: { kind: "selected_people", personIds: [ids[2]] } }));
+    const stale = await callTool(t, "family_history_search", { query: "synthetic", kinds: ["person"], limit: 1, cursor: first.nextCursor });
+    expect(stale.result.isError).toBe(true);
+    expect(stale.result.structuredContent.error.code).toBe("VALIDATION_ERROR");
+    const fresh = (await ok(t, "family_history_search", { query: "synthetic", kinds: ["person"], limit: 1 })).result.structuredContent;
+    expect(fresh).toMatchObject({ results: [{ id: ids[2] }], totalCount: 1, totalCountExact: true, nextCursor: null });
+  });
+
+  test("tools/list outlines save_complete_result.person with its mode rules, and schema refusals carry a machine error", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const listed: { name: string; inputSchema: ToolJson }[] = JSON.parse(await (await t.fetch("/mcp", rpc("tools/list", await accessToken()))).text()).result.tools;
+    const person = listed.find(tool => tool.name === "family_history_save_complete_result")!.inputSchema.properties.person;
+    expect(person).toMatchObject({ type: "object", required: ["mode"], minProperties: expect.any(Number) });
+    const branches: ToolJson[] = person.oneOf ?? person.anyOf;
+    expect(branches.map(branch => branch.properties.mode.const).sort()).toEqual(["create", "update"]);
+    for (const branch of branches) expect(branch.required).toContain("mode");
+    expect(branches.find(branch => branch.properties.mode.const === "create").required).toEqual(expect.arrayContaining(["createKey", "name", "sex", "living"]));
+    // An envelope the outline now refuses is refused live with the standard machine error.
+    const refused = await callTool(t, "family_history_save_complete_result", { operationId: "r3-empty-person", summary: "Synthetic", person: {} });
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent.error).toMatchObject({ code: "VALIDATION_ERROR", message: expect.any(String), recovery: expect.any(String) });
+    expect(JSON.parse(refused.result.content[0].text)).toEqual(refused.result.structuredContent.error);
+  });
+
+  test("a successful read alias holds no activity mutation on the request path", async () => {
+    const t = convexTest(schema, modules);
+    const grantId = await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, expiresAt: null });
+    await ok(t, "family_history_search", { query: "warm" });
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) await ctx.scheduler.cancel(job._id);
+      await ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { lastUsedAt: Date.now() });
+    });
+    const footprint = () => t.run(async (ctx) => JSON.stringify({ grants: await ctx.db.query("mcpGrants").collect(), activity: await ctx.db.query("agentActivity").collect() }));
+    const before = await footprint();
+    const response = await t.fetch("/mcp", rpc("tools/call", await accessToken(), { name: "search_family_history", arguments: { query: "anyone" } }, "search_family_history"));
+    expect((await response.json()).result.isError).not.toBe(true);
+    expect(await footprint()).toBe(before);
+    // Alias usage is still recorded, off the request path.
+    const jobs = await t.run(async ctx => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter(job => job.name.includes("recordGrantActivity") && job.state.kind === "pending")).toHaveLength(1);
+  });
+});
