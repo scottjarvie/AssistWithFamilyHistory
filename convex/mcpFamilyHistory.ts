@@ -1461,20 +1461,54 @@ function contentForRead(row: Doc<"sourceContents">, maxChars: number) {
   };
 }
 
+/** Rows for one exact pair of people (or record pair) in one bucket; two people rarely share more than one link. */
+const PAIR_SCAN = 4;
+/** The most approved people a summary or search looks up. */
+const SELECTED_PEOPLE_SCAN = 500;
+
+/** Every kind a connection end can name, for reading each kind on its own range. */
+const CONNECTION_END_KINDS = ["person", "relationship", "event", "place", "source", "source_content", "persona", "citation", "claim", "media", "topic", "story", "research_finding"] as const;
+
+/**
+ * A record's connections, newest-agnostic and bounded. With a selected-people
+ * grant, person ends are read pair by pair for approved people only and every
+ * other kind on its own range, so hidden people's links are never read and can
+ * neither fill a window nor flip `truncated`.
+ */
 async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: string, max: number, personIds?: string[]) {
-  const [outgoing, incoming] = await Promise.all([
-    ctx.db.query("connections").withIndex("by_from", (q) => q.eq("from.kind", kind as any).eq("from.id", id)).take(max + 1),
-    ctx.db.query("connections").withIndex("by_to", (q) => q.eq("to.kind", kind as any).eq("to.id", id)).take(max + 1),
-  ]);
-  const rows = [...outgoing, ...incoming].filter((row) =>
-    row.vaultOwnerId === owner && row.state !== "rejected" &&
-    (!personIds || [row.from, row.to].every(end => end.kind !== "person" || personIds.includes(end.id))),
-  );
+  type EndKind = (typeof CONNECTION_END_KINDS)[number];
+  const ref = kind as EndKind;
+  // Whole ranges hold up to max + 1 rows; approved pairs up to PAIR_SCAN.
+  let ranges: Doc<"connections">[][];
+  let pairs: Doc<"connections">[][] = [];
+  let overflow = false;
+  if (!personIds) {
+    ranges = await Promise.all([
+      ctx.db.query("connections").withIndex("by_from", (q) => q.eq("from.kind", ref).eq("from.id", id)).take(max + 1),
+      ctx.db.query("connections").withIndex("by_to", (q) => q.eq("to.kind", ref).eq("to.id", id)).take(max + 1),
+    ]);
+  } else {
+    const allowed = [...new Set(personIds)].filter(other => kind !== "person" || other !== id).sort();
+    const outward = (other: EndKind, otherId?: string) => ctx.db.query("connections").withIndex("by_from_to", (q) => {
+      const range = q.eq("from.kind", ref).eq("from.id", id).eq("to.kind", other);
+      return otherId === undefined ? range : range.eq("to.id", otherId);
+    }).take(otherId === undefined ? max + 1 : PAIR_SCAN);
+    const inward = (other: EndKind, otherId?: string) => ctx.db.query("connections").withIndex("by_to_from", (q) => {
+      const range = q.eq("to.kind", ref).eq("to.id", id).eq("from.kind", other);
+      return otherId === undefined ? range : range.eq("from.id", otherId);
+    }).take(otherId === undefined ? max + 1 : PAIR_SCAN);
+    [ranges, pairs] = await Promise.all([
+      Promise.all(CONNECTION_END_KINDS.filter(other => other !== "person").flatMap(other => [outward(other), inward(other)])),
+      Promise.all(allowed.slice(0, SELECTED_PEOPLE_SCAN).flatMap(other => [outward("person", other), inward("person", other)])),
+    ]);
+    overflow = allowed.length > SELECTED_PEOPLE_SCAN;
+  }
+  const rows = [...ranges, ...pairs].flat().filter((row) => row.vaultOwnerId === owner && row.state !== "rejected");
   return {
     connections: rows.slice(0, max).map((row) => ({
       id: row._id, from: row.from, to: row.to, relation: row.relation, reason: row.reason, state: row.state, updatedAt: row.updatedAt,
     })),
-    truncated: outgoing.length > max || incoming.length > max,
+    truncated: overflow || rows.length > max || ranges.some(range => range.length > max) || pairs.some(pair => pair.length >= PAIR_SCAN),
   };
 }
 
@@ -1554,10 +1588,11 @@ const SEARCH_SUMMARY: Record<SearchKind, (row: any) => Record<string, unknown>> 
 };
 
 /** A cursor is bound to the exact query, kinds and boundary it was issued for. */
-function searchCursorTag(needle: string, kinds: readonly string[], personIds?: readonly string[]) {
-  // A selected-people cursor also binds the exact approved set (order-free), so
-  // narrowing or changing the people invalidates it instead of resuming wrongly.
-  const scope = personIds ? `s:${[...new Set(personIds)].sort().join(",")}` : "w";
+function searchCursorTag(needle: string, kinds: readonly string[], approved?: readonly string[]) {
+  // A selected-people cursor also binds the exact approved set, so narrowing or
+  // changing the people invalidates it instead of resuming wrongly. The caller
+  // passes the set in the canonical order its pages are read in.
+  const scope = approved ? `s:${approved.join(",")}` : "w";
   let hash = 0x811c9dc5;
   for (const char of `${scope}|${needle}|${kinds.join(",")}`) {
     hash ^= char.codePointAt(0)!;
@@ -1613,7 +1648,10 @@ export const search = internalQuery({
     // A selected-people grant reads only explicit allowed IDs; hidden rows
     // never enter a candidate window, counts or ranking.
     const kinds = SEARCH_ORDER.filter(kind => requested.has(kind) && (!args.personIds || kind === "person"));
-    const tag = searchCursorTag(needle, kinds, args.personIds);
+    // One canonical order for the approved people: the cursor binds this set and
+    // pages walk this order, so the same set in any grant order pages identically.
+    const approved = args.personIds && [...new Set(args.personIds)].sort();
+    const tag = searchCursorTag(needle, kinds, approved);
     const start = kinds.length ? readSearchCursor(args.cursor, tag, kinds.length) : { kind: 0, offset: 0, seen: 0, incomplete: false };
     const remaining = kinds.slice(start.kind);
 
@@ -1622,13 +1660,13 @@ export const search = internalQuery({
         const from = index === 0 ? start.offset : 0;
         // One row past the page shows whether this kind has more.
         const fetch = Math.min(from + limit + 1, depth + 1);
-        if (kind === "person" && args.personIds) {
-          const rows = (await Promise.all(args.personIds.slice(0, 500).map(async id => {
+        if (kind === "person" && approved) {
+          const rows = (await Promise.all(approved.slice(0, SELECTED_PEOPLE_SCAN).map(async id => {
             const normalized = ctx.db.normalizeId("persons", id);
             const row = normalized ? await ctx.db.get(normalized) : null;
             return row && matchesVaultOwner(row.vaultOwnerId, owner) && row.archivedAt === undefined ? row : null;
           }))).filter((row): row is Doc<"persons"> => row !== null).filter(row => searchText("persons", row).toLowerCase().includes(needle));
-          return { kind, from, rows: rows as any[], coverage: null as SearchRowCoverage | null, more: false, exact: true };
+          return { kind, from, rows: rows as any[], coverage: null as SearchRowCoverage | null, more: false, exact: approved.length <= SELECTED_PEOPLE_SCAN };
         }
         const { rows, coverage } = await searchRows(ctx, SEARCH_TABLE[kind], owner, needle, fetch);
         // A full read may have more behind it; an old-row window can hide older matches.
@@ -2345,54 +2383,48 @@ function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons"
  */
 const RELATIONSHIP_SCAN = 500;
 
-/** Rows for one exact pair of people; two people rarely share more than one link. */
-const PAIR_SCAN = 4;
-/** The most approved people a summary looks up, as search does. */
-const SELECTED_PEOPLE_SCAN = 500;
-
 /**
  * A person's relationship rows, read only through bounded index ranges so the
  * transaction's work never depends on rows it is about to drop.
  *
- * A selected-people grant reads each approved pair directly (by_person1_person2
- * both ways), so hidden links are never read at all. A whole-workspace read
- * takes each review state on its own range, so rejected links are counted for
- * relationshipReview without ever sharing the window confirmed relatives use.
- * `capped` says a range filled, so more rows may exist past it.
+ * Every read splits on review state inside the index: "accepted", "proposed"
+ * and unreviewed rows all sort below "rejected", so one range reads the rows
+ * that can be relatives and a separate range counts rejected ones. Rejected
+ * links therefore never share a window with confirmed ones.
+ *
+ * A selected-people grant reads each approved pair directly (by_pair_review,
+ * both directions), so hidden links are never read at all. `capped` says a
+ * relative range filled, so more rows may exist past it.
  */
 async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personIds?: string[]) {
+  const read = async (ranges: Promise<Doc<"relationships">[]>[], take: number) => {
+    const rows = await Promise.all(ranges);
+    return { rows: rows.flat(), full: rows.some(range => range.length >= take) };
+  };
   if (personIds) {
-    const allowed = [...new Set(personIds)].filter(id => id !== String(personId));
+    const allowed = [...new Set(personIds)].filter(id => id !== String(personId)).sort();
     const others = allowed.slice(0, SELECTED_PEOPLE_SCAN).flatMap(id => {
       const other = ctx.db.normalizeId("persons", id);
       return other ? [other] : [];
     });
-    const pairs = await Promise.all(others.flatMap(other => [
-      ctx.db.query("relationships").withIndex("by_person1_person2", (q) => q.eq("person1", personId).eq("person2", other)).take(PAIR_SCAN),
-      ctx.db.query("relationships").withIndex("by_person1_person2", (q) => q.eq("person1", other).eq("person2", personId)).take(PAIR_SCAN),
-    ]));
-    const rows = pairs.flat();
-    return {
-      active: rows.filter(row => row.reviewStatus !== "rejected"),
-      rejected: rows.filter(row => row.reviewStatus === "rejected"),
-      capped: allowed.length > SELECTED_PEOPLE_SCAN || pairs.some(pair => pair.length >= PAIR_SCAN),
-      rejectedCapped: false,
-    };
+    const pair = (p1: Id<"persons">, p2: Id<"persons">, rejected: boolean) => ctx.db.query("relationships")
+      .withIndex("by_pair_review", (q) => rejected
+        ? q.eq("person1", p1).eq("person2", p2).eq("reviewStatus", "rejected")
+        : q.eq("person1", p1).eq("person2", p2).lt("reviewStatus", "rejected"))
+      .take(PAIR_SCAN);
+    const bucket = (rejected: boolean) => read(others.flatMap(other => [pair(personId, other, rejected), pair(other, personId, rejected)]), PAIR_SCAN);
+    const [active, rejected] = await Promise.all([bucket(false), bucket(true)]);
+    return { active: active.rows, rejected: rejected.rows, capped: allowed.length > SELECTED_PEOPLE_SCAN || active.full, rejectedCapped: rejected.full };
   }
-  const range = (end: "person1" | "person2", status: "accepted" | "proposed" | "rejected" | undefined) => end === "person1"
-    ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => q.eq("person1", personId).eq("reviewStatus", status)).take(RELATIONSHIP_SCAN)
-    : ctx.db.query("relationships").withIndex("by_person2_review", (q) => q.eq("person2", personId).eq("reviewStatus", status)).take(RELATIONSHIP_SCAN);
-  const ends = ["person1", "person2"] as const;
-  const [active, rejected] = await Promise.all([
-    Promise.all(ends.flatMap(end => [range(end, undefined), range(end, "accepted"), range(end, "proposed")])),
-    Promise.all(ends.map(end => range(end, "rejected"))),
-  ]);
-  return {
-    active: active.flat(),
-    rejected: rejected.flat(),
-    capped: active.some(rows => rows.length >= RELATIONSHIP_SCAN),
-    rejectedCapped: rejected.some(rows => rows.length >= RELATIONSHIP_SCAN),
-  };
+  const end = (side: "person1" | "person2", rejected: boolean) => (side === "person1"
+    ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => rejected
+      ? q.eq("person1", personId).eq("reviewStatus", "rejected") : q.eq("person1", personId).lt("reviewStatus", "rejected"))
+    : ctx.db.query("relationships").withIndex("by_person2_review", (q) => rejected
+      ? q.eq("person2", personId).eq("reviewStatus", "rejected") : q.eq("person2", personId).lt("reviewStatus", "rejected"))
+  ).take(RELATIONSHIP_SCAN);
+  const bucket = (rejected: boolean) => read([end("person1", rejected), end("person2", rejected)], RELATIONSHIP_SCAN);
+  const [active, rejected] = await Promise.all([bucket(false), bucket(true)]);
+  return { active: active.rows, rejected: rejected.rows, capped: active.full, rejectedCapped: rejected.full };
 }
 
 export const getPersonSummary = internalQuery({

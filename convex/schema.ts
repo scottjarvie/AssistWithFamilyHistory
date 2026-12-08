@@ -360,7 +360,7 @@ export default defineSchema({
     .index("by_person1", ["person1"])
     .index("by_person2", ["person2"])
     // Bounded relative reads: an exact endpoint pair, and each end by review state.
-    .index("by_person1_person2", ["person1", "person2"])
+    .index("by_pair_review", ["person1", "person2", "reviewStatus"])
     .index("by_person1_review", ["person1", "reviewStatus"])
     .index("by_person2_review", ["person2", "reviewStatus"])
     .index("by_type", ["type"])
@@ -917,7 +917,10 @@ export default defineSchema({
   })
     .index("by_owner", ["vaultOwnerId"])
     .index("by_from", ["from.kind", "from.id"])
-    .index("by_to", ["to.kind", "to.id"]),
+    .index("by_to", ["to.kind", "to.id"])
+    // Grant-scoped reads: one end, then the other end's kind and id.
+    .index("by_from_to", ["from.kind", "from.id", "to.kind", "to.id"])
+    .index("by_to_from", ["to.kind", "to.id", "from.kind", "from.id"]),
 
   /**
    * MEDIA
