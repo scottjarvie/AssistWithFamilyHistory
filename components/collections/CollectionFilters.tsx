@@ -56,7 +56,8 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
       <Button type="submit" className="min-h-11 shrink-0">{searchLabel}</Button>
     </form>
 
-    {(pickers.length > 0 || anyActive) && <div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">
+    {/* Always rendered, even with no facet pickers, so Clear all never disappears. */}
+    <div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">
       <div role="group" aria-label={`Filter ${noun}`} className={rail}>
         {query && <SafeLink href={href({ q: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove search filter: ${query}`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span><span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
@@ -83,7 +84,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
       {anyActive
         ? <SafeLink href={path} className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm text-primary underline underline-offset-4">Clear all</SafeLink>
         : <span aria-disabled="true" className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm text-muted-foreground">Clear all</span>}
-    </div>}
+    </div>
 
     {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`} className={`${rail} border-l-2 border-border pl-2`}>
       <SafeLink href={href({ [open.key]: "" })} onClick={keepTyped({ [open.key]: "" })} aria-current={!values[open.key] ? "true" : undefined}

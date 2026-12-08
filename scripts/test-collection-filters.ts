@@ -39,3 +39,13 @@ test("collection page headers render no kicker above the headline", () => {
   assert.doesNotMatch(page, /\{eyebrow\}/);
   assert.doesNotMatch(page, /uppercase|tracking-\[/);
 });
+
+test("Clear all stays rendered with no facet pickers (PlaceCollectionView)", () => {
+  const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
+  assert.doesNotMatch(source, /\(pickers\.length > 0 \|\| anyActive\) &&/, "the Clear all row must not depend on pickers");
+  assert.match(source, /\n {4}<div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">/);
+  const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
+  const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
+  assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
+  assert.doesNotMatch(filters, /facets=/, "places is the zero-facet configuration this guards");
+});
