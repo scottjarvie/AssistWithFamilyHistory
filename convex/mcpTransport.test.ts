@@ -800,6 +800,11 @@ test("all 14 hidden compatibility names still run canonical tools and record the
   const aliases = FAMILY_HISTORY_TOOLS.flatMap(tool => tool.alias ? [tool.alias] : []);
   expect(aliases).toHaveLength(14);
   expect(new Set(used)).toEqual(new Set(aliases));
+  // Successful read aliases record usage in a scheduled job, off the request path.
+  await vi.waitFor(async () => {
+    const jobs = await t.run(ctx => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.filter(job => job.name.includes("recordGrantActivity") && job.state.kind !== "success")).toEqual([]);
+  }, { timeout: 10_000, interval: 25 });
   const activity = await t.run(ctx => ctx.db.query("agentActivity").collect());
   expect(new Set(activity.filter(row => row.detail === "Compatibility alias called.").map(row => row.scope))).toEqual(new Set(aliases));
 });
