@@ -45,7 +45,7 @@ Search first so you reuse people who are already there. Store the record's own w
     title: "Work a brick wall",
     useWhen: "You are stuck on one ancestor.",
     tools: ["family_history_get_context", "family_history_save_research_work"],
-    text: `Read everything Family History has on this person with family_history_get_context. List what is proven, what is only claimed, and what conflicts. Suggest three to five specific records to look for next and why each could break the wall. Save the plan with family_history_save_research_work, and record dead ends honestly.`,
+    text: `Read everything Family History has on this person with family_history_get_context (view "full"). List what is proven, what is only claimed, and what conflicts. Suggest three to five specific records to look for next and why each could break the wall. Save the plan with family_history_save_research_work, and record dead ends honestly.`,
   },
   {
     id: "story-draft",
@@ -59,7 +59,7 @@ Search first so you reuse people who are already there. Store the record's own w
     title: "Write a research dossier",
     useWhen: "You want a biography, timeline, relations and next steps from a person's sources.",
     tools: ["family_history_get_context"],
-    text: `Read this person's sources with family_history_get_context, then follow these instructions.\n\n${analyzePrompt}`,
+    text: `Read this person's sources with family_history_get_context (sections ["sources","citations","sourceFacts"]), then follow these instructions.\n\n${analyzePrompt}`,
   },
 ];
 

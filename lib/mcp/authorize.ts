@@ -56,6 +56,8 @@ export type ResolvedGrant = {
   pausedAt?: number;
   boundary: GrantBoundary;
   expiresAt?: number;
+  /** Bookkeeping only (never authority): lets reads skip a fresh last-used write. */
+  lastUsedAt?: number;
 };
 
 export type GrantResolution =
@@ -331,6 +333,18 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
     case "family_history_update_queue":
     case "family_history_withdraw_suggestion": {
       pushId(found.queueItemIds, args.queueItemId);
+      break;
+    }
+    case "family_history_update_queue_batch": {
+      // Named here too so a Queue-item boundary refuses the call outright;
+      // the transport still re-decides every item as family_history_update_queue.
+      for (const item of Array.isArray(args.items) ? args.items : []) pushId(found.queueItemIds, item?.queueItemId);
+      break;
+    }
+    case "family_history_get_contexts":
+    case "family_history_archive_records_batch": {
+      // Decided item by item in the transport with the single-record tool's
+      // rules, so one out-of-boundary item cannot sink the whole batch.
       break;
     }
     default:
