@@ -91,3 +91,30 @@ test("legacy media linked before its counter backfill is removed from place tota
  await t.run(ctx=>withSearchWrites(ctx).db.patch(ids.media[0],{archivedAt:undefined}));
  const restored=await t.query(internal.placePages.initial,{vaultOwnerId:owner,placeId:ids.p});if(restored?.mode!=="indexed")throw Error("not indexed");expect(restored.header.totals.media).toBe(1);
 });
+
+test("legacy place sources preserve link order and exclude archived and foreign records", async () => {
+ const t = convexTest(schema, modules);
+ const { placeId, first, second } = await t.run(async ({ db }) => {
+  const placeId = await db.insert("places", place("Invented Parish"));
+  const source = (title: string, vaultOwnerId = owner) => ({
+   vaultOwnerId, title, type: "other" as const, createdAt: 0, updatedAt: 0,
+  });
+  const first = await db.insert("sources", source("First register"));
+  const second = await db.insert("sources", source("Second register"));
+  const foreign = await db.insert("sources", source("Foreign register", "user_other"));
+  const archived = await db.insert("sources", { ...source("Archived register"), archivedAt: 0 });
+  for (const sourceId of [second, foreign, first, archived, second]) {
+   const citationId = await db.insert("citations", {
+    vaultOwnerId: owner, sourceId, isEvidence: true, confidence: "high", createdAt: 0, updatedAt: 0,
+   });
+   await db.insert("citationLinks", {
+    vaultOwnerId: owner, citationId, targetType: "place", targetId: String(placeId), createdAt: 0,
+   });
+  }
+  return { placeId, first, second };
+ });
+ const result = await t.query(internal.vault.getPlaceWorkspace, { vaultOwnerId: owner, placeId });
+ expect(result?.sources.map(source => source._id)).toEqual([second, first, second]);
+ expect(result?.citations).toHaveLength(5);
+ expect(await t.query(internal.vault.getPlaceWorkspace, { vaultOwnerId: "user_other", placeId })).toBeNull();
+});

@@ -43,6 +43,8 @@ export async function activeOwnerRows<Table extends VaultSnapshotTable>(
   return rows.filter(row => !("archivedAt" in row) || row.archivedAt === undefined) as unknown as Doc<Table>[];
 }
 
+const vaultCollator = new Intl.Collator();
+
 const storyWorkflowValidator = v.union(
   v.literal("needs_genealogy_evidence"),
   v.literal("needs_context_research"),
@@ -66,8 +68,7 @@ function getPersonLifespan(person: Doc<"persons"> | null) {
   return `${birth} to ${death}`;
 }
 
-function getPersonPlaces(person: Doc<"persons">, events: Doc<"events">[], places: Doc<"places">[]) {
-  const placeById = new Map(places.map((place) => [String(place._id), place]));
+function getPersonPlaces(person: Doc<"persons">, events: Doc<"events">[], placeById: SnapshotIndex["placeById"]) {
   const placeMap = new Map<string, Doc<"places">>();
 
   const addPlaceId = (placeId: Id<"places"> | undefined) => {
@@ -165,7 +166,7 @@ export function buildPersonOperations(
   const personContextItems = index.contextItemsByPerson.get(personIdStr) ?? [];
   const personSourceFacts = index.sourceFactsByPerson.get(personIdStr) ?? [];
   const personStories = index.storiesByPerson.get(personIdStr) ?? [];
-  const personPlaces = getPersonPlaces(person, personEvents, snapshot.places);
+  const personPlaces = getPersonPlaces(person, personEvents, index.placeById);
   const personDocuments = index.documentsByPersonKey.get(person.fsId || personIdStr) ?? [];
   // Original union: run.personId === person._id || run.personFsId === person.fsId.
   // Reconstruct from both buckets, dedup, and restore snapshot.importRuns order
@@ -181,7 +182,9 @@ export function buildPersonOperations(
     }
   }
   const personImportRuns = sortByTimestampDesc(
-    snapshot.importRuns.filter((run) => importRunsSet.has(run))
+    [...importRunsSet].map(run => index.importRunOrder.get(run)!)
+      .sort((a, b) => a - b)
+      .map(position => snapshot.importRuns[position])
   );
   const personChecks = index.researchChecksByPerson.get(personIdStr) ?? [];
   const personProvisional = (index.provisionalByAnchor.get(personIdStr) ?? []).filter(
@@ -835,6 +838,12 @@ export function buildPeopleRows(snapshot: VaultSnapshot) {
   // reuse it across every person row. Previously each row re-filtered every
   // snapshot array, making this O(people * total-rows).
   const index = buildSnapshotIndex(snapshot);
+  const openTasksByPerson = new Map<Id<"persons">, number>();
+  for (const task of snapshot.researchTasks) {
+    if (task.personId && task.status !== "done") {
+      openTasksByPerson.set(task.personId, (openTasksByPerson.get(task.personId) ?? 0) + 1);
+    }
+  }
   return snapshot.people.map((person) => {
     const operations = buildPersonOperations(snapshot, index, person);
     const contextCoverage = buildContextCoverage(snapshot, person, operations);
@@ -852,9 +861,7 @@ export function buildPeopleRows(snapshot: VaultSnapshot) {
         memories: operations.relatedMedia.length,
         documents: operations.relatedDocuments.length,
         stories: operations.relatedStories.length,
-        tasks: snapshot.researchTasks.filter(
-          (task) => task.personId === person._id && task.status !== "done"
-        ).length,
+        tasks: openTasksByPerson.get(person._id) ?? 0,
         imports: operations.relatedImportRuns.length,
         provisionalRelatives: operations.provisionalRelatives.length,
         contextReports: contextCoverage.count,
@@ -1415,12 +1422,19 @@ export const getOperationsQueue = internalQuery({
       badge: row.researchStatus,
     }));
 
+    const peopleById = new Map(snapshot.people.map(person => [person._id, person]));
+    const storyCounts = new Map<Id<"persons">, number>();
+    for (const story of snapshot.stories) {
+      if (story.personId) {
+        storyCounts.set(story.personId, (storyCounts.get(story.personId) ?? 0) + 1);
+      }
+    }
     const provisionalRows = snapshot.provisionalRelatives
       .filter((relative) => relative.mergeState === "provisional")
       .map((relative) => {
-        const anchor = snapshot.people.find((person) => person._id === relative.anchorPersonId);
+        const anchor = peopleById.get(relative.anchorPersonId);
         const sourceStoryCount = anchor
-          ? snapshot.stories.filter((story) => story.personId === anchor._id).length
+          ? (storyCounts.get(anchor._id) ?? 0)
           : 0;
         return {
           rowType: "provisional" as const,
@@ -1497,7 +1511,7 @@ export const getOperationsQueue = internalQuery({
       }
 
       if (primary !== 0) return primary;
-      return `${a.rowType}:${a.displayName}:${a.id}`.localeCompare(`${b.rowType}:${b.displayName}:${b.id}`);
+      return vaultCollator.compare(`${a.rowType}:${a.displayName}:${a.id}`, `${b.rowType}:${b.displayName}:${b.id}`);
     });
 
     const visibleRows = args.limit ? rows.slice(0, args.limit) : rows;
@@ -1712,37 +1726,44 @@ export const getPlaceWorkspace = internalQuery({
   handler: readLegacyPlaceWorkspace,
 });
 export async function readLegacyPlaceWorkspace(ctx:QueryCtx,args:{vaultOwnerId:string;placeId:Id<"places">}) {
-    const snapshot = await getVaultSnapshot(ctx, normalizeVaultOwnerId(args.vaultOwnerId));
-    const place = snapshot.places.find((entry) => entry._id === args.placeId);
-    if (!place) return null;
+    const owner = normalizeVaultOwnerId(args.vaultOwnerId);
+    const place = await ctx.db.get(args.placeId);
+    if (!place || place.vaultOwnerId !== owner || place.archivedAt !== undefined) return null;
 
-    const events = snapshot.events.filter((event) => event.place?.placeId === args.placeId);
-    const linkedPersonIds = new Set<Id<"persons">>();
-    for (const event of events) {
-      for (const link of snapshot.personEvents.filter((entry) => entry.eventId === event._id)) {
-        linkedPersonIds.add(link.personId);
-      }
-    }
-    for (const person of snapshot.people) {
-      if (person.birth?.place?.placeId === args.placeId || person.death?.place?.placeId === args.placeId) {
-        linkedPersonIds.add(person._id);
-      }
-    }
+    const [events, personEvents, persons, citations, media, context, log, tasks] = await Promise.all([
+      ctx.db.query("events").withIndex("by_owner_place", q =>
+        q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("place.placeId", place._id)
+      ).collect(),
+      activeOwnerRows(ctx, "personEvents", owner),
+      activeOwnerRows(ctx, "persons", owner),
+      ctx.db.query("citationLinks").withIndex("by_owner_target", q =>
+        q.eq("vaultOwnerId", owner).eq("targetType", "place").eq("targetId", String(place._id))
+      ).collect(),
+      activeOwnerRows(ctx, "media", owner),
+      activeOwnerRows(ctx, "historicalContext", owner),
+      activeOwnerRows(ctx, "researchLog", owner),
+      activeOwnerRows(ctx, "researchTasks", owner),
+    ]);
+    const eventIds = new Set(events.map(event => event._id));
+    const linkedPersonIds = new Set(personEvents.filter(link => eventIds.has(link.eventId)).map(link => link.personId));
 
-    const people = snapshot.people
-      .filter((person) => linkedPersonIds.has(person._id))
-      .map((person) => ({
-        ...person,
-        routeId: person.fsId || String(person._id),
-      }));
-    const citations = snapshot.citationLinks.filter(
-      (link) => link.targetType === "place" && link.targetId === String(args.placeId)
-    );
-    const sources = citations
-      .map((link) => snapshot.citations.find((citation) => citation._id === link.citationId))
-      .filter(Boolean)
-      .map((citation) => snapshot.sources.find((source) => source._id === citation!.sourceId))
-      .filter(Boolean);
+    const people = persons
+      .filter(person => linkedPersonIds.has(person._id) ||
+        person.birth?.place?.placeId === place._id || person.death?.place?.placeId === place._id)
+      .map(person => ({ ...person, routeId: person.fsId || String(person._id) }));
+
+    const activeOwned = <T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null): row is T =>
+      !!row && row.vaultOwnerId === owner && row.archivedAt === undefined;
+    const citationRows = await Promise.all([...new Set(citations.map(link => link.citationId))].map(id => ctx.db.get(id)));
+    const citationById = new Map(citationRows.filter(activeOwned).map(row => [row._id, row]));
+    const sourceRows = await Promise.all([...new Set([...citationById.values()].map(row => row.sourceId))].map(id => ctx.db.get(id)));
+    const sourceById = new Map(sourceRows.filter(activeOwned).map(row => [row._id, row]));
+    const sources = citations.flatMap(link => {
+      const citation = citationById.get(link.citationId);
+      const source = citation && sourceById.get(citation.sourceId);
+      return source ? [source] : [];
+    });
+    const placeName = place.name.toLowerCase();
 
     return {
       place,
@@ -1751,19 +1772,19 @@ export async function readLegacyPlaceWorkspace(ctx:QueryCtx,args:{vaultOwnerId:s
       sources,
       citations,
       contextEntries: sortByTimestampDesc(
-        snapshot.historicalContext.filter((entry) => entry.placeId === args.placeId)
+        context.filter((entry) => entry.placeId === args.placeId)
       ),
-      media: snapshot.media.filter(
+      media: media.filter(
         (item) => item.description?.includes(place.name) || item.title.includes(place.name)
       ),
       researchLog: sortByTimestampDesc(
-        snapshot.researchLog.filter(
+        log.filter(
           (entry) => entry.entityType === "place" && String(entry.entityId) === String(args.placeId)
         )
       ),
       openTasks: sortByTimestampDesc(
-        snapshot.researchTasks.filter(
-          (task) => task.status !== "done" && (task.description || "").toLowerCase().includes(place.name.toLowerCase())
+        tasks.filter(
+          (task) => task.status !== "done" && (task.description || "").toLowerCase().includes(placeName)
         )
       ),
     };
