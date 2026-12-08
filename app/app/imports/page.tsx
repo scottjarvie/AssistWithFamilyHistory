@@ -221,7 +221,7 @@ export default function ImportsPage() {
   const previewDiagnostics = previewResult ? getCaptureImportReviewState(previewResult) : null;
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <section className="mb-8 rounded-[2rem] border border-stone-200 bg-white px-6 py-7 shadow-sm">
         <Badge variant="secondary" className="mb-4">FamilySearch-first intake</Badge>
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">

@@ -58,7 +58,7 @@ export default async function LibraryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-10 p-4 sm:p-8">
+    <div className="light-island mx-auto max-w-5xl space-y-10 p-4 sm:p-8">
       <header className="space-y-2">
         <p className="text-sm font-medium text-stone-500">Library</p>
         <h1 className="text-3xl font-semibold text-stone-900">Your Library</h1>

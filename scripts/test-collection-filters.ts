@@ -49,3 +49,39 @@ test("Clear all stays rendered with no facet pickers (PlaceCollectionView)", () 
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
   assert.doesNotMatch(filters, /facets=/, "places is the zero-facet configuration this guards");
 });
+
+const tokens = (block: string) => Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  const light = tokens(css.match(/:root[^{]*\{([^}]*)\}/)![1]);
+  const dark = tokens(css.match(/\r?\n\.dark\s*\{([^}]*)\}/)![1]);
+  assert.ok(light.background && light["muted-foreground"] && dark.background && dark["muted-foreground"], "theme tokens found");
+  for (const [name, theme] of [["light", light], ["dark", dark]] as const) {
+    for (const surface of ["background", "card"]) {
+      const ratio = contrast(theme["muted-foreground"], theme[surface]);
+      assert.ok(ratio >= 4.5, `${name} muted-foreground on ${surface} is ${ratio.toFixed(2)}:1`);
+    }
+  }
+  // The workspace shell must follow the theme; a hard-coded light surface left
+  // dark-mode text on a light page (1.64:1).
+  const shell = readFileSync("app/app/layout.tsx", "utf8");
+  assert.match(shell, /<div className="min-h-screen bg-background text-foreground">/);
+  assert.doesNotMatch(shell, /min-h-screen bg-stone-/);
+  const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
+  assert.match(filters, /aria-disabled="true" className="[^"]*\btext-muted-foreground"[^>]*>Clear all/);
+});
+
+test("older hard-coded light pages keep the light tokens inside the dark workspace", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  assert.match(css, /:root,\s*\.dark \.light-island \{/);
+  assert.match(css, /\.light-island \{[^}]*background-color: var\(--background\);[^}]*color: var\(--foreground\);/);
+  for (const page of ["library", "me", "settings/data", "imports", "experiments", "people/new"]) {
+    assert.match(readFileSync(`app/app/${page}/page.tsx`, "utf8"), /className="light-island /, page);
+  }
+});

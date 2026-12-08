@@ -160,7 +160,7 @@ export default function ExperimentalToolsPage() {
   const privacyReviewCount = visibleExperiments.filter((experiment) => experiment.privacyRisk !== "low").length;
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <section className="border border-stone-200 bg-white px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
           <div>

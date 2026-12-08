@@ -183,7 +183,7 @@ export default function RawDocumentPage({ params }: PageProps) {
   }
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       {/* Header */}
       <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>

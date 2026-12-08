@@ -52,7 +52,9 @@
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
-:root {
+/* .light-island keeps older, hard-coded light pages readable inside the dark workspace. */
+:root,
+.dark .light-island {
   --radius: 0.5rem;
   --surface-wash: #e2d8bf;
   --surface-glow: #f0dcc2;
@@ -142,6 +144,12 @@
   --sidebar-accent-foreground: #f5f0e6;
   --sidebar-border: #ffffff1a;
   --sidebar-ring: #7ba5b8;
+}
+
+.light-island {
+  color-scheme: light;
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 @layer base {

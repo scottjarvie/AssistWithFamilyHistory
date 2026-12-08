@@ -124,7 +124,7 @@ export default function ContextualizedPage({ params }: PageProps) {
   }
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
         className="mb-4 inline-flex items-center gap-1 text-stone-500 hover:text-stone-900"

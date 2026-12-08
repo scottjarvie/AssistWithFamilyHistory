@@ -48,7 +48,7 @@ export default async function NewPeoplePage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-4 pb-12 sm:p-8">
+    <div className="light-island mx-auto max-w-6xl p-4 pb-12 sm:p-8">
       <PrivateFirstStartIntro />
       <PrivateFamilyStart />
     </div>
