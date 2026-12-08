@@ -73,7 +73,7 @@ test("every requested kind is read in parallel, so a reply cap never hides an un
   });
   const newest = await t.run(ctx => ctx.db.insert("persons", syntheticPerson("Common")));
   const page = await search();
-  expect(page).toMatchObject({ results: [{ kind: "person", id: newest }], truncated: true, totalCount: 2 });
+  expect(page).toMatchObject({ results: [{ kind: "person", id: newest }], truncated: true, totalCount: null, totalCountAtLeast: 2 });
   expect(page.nextCursor).toEqual(expect.any(String));
   expect(await search(page.nextCursor!)).toMatchObject({ results: [{ kind: "person", id: first }], nextCursor: null, totalCountExact: true });
   await t.mutation(internal.searchBackfill.step, { table: "persons" });

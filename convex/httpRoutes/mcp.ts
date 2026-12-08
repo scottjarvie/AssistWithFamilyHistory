@@ -668,8 +668,21 @@ function unknownSections(requested: readonly string[], available: readonly strin
  * fields (the record itself) stay; every list becomes a count and a section
  * name, and comes back in full only when asked for by name.
  */
+/** Long text in a summary is a preview; view "full" returns it whole. */
+const SUMMARY_TEXT_CHARS = 600;
+function previewLongText(value: unknown, path: string, shortened: { field: string; chars: number }[], depth = 0): unknown {
+  if (typeof value === "string") {
+    if (value.length <= SUMMARY_TEXT_CHARS) return value;
+    shortened.push({ field: path, chars: value.length });
+    return `${value.slice(0, SUMMARY_TEXT_CHARS)}…`;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value) || depth >= 3) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, previewLongText(child, `${path}.${key}`, shortened, depth + 1)]));
+}
+
 function projectRecordContext(full: Record<string, unknown>, wanted: Set<string> | null) {
   const record: Record<string, unknown> = {};
+  const shortened: { field: string; chars: number }[] = [];
   const counts: Record<string, number> = {};
   const sections: string[] = [];
   for (const [key, value] of Object.entries(full)) {
@@ -678,11 +691,14 @@ function projectRecordContext(full: Record<string, unknown>, wanted: Set<string>
       counts[key] = value.length;
       if (wanted?.has(key)) record[key] = value;
     } else {
-      record[key] = value;
+      record[key] = previewLongText(value, key, shortened);
     }
   }
   if (wanted && [...wanted].some(name => !sections.includes(name))) unknownSections([...wanted], sections);
-  return { ...record, view: wanted ? "sections" : "summary", counts, sections };
+  return {
+    ...record, view: wanted ? "sections" : "summary", counts, sections,
+    ...(shortened.length ? { shortenedText: shortened, fullText: "Ask again with view \"full\" for the complete text." } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------- server */
@@ -812,11 +828,15 @@ export function createFamilyHistoryServer(
     action: z.enum(["limit", "pause", "revoke"]), revision: z.number().int().nonnegative(), opId: z.string().min(1).max(160),
     removeScopes: z.array(z.string()).optional(), endsAt: z.number().optional(), reason: z.string().max(300).optional(),
   }).strict();
+  /** Connection and discovery tools, described by family_history_describe_tools too. */
+  const connectionTools = new Map<string, { title: string; description: string; power: string; writes: boolean }>();
   for (const tool of FAMILY_HISTORY_CONTROL_TOOLS) {
     const isRead = tool.name === "family_history_connection";
-    server.registerTool(tool.name, { title: tool.title, description: tool.description,
-      inputSchema: isRead ? z.object({}).strict() : limitConnectionInputSchema,
-      annotations: { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true },
+    const inputSchema = isRead ? z.object({}).strict() : limitConnectionInputSchema;
+    const annotations = { readOnlyHint: isRead, destructiveHint: false, idempotentHint: true };
+    registeredSchemas.set(tool.name, { schema: inputSchema, annotations });
+    connectionTools.set(tool.name, { title: tool.title, description: tool.description, power: "connection control", writes: !isRead });
+    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema, annotations,
     }, (async (input: Record<string, unknown>) => {
       try {
         const result = isRead ? await actionCtx.runQuery(grants.describeCallingConnection, identity)
@@ -824,8 +844,15 @@ export function createFamilyHistoryServer(
             ...identity,
             ...(input as z.infer<typeof limitConnectionInputSchema>),
           });
-        try { await actionCtx.runMutation(grants.touchCallingConnection, { ...identity, toolName: tool.name }); }
-        catch { /* Usage bookkeeping cannot change a control result. */ }
+        // Reading the connection is a read: its use stamp is debounced and
+        // scheduled, never written inline. Narrowing it is a write already.
+        try {
+          if (!isRead) await actionCtx.runMutation(grants.touchCallingConnection, { ...identity, toolName: tool.name });
+          else if (!touchScheduled && !(typeof grant?.lastUsedAt === "number" && Date.now() - grant.lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS)) {
+            touchScheduled = true;
+            await actionCtx.scheduler.runAfter(0, grants.touchCallingConnection, { ...identity, toolName: tool.name });
+          }
+        } catch { /* Usage bookkeeping cannot change a control result. */ }
         return toolResult(result);
       } catch (error) { return toolError(error); }
     }) as any);
@@ -838,9 +865,17 @@ export function createFamilyHistoryServer(
   // so neither can reveal or widen anything tools/list would not.
   // A refused connection (no permitted tools) keeps only its control tools.
   const [listToolsInfo, describeToolsInfo] = FAMILY_HISTORY_DISCOVERY_TOOLS;
+  const listToolsSchema = z.object({}).strict();
+  const describeToolsSchema = z.object({ names: z.array(z.string().min(1).max(80)).min(1).max(FAMILY_HISTORY_MCP_LIMITS.describeToolsPerCall) }).strict();
+  if (permitted.length > 0) {
+    for (const [info, schema] of [[listToolsInfo, listToolsSchema], [describeToolsInfo, describeToolsSchema]] as const) {
+      registeredSchemas.set(info.name, { schema, annotations: readOnly });
+      connectionTools.set(info.name, { title: info.title, description: info.description, power: "tool discovery", writes: false });
+    }
+  }
   if (permitted.length > 0) server.registerTool(listToolsInfo.name, {
     title: listToolsInfo.title, description: listToolsInfo.description,
-    inputSchema: z.object({}).strict(), annotations: readOnly,
+    inputSchema: listToolsSchema, annotations: readOnly,
   }, (async () => toolResult({
     connection: [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => tool.name),
     // Compact rows: power drops the shared "family_history:" prefix, and only
@@ -855,11 +890,19 @@ export function createFamilyHistoryServer(
   })) as any);
   if (permitted.length > 0) server.registerTool(describeToolsInfo.name, {
     title: describeToolsInfo.title, description: describeToolsInfo.description,
-    inputSchema: z.object({ names: z.array(z.string().min(1).max(80)).min(1).max(FAMILY_HISTORY_MCP_LIMITS.describeToolsPerCall) }).strict(),
+    inputSchema: describeToolsSchema,
     annotations: readOnly,
   }, (async ({ names }: { names: string[] }) => {
     try {
       return toolResult({ tools: names.map((requested) => {
+        const connectionTool = connectionTools.get(requested);
+        const connectionSchema = connectionTool && registeredSchemas.get(requested);
+        if (connectionTool && connectionSchema) {
+          return {
+            name: requested, ...connectionTool, annotations: connectionSchema.annotations,
+            inputSchema: (compactInputSchema(connectionSchema.schema) as any)["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
+          };
+        }
         const tool = findTool(requested);
         const registered = tool && registeredSchemas.get(tool.name);
         if (!tool || !registered) {
@@ -1173,7 +1216,8 @@ export function createFamilyHistoryServer(
       relationships: z.array(relationshipSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
       events: z.array(eventSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
       evidence: z.array(evidenceSave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
-      research: researchSave.optional(),
+      // Published as minProperties: 1 so the schema says what the refine enforces.
+      research: researchSave.meta({ minProperties: 1 }).optional(),
       acknowledgeContactDetails: contactAcknowledgement.optional(),
       stories: z.array(storySave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
     }).strict(),

@@ -11,6 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { convexTest } from "convex-test";
 import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import schema from "./schema";
+import { internal } from "./_generated/api";
+import { withSearchWrites } from "./searchWrites";
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
   FAMILY_HISTORY_DISCOVERY_TOOLS,
@@ -355,5 +357,127 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     expect(indexed).toHaveLength(catalog.length);
     expect(llmsTxt).toContain(`${catalog.length} canonical tools`);
     for (const name of new Set(llmsTxt.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) expect(catalog).toContain(name);
+  });
+});
+
+describe("audit R1 regressions", () => {
+  test("a living person's summary withholds dates, places and tags, and relatives keep their review state", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const { personId, confirmed, proposed } = await t.run(async (ctx) => {
+      const personId = await ctx.db.insert("persons", {
+        ...base, name: { given: "Living", surname: "Synthetic" }, sex: "unknown", living: true, researchStatus: "basic",
+        birth: { date: { original: "1 Jan 1990", year: 1990 }, place: { original: "Invented Hospital" } }, tags: ["synthetic-private-tag"],
+      });
+      const parent = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const [confirmed, proposed, rejected] = [await parent("Confirmed"), await parent("Proposed"), await parent("Rejected")];
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: rejected, person2: personId, reviewStatus: "rejected" });
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: proposed, person2: personId, reviewStatus: "proposed" });
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: confirmed, person2: personId });
+      return { personId: String(personId), confirmed: String(confirmed), proposed: String(proposed) };
+    });
+    const summary = await ok(t, "family_history_get_context", { kind: "person", id: personId });
+    expect(summary.raw).not.toContain("Invented Hospital");
+    expect(summary.raw).not.toContain("synthetic-private-tag");
+    const card = summary.result.structuredContent;
+    expect(card.person).not.toHaveProperty("birth");
+    expect(card.relatives).toEqual([
+      expect.objectContaining({ personId: confirmed, role: "parent" }),
+      expect.objectContaining({ personId: proposed, role: "parent", reviewStatus: "proposed" }),
+    ]);
+    expect(card.relatives[0]).not.toHaveProperty("reviewStatus");
+    expect(summary.raw).not.toContain("Rejected Synthetic");
+    expect(card).toMatchObject({ counts: { relationships: 2 }, relationshipReview: { proposed: 1, rejected: 1 } });
+    // The deliberate full view is unchanged.
+    const full = await ok(t, "family_history_get_context", { kind: "person", id: personId, view: "full" });
+    expect(full.result.structuredContent.person.birth.place.original).toBe("Invented Hospital");
+  });
+
+  test("a selected-people boundary filters relatives before the cap, so hidden links never crowd out allowed ones", async () => {
+    const t = convexTest(schema, modules);
+    const { personId, allowedParent } = await t.run(async (ctx) => {
+      const person = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const personId = await person("Center");
+      for (let i = 0; i < 6; i++) await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: await person(`HiddenParent${i}`), person2: personId });
+      const allowedParent = await person("AllowedParent");
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: allowedParent, person2: personId });
+      return { personId: String(personId), allowedParent: String(allowedParent) };
+    });
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, boundary: { kind: "selected_people", personIds: [personId, allowedParent] } });
+    const batch = await ok(t, "family_history_get_contexts", { items: [{ kind: "person", id: personId }] });
+    const context = batch.result.structuredContent.results[0].context;
+    expect(context.relatives).toEqual([expect.objectContaining({ personId: allowedParent })]);
+    expect(context.counts.relationships).toBe(1);
+    expect(batch.raw).not.toContain("HiddenParent");
+  });
+
+  test("indexed search pages through every match, and totalCount is only ever exact", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    await t.run(async (ctx) => {
+      const db = withSearchWrites(ctx).db;
+      for (let i = 0; i < 300; i++) await db.insert("persons", { ...base, name: { given: "Indexed", surname: `Synthetic${i}` }, sex: "unknown", living: false, researchStatus: "basic" });
+    });
+    while (!await t.mutation(internal.searchBackfill.step, { table: "persons" })) { /* finish the index build */ }
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let page: ToolJson;
+    for (let i = 0; i < 10; i++) {
+      page = (await ok(t, "family_history_search", { query: "indexed", kinds: ["person"], limit: 50, ...(cursor ? { cursor } : {}) })).result.structuredContent;
+      expect(page.coverage.visitedKinds[0].source).toBe("text_index");
+      for (const result of page.results) seen.add(result.id);
+      if (page.nextCursor) expect(page).toMatchObject({ totalCount: null, totalCountExact: false, totalCountAtLeast: expect.any(Number) });
+      cursor = page.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    expect(seen.size).toBe(300);
+    expect(page).toMatchObject({ nextCursor: null, totalCount: 300, totalCountExact: true, truncated: false });
+  });
+
+  test("reading the connection never writes the grant inline", async () => {
+    const t = convexTest(schema, modules);
+    const grantId = await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, expiresAt: null });
+    await ok(t, "family_history_get_brief");
+    const grant = () => t.run(ctx => ctx.db.get(ctx.db.normalizeId("mcpGrants", grantId)!));
+    const pendingTouches = () => t.run(async ctx => (await ctx.db.system.query("_scheduled_functions").collect())
+      .filter(job => job.name.includes("touchCallingConnection") && job.state.kind === "pending").length);
+    await t.run(async (ctx) => ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { lastUsedAt: Date.now() }));
+    const fresh = await grant();
+    await ok(t, "family_history_connection");
+    expect(await grant()).toEqual(fresh);
+    expect(await pendingTouches()).toBe(0);
+
+    await t.run(async (ctx) => ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { lastUsedAt: Date.now() - 60_000 }));
+    const stale = await grant();
+    await ok(t, "family_history_connection");
+    expect(await grant()).toEqual(stale);
+    expect(await pendingTouches()).toBe(1);
+  });
+
+  test("describe_tools describes every callable tool and publishes the research rule the server enforces", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const names = [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => tool.name);
+    const described = (await ok(t, "family_history_describe_tools", { names: [...names, "family_history_save_complete_result"] })).result.structuredContent.tools;
+    for (const [index, name] of names.entries()) {
+      expect(described[index]).toMatchObject({ name, inputSchema: expect.objectContaining({ type: "object" }) });
+      expect(described[index]).not.toHaveProperty("available");
+    }
+    expect(JSON.stringify(described.at(-1).inputSchema)).toContain("\"minProperties\":1");
+  });
+
+  test("a story summary previews long text; view full returns all of it", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const storyId = await t.run(async (ctx) => {
+      const personId = await ctx.db.insert("persons", { ...base, name: { given: "Storied", surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      return String(await ctx.db.insert("stories", { ...base, personId, title: "Synthetic long draft", content: "s".repeat(50_999), type: "biography", status: "draft", generatedBy: "human", citationIds: [] }));
+    });
+    const summary = await ok(t, "family_history_get_context", { kind: "story", id: storyId });
+    console.info(`[budget] 50,999-char story: summary ${summary.bytes} B wire`);
+    expect(summary.bytes).toBeLessThanOrEqual(12_000);
+    expect(summary.result.structuredContent.shortenedText).toEqual(expect.arrayContaining([expect.objectContaining({ chars: 50_999 })]));
+    const full = await ok(t, "family_history_get_context", { kind: "story", id: storyId, view: "full" });
+    expect(full.raw).toContain("s".repeat(50_999));
   });
 });

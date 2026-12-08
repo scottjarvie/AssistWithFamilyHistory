@@ -53,7 +53,7 @@ export const FAMILY_HISTORY_MCP_LIMITS = {
   /** family_history_get_contexts — records hydrated in one call. */
   contextBatchItems: 15,
   /** family_history_search — deepest offset a cursor may page to, per call shape. */
-  searchMaxDepth: 250,
+  searchMaxDepth: 1_000,
   /** family_history_update_queue_batch / family_history_archive_records_batch. */
   queueBatchItems: 25,
   archiveBatchItems: 25,

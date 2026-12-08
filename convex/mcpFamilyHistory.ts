@@ -1563,22 +1563,28 @@ function searchCursorTag(needle: string, kinds: readonly string[], selected: boo
   return hash.toString(36);
 }
 
-function readSearchCursor(cursor: string | undefined, tag: string): number {
-  if (!cursor) return 0;
-  const match = /^s1\.(\d{1,4})\.([a-z0-9]{1,8})$/.exec(cursor);
-  const offset = match ? Number(match[1]) : NaN;
-  if (!match || match[2] !== tag || !Number.isInteger(offset) || offset < 0 || offset > FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth) {
+/** Where the next page starts: a kind, an offset inside it, and how many came before. */
+type SearchPosition = { kind: number; offset: number; seen: number };
+
+function readSearchCursor(cursor: string | undefined, tag: string, kindCount: number): SearchPosition {
+  if (!cursor) return { kind: 0, offset: 0, seen: 0 };
+  const match = /^s2\.(\d{1,2})\.(\d{1,4})\.(\d{1,6})\.([a-z0-9]{1,8})$/.exec(cursor);
+  const [kind, offset, seen] = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [NaN, NaN, NaN];
+  if (!match || match[4] !== tag || !(kind < kindCount) || !(offset <= FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth) || !(seen >= 0)) {
     machineError("VALIDATION_ERROR", "This search cursor does not match the query.", "Send the same query and kinds with the nextCursor from the previous page, or search again without a cursor.");
   }
-  return offset;
+  return { kind, offset, seen };
 }
 
 /**
- * Every requested kind is read in parallel, then merged in the stable kind
- * order and paged with a cursor bound to the query. Nothing is silently cut:
- * each page reports how many matches exist (exact when every kind was read to
- * its end, otherwise a lower bound) and, once the exact counters are ready,
- * how many active records of each kind the vault holds.
+ * Every remaining kind is read in parallel and merged in a stable kind order.
+ * The cursor records the kind and the offset inside it, so each page reads at
+ * most offset + limit + 1 rows of the kind it is in and limit + 1 of the rest,
+ * and paging continues through every match a kind can return (up to
+ * searchMaxDepth per kind, the search index's own ceiling). totalCount is only
+ * ever exact: until the remaining kinds have all been read to their end it is
+ * null and totalCountAtLeast says how many matches are already proven. Once
+ * the exact counters are ready, vaultTotals gives each kind's active records.
  */
 export const search = internalQuery({
   args: {
@@ -1594,28 +1600,34 @@ export const search = internalQuery({
     const needle = args.query.trim().toLowerCase();
     if ((needle.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) > 16) machineError("VALIDATION_ERROR", "Search accepts at most 16 terms.", "Use a shorter name or phrase.");
     const limit = Math.max(1, Math.min(Math.floor(args.limit ?? 25), FAMILY_HISTORY_MCP_LIMITS.searchLimit));
+    const depth = FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth;
     const requested = new Set<string>(args.kinds?.length ? args.kinds : SEARCH_ORDER);
     // A selected-people grant reads only explicit allowed IDs; hidden rows
     // never enter a candidate window, counts or ranking.
     const kinds = SEARCH_ORDER.filter(kind => requested.has(kind) && (!args.personIds || kind === "person"));
     const tag = searchCursorTag(needle, kinds, !!args.personIds);
-    const offset = readSearchCursor(args.cursor, tag);
-    // One row past the page shows whether another page exists.
-    const fetch = Math.min(offset + limit + 1, FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth + 1);
+    const start = kinds.length ? readSearchCursor(args.cursor, tag, kinds.length) : { kind: 0, offset: 0, seen: 0 };
+    const remaining = kinds.slice(start.kind);
 
     const [perKind, vaultTotals] = await Promise.all([
-      Promise.all(kinds.map(async (kind) => {
+      Promise.all(remaining.map(async (kind, index) => {
+        const from = index === 0 ? start.offset : 0;
+        // One row past the page shows whether this kind has more.
+        const fetch = Math.min(from + limit + 1, depth + 1);
         if (kind === "person" && args.personIds) {
           const rows = (await Promise.all(args.personIds.slice(0, 500).map(async id => {
             const normalized = ctx.db.normalizeId("persons", id);
             const row = normalized ? await ctx.db.get(normalized) : null;
             return row && matchesVaultOwner(row.vaultOwnerId, owner) && row.archivedAt === undefined ? row : null;
           }))).filter((row): row is Doc<"persons"> => row !== null).filter(row => searchText("persons", row).toLowerCase().includes(needle));
-          return { kind, rows: rows as any[], coverage: null as SearchRowCoverage | null, exhausted: true };
+          return { kind, from, rows: rows as any[], coverage: null as SearchRowCoverage | null, more: false, exact: true };
         }
         const { rows, coverage } = await searchRows(ctx, SEARCH_TABLE[kind], owner, needle, fetch);
-        const exhausted = rows.length < fetch && !(coverage.source === "recent_window" && (coverage.windowReached || coverage.matchesOmitted));
-        return { kind, rows: rows as any[], coverage: coverage as SearchRowCoverage | null, exhausted };
+        // A full read may have more behind it; an old-row window can hide older matches.
+        const more = rows.length >= fetch && fetch <= depth;
+        const exact = rows.length < fetch && !(coverage.source === "recent_window" && coverage.windowReached);
+        // Offsets never pass the depth a cursor may carry.
+        return { kind, from, rows: rows.slice(0, depth) as any[], coverage: coverage as SearchRowCoverage | null, more, exact, depthReached: rows.length >= fetch && fetch > depth };
       })),
       // Owner-wide totals are never shown to a selected-people connection.
       (async () => {
@@ -1625,23 +1637,38 @@ export const search = internalQuery({
       })(),
     ]);
 
-    const merged = perKind.flatMap(({ kind, rows }) => rows.map(row => ({ kind, ...SEARCH_SUMMARY[kind](row) })));
-    const results = merged.slice(offset, offset + limit);
-    const exact = perKind.every(read => read.exhausted);
-    const nextOffset = offset + results.length;
-    const more = merged.length > nextOffset || (!exact && results.length === limit);
-    const nextCursor = more && results.length > 0 && nextOffset <= FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth ? `s1.${nextOffset}.${tag}` : null;
+    // Fill the page in kind order, remembering where it stopped.
+    const results: Record<string, unknown>[] = [];
+    let at = { kind: 0, offset: perKind[0]?.from ?? 0 };
+    for (let k = 0; k < perKind.length && results.length < limit; k++) {
+      const read = perKind[k];
+      let offset = read.from;
+      while (offset < read.rows.length && results.length < limit) results.push({ kind: read.kind, ...SEARCH_SUMMARY[read.kind as SearchKind](read.rows[offset++]) });
+      at = { kind: k, offset };
+    }
+    // Step past kinds that have nothing left to give.
+    while (at.kind < perKind.length) {
+      const read = perKind[at.kind];
+      if (at.offset < read.rows.length || (read.more && at.offset <= depth)) break;
+      at = { kind: at.kind + 1, offset: 0 };
+    }
+    const seen = start.seen + results.length;
+    const nextCursor = at.kind < perKind.length ? `s2.${start.kind + at.kind}.${at.offset}.${seen}.${tag}` : null;
+    const proven = start.seen + perKind.reduce((sum, read) => sum + Math.max(0, read.rows.length - read.from), 0);
+    const exact = perKind.every(read => read.exact);
     const visitedKinds = perKind.flatMap(read => read.coverage ? [{ kind: read.kind, ...read.coverage }] : []);
     const windowReached = visitedKinds.some(read => read.source === "recent_window" && read.windowReached);
+    const depthReachedKinds = perKind.flatMap(read => "depthReached" in read && read.depthReached ? [read.kind] : []);
     return {
       query: args.query,
       results,
       limit,
       cursor: args.cursor ?? null,
       nextCursor,
-      // Matches for this query and kinds: exact when totalCountExact, else a lower bound.
-      totalCount: merged.length,
+      // Matches for this query and kinds: given only when proven exact.
+      totalCount: exact ? proven : null,
       totalCountExact: exact,
+      ...(exact ? {} : { totalCountAtLeast: proven }),
       ...(vaultTotals ? { vaultTotals } : {}),
       truncated: nextCursor !== null || !exact || windowReached,
       // Selected-person diagnostics stay independent of owner-wide search state.
@@ -1649,6 +1676,7 @@ export const search = internalQuery({
         status: "reported" as const,
         visitedKinds,
         unvisitedKinds: [] as string[],
+        ...(depthReachedKinds.length ? { depthReachedKinds, depthNote: `Each kind pages through its first ${depth} matches; narrow the query to reach the rest.` } : {}),
         replyCapReached: results.length === limit,
       },
       nextRecommendedTool: "family_history_get_contexts",
@@ -2298,8 +2326,10 @@ function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons"
 
 /**
  * The default person context: one query, a compact card. The record's core
- * fields (never notes), its closest relatives by name, and bounded counts for
- * every section, so the AI asks for exactly the sections it needs next.
+ * fields (never notes; a living person's dates, places and tags only in view
+ * "full"), its closest relatives by name with their review state, and bounded
+ * counts for every section, so the AI asks for exactly the sections it needs.
+ * A selected-people grant filters relatives before any cap is applied.
  * Counts are bounded at contextRows + 1; `countsCapped` names any that hit it.
  */
 export const getPersonSummary = internalQuery({
@@ -2328,25 +2358,32 @@ export const getPersonSummary = internalQuery({
       ctx.db.query("recordPersonas").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
     ]);
-    const relationships = live([...asPerson1, ...asPerson2]);
-    // Parents first, then spouses, then children: the walk up a tree needs parents.
+    const otherId = (row: Doc<"relationships">) => row.person1 === person._id ? row.person2 : row.person1;
+    // The grant boundary comes first, so hidden links can never crowd out allowed ones.
+    const reachable = live([...asPerson1, ...asPerson2])
+      .filter(row => !args.personIds || args.personIds.includes(String(otherId(row))));
+    // A relationship the person rejected is not a relative; proposed ones say so.
+    const relationships = reachable.filter(row => row.reviewStatus !== "rejected");
+    const review = {
+      proposed: relationships.filter(row => row.reviewStatus === "proposed").length,
+      rejected: reachable.length - relationships.length,
+    };
+    // Confirmed before proposed; then parents, spouses, children: a walk up a tree needs parents.
     const rank: Record<string, number> = { parent: 0, spouse: 1, child: 2 };
-    const closest = [...relationships]
-      .sort((a, b) => (rank[relativeRole(a, person._id)] ?? 3) - (rank[relativeRole(b, person._id)] ?? 3))
-      .slice(0, relativeLimit);
-    const others = await Promise.all(closest.map(row =>
-      ctx.db.get(row.person1 === person._id ? row.person2 : row.person1)));
+    const order = (row: Doc<"relationships">) => (row.reviewStatus === "proposed" ? 10 : 0) + (rank[relativeRole(row, person._id)] ?? 3);
+    const closest = [...relationships].sort((a, b) => order(a) - order(b)).slice(0, relativeLimit);
+    const others = await Promise.all(closest.map(row => ctx.db.get(otherId(row))));
     const relatives = closest.flatMap((row, index) => {
       const other = others[index];
       if (!other || other.archivedAt !== undefined || !matchesVaultOwner(other.vaultOwnerId, owner)) return [];
-      if (args.personIds && !args.personIds.includes(String(other._id))) return [];
       return [{
         personId: other._id, role: relativeRole(row, person._id),
+        ...(row.reviewStatus === "proposed" ? { reviewStatus: "proposed" as const } : {}),
         name: [other.name.given, other.name.surname].filter(Boolean).join(" "), living: other.living,
       }];
     });
     const bounded = {
-      relationships: args.personIds ? relatives.length : relationships.length,
+      relationships: relationships.length,
       events: eventLinks.filter(row => matchesVaultOwner(row.vaultOwnerId, owner)).length,
       citations: citationLinks.filter(row => matchesVaultOwner(row.vaultOwnerId, owner)).length,
       stories: live(stories as Doc<"stories">[]).length,
@@ -2360,16 +2397,23 @@ export const getPersonSummary = internalQuery({
     return {
       kind: "person" as const,
       view: "summary" as const,
-      person: {
+      // A living (or not-known-deceased) person's dates, places and tags stay
+      // out of the default card; view "full" is the deliberate request for them.
+      person: living ? {
+        _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
+        ...(person.livingStatusUnknown ? { livingStatusUnknown: true } : {}),
+        researchStatus: person.researchStatus, researchPriority: person.researchPriority, updatedAt: person.updatedAt,
+      } : {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
         birth: person.birth, death: person.death, researchStatus: person.researchStatus,
         researchPriority: person.researchPriority, tags: person.tags, updatedAt: person.updatedAt,
       },
       relatives,
       counts,
+      ...(review.proposed || review.rejected ? { relationshipReview: review } : {}),
       ...(countsCapped.length ? { countsCapped } : {}),
       ...(args.compact ? {} : { sections: PERSON_CONTEXT_SECTIONS }),
-      ...(living ? { privacyNote: "Living person: notes are withheld." }
+      ...(living ? { privacyNote: "Living person: notes, dates, places and tags are withheld from this summary." }
         : args.compact ? {} : { privacyNote: "Private owner-scoped context." }),
     };
   },

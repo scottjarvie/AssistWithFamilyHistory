@@ -45,8 +45,6 @@ import {
 
 import { untouchedAutomaticGrant, effectiveWithheldScopes, effectiveScopes, effectiveScopeChoice, effectiveExpiry, hasAutomaticLegacyExpiry, chosenExpiry } from "../lib/mcp/grantDefaults";
 
-/** Connection-control bookkeeping keeps its own short per-tool window. */
-const USE_TOUCH_THROTTLE_MS = 15_000;
 
 const boundaryValidator = v.object({
   kind: v.union(
@@ -1213,7 +1211,8 @@ export const touchCallingConnection = internalMutation({
     const row = await callingGrant(ctx, args);
     if (!row) return;
     const now = Date.now();
-    if (row.lastToolName === args.toolName && row.lastUsedAt && now - row.lastUsedAt < USE_TOUCH_THROTTLE_MS) return;
+    // The same time-only debounce as touchGrantUse: a tool name never bypasses it.
+    if (typeof row.lastUsedAt === "number" && now - row.lastUsedAt < GRANT_USE_TOUCH_DEBOUNCE_MS) return;
     await ctx.db.patch(row._id, { lastUsedAt: now, lastToolName: args.toolName, useCount: row.useCount + 1 });
   },
 });
