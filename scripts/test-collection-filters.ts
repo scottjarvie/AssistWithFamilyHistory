@@ -132,3 +132,21 @@ test("person loading states outside the light island use theme text (>= 4.5:1 in
     assert.doesNotMatch(source, /<div className="p-8 text-center text-stone-/, page);
   }
 });
+
+test("80-character saved-view names shrink and truncate instead of clipping at 390px", () => {
+  const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
+  // Button's base classes are whitespace-nowrap + shrink-0, so a saved-view pill must opt back
+  // into shrinking (twMerge resolves shrink over shrink-0), cap at the row width, and truncate
+  // the name inside with the full name on hover. The workspace shell clips x-overflow, so an
+  // unshrinkable pill would hide ~175px of an accepted 80-character name with no scroll.
+  const pill = source.match(/\{saved\.map\(\(value\) => <Button [^]*?<\/Button>\)\}/)?.[0] ?? "";
+  assert.ok(pill, "saved-view pill not found");
+  assert.match(pill, /className="min-h-11 min-w-0 max-w-full shrink"/);
+  assert.match(pill, /title=\{value\.name\}/);
+  assert.match(pill, /<span className="min-w-0 truncate">\{value\.name\}<\/span>/);
+  assert.match(source, /<Input id=\{`\$\{id\}-name`\}.*?maxLength=\{80\}/);
+  assert.match(source, /aria-label="Saved views" className="[^"]*flex-wrap/);
+  // Manage views and the save confirmation wrap long unbroken names instead of overflowing.
+  assert.match(source, /<span className="min-w-0 text-sm \[overflow-wrap:anywhere\]">\{value\.name\}<\/span>/);
+  assert.match(source, /role="status" className="mb-3 text-sm text-annotation \[overflow-wrap:anywhere\]"/);
+});
