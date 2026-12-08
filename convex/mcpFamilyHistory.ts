@@ -14,7 +14,8 @@ import type { MutationCtx, QueryCtx } from "./searchServer";
 import { mutation, internalMutation, internalQuery } from "./searchServer";
 import { anyApi } from "convex/server";
 import { canonicalJson, FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
-import { matchesVaultOwner } from "./vaultCore";
+import { findPersonByIdentifier, matchesVaultOwner } from "./vaultCore";
+import { countsReady, ownerTableCounter, type CountTable } from "./vaultCounts";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
 import { assertGrantPermits } from "./mcpGrants";
 import { personWithinGrantBoundary } from "../lib/mcp/authorize";
@@ -1483,7 +1484,7 @@ export const getBrief = internalQuery({
     const owner = ownerFromPrincipal(principal);
     const limit = FAMILY_HISTORY_MCP_LIMITS.briefRows;
     const researchScan = FAMILY_HISTORY_MCP_LIMITS.searchScanPerType;
-    const [people, stories, tasks, findings, queueView] = await Promise.all([
+    const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits] = await Promise.all([
       ctx.db.query("persons").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("stories").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("researchTasks").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(researchScan + 1),
@@ -1503,6 +1504,10 @@ export const getBrief = internalQuery({
         ]);
         return {work:work.slice(0,limit).map(queueIdentity),questions:questions.slice(0,limit).map(queueIdentity),truncated:work.length>limit||questions.length>limit};
       })(),
+      // Account reads run beside the record reads, not after them.
+      summaryFor(ctx,owner),
+      fileCapsFor(ctx,owner),
+      limitsFor(ctx,owner).then(({limits})=>({maxItems:limits.mcpBatchMaxItems,maxBytes:limits.mcpBatchMaxBytes})),
     ]);
     const personSummary = (person: Doc<"persons">) => ({
       id: person._id,
@@ -1513,9 +1518,9 @@ export const getBrief = internalQuery({
       updatedAt: person.updatedAt,
     });
     return {
-      storage:await summaryFor(ctx,owner),
-      uploadFileCaps:await fileCapsFor(ctx,owner),
-      batchLimits:await limitsFor(ctx,owner).then(({limits})=>({maxItems:limits.mcpBatchMaxItems,maxBytes:limits.mcpBatchMaxBytes})),
+      storage,
+      uploadFileCaps,
+      batchLimits,
       workspace: "Assist With Family History",
       privacy: "Private owner vault. Living-person notes and unreviewed private context are not returned in broad discovery.",
       recentPeople: people.slice(0, limit).map(personSummary),
@@ -1526,11 +1531,55 @@ export const getBrief = internalQuery({
       queueAvailable:queueRead!==false,
       questionsForPerson:queueView.questions.map(item=>({id:item._id,state:item.state,question:item.needsInput!.question,url:`/app/queue?item=${encodeURIComponent(item._id)}`,personActions:["Answer","Archive"]})),
       truncated: queueView.truncated || people.length > limit || stories.length > limit || tasks.filter((task) => task.status !== "done").length > limit || tasks.length > researchScan || findings.length > limit,
-      nextRecommendedTool: "search_family_history",
+      nextRecommendedTool: "family_history_search",
     };
   },
 });
 
+const SEARCH_ORDER = ["person", "source", "story", "research_task", "research_finding", "event", "place", "topic"] as const;
+type SearchKind = typeof SEARCH_ORDER[number];
+const SEARCH_TABLE: Record<SearchKind, SearchTable & CountTable> = {
+  person: "persons", source: "sources", story: "stories", research_task: "researchTasks",
+  research_finding: "researchLog", event: "events", place: "places", topic: "topics",
+};
+const SEARCH_SUMMARY: Record<SearchKind, (row: any) => Record<string, unknown>> = {
+  person: (row) => ({ id: row._id, name: `${row.name.given} ${row.name.surname}`.trim(), living: row.living, researchStatus: row.researchStatus, updatedAt: row.updatedAt }),
+  source: (row) => ({ id: row._id, title: row.title, type: row.type, repository: row.repository, updatedAt: row.updatedAt }),
+  story: (row) => ({ id: row._id, title: row.title, type: row.type, status: row.status, personId: row.personId, updatedAt: row.updatedAt }),
+  research_task: (row) => ({ id: row._id, title: row.title, status: row.status, priority: row.priority, personId: row.personId, updatedAt: row.updatedAt }),
+  research_finding: (row) => ({ id: row._id, summary: row.summary, entityType: row.entityType, entityId: row.entityId, status: row.status, updatedAt: row.updatedAt }),
+  event: (row) => ({ id: row._id, type: row.type, customType: row.customType, date: row.date, place: row.place, description: row.description, updatedAt: row.updatedAt }),
+  place: (row) => ({ id: row._id, name: row.name, fullName: row.fullName, type: row.type, parentId: row.parentId, updatedAt: row.updatedAt }),
+  topic: (row) => ({ id: row._id, name: row.name, kind: row.kind, updatedAt: row.updatedAt }),
+};
+
+/** A cursor is bound to the exact query, kinds and boundary it was issued for. */
+function searchCursorTag(needle: string, kinds: readonly string[], selected: boolean) {
+  let hash = 0x811c9dc5;
+  for (const char of `${selected ? "s" : "w"}|${needle}|${kinds.join(",")}`) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function readSearchCursor(cursor: string | undefined, tag: string): number {
+  if (!cursor) return 0;
+  const match = /^s1\.(\d{1,4})\.([a-z0-9]{1,8})$/.exec(cursor);
+  const offset = match ? Number(match[1]) : NaN;
+  if (!match || match[2] !== tag || !Number.isInteger(offset) || offset < 0 || offset > FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth) {
+    machineError("VALIDATION_ERROR", "This search cursor does not match the query.", "Send the same query and kinds with the nextCursor from the previous page, or search again without a cursor.");
+  }
+  return offset;
+}
+
+/**
+ * Every requested kind is read in parallel, then merged in the stable kind
+ * order and paged with a cursor bound to the query. Nothing is silently cut:
+ * each page reports how many matches exist (exact when every kind was read to
+ * its end, otherwise a lower bound) and, once the exact counters are ready,
+ * how many active records of each kind the vault holds.
+ */
 export const search = internalQuery({
   args: {
     principal: principalValidator,
@@ -1538,80 +1587,71 @@ export const search = internalQuery({
     personIds: v.optional(v.array(v.string())),
     kinds: v.optional(v.array(v.string())),
     limit: v.optional(v.number()),
+    cursor: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const owner = ownerFromPrincipal(args.principal);
     const needle = args.query.trim().toLowerCase();
     if ((needle.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) > 16) machineError("VALIDATION_ERROR", "Search accepts at most 16 terms.", "Use a shorter name or phrase.");
     const limit = Math.max(1, Math.min(Math.floor(args.limit ?? 25), FAMILY_HISTORY_MCP_LIMITS.searchLimit));
-    const searchOrder = ["person", "source", "story", "research_task", "research_finding", "event", "place", "topic"];
-    const kinds = new Set(args.kinds?.length ? args.kinds : searchOrder);
-    const results: Array<Record<string, unknown>> = [];
-    const visitedKinds: Array<{ kind: string } & SearchRowCoverage> = [];
-    const readKind = async <T extends SearchTable>(kind: string, table: T) => {
-      const { rows, coverage } = await searchRows(ctx, table, owner, needle, limit - results.length);
-      visitedKinds.push({ kind, ...coverage });
-      return rows;
-    };
-    const add = (kind: string, rows: Array<Record<string, unknown>>) => {
-      for (const row of rows) if (results.length < limit) results.push({ kind, ...row });
-    };
-    if (kinds.has("person")) {
-      // A selected-people grant reads only explicit allowed IDs; hidden rows
-      // never enter a candidate window, counts or ranking.
-      const rows = args.personIds ? (await Promise.all(args.personIds.slice(0, 500).map(async id => {
-        const normalized = ctx.db.normalizeId("persons", id);
-        const row = normalized ? await ctx.db.get(normalized) : null;
-        return row && matchesVaultOwner(row.vaultOwnerId, owner) && row.archivedAt === undefined ? row : null;
-      }))).filter((row): row is Doc<"persons"> => row !== null).filter(row => searchText("persons", row).toLowerCase().includes(needle)).slice(0, limit) : await readKind("person", "persons");
-      add("person", rows.map((row) => ({ id: row._id, name: `${row.name.given} ${row.name.surname}`.trim(), living: row.living, researchStatus: row.researchStatus, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("source") && results.length < limit) {
-      const rows = await readKind("source", "sources");
-      add("source", rows.map((row) => ({ id: row._id, title: row.title, type: row.type, repository: row.repository, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("story") && results.length < limit) {
-      const rows = await readKind("story", "stories");
-      add("story", rows.map((row) => ({ id: row._id, title: row.title, type: row.type, status: row.status, personId: row.personId, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("research_task") && results.length < limit) {
-      const rows = await readKind("research_task", "researchTasks");
-      add("research_task", rows.map((row) => ({ id: row._id, title: row.title, status: row.status, priority: row.priority, personId: row.personId, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("research_finding") && results.length < limit) {
-      const rows = await readKind("research_finding", "researchLog");
-      add("research_finding", rows.map((row) => ({ id: row._id, summary: row.summary, entityType: row.entityType, entityId: row.entityId, status: row.status, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("event") && results.length < limit) {
-      const rows = await readKind("event", "events");
-      add("event", rows.map((row) => ({ id: row._id, type: row.type, customType: row.customType, date: row.date, place: row.place, description: row.description, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("place") && results.length < limit) {
-      const rows = await readKind("place", "places");
-      add("place", rows.map((row) => ({ id: row._id, name: row.name, fullName: row.fullName, type: row.type, parentId: row.parentId, updatedAt: row.updatedAt })));
-    }
-    if (!args.personIds && kinds.has("topic") && results.length < limit) {
-      const rows = await readKind("topic", "topics");
-      add("topic", rows.map((row) => ({ id: row._id, name: row.name, kind: row.kind, updatedAt: row.updatedAt })));
-    }
-    const replyCapReached = results.length === limit;
+    const requested = new Set<string>(args.kinds?.length ? args.kinds : SEARCH_ORDER);
+    // A selected-people grant reads only explicit allowed IDs; hidden rows
+    // never enter a candidate window, counts or ranking.
+    const kinds = SEARCH_ORDER.filter(kind => requested.has(kind) && (!args.personIds || kind === "person"));
+    const tag = searchCursorTag(needle, kinds, !!args.personIds);
+    const offset = readSearchCursor(args.cursor, tag);
+    // One row past the page shows whether another page exists.
+    const fetch = Math.min(offset + limit + 1, FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth + 1);
+
+    const [perKind, vaultTotals] = await Promise.all([
+      Promise.all(kinds.map(async (kind) => {
+        if (kind === "person" && args.personIds) {
+          const rows = (await Promise.all(args.personIds.slice(0, 500).map(async id => {
+            const normalized = ctx.db.normalizeId("persons", id);
+            const row = normalized ? await ctx.db.get(normalized) : null;
+            return row && matchesVaultOwner(row.vaultOwnerId, owner) && row.archivedAt === undefined ? row : null;
+          }))).filter((row): row is Doc<"persons"> => row !== null).filter(row => searchText("persons", row).toLowerCase().includes(needle));
+          return { kind, rows: rows as any[], coverage: null as SearchRowCoverage | null, exhausted: true };
+        }
+        const { rows, coverage } = await searchRows(ctx, SEARCH_TABLE[kind], owner, needle, fetch);
+        const exhausted = rows.length < fetch && !(coverage.source === "recent_window" && (coverage.windowReached || coverage.matchesOmitted));
+        return { kind, rows: rows as any[], coverage: coverage as SearchRowCoverage | null, exhausted };
+      })),
+      // Owner-wide totals are never shown to a selected-people connection.
+      (async () => {
+        if (args.personIds || !(await countsReady(ctx))) return undefined;
+        const counters = await Promise.all(kinds.map(kind => ownerTableCounter(ctx, owner, SEARCH_TABLE[kind])));
+        return Object.fromEntries(kinds.map((kind, index) => [kind, counters[index].counts.active ?? 0]));
+      })(),
+    ]);
+
+    const merged = perKind.flatMap(({ kind, rows }) => rows.map(row => ({ kind, ...SEARCH_SUMMARY[kind](row) })));
+    const results = merged.slice(offset, offset + limit);
+    const exact = perKind.every(read => read.exhausted);
+    const nextOffset = offset + results.length;
+    const more = merged.length > nextOffset || (!exact && results.length === limit);
+    const nextCursor = more && results.length > 0 && nextOffset <= FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth ? `s1.${nextOffset}.${tag}` : null;
+    const visitedKinds = perKind.flatMap(read => read.coverage ? [{ kind: read.kind, ...read.coverage }] : []);
     const windowReached = visitedKinds.some(read => read.source === "recent_window" && read.windowReached);
-    // A full reply is potentially truncated even when the indexed take cannot
-    // establish that more matches exist. A full recent window matters even
-    // when it yields no matches.
     return {
       query: args.query,
       results,
       limit,
-      truncated: replyCapReached || windowReached,
+      cursor: args.cursor ?? null,
+      nextCursor,
+      // Matches for this query and kinds: exact when totalCountExact, else a lower bound.
+      totalCount: merged.length,
+      totalCountExact: exact,
+      ...(vaultTotals ? { vaultTotals } : {}),
+      truncated: nextCursor !== null || !exact || windowReached,
       // Selected-person diagnostics stay independent of owner-wide search state.
       coverage: args.personIds ? { status: "unavailable" as const } : {
         status: "reported" as const,
         visitedKinds,
-        unvisitedKinds: searchOrder.filter(kind => kinds.has(kind) && !visitedKinds.some(read => read.kind === kind)),
-        replyCapReached,
+        unvisitedKinds: [] as string[],
+        replyCapReached: results.length === limit,
       },
-      nextRecommendedTool: "get_family_history_context",
+      nextRecommendedTool: "family_history_get_contexts",
     };
   },
 });
@@ -2142,12 +2182,37 @@ export const saveRecords = internalMutation({
       counts[item.status] += 1;
     };
 
+    // atomic: true is the single-transaction fast path. Every row runs inline
+    // in this mutation (no per-row sub-transaction), and the first row that
+    // fails throws, which rolls back the whole call, receipt included, so the
+    // same operationId can be retried after the fix.
+    if (input.atomic === true) {
+      for (const kind of BATCH_ITEM_ORDER) {
+        for (const [index, item] of (input[kind] ?? []).entries()) {
+          const createKey = kind === "evidence"
+            ? (typeof item?.source?.createKey === "string" ? item.source.createKey : undefined)
+            : (typeof item?.createKey === "string" ? item.createKey : undefined);
+          let saved: Omit<BatchItemOutcome, "keys">;
+          try {
+            saved = await saveOneBatchItem(ctx, owner, provenance, kind, item, keys, personSaveGrantId);
+          } catch (error) {
+            const failed = failureOf(error, index, createKey);
+            const [code] = (failed.reason ?? "").split(":");
+            machineError(/^[A-Z_]+$/.test(code) ? code : "VALIDATION_ERROR",
+              `Atomic batch stopped at ${kind}[${index}]${createKey ? ` (${createKey})` : ""}: ${failed.reason}`,
+              `Nothing in this call was saved. ${failed.whatToDo} Then resend the whole batch, or omit atomic to keep the rows that succeed.`);
+          }
+          record(kind, { index, createKey, id: saved.id, status: saved.status, ...(saved.reason ? { reason: saved.reason, whatToDo: saved.whatToDo } : {}) });
+        }
+      }
+    }
+
     // Each row is its own sub-transaction: a row that fails part-way leaves
     // nothing behind, while the rows around it still save. Order matters:
     // places first (a source, event or birth may name one by createKey), then
     // topics, people, relationships, events, evidence, stories, and
     // connections last so either end may be anything saved above.
-    for (const kind of BATCH_ITEM_ORDER) {
+    for (const kind of input.atomic === true ? [] : BATCH_ITEM_ORDER) {
       for (const [index, item] of (input[kind] ?? []).entries()) {
         const createKey = kind === "evidence"
           ? (typeof item?.source?.createKey === "string" ? item.source.createKey : undefined)
@@ -2188,6 +2253,7 @@ export const saveRecords = internalMutation({
           grantId: args.grantId ?? null,
           at: Date.now(),
         },
+        ...(input.atomic === true ? { atomic: true } : {}),
         note: counts.failed > 0
           ? "Some rows did not save. Everything else in this call did. Fix the failed rows and send only those again with a new operationId."
           : "Every row in this call was saved.",
@@ -2215,6 +2281,98 @@ export const addSourceContent = internalMutation({
     await ctx.db.patch(source._id, { updatedAt: Date.now() });
     return { result: { sourceId: source._id, contentIds }, detail: `Added ${contentIds.length} original content item(s) to a source through MCP.` };
   }),
+});
+
+/** Section names a person context can return in full. */
+export const PERSON_CONTEXT_SECTIONS = [
+  "person", "relationships", "events", "sources", "citations", "sourceFacts", "researchTasks", "researchLog",
+  "stories", "contextItems", "media", "places", "researchChecks", "operations", "stats",
+  "recordPersonas", "connections",
+] as const;
+
+function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons">) {
+  if (relationship.type === "ParentChild") return relationship.person1 === personId ? "child" : "parent";
+  if (relationship.type === "Couple") return "spouse";
+  return relationship.type.toLowerCase();
+}
+
+/**
+ * The default person context: one query, a compact card. The record's core
+ * fields (never notes), its closest relatives by name, and bounded counts for
+ * every section, so the AI asks for exactly the sections it needs next.
+ * Counts are bounded at contextRows + 1; `countsCapped` names any that hit it.
+ */
+export const getPersonSummary = internalQuery({
+  args: {
+    principal: principalValidator, personIdentifier: v.string(), personIds: v.optional(v.array(v.string())),
+    // A batch asks for fewer relatives and lists the section names once itself.
+    relativeLimit: v.optional(v.number()), compact: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const owner = ownerFromPrincipal(args.principal);
+    const max = FAMILY_HISTORY_MCP_LIMITS.contextRows;
+    const relativeLimit = Math.max(0, Math.min(Math.floor(args.relativeLimit ?? 20), 20));
+    const person = await findPersonByIdentifier(ctx, owner, args.personIdentifier);
+    if (!person) return null;
+    const living = person.living !== false;
+    const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
+      rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
+    const [asPerson1, asPerson2, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
+      ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", person._id)).take(max + 1),
+      ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", person._id)).take(max + 1),
+      ctx.db.query("personEvents").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
+      ctx.db.query("citationLinks").withIndex("by_target", (q) => q.eq("targetType", "person").eq("targetId", String(person._id))).take(max + 1),
+      living ? [] : ctx.db.query("stories").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
+      ctx.db.query("researchTasks").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
+      ctx.db.query("researchLog").withIndex("by_entity", (q) => q.eq("entityType", "person").eq("entityId", String(person._id))).take(max + 1),
+      ctx.db.query("recordPersonas").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
+      connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
+    ]);
+    const relationships = live([...asPerson1, ...asPerson2]);
+    // Parents first, then spouses, then children: the walk up a tree needs parents.
+    const rank: Record<string, number> = { parent: 0, spouse: 1, child: 2 };
+    const closest = [...relationships]
+      .sort((a, b) => (rank[relativeRole(a, person._id)] ?? 3) - (rank[relativeRole(b, person._id)] ?? 3))
+      .slice(0, relativeLimit);
+    const others = await Promise.all(closest.map(row =>
+      ctx.db.get(row.person1 === person._id ? row.person2 : row.person1)));
+    const relatives = closest.flatMap((row, index) => {
+      const other = others[index];
+      if (!other || other.archivedAt !== undefined || !matchesVaultOwner(other.vaultOwnerId, owner)) return [];
+      if (args.personIds && !args.personIds.includes(String(other._id))) return [];
+      return [{
+        personId: other._id, role: relativeRole(row, person._id),
+        name: [other.name.given, other.name.surname].filter(Boolean).join(" "), living: other.living,
+      }];
+    });
+    const bounded = {
+      relationships: args.personIds ? relatives.length : relationships.length,
+      events: eventLinks.filter(row => matchesVaultOwner(row.vaultOwnerId, owner)).length,
+      citations: citationLinks.filter(row => matchesVaultOwner(row.vaultOwnerId, owner)).length,
+      stories: live(stories as Doc<"stories">[]).length,
+      researchTasks: live(tasks).length,
+      researchLog: live(findings).length,
+      recordPersonas: personas.filter(row => row.vaultOwnerId === owner && row.linkState !== "rejected").length,
+      connections: related.connections.length,
+    };
+    const counts = Object.fromEntries(Object.entries(bounded).map(([key, n]) => [key, Math.min(n, max)]));
+    const countsCapped = Object.entries(bounded).filter(([key, n]) => n > max || (key === "connections" && related.truncated)).map(([key]) => key);
+    return {
+      kind: "person" as const,
+      view: "summary" as const,
+      person: {
+        _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
+        birth: person.birth, death: person.death, researchStatus: person.researchStatus,
+        researchPriority: person.researchPriority, tags: person.tags, updatedAt: person.updatedAt,
+      },
+      relatives,
+      counts,
+      ...(countsCapped.length ? { countsCapped } : {}),
+      ...(args.compact ? {} : { sections: PERSON_CONTEXT_SECTIONS }),
+      ...(living ? { privacyNote: "Living person: notes are withheld." }
+        : args.compact ? {} : { privacyNote: "Private owner-scoped context." }),
+    };
+  },
 });
 
 /** The records-as-written and connections that sit beside a person's workspace. */

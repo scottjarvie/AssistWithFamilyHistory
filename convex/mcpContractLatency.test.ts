@@ -1,0 +1,355 @@
+/// <reference types="vite/client" />
+/**
+ * Wire budgets and write-free reads for the Family History MCP surface.
+ *
+ * These pin the speed work as contract: summary-first context, one-round-trip
+ * batch hydration, paginated search with totals, a slim tools/list, two-tier
+ * discovery, zero database writes on established read calls, and /llms.txt ↔
+ * /ai.txt ↔ catalog parity. Every payload is synthetic.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { convexTest } from "convex-test";
+import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
+import schema from "./schema";
+import {
+  FAMILY_HISTORY_CONTROL_TOOLS,
+  FAMILY_HISTORY_DISCOVERY_TOOLS,
+  FAMILY_HISTORY_TOOLS,
+} from "../lib/mcp/catalog";
+import { seedGrant } from "../lib/mcp/testSupport";
+import { GET as aiTxtGet } from "../app/ai.txt/route";
+import { GET as llmsTxtGet } from "../app/llms.txt/route";
+
+const modules = import.meta.glob("./**/*.ts");
+const RESOURCE = "https://family-history.example.test/mcp";
+const ISSUER = "https://identity.example.test";
+const SUBJECT = "user_mcp_latency_AAAAAAAAAAA";
+const CLIENT_ID = "synthetic-latency-client";
+const PROTOCOL_VERSION = "2026-07-28";
+
+let privateKey: KeyLike;
+let jwk: JsonWebKey;
+
+beforeAll(async () => {
+  const pair = await generateKeyPair("RS256");
+  privateKey = pair.privateKey;
+  jwk = { ...(await exportJWK(pair.publicKey)), kid: "synthetic-key", use: "sig", alg: "RS256" };
+});
+
+beforeEach(() => {
+  vi.stubEnv("MCP_RESOURCE_URL", RESOURCE);
+  vi.stubEnv("MCP_AUTH_SERVER_URL", ISSUER);
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url !== `${ISSUER}/.well-known/jwks.json`) throw new Error(`Unexpected external fetch: ${url}`);
+    return Response.json({ keys: [jwk] });
+  }));
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function accessToken() {
+  return new SignJWT({ client_id: CLIENT_ID })
+    .setProtectedHeader({ alg: "RS256", kid: "synthetic-key", typ: "at+jwt" })
+    .setIssuer(ISSUER).setSubject(SUBJECT).setAudience(RESOURCE)
+    .setIssuedAt().setExpirationTime("5m").sign(privateKey);
+}
+
+function rpc(method: string, token: string, params: Record<string, unknown> = {}, name?: string): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": PROTOCOL_VERSION,
+      "mcp-method": method,
+      ...(name ? { "mcp-name": name } : {}),
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0", id: 1, method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientInfo": { name: "family-history-latency-proof", version: "1.0.0" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  };
+}
+
+type Harness = ReturnType<typeof convexTest>;
+
+async function callTool(t: Harness, name: string, args: Record<string, unknown> = {}) {
+  const response = await t.fetch("/mcp", rpc("tools/call", await accessToken(), { name, arguments: args }, name));
+  const raw = await response.text();
+  const body = JSON.parse(raw);
+  expect(body.error, name).toBeUndefined();
+  return { raw, bytes: Buffer.byteLength(raw), result: body.result as { isError?: boolean; content: { text: string }[]; structuredContent: any } };
+}
+
+async function ok(t: Harness, name: string, args: Record<string, unknown> = {}) {
+  const call = await callTool(t, name, args);
+  expect(call.result.isError, `${name}: ${call.result.content?.[0]?.text}`).not.toBe(true);
+  // Hour-4 wire standard: valid JSON stays in content[0].text by default.
+  expect(JSON.parse(call.result.content[0].text)).toEqual(call.result.structuredContent);
+  return call;
+}
+
+const base = { vaultOwnerId: SUBJECT, createdAt: 1, updatedAt: 1 };
+
+/** One richly researched deceased person: what made the old default 100 KB+. */
+async function seedRichPerson(t: Harness, label: string) {
+  return await t.run(async (ctx) => {
+    const longNote = `Synthetic research note for ${label}. `.repeat(60);
+    const personId = await ctx.db.insert("persons", {
+      ...base, name: { given: label, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "in_progress",
+      birth: { date: { original: "1 Jan 1820", year: 1820 }, place: { original: "Invented Parish" } },
+      death: { date: { original: "2 Feb 1890", year: 1890 }, place: { original: "Invented Town" } },
+      notes: longNote,
+    });
+    for (let i = 0; i < 12; i++) {
+      const relative = await ctx.db.insert("persons", { ...base, name: { given: `${label} Kin ${i}`, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic", notes: longNote });
+      await ctx.db.insert("relationships", { ...base, type: i < 2 ? "ParentChild" : i < 3 ? "Couple" : "ParentChild", person1: i < 2 ? relative : personId, person2: i < 2 ? personId : relative });
+    }
+    for (let i = 0; i < 30; i++) {
+      const eventId = await ctx.db.insert("events", { ...base, type: "residence", date: { original: `${1830 + i}`, year: 1830 + i }, place: { original: `Invented Street ${i}` }, description: `Synthetic residence ${i}. ${longNote}` });
+      await ctx.db.insert("personEvents", { vaultOwnerId: SUBJECT, createdAt: 1, personId, eventId, role: "primary" });
+      const sourceId = await ctx.db.insert("sources", { ...base, type: "census", title: `Synthetic census ${label} ${i}`, notes: longNote });
+      const citationId = await ctx.db.insert("citations", { ...base, sourceId, confidence: "medium", extractedText: longNote, isEvidence: true });
+      await ctx.db.insert("citationLinks", { vaultOwnerId: SUBJECT, createdAt: 1, citationId, targetType: "person", targetId: String(personId) });
+    }
+    for (let i = 0; i < 15; i++) {
+      await ctx.db.insert("researchTasks", { ...base, personId, type: "record_search", title: `Synthetic search ${i}`, description: longNote, status: "todo", priority: "medium", aiSuggested: false });
+      await ctx.db.insert("researchLog", { ...base, entityType: "person", entityId: String(personId), activityType: "context_research", status: "done", summary: `Synthetic finding ${i}`, details: longNote });
+    }
+    return String(personId);
+  });
+}
+
+/** Everything a read could write: the grant, its ledger, history and scheduled jobs. */
+async function writeFootprint(t: Harness) {
+  return await t.run(async (ctx) => JSON.stringify({
+    grants: await ctx.db.query("mcpGrants").collect(),
+    carried: await ctx.db.query("mcpCarriedRestrictions").collect(),
+    history: (await ctx.db.query("mcpGrantHistory").collect()).length,
+    activity: (await ctx.db.query("agentActivity").collect()).length,
+    scheduled: (await ctx.db.system.query("_scheduled_functions").collect()).length,
+  }));
+}
+
+describe("Family History MCP wire budgets and write-free reads", () => {
+  test("person context is summary-first: ~43x smaller by default with full detail still one flag away", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const personId = await seedRichPerson(t, "Rich");
+
+    const summary = await ok(t, "family_history_get_context", { kind: "person", id: personId });
+    const full = await ok(t, "family_history_get_context", { kind: "person", id: personId, view: "full" });
+    const card = summary.result.structuredContent;
+    expect(card).toMatchObject({ kind: "person", view: "summary", person: { _id: personId }, counts: { relationships: 12, events: 30, citations: 30, researchTasks: 15, researchLog: 15 } });
+    expect(card.person.notes).toBeUndefined();
+    expect(card.relatives).toHaveLength(12);
+    expect(card.sections).toEqual(expect.arrayContaining(["relationships", "events", "sources", "citations", "media", "connections"]));
+    // Full detail is unchanged and complete.
+    expect(full.result.structuredContent.events).toHaveLength(30);
+    expect(full.result.structuredContent.person.notes).toContain("Synthetic research note");
+    const json = (call: { result: { content: { text: string }[] } }) => Buffer.byteLength(call.result.content[0].text);
+    console.info(`[budget] person context: full ${full.bytes} B wire / ${json(full)} B json; summary ${summary.bytes} B wire / ${json(summary)} B json`);
+    expect(json(summary)).toBeLessThanOrEqual(3_000);
+    expect(full.bytes / summary.bytes).toBeGreaterThanOrEqual(20);
+
+    const sections = await ok(t, "family_history_get_context", { kind: "person", id: personId, sections: ["events"] });
+    expect(sections.result.structuredContent).toMatchObject({ view: "sections", counts: { events: 30 } });
+    expect(sections.result.structuredContent.events).toHaveLength(30);
+    expect(sections.result.structuredContent.citations).toBeUndefined();
+
+    const unknown = await callTool(t, "family_history_get_context", { kind: "person", id: personId, sections: ["passwords"] });
+    expect(unknown.result.isError).toBe(true);
+    expect(unknown.result.structuredContent.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  test("ten ancestors hydrate in one round trip within 30 KB, each item boundary-checked", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) ids.push(await seedRichPerson(t, `Ancestor${i}`));
+    const batch = await ok(t, "family_history_get_contexts", {
+      items: [...ids.map(id => ({ kind: "person", id })), { kind: "source", id: "synthetic-missing-source" }],
+    });
+    const { results, counts } = batch.result.structuredContent;
+    expect(counts).toEqual({ ok: 10, failed: 1 });
+    expect(results.slice(0, 10).every((result: { ok: boolean; context: { view: string } }) => result.ok && result.context.view === "summary")).toBe(true);
+    expect(results[10]).toMatchObject({ index: 10, ok: false, error: { code: expect.any(String) } });
+    console.info(`[budget] 10 ancestors + 1 miss in one round trip: ${batch.bytes} B wire`);
+    expect(batch.bytes).toBeLessThanOrEqual(30_000);
+
+    // A selected-people connection gets only its approved person; others refuse per item.
+    const narrow = convexTest(schema, modules);
+    const allowed = await seedRichPerson(narrow, "Allowed");
+    const hidden = await seedRichPerson(narrow, "Hidden");
+    await seedGrant(narrow, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, boundary: { kind: "selected_people", personIds: [allowed] } });
+    const scoped = await ok(narrow, "family_history_get_contexts", { items: [{ kind: "person", id: allowed }, { kind: "person", id: hidden }, { kind: "source", id: "any" }] });
+    expect(scoped.result.structuredContent.results.map((result: { ok: boolean; error?: { code: string } }) => result.ok ? "ok" : result.error!.code))
+      .toEqual(["ok", "OUTSIDE_GRANT_BOUNDARY", "OUTSIDE_GRANT_BOUNDARY"]);
+    expect(scoped.raw).not.toContain("Hidden Synthetic");
+  });
+
+  test("search reads kinds together and pages with nextCursor and totalCount, never silently truncating", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) await ctx.db.insert("persons", { ...base, name: { given: `Pager${i}`, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      for (let i = 0; i < 5; i++) await ctx.db.insert("sources", { ...base, type: "census", title: `Synthetic source ${i}` });
+    });
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let last: any;
+    for (let page = 0; page < 5; page++) {
+      last = (await ok(t, "family_history_search", { query: "synthetic", kinds: ["person", "source"], limit: 25, ...(cursor ? { cursor } : {}) })).result.structuredContent;
+      for (const result of last.results) seen.add(`${result.kind}:${result.id}`);
+      expect(last).toHaveProperty("totalCount");
+      expect(last.nextRecommendedTool).toBe("family_history_get_contexts");
+      cursor = last.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    expect(seen.size).toBe(65);
+    expect(last).toMatchObject({ nextCursor: null, totalCount: 65, totalCountExact: true, truncated: false });
+
+    const mismatched = await callTool(t, "family_history_search", { query: "different", kinds: ["person", "source"], cursor: "s1.25.zzzz" });
+    expect(mismatched.result.isError).toBe(true);
+    expect(mismatched.result.structuredContent.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  test("established read calls write nothing; a stale last-used stamp schedules one debounced touch", async () => {
+    const t = convexTest(schema, modules);
+    const grantId = await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, expiresAt: null });
+    const personId = await seedRichPerson(t, "Quiet");
+    // Warm up: the first request may legitimately upgrade an untouched automatic grant.
+    await ok(t, "family_history_get_brief");
+    await t.run(async (ctx) => {
+      for (const job of await ctx.db.system.query("_scheduled_functions").collect()) await ctx.scheduler.cancel(job._id);
+      await ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { lastUsedAt: Date.now() });
+    });
+    const scheduledBefore = await t.run(async ctx => (await ctx.db.system.query("_scheduled_functions").collect()).length);
+    const before = await writeFootprint(t);
+    await ok(t, "family_history_get_brief");
+    await ok(t, "family_history_search", { query: "Quiet" });
+    await ok(t, "family_history_get_context", { kind: "person", id: personId });
+    await ok(t, "family_history_get_contexts", { items: [{ kind: "person", id: personId }] });
+    await ok(t, "family_history_get_queue", { action: "list" });
+    await ok(t, "family_history_list_tools");
+    await ok(t, "family_history_describe_tools", { names: ["family_history_search"] });
+    const listed = await t.fetch("/mcp", rpc("tools/list", await accessToken()));
+    expect(listed.status).toBe(200);
+    expect(await writeFootprint(t)).toBe(before);
+    expect(scheduledBefore).toBe(await t.run(async ctx => (await ctx.db.system.query("_scheduled_functions").collect()).length));
+
+    // A stale stamp is refreshed off the read path: scheduled, not written inline.
+    await t.run(async (ctx) => ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { lastUsedAt: Date.now() - 60_000 }));
+    const grantBefore = await t.run(async ctx => ctx.db.get(ctx.db.normalizeId("mcpGrants", grantId)!));
+    await ok(t, "family_history_search", { query: "Quiet" });
+    const grantAfter = await t.run(async ctx => ctx.db.get(ctx.db.normalizeId("mcpGrants", grantId)!));
+    expect(grantAfter).toEqual(grantBefore);
+    const jobs = await t.run(async ctx => ctx.db.system.query("_scheduled_functions").collect());
+    // The warm-up job was cancelled above; exactly one new touch is pending.
+    expect(jobs.filter(job => job.name.includes("touchGrantUse") && job.state.kind === "pending")).toHaveLength(1);
+  });
+
+  test("tools/list stays under 58 KB and two-tier discovery describes only permitted tools", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const response = await t.fetch("/mcp", rpc("tools/list", await accessToken()));
+    const raw = await response.text();
+    console.info(`[budget] tools/list: ${Buffer.byteLength(raw)} B`);
+    expect(Buffer.byteLength(raw)).toBeLessThan(58 * 1024);
+    const names = JSON.parse(raw).result.tools.map((tool: { name: string }) => tool.name);
+    expect(names).toEqual(expect.arrayContaining([
+      ...FAMILY_HISTORY_CONTROL_TOOLS.map(tool => tool.name),
+      ...FAMILY_HISTORY_DISCOVERY_TOOLS.map(tool => tool.name),
+      ...FAMILY_HISTORY_TOOLS.map(tool => tool.name),
+    ]));
+
+    const index = await ok(t, "family_history_list_tools");
+    expect(index.result.structuredContent.count).toBe(FAMILY_HISTORY_TOOLS.length);
+    expect(index.bytes).toBeLessThanOrEqual(8_000);
+    const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
+    const [records, alias, invented] = described.result.structuredContent.tools;
+    expect(records.inputSchema.properties).toHaveProperty("atomic");
+    expect(alias).toMatchObject({ name: "family_history_save_person", alias: "save_person" });
+    expect(invented).toMatchObject({ available: false });
+
+    // A read-only connection is never described a write tool.
+    const readOnly = convexTest(schema, modules);
+    await seedGrant(readOnly, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: ["family_history:context:read"] });
+    const narrowed = await ok(readOnly, "family_history_describe_tools", { names: ["family_history_save_records"] });
+    expect(narrowed.result.structuredContent.tools[0]).toMatchObject({ available: false });
+  });
+
+  test("save_records atomic: true commits every row together or nothing at all", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const people = Array.from({ length: 20 }, (_, i) => ({ mode: "create", createKey: `atomic-person-${i}`, name: { given: `Atomic${i}`, surname: "Synthetic" }, sex: "unknown", living: false }));
+    const saved = await ok(t, "family_history_save_records", {
+      operationId: "atomic-operation-ok", summary: "Synthetic atomic batch", atomic: true, people,
+      relationships: [{ mode: "create", createKey: "atomic-rel", type: "Couple", person1CreateKey: "atomic-person-0", person2CreateKey: "atomic-person-1" }],
+    });
+    expect(saved.result.structuredContent).toMatchObject({ atomic: true, counts: { created: 21, failed: 0 } });
+
+    const refused = await callTool(t, "family_history_save_records", {
+      operationId: "atomic-operation-bad", summary: "Synthetic atomic failure", atomic: true,
+      people: [{ mode: "create", createKey: "atomic-new", name: { given: "Never", surname: "Saved" }, sex: "unknown", living: false }],
+      relationships: [{ mode: "create", createKey: "atomic-bad-rel", type: "Couple", person1CreateKey: "atomic-new", person2CreateKey: "atomic-missing" }],
+    });
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent.error.message).toContain("relationships[0]");
+    const never = await t.run(async ctx => (await ctx.db.query("persons").collect()).filter(row => row.name.given === "Never"));
+    expect(never).toEqual([]);
+  });
+
+  test("Queue and archive batches apply each item on its own and report per-item results", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const [first, second] = await t.run(async ctx => Promise.all([0, 1].map(i => ctx.db.insert("persons", { ...base, name: { given: `Archive${i}`, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" }))));
+    const archived = await ok(t, "family_history_archive_records_batch", {
+      operationId: "archive-batch-operation",
+      items: [
+        { kind: "person", id: String(first), expectedUpdatedAt: 1, action: "archive" },
+        { kind: "person", id: String(second), expectedUpdatedAt: 999, action: "archive" },
+      ],
+    });
+    expect(archived.result.structuredContent.counts).toEqual({ ok: 1, failed: 1 });
+    expect(archived.result.structuredContent.results[1]).toMatchObject({ index: 1, ok: false });
+    const rows = await t.run(async ctx => Promise.all([ctx.db.get(first), ctx.db.get(second)]));
+    expect(rows[0]?.archivedAt).toEqual(expect.any(Number));
+    expect(rows[1]?.archivedAt).toBeUndefined();
+
+    const added = await ok(t, "family_history_add_queue", { operationId: "queue-add-operation", directive: "Synthetic directive", addedBy: "ai_on_request" });
+    const item = added.result.structuredContent.item;
+    const updated = await ok(t, "family_history_update_queue_batch", {
+      operationId: "queue-batch-operation",
+      items: [
+        { action: "claim", queueItemId: item._id, expectedVersion: item.version, leaseMs: 600_000, nextStep: "Synthetic first step" },
+        { action: "checkpoint", queueItemId: item._id, expectedVersion: item.version + 1, leaseMs: 600_000, nextStep: "Synthetic second step" },
+        { action: "complete", queueItemId: item._id, expectedVersion: 1, resultSummary: "Stale version" },
+      ],
+    });
+    const results = updated.result.structuredContent.results;
+    expect(results.map((result: { ok: boolean }) => result.ok)).toEqual([true, true, false]);
+  });
+
+  test("/llms.txt, /ai.txt and the catalog publish the same tool set", async () => {
+    const [aiTxt, llmsTxt] = await Promise.all([aiTxtGet().text(), llmsTxtGet().text()]);
+    const catalog = [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS, ...FAMILY_HISTORY_TOOLS].map(tool => tool.name);
+    const indexed = [...aiTxt.matchAll(/^- (family_history_[a-z_]+): /gm)].map(match => match[1]);
+    expect(new Set(indexed)).toEqual(new Set(catalog));
+    expect(indexed).toHaveLength(catalog.length);
+    expect(llmsTxt).toContain(`${catalog.length} canonical tools`);
+    for (const name of new Set(llmsTxt.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) expect(catalog).toContain(name);
+  });
+});

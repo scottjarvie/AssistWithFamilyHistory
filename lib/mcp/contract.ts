@@ -50,7 +50,23 @@ export const FAMILY_HISTORY_MCP_LIMITS = {
   notes: 4_000,
   story: 60_000,
   resultJson: 100_000,
+  /** family_history_get_contexts — records hydrated in one call. */
+  contextBatchItems: 15,
+  /** family_history_search — deepest offset a cursor may page to, per call shape. */
+  searchMaxDepth: 250,
+  /** family_history_update_queue_batch / family_history_archive_records_batch. */
+  queueBatchItems: 25,
+  archiveBatchItems: 25,
+  /** family_history_describe_tools — tools described per call. */
+  describeToolsPerCall: 10,
 } as const;
+
+/**
+ * Last-used bookkeeping is time-only debounced: at most one grant-row write per
+ * connection in this window, whichever tool ran. Reads never write the grant
+ * row synchronously; a stale stamp is refreshed by a scheduled mutation.
+ */
+export const GRANT_USE_TOUCH_DEBOUNCE_MS = 30_000;
 
 export type McpMachineErrorCode =
   | "AUTH_REQUIRED"

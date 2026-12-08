@@ -823,15 +823,20 @@ export const agentGetQueueItem = internalAction({
     args,
   ): Promise<{ item: QueueItem; activity: PaginationResult<Doc<"queueActivity">> } | null> => {
     const actor = verifyPrincipal(args.principal, "get_queue_item");
-    await ctx.runMutation(internal.queue.reconcileQueueItemExpiry, {
-      vaultOwnerId: actor.ownerId,
-      queueItemId: args.queueItemId,
-    });
-    return ctx.runQuery(internal.queue.getQueueItemInternal, {
+    const read = () => ctx.runQuery(internal.queue.getQueueItemInternal, {
       vaultOwnerId: actor.ownerId,
       queueItemId: args.queueItemId,
       activityPagination: args.activityPagination,
     });
+    // Read first. Only an item whose handoff has actually lapsed takes the
+    // expiry mutation; an ordinary read writes nothing and cannot conflict.
+    const first = await read();
+    if (!first || !queueExpiryTransition(queueIdentity(first.item), Date.now())) return first;
+    await ctx.runMutation(internal.queue.reconcileQueueItemExpiry, {
+      vaultOwnerId: actor.ownerId,
+      queueItemId: args.queueItemId,
+    });
+    return read();
   },
 });
 

@@ -71,3 +71,37 @@ export function compactInputSchema(schema: z.ZodType) {
     },
   };
 }
+
+/** Published per large property; the full item schema stays one call away. */
+function outlineProperty(property: Schema): Schema {
+  const keep = (keys: string[]) => Object.fromEntries(keys.filter(key => key in property).map(key => [key, property[key]]));
+  if (property.type === "array") return { ...keep(["type", "description", "minItems", "maxItems"]), items: { type: "object" } };
+  return { ...keep(["description"]), type: typeof property.type === "string" ? property.type : "object" };
+}
+
+/**
+ * Publish an outline for a very large write tool: every top-level property and
+ * the required list stay visible, and any property over `threshold` bytes
+ * becomes its outer shape. Validation is unchanged: the full Zod schema still
+ * checks every call, and family_history_describe_tools returns the full schema.
+ */
+export function outlineInputSchema(schema: z.ZodType, note: string, threshold = 300) {
+  const standard = schema["~standard"];
+  return {
+    "~standard": {
+      ...standard,
+      jsonSchema: {
+        ...standard.jsonSchema,
+        input: (options: Parameters<typeof standard.jsonSchema.input>[0]) => {
+          const full = standard.jsonSchema.input(options) as Schema;
+          const properties = Object.fromEntries(Object.entries((full.properties ?? {}) as Record<string, Schema>)
+            .map(([key, value]) => [key, JSON.stringify(value).length > threshold ? outlineProperty(value) : value]));
+          const { $defs, ...root } = full;
+          const outlined: Schema = { ...root, description: note, properties };
+          if ($defs && JSON.stringify(outlined).includes("\"$ref\"")) outlined.$defs = $defs;
+          return deduplicate(outlined);
+        },
+      },
+    },
+  };
+}
