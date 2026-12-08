@@ -13,9 +13,11 @@
     "ownerBoundary": "The verified OAuth subject selects the vault server-side. No MCP tool accepts an owner, user, workspace, or vault identifier.",
     "currentInSource": [
       "family_history_archive_record",
+      "family_history_archive_records_batch",
       "family_history_get_brief",
       "family_history_search",
       "family_history_get_context",
+      "family_history_get_contexts",
       "family_history_get_evidence",
       "family_history_begin_evidence_upload",
       "family_history_finish_evidence_upload",
@@ -34,7 +36,8 @@
       "family_history_add_queue",
       "family_history_withdraw_suggestion",
       "family_history_get_queue",
-      "family_history_update_queue"
+      "family_history_update_queue",
+      "family_history_update_queue_batch"
     ],
     "authorityTiers": {
       "defaultAfterOAuth": [
@@ -81,6 +84,10 @@
     "connectionControls": [
       "family_history_connection",
       "family_history_limit_connection"
+    ],
+    "toolDiscovery": [
+      "family_history_list_tools",
+      "family_history_describe_tools"
     ]
   },
   "scopePresets": {

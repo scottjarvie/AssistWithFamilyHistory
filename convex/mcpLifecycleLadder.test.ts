@@ -1,4 +1,4 @@
-import { FAMILY_HISTORY_CONTROL_TOOLS } from "../lib/mcp/catalog";
+import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../lib/mcp/catalog";
 import { withGrantVersions } from "../lib/mcp/testSupport";
 /// <reference types="vite/client" />
 
@@ -191,7 +191,7 @@ describe("chosen-AI lifecycle ladder (locally provable rungs)", () => {
     await afterApproval.close();
 
     expect(names.length).toBeGreaterThan(0);
-    for (const name of names.filter(name => !FAMILY_HISTORY_CONTROL_TOOLS.some(t => t.name === name))) {
+    for (const name of names.filter(name => ![...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].some(t => t.name === name))) {
       expect(findTool(name), `${name} must be in the catalog`).toBeTruthy();
       if (name === "family_history_unpublish_story") expect(findTool(name)!.activeGrantOnly).toBe(true);
       else expect(findTool(name)!.requiredScope).toBe("family_history:context:read");

@@ -71,3 +71,77 @@ export function compactInputSchema(schema: z.ZodType) {
     },
   };
 }
+
+/** An object's own key rules: required keys, key counts, closed key names and discriminator constants. */
+function outlineObject(property: Schema): Schema {
+  const keep = (keys: string[]) => Object.fromEntries(keys.filter(key => key in property).map(key => [key, property[key]]));
+  const properties = property.properties && typeof property.properties === "object" ? property.properties as Record<string, Schema> : null;
+  // A branch's tag (mode: "create") stays, so the outline says which keys go with which mode.
+  const tags = Object.entries(properties ?? {}).filter(([, value]) => value && typeof value === "object" && "const" in value)
+    .map(([key, value]) => [key, { const: value.const }]);
+  return {
+    ...keep(["description"]),
+    type: typeof property.type === "string" ? property.type : "object",
+    ...keep(["required", "minProperties", "maxProperties"]),
+    ...(tags.length ? { properties: Object.fromEntries(tags) } : {}),
+    // Closed objects name their keys (additionalProperties alone would forbid all of them here).
+    ...(properties && property.additionalProperties === false ? { propertyNames: { enum: Object.keys(properties) } } : {}),
+  };
+}
+
+/** Published per large property; the full item schema stays one call away. */
+function outlineProperty(property: Schema, defs: Record<string, Schema> = {}): Schema {
+  const resolve = (node: Schema): Schema => {
+    const ref = typeof node.$ref === "string" ? /^#\/\$defs\/(.+)$/.exec(node.$ref)?.[1] : undefined;
+    return ref && defs[ref] ? resolve(defs[ref]) : node;
+  };
+  property = resolve(property);
+  const keep = (keys: string[]) => Object.fromEntries(keys.filter(key => key in property).map(key => [key, property[key]]));
+  if (property.type === "array") return { ...keep(["type", "description", "minItems", "maxItems"]), items: { type: "object" } };
+  // A union (person: create | update) keeps every branch's key rules and the
+  // keys all branches require, so the outline is never looser than the schema.
+  const keyword = Array.isArray(property.oneOf) ? "oneOf" : Array.isArray(property.anyOf) ? "anyOf" : null;
+  if (keyword) {
+    const branches = (property[keyword] as Schema[]).map(branch => outlineObject(resolve(branch)));
+    const required = branches.map(branch => (branch.required ?? []) as string[])
+      .reduce((common, keys) => common.filter(key => keys.includes(key)));
+    const fewest = Math.min(...branches.map(branch => ((branch.required ?? []) as string[]).length));
+    return {
+      ...keep(["description"]), type: "object",
+      ...(required.length ? { required } : {}),
+      ...(fewest > 0 ? { minProperties: fewest } : {}),
+      [keyword]: branches.map(branch => Object.fromEntries(Object.entries(branch).filter(([key]) => key !== "description"))),
+    };
+  }
+  // An object keeps every constraint on its own keys, so the outline is never
+  // looser about which keys, how many, or which are required.
+  return outlineObject(property);
+}
+
+/**
+ * Publish an outline for a very large write tool: every top-level property and
+ * the required list stay visible, and any property over `threshold` bytes
+ * becomes its outer shape. Validation is unchanged: the full Zod schema still
+ * checks every call, and family_history_describe_tools returns the full schema.
+ */
+export function outlineInputSchema(schema: z.ZodType, note: string, threshold = 300) {
+  const standard = schema["~standard"];
+  return {
+    "~standard": {
+      ...standard,
+      jsonSchema: {
+        ...standard.jsonSchema,
+        input: (options: Parameters<typeof standard.jsonSchema.input>[0]) => {
+          const full = standard.jsonSchema.input(options) as Schema;
+          const $defs = full.$defs;
+          const properties = Object.fromEntries(Object.entries((full.properties ?? {}) as Record<string, Schema>)
+            .map(([key, value]) => [key, JSON.stringify(value).length > threshold ? outlineProperty(value, ($defs ?? {}) as Record<string, Schema>) : value]));
+          const root = Object.fromEntries(Object.entries(full).filter(([key]) => key !== "$defs"));
+          const outlined: Schema = { ...root, description: note, properties };
+          if ($defs && JSON.stringify(outlined).includes("\"$ref\"")) outlined.$defs = $defs;
+          return deduplicate(outlined);
+        },
+      },
+    },
+  };
+}

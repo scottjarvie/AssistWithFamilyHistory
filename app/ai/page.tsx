@@ -4,6 +4,7 @@ import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { AI_SETTINGS_URL } from "@/lib/mcp/accessCopy";
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
+  FAMILY_HISTORY_DISCOVERY_TOOLS,
   FAMILY_HISTORY_SCOPE_INFO,
   FAMILY_HISTORY_TOOLS,
   NEVER_EXPOSED,
@@ -104,7 +105,7 @@ export default function AiSetupPage() {
             </SafeAnchor>
             <details className="rounded-xl border border-border bg-card px-5">
               <summary className="cursor-pointer py-4 font-semibold">
-                Access details · {FAMILY_HISTORY_SCOPE_INFO.length} permissions · {FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length} tools
+                Access details · {FAMILY_HISTORY_SCOPE_INFO.length} permissions · {FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} tools
               </summary>
               <dl className="space-y-4 pb-4 text-sm">
                 {FAMILY_HISTORY_SCOPE_INFO.map(scope => (

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
+  FAMILY_HISTORY_DISCOVERY_TOOLS,
   FAMILY_HISTORY_SCOPE_INFO,
   FAMILY_HISTORY_TOOLS,
   NEVER_EXPOSED,
@@ -25,7 +26,7 @@ import {
 
 const root = process.cwd();
 const failures: string[] = [];
-const catalogNames = new Set([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS].map((tool) => tool.name));
+const catalogNames = new Set([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map((tool) => tool.name));
 
 /* --------------------------------------------------- /ai.txt is generated */
 
@@ -40,7 +41,7 @@ async function checkGeneratedGuides() {
   assert.ok(Buffer.byteLength(aiTxt) < 8_000, "/ai.txt is a compact bootstrap, not a schema reference");
   assert.ok(Buffer.byteLength(llmsTxt) < 1_500, "/llms.txt is a concise route index");
 
-  for (const tool of [...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS]) {
+  for (const tool of [...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS]) {
     assert.ok(aiTxt.includes(`- ${tool.name}: ${tool.title} (`), `/ai.txt must list ${tool.name}`);
   }
   for (const scope of FAMILY_HISTORY_SCOPE_INFO) {

@@ -457,6 +457,39 @@ describe("product Queue foundation", () => {
     expect(detail?.item.condition).toBe("expired");
   });
 
+  test("AI reads of a lapsed handoff show it expired and schedule the expiry without writing the item", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
+    vi.useFakeTimers();
+    const baseTime = Date.now();
+    vi.setSystemTime(baseTime);
+    const t = convexTest(schema, modules);
+    const handoffExpiresAt = baseTime + 90_000;
+    const created = await createItem(t, { chosenAiId: AI_A, handoffExpiresAt, idempotencyKey: "read-expiry-create" });
+    const claimed = await t.mutation(internal.queue.agentClaimQueueItem, {
+      principal: principal(), queueItemId: created.item._id, expectedVersion: created.item.version,
+      leaseMs: 60_000, nextStep: "Read after the handoff lapses.", idempotencyKey: "read-expiry-claim",
+    });
+    vi.setSystemTime(handoffExpiresAt + 1);
+    const stored = () => t.run(ctx => ctx.db.get(created.item._id));
+    const pendingExpiries = () => t.run(async ctx => (await ctx.db.system.query("_scheduled_functions").collect())
+      .filter(job => job.name.includes("reconcileQueueItemExpiry") && job.state.kind === "pending").length);
+    const before = await pendingExpiries();
+
+    const detail = await t.action(internal.queue.agentGetQueueItem, {
+      principal: principal(), queueItemId: created.item._id, activityPagination: { numItems: 10, cursor: null },
+    });
+    expect(detail?.item.condition).toBe("expired");
+    expect(detail?.item.activeActorId).toBeUndefined();
+    expect(detail?.item.needsInput).toBeDefined();
+    const listed = await t.action(internal.queue.agentListQueueItems, { principal: principal(), paginationOpts: { numItems: 10, cursor: null } });
+    expect(listed.page.find(item => item._id === created.item._id)).toBeUndefined(); // flagged items leave the actionable list
+
+    // Nothing was written inline: same version, still held, and the expiry is queued instead.
+    expect((await stored())?.version).toBe(claimed.item.version);
+    expect((await stored())?.condition).not.toBe("expired");
+    expect(await pendingExpiries()).toBeGreaterThan(before);
+  });
+
   test("agent discovery is bounded, filtered, and scope-gated", async () => {
     vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
     const t = convexTest(schema, modules);

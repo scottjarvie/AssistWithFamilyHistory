@@ -51,32 +51,44 @@ test("a full recent window signals uncertainty with one or zero matches", async 
   });
 });
 
-test("reply cap separates proven omitted matches from kinds the search never visited", async () => {
+test("every requested kind is read in parallel, so a reply cap never hides an unvisited kind", async () => {
   const t = convexTest(schema, modules);
   const first = await t.run(ctx => ctx.db.insert("persons", syntheticPerson("Common")));
-  const search = () => t.query(internal.mcpFamilyHistory.search, {
-    principal, query: "Common", kinds: ["topic", "place", "source", "person"], limit: 1,
+  const search = (cursor?: string) => t.query(internal.mcpFamilyHistory.search, {
+    principal, query: "Common", kinds: ["topic", "place", "source", "person"], limit: 1, ...(cursor ? { cursor } : {}),
   });
+  const emptyWindow = { source: "recent_window", windowReached: false, matchesOmitted: false };
   expect(await search()).toMatchObject({
-    results: [{ kind: "person", id: first }], truncated: true,
+    results: [{ kind: "person", id: first }], truncated: false, nextCursor: null, totalCount: 1, totalCountExact: true,
     coverage: {
-      visitedKinds: [{ kind: "person", source: "recent_window", windowReached: false, matchesOmitted: false }],
-      unvisitedKinds: ["source", "place", "topic"],
+      visitedKinds: [
+        { kind: "person", ...emptyWindow },
+        { kind: "source", ...emptyWindow },
+        { kind: "place", ...emptyWindow },
+        { kind: "topic", ...emptyWindow },
+      ],
+      unvisitedKinds: [],
       replyCapReached: true,
     },
   });
   const newest = await t.run(ctx => ctx.db.insert("persons", syntheticPerson("Common")));
-  expect(await search()).toMatchObject({
-    results: [{ kind: "person", id: newest }], truncated: true,
-    coverage: { visitedKinds: [{ kind: "person", source: "recent_window", windowReached: false, matchesOmitted: true }] },
-  });
+  const page = await search();
+  expect(page).toMatchObject({ results: [{ kind: "person", id: newest }], truncated: true, totalCount: null, totalCountAtLeast: 2 });
+  expect(page.nextCursor).toEqual(expect.any(String));
+  expect(await search(page.nextCursor!)).toMatchObject({ results: [{ kind: "person", id: first }], nextCursor: null, totalCountExact: true });
   await t.mutation(internal.searchBackfill.step, { table: "persons" });
   const indexed = await search();
   expect(indexed.results).toHaveLength(1);
   expect(indexed.truncated).toBe(true);
   expect(indexed.coverage).toEqual({
-    status: "reported", visitedKinds: [{ kind: "person", source: "text_index" }],
-    unvisitedKinds: ["source", "place", "topic"], replyCapReached: true,
+    status: "reported",
+    visitedKinds: [
+      { kind: "person", source: "text_index" },
+      { kind: "source", ...emptyWindow },
+      { kind: "place", ...emptyWindow },
+      { kind: "topic", ...emptyWindow },
+    ],
+    unvisitedKinds: [], replyCapReached: true,
   });
 });
 
