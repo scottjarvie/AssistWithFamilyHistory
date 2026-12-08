@@ -1,25 +1,14 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// Drives the real first-start form inside the dev-only fixture route, with the
-// app's real stylesheet and theme tokens. Both API calls are intercepted with
-// synthetic responses, so nothing is written anywhere. The Convex suite
-// separately proves first-start operation replay and Queue idempotency.
-//
-//   pnpm dev   (or PORT=<n> next dev --webpack)
-//   FIRST_START_BASE_URL=http://localhost:<n> pnpm exec playwright test tests/e2e/private-first-start.spec.ts --browser=chromium --workers=1
+// Run the isolated fixture and this suite as documented in scripts/README.md.
+// Both write calls use synthetic responses. The Convex suite separately tests
+// first-start operation replay and Queue idempotency.
+test.use({ baseURL: process.env.FIRST_START_BASE_URL ?? "http://127.0.0.1:3444" });
 
-test.use({ baseURL: process.env.FIRST_START_BASE_URL ?? "http://localhost:3443" });
-
-// Guard proof: start a second dev server whose Convex URL is configured (a
-// synthetic, unreachable *.convex.cloud host is enough) and point this at it.
-//   NEXT_PUBLIC_CONVEX_URL=https://synthetic-guard.convex.cloud next dev --webpack --port <m>
-//   FIRST_START_CONFIGURED_BASE_URL=http://localhost:<m> ... --grep "configured vault"
-test("the dev fixture refuses to open against a configured vault", async ({ request }) => {
-  const configured = process.env.FIRST_START_CONFIGURED_BASE_URL;
-  test.skip(!configured, "Set FIRST_START_CONFIGURED_BASE_URL to a dev server with a configured Convex URL.");
-  const response = await request.get(`${configured}/design-council-preview?surface=first-start`);
-  expect(response.status()).toBe(404);
-  expect(await response.text()).not.toContain("Who belongs in this first connection?");
+test("the fixture exposes no private API routes", async ({ request }) => {
+  for (const route of ["/api/first-start", "/api/queue"]) {
+    expect((await request.get(route)).status()).toBe(404);
+  }
 });
 
 const SAVED = {
@@ -53,7 +42,7 @@ const saveOk = (route: Route) => route.fulfill({ status: 201, json: SAVED });
 const queueOk = (route: Route) => route.fulfill({ status: 201, json: { success: true, surfaceState: "ready", item: { _id: "synthetic-queue-item" }, deduplicated: false } });
 
 async function openForm(page: Page, theme: "light" | "dark" = "light") {
-  await page.goto(`/design-council-preview?surface=first-start${theme === "dark" ? "&theme=dark" : ""}`);
+  await page.goto(`/?theme=${theme}`);
   await expect(page.getByRole("heading", { name: "Who belongs in this first connection?" })).toBeVisible();
   // Interact only after React has hydrated the form.
   await page.waitForFunction(() => {
@@ -427,7 +416,6 @@ async function measureContrast(page: Page): Promise<ContrastRow[]> {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       if (!rect.width || !rect.height || style.visibility === "hidden") continue;
-      if (element.closest("p.border-b.border-border.bg-muted")) continue; // fixture banner, not product UI
       const bg = backgroundOf(element);
       const fg = over(rgba(style.color), bg);
       const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);

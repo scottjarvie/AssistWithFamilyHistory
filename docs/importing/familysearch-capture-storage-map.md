@@ -111,7 +111,6 @@ These gaps should become implementation issues rather than hidden TODOs:
 Run after changing this contract or importer behavior:
 
 ```bash
-pnpm check:familysearch-readiness-contract
 pnpm check:capture-validation
 pnpm check:familysearch-capture
 pnpm check:source-facts

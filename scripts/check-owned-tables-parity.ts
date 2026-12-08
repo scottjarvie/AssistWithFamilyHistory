@@ -60,7 +60,7 @@ function extractMigrationOwnedTables(source: string): Set<string> {
   const arrayMatch = source.match(/const\s+OWNED_TABLES\s*=\s*\[([\s\S]*?)\]\s*as\s+const/);
   if (!arrayMatch) {
     console.error("check-owned-tables-parity: could not locate OWNED_TABLES array in convex/vaultMigration.ts");
-    process.exit(1);
+    throw new Error("check:owned-tables-parity failed");
   }
   const owned = new Set<string>();
   const entryRegex = /["'](\w+)["']/g;
@@ -91,7 +91,7 @@ if (missingFromMigration.length > 0 || missingFromSchema.length > 0) {
     );
     console.error("  These would crash migrateGuestVault at runtime. Remove them or add the index.");
   }
-  process.exit(1);
+  throw new Error("check:owned-tables-parity failed");
 }
 
 console.log(`Owned-tables parity check passed (${schemaOwned.size} owner-scoped tables in sync).`);

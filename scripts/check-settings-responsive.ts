@@ -1,4 +1,4 @@
-/** Settings behavior/markup contract; actual geometry is browser-probed. */
+/** Checks settings behavior, accessible markup, and the responsive classes in source. */
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import React from "react";
@@ -15,11 +15,11 @@ const keyInput=markup.match(/<input[^>]*id="openrouter-api-key"[^>]*>/)?.[0];
 assert.ok(keyInput?.includes('type="password"'),"Key must start masked");
 assert.match(markup,/aria-label="Show API key"/);
 assert.match(markup,/role="switch"/);assert.match(markup,/aria-checked="true"/);
-assert.ok(source.includes('className="h-11 pr-12"'));
-assert.ok(source.includes('min-h-11 min-w-11'));
-assert.ok(source.includes('flex flex-col gap-3 sm:flex-row'));
+assert.ok(source.includes('className="h-11 pr-12"'), "The API key field must reserve space for the visibility toggle.");
+assert.ok(source.includes("min-h-11 min-w-11"), "The visibility toggle must retain its 44 px touch-target classes.");
+assert.ok(source.includes("flex flex-col gap-3 sm:flex-row"), "The API key controls must stack on small screens.");
 for(const text of ["Uses faster extraction pacing","Removes expansion caps","May trigger rate limiting on FamilySearch","I understand, enable Admin Mode"])assert.ok(source.includes(text),`Lost confirmation: ${text}`);
 assert.ok(source.includes("this saved preference is not currently read by those routes"),"Do not promise automatic processing behavior the preference does not implement");
 assert.ok(route.includes("ProviderSettings"));
 assert.ok(!source.includes("AppSidebar")&&!route.includes("AppSidebar"),"Settings must not take over navigation ownership");
-console.log("Settings behavior, retained controls, catalog and accessible markup contract passed; browser geometry checks are separate.");
+console.log("Settings behavior, catalog, accessible markup, and responsive class checks passed.");

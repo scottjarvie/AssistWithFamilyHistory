@@ -50,7 +50,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:story-publish failed");
 }
 
 console.log("Story publish safety assertions passed");

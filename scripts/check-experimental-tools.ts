@@ -86,7 +86,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:experimental-tools failed");
 }
 
 console.log("Experimental tools contract checks passed.");

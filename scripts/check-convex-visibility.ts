@@ -104,7 +104,7 @@ for (const file of files) {
 if (failures.length > 0) {
   console.error("Convex visibility contract failed:");
   for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
+  throw new Error("check:convex-visibility failed");
 }
 
 console.log("Convex visibility contract passed.");

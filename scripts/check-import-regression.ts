@@ -83,9 +83,7 @@ assert.ok(
   "Admin-mode fixture should force review."
 );
 
-void checkCaptureImportMergeResponseBehavior()
-  .then(() => console.log("Capture import regression checks passed."))
-  .catch((error: unknown) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+export async function check() {
+  await checkCaptureImportMergeResponseBehavior();
+  console.log("Capture import regression checks passed.");
+}

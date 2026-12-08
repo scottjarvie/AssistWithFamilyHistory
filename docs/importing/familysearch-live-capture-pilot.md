@@ -140,8 +140,6 @@ Run these before asking the user to log in:
 pnpm build:extension
 pnpm check:extension
 pnpm check:familysearch-capture
-pnpm check:familysearch-readiness-contract
-pnpm check:familysearch-live-pilot
 pnpm check:privacy-ai-safety
 pnpm lint
 pnpm build

@@ -177,7 +177,7 @@ function main(): void {
     "\nFix: run `npx convex codegen` against a DEV deployment (never --prod) and\n" +
       "commit the regenerated convex/_generated/ files.\n",
   );
-  process.exit(1);
+  throw new Error("check:convex-bindings-fresh failed");
 }
 
 main();

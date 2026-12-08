@@ -1,6 +1,7 @@
 import {chromium,expect} from '@playwright/test';
 import {writeFileSync} from 'node:fs';
 const phase=process.argv[2],report={phase,checks:[],errors:[],requests:[]};
+// Historical capture against the retired fixture: git show e4e7f053b67f657f4cba75c589258cb31d810ab5:app/design-council-preview/page.tsx
 const pages=[['09','/design-council-preview?surface=me-queue'],['03','/design-council-preview?surface=person'],['04','/design-council-preview?surface=settings-ai'],['05','/ai'],['06','/'],['07','/design-council-preview?surface=research']];
 async function visit(width,path,run){
  const browser=await chromium.launch({channel:'chrome'}),page=await browser.newPage({viewport:{width,height:1000}});

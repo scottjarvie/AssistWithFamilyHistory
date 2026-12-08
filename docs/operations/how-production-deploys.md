@@ -54,8 +54,8 @@ outside; only one of them changes when you deploy.
 - **A red Vercel build means production is stale, not that nothing happened.**
   Five production builds failed in a row in August 2026 while `main` looked
   healthy locally, and production quietly sat several commits behind. The
-  `check:convex-bindings-fresh` step in `pnpm verify` — deliberately the *first*
-  step, immediately before `typecheck` — exists so that class of failure fails on
+  `check:convex-bindings-fresh` gate runs first in `check:contracts`, before
+  `typecheck` — exists so that class of failure fails on
   the pull request instead of in the Vercel build. Check the build state after a
   merge; do not assume it went out.
 - **Never run `convex deploy`, `convex dev`, or `convex codegen` by hand in this
@@ -74,9 +74,8 @@ outside; only one of them changes when you deploy.
 
 ## History
 
-The elaborate pinned-worktree deploy runbook that used to live at
-`docs/operations/deploy-pin-awf-wo-011.md` is archived at
-`docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md`. It was written
+The elaborate pinned-worktree deploy runbook is available with
+`git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md`. It was written
 during the failed-build period, when it looked as though a deploy had to be
 performed by hand. It never did.
 

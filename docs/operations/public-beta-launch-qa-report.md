@@ -91,7 +91,7 @@ All public-story and privacy gates pass on the current branch:
 
 - `pnpm check:public-story-policy` ✅
 - `pnpm check:public-story-e2e` ✅
-- `pnpm check:public-beta-launch` ✅
+- Historical launch checklist check ✅ (`git show e4e7f053b67f657f4cba75c589258cb31d810ab5:scripts/check-public-beta-launch.ts`).
 - `pnpm check:story-publish` ✅
 - `pnpm check:story-slugs` ✅
 - `pnpm check:story-capabilities` ✅

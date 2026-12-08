@@ -57,7 +57,7 @@ for (const rel of [
 if (failures.length > 0) {
   console.error("Support-contact contract failed:\n");
   for (const failure of failures) console.error(`  - ${failure}`);
-  process.exit(1);
+  throw new Error("check:support-contact failed");
 }
 
 console.log(`Support-contact contract passed. All support routes to ${SUPPORT_EMAIL}.`);

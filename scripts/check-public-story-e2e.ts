@@ -132,7 +132,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:public-story-e2e failed");
 }
 
 console.log("Public story E2E policy assertions passed");

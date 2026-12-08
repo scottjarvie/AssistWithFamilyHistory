@@ -114,7 +114,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:place-era-packs failed");
 }
 
 console.log("Place/era research pack checks passed.");

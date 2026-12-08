@@ -83,7 +83,6 @@ pnpm check:public-story-e2e
 pnpm check:story-capabilities
 pnpm check:api-inventory
 pnpm check:protected-routes
-pnpm check:public-beta-launch
 pnpm check:trust-boundary
 ```
 

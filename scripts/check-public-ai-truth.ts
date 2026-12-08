@@ -223,7 +223,7 @@ function report() {
   if (failures.length > 0) {
     console.error("Public chosen-AI truth contract failed:");
     for (const failure of failures) console.error(`- ${failure}`);
-    process.exit(1);
+    throw new Error("check:public-ai-truth failed");
   }
   console.log(
   `Public chosen-AI truth contract passed (${FAMILY_HISTORY_TOOLS.length} tools and ` +
@@ -232,9 +232,7 @@ function report() {
   );
 }
 
-checkGeneratedGuides()
-  .then(report)
-  .catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+export async function check() {
+  await checkGeneratedGuides();
+  report();
+}

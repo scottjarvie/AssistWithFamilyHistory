@@ -54,10 +54,19 @@ if (!normalizeSiteUrl("").length || /\s/.test(normalizeSiteUrl(""))) {
 }
 
 // -- 2. Live output: every sitemap <loc> is whitespace-free and parseable -----
-async function checkRoutes() {
+async function readOfflineSitemap() {
   // Run against a keyless local build. Convex tests cover private story exclusions.
-  delete process.env.NEXT_PUBLIC_CONVEX_URL;
-  const sitemapEntries = await sitemap();
+  const configuredUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+  try {
+    delete process.env.NEXT_PUBLIC_CONVEX_URL;
+    return await sitemap();
+  } finally {
+    if (configuredUrl !== undefined) process.env.NEXT_PUBLIC_CONVEX_URL = configuredUrl;
+  }
+}
+
+export async function check() {
+  const sitemapEntries = await readOfflineSitemap();
 
   if (sitemapEntries.length === 0) {
     failures.push("sitemap() returned no entries");
@@ -108,10 +117,8 @@ async function checkRoutes() {
   if (failures.length > 0) {
     console.error("Sitemap/robots URL-shape assertions failed:");
     for (const failure of failures) console.error(`- ${failure}`);
-    process.exit(1);
+    throw new Error("check:sitemap-shape failed");
   }
 
   console.log("Sitemap/robots URL-shape assertions passed");
 }
-
-void checkRoutes();

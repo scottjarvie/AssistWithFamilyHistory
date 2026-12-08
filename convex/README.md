@@ -20,8 +20,8 @@ or `convex codegen` by hand against production. See
   the live grant in the same transaction.
 - The schema is `schema.ts`; the only scheduled job is in `crons.ts`.
 
-The old setup guides that used to be linked here are in
-[docs/archive/2026-convex-guides](../docs/archive/2026-convex-guides/).
+Find the old setup guides with
+`git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-convex-guides`.
 
 ## Name map
 
