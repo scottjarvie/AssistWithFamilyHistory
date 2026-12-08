@@ -118,6 +118,8 @@ export async function getVaultSnapshot(ctx: QueryCtx, vaultOwnerId: string): Pro
 // per-scan logic — these Maps preserve insertion order (matching Array.filter
 // order) and the id lookup Maps replace .find() with the same first-match.
 export type SnapshotIndex = {
+  placeById: Map<string, Doc<"places">>;
+  importRunOrder: Map<Doc<"importRuns">, number>;
   // events keyed by event _id (replaces snapshot.events.find in personEvents map)
   eventById: Map<string, Doc<"events">>;
   // personEvents grouped by personId
@@ -251,6 +253,8 @@ export function buildSnapshotIndex(snapshot: VaultSnapshot): SnapshotIndex {
   for (const source of snapshot.sources) sourceById.set(String(source._id), source);
 
   return {
+    placeById: new Map(snapshot.places.map(place => [String(place._id), place])),
+    importRunOrder: new Map(snapshot.importRuns.map((run, position) => [run, position])),
     eventById,
     personEventsByPerson,
     relationshipsByPerson,
