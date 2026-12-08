@@ -90,7 +90,7 @@ async function callTool(t: Harness, name: string, args: Record<string, unknown> 
   const raw = await response.text();
   const body = JSON.parse(raw);
   expect(body.error, name).toBeUndefined();
-  return { raw, bytes: Buffer.byteLength(raw), result: body.result as { isError?: boolean; content: { text: string }[]; structuredContent: any } };
+  return { raw, bytes: Buffer.byteLength(raw), result: body.result as { isError?: boolean; content: { text: string }[]; structuredContent: ToolJson } };
 }
 
 async function ok(t: Harness, name: string, args: Record<string, unknown> = {}) {
@@ -100,6 +100,10 @@ async function ok(t: Harness, name: string, args: Record<string, unknown> = {}) 
   expect(JSON.parse(call.result.content[0].text)).toEqual(call.result.structuredContent);
   return call;
 }
+
+// Tool results are arbitrary JSON; each assertion names the fields it reads.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ToolJson = any;
 
 const base = { vaultOwnerId: SUBJECT, createdAt: 1, updatedAt: 1 };
 
@@ -209,7 +213,7 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     });
     const seen = new Set<string>();
     let cursor: string | undefined;
-    let last: any;
+    let last: ToolJson;
     for (let page = 0; page < 5; page++) {
       last = (await ok(t, "family_history_search", { query: "synthetic", kinds: ["person", "source"], limit: 25, ...(cursor ? { cursor } : {}) })).result.structuredContent;
       for (const result of last.results) seen.add(`${result.kind}:${result.id}`);
