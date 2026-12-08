@@ -37,6 +37,7 @@ assert.match(markup, /Choose explicitly/);
 assert.match(markup, /Create an optional Queue handoff/);
 assert.match(markup, /Your AI receives nothing unless you choose this/);
 assert.match(markup, /Known is not yet proven/);
+assert.match(markup, /min-h-11|min-h-12/, "The first-start form must retain its touch-target height classes.");
 assert.doesNotMatch(markup, /type="checkbox"[^>]*checked/);
 
 // The records save first. Once saved, the confirmation and person link are
