@@ -721,3 +721,27 @@ describe("audit R5 regressions", () => {
     }
   });
 });
+
+describe("audit R6 regressions", () => {
+  test("501 legacy unreviewed child links never hide an accepted spouse in a whole-workspace summary", async () => {
+    const t = convexTest(schema, modules);
+    const { personId, spouse } = await t.run(async (ctx) => {
+      const person = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const personId = await person("Center");
+      for (let i = 0; i < 501; i++) await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: await person(`LegacyChild${i}`) });
+      const spouse = await person("AcceptedSpouse");
+      await ctx.db.insert("relationships", { ...base, type: "Couple", person1: personId, person2: spouse, reviewStatus: "accepted" });
+      return { personId: String(personId), spouse: String(spouse) };
+    });
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    for (const call of [
+      () => ok(t, "family_history_get_contexts", { items: [{ kind: "person", id: personId }] }).then(r => r.result.structuredContent.results[0].context),
+      () => ok(t, "family_history_get_context", { kind: "person", id: personId }).then(r => r.result.structuredContent),
+    ]) {
+      const context = await call();
+      expect(context.relatives).toContainEqual(expect.objectContaining({ personId: spouse, role: "spouse" }));
+      // The unreviewed range filled, so the count says more may exist.
+      expect(context.countsCapped).toContain("relationships");
+    }
+  }, 60_000);
+});

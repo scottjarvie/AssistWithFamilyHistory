@@ -2387,10 +2387,10 @@ const RELATIONSHIP_SCAN = 500;
  * A person's relationship rows, read only through bounded index ranges so the
  * transaction's work never depends on rows it is about to drop.
  *
- * Every read splits on review state inside the index: "accepted", "proposed"
- * and unreviewed rows all sort below "rejected", so one range reads the rows
- * that can be relatives and a separate range counts rejected ones. Rejected
- * links therefore never share a window with confirmed ones.
+ * Every read splits on review state inside the index, so rejected links never
+ * share a window with ones that can be relatives. A selected pair reads every
+ * non-rejected state in one small range ("rejected" sorts above the rest); a
+ * whole workspace reads accepted, unreviewed and proposed rows each on its own.
  *
  * A selected-people grant reads each approved pair directly (by_pair_review,
  * both directions), so hidden links are never read at all. `capped` says a
@@ -2416,14 +2416,15 @@ async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personId
     const [active, rejected] = await Promise.all([bucket(false), bucket(true)]);
     return { active: active.rows, rejected: rejected.rows, capped: allowed.length > SELECTED_PEOPLE_SCAN || active.full, rejectedCapped: rejected.full };
   }
-  const end = (side: "person1" | "person2", rejected: boolean) => (side === "person1"
-    ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => rejected
-      ? q.eq("person1", personId).eq("reviewStatus", "rejected") : q.eq("person1", personId).lt("reviewStatus", "rejected"))
-    : ctx.db.query("relationships").withIndex("by_person2_review", (q) => rejected
-      ? q.eq("person2", personId).eq("reviewStatus", "rejected") : q.eq("person2", personId).lt("reviewStatus", "rejected"))
+  // A whole workspace reads every review state on its own range, so a crowd of
+  // legacy unreviewed links can never push an accepted relative out of view.
+  type Status = Doc<"relationships">["reviewStatus"];
+  const end = (side: "person1" | "person2", status: Status) => (side === "person1"
+    ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => q.eq("person1", personId).eq("reviewStatus", status))
+    : ctx.db.query("relationships").withIndex("by_person2_review", (q) => q.eq("person2", personId).eq("reviewStatus", status))
   ).take(RELATIONSHIP_SCAN);
-  const bucket = (rejected: boolean) => read([end("person1", rejected), end("person2", rejected)], RELATIONSHIP_SCAN);
-  const [active, rejected] = await Promise.all([bucket(false), bucket(true)]);
+  const bucket = (statuses: Status[]) => read(statuses.flatMap(status => [end("person1", status), end("person2", status)]), RELATIONSHIP_SCAN);
+  const [active, rejected] = await Promise.all([bucket(["accepted", undefined, "proposed"]), bucket(["rejected"])]);
   return { active: active.rows, rejected: rejected.rows, capped: active.full, rejectedCapped: rejected.full };
 }
 
