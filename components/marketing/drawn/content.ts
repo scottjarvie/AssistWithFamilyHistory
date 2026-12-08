@@ -1,5 +1,5 @@
 // Short lines are grounded in lib/site/ideas.ts and the Site Guide's building blocks.
-export const MOTTO = "Assisting your AI to assist you with Family History.";
+export const MOTTO = "Assist your AI to assist you with your family history.";
 export const KEEPS = [
   {
     name: "People",

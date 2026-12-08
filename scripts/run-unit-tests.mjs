@@ -20,6 +20,7 @@ const tests = [
   "test-cloud-session-setup.mjs",
   "test-people-collection-dto.ts",
   "test-collection-row-projections.ts",
+  "test-collection-filters.ts",
   "test-audit-records.ts",
   "test-local-auth.ts",
   "test-usage-limits-copy.ts",

@@ -87,7 +87,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="border border-stone-200 bg-stone-50 px-4 py-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Required data</p>
+            <p className="text-xs font-semibold text-stone-600">Required data</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-700">
               {experiment.requiredData.map((item) => (
                 <li key={item} className="flex gap-2">
@@ -98,7 +98,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
             </ul>
           </div>
           <div className="border border-stone-200 bg-white px-4 py-4">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Review signals</p>
+            <p className="text-xs font-semibold text-stone-600">Review signals</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-700">
               {experiment.reviewSignals.map((item) => (
                 <li key={item} className="flex gap-2">
@@ -113,7 +113,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
         <div className="border border-stone-200 bg-stone-950 px-4 py-4 text-white">
           <div className="flex items-center gap-2">
             <LockKeyhole className="h-4 w-4 text-amber-300" />
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-300">Privacy boundary</p>
+            <p className="text-xs font-semibold text-stone-300">Privacy boundary</p>
           </div>
           <ul className="mt-3 space-y-2 text-sm leading-6 text-stone-200">
             {experiment.privacyNotes.map((note) => (
@@ -160,7 +160,7 @@ export default function ExperimentalToolsPage() {
   const privacyReviewCount = visibleExperiments.filter((experiment) => experiment.privacyRisk !== "low").length;
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <section className="border border-stone-200 bg-white px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
           <div>
@@ -182,7 +182,7 @@ export default function ExperimentalToolsPage() {
               ["Review", privacyReviewCount],
             ].map(([label, value]) => (
               <div key={label} className="border-r border-stone-200 px-4 py-4 last:border-r-0">
-                <p className="text-xs uppercase tracking-[0.18em] text-stone-400">{label}</p>
+                <p className="text-xs text-stone-600">{label}</p>
                 <p className="mt-2 text-2xl font-semibold text-stone-950">{value}</p>
               </div>
             ))}

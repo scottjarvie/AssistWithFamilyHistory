@@ -393,7 +393,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               </CardContent>
             </Card>
 
-            <Card className="border-border bg-card " id="record-context">
+            <Card className="border-border bg-card" id="record-context">
               <CardHeader>
                 <CardTitle role="heading" aria-level={2}>Contextual Research</CardTitle>
                 <CardDescription>
@@ -406,7 +406,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                     <p className="text-2xl font-semibold text-foreground">{workspace.contextCoverage.count}</p>
                     <p className="text-xs text-muted-foreground">context reports</p>
                     {workspace.contextCoverage.count > 0 ? (
-                      <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                      <p className="mt-2 text-[11px] text-muted-foreground">
                         {workspace.contextCoverage.aiEligibleCount} reviewed for AI · {workspace.contextCoverage.publishableCount} publish-ready
                       </p>
                     ) : null}

@@ -27,13 +27,13 @@ export function AppNavigationList({
   return sections.map((section) => (
     <div key={section.label} className="mb-5">
       {variant === "mobile" ? (
-        <p className="mb-2 px-3 text-xs font-medium uppercase tracking-wider text-stone-400">
+        <p className="mb-2 px-3 text-xs font-medium text-stone-400">
           {section.label}
         </p>
       ) : (
         <div className={cn("px-3 mb-2", collapsed && "px-2")}>
           {!collapsed && (
-            <span className="text-xs font-medium text-stone-400 uppercase tracking-wider">
+            <span className="text-xs font-medium text-stone-400">
               {section.label}
             </span>
           )}

@@ -45,7 +45,7 @@ function SignedInAccountBody({ collapsed = false }: { collapsed?: boolean }) {
             <Badge className="bg-emerald-500/15 text-evidence hover:bg-emerald-500/15">
               Signed in
             </Badge>
-            <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               Private vault
             </span>
           </div>
@@ -77,14 +77,14 @@ export function VaultAccountPanel({
       <div className="rounded-2xl border border-border bg-card text-card-foreground p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge className="bg-sky-500/15 text-primary hover:bg-sky-500/15">Local mode</Badge>
-          <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">No auth</span>
+          <span className="text-[11px] text-muted-foreground">No auth</span>
         </div>
         <p className="mt-3 text-sm font-medium text-card-foreground">Local development vault</p>
         <p className="mt-1 text-sm text-muted-foreground">
           Clerk is not configured, so the app is using one local workspace on this machine.
         </p>
         <div className="mt-3 rounded-xl border border-border bg-muted px-3 py-2">
-          <p className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Vault owner</p>
+          <p className="text-[11px] text-muted-foreground">Vault owner</p>
           <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{vaultOwnerId}</p>
         </div>
       </div>
@@ -107,14 +107,14 @@ export function VaultAccountPanel({
     <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge className="bg-amber-500/15 text-foreground hover:bg-amber-500/15">Guest vault</Badge>
-        <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Signed out</span>
+        <span className="text-[11px] text-muted-foreground">Signed out</span>
       </div>
       <p className="mt-3 text-sm font-medium text-card-foreground">This browser is in its own temporary vault</p>
       <p className="mt-1 text-sm text-muted-foreground">
         You are not signed in. Data here is separate from any account vault, which is why another user&apos;s people will not appear automatically.
       </p>
       <div className="mt-3 rounded-xl border border-border bg-muted px-3 py-2">
-        <p className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Guest vault id</p>
+        <p className="text-[11px] text-muted-foreground">Guest vault id</p>
         <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{vaultOwnerId}</p>
       </div>
       <div className={cn("mt-3 flex flex-wrap gap-2", collapsed && "hidden")}>

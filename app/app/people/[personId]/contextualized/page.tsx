@@ -81,7 +81,7 @@ export default function ContextualizedPage({ params }: PageProps) {
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-stone-400">Loading contextualized dossier...</div>;
+    return <div className="p-8 text-center text-muted-foreground">Loading contextualized dossier...</div>;
   }
 
   if (error) {
@@ -124,10 +124,10 @@ export default function ContextualizedPage({ params }: PageProps) {
   }
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
-        className="mb-4 inline-flex items-center gap-1 text-stone-500 hover:text-stone-900"
+        className="mb-4 inline-flex items-center gap-1 text-stone-600 hover:text-stone-900"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to {personName}
@@ -139,7 +139,7 @@ export default function ContextualizedPage({ params }: PageProps) {
             <FileText className="w-6 h-6 text-amber-700" />
             Contextualized Dossier
           </h1>
-          <p className="mt-1 text-stone-500">
+          <p className="mt-1 text-stone-600">
             Run: <span className="font-mono">{activeRunId}</span>
           </p>
         </div>

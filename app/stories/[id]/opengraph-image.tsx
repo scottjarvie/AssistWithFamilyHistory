@@ -58,7 +58,7 @@ export default async function StoryOpenGraphImage({
           fontFamily: "Georgia, serif",
         }}
       >
-        <div style={{ fontSize: 30, letterSpacing: 2, textTransform: "uppercase", color: "#8a4b21" }}>
+        <div style={{ fontSize: 30, color: "#8a4b21" }}>
           Published Ancestor Story
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>

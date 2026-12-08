@@ -56,7 +56,7 @@ export function ReleaseLog({ entries }: { entries: ReleaseEntry[] }) {
                   <section key={section.key} className="border-t border-[#eadfc9] px-5 py-5 first:border-t-0 md:border-l md:border-t-0 md:first:border-l-0 sm:px-7">
                     <div className={`flex items-center gap-2 border-l-2 pl-3 ${section.accent}`}>
                       <Icon className="h-4 w-4" aria-hidden="true" />
-                      <h3 className="text-sm font-semibold uppercase tracking-[0.16em]">{section.label}</h3>
+                      <h3 className="text-sm font-semibold">{section.label}</h3>
                     </div>
                     <ul className="mt-4 space-y-4">
                       {items.map((item, index) => (
@@ -75,7 +75,7 @@ export function ReleaseLog({ entries }: { entries: ReleaseEntry[] }) {
               })}
             </div>
 
-            {entry.whatToCheck?.length ? <details className="group border-t border-[#eadfc9] bg-[#fbf8f1] px-5 sm:px-7"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden"><h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-[#7c4425]">What to check <span className="font-normal normal-case tracking-normal text-[#8a7e66]">({entry.whatToCheck.length})</span></h3><ChevronDown className="h-4 w-4 shrink-0 text-[#7c4425] transition-transform group-open:rotate-180" aria-hidden="true" /></summary><ul className="list-disc space-y-2 pb-5 pl-5 text-sm leading-6 text-[#625947]">{entry.whatToCheck.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
+            {entry.whatToCheck?.length ? <details className="group border-t border-[#eadfc9] bg-[#fbf8f1] px-5 sm:px-7"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden"><h3 className="text-sm font-semibold text-[#7c4425]">What to check <span className="font-normal normal-case tracking-normal text-[#8a7e66]">({entry.whatToCheck.length})</span></h3><ChevronDown className="h-4 w-4 shrink-0 text-[#7c4425] transition-transform group-open:rotate-180" aria-hidden="true" /></summary><ul className="list-disc space-y-2 pb-5 pl-5 text-sm leading-6 text-[#625947]">{entry.whatToCheck.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
           </article>
         ))}
       </div>

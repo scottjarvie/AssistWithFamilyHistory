@@ -164,7 +164,7 @@ export default async function PublicStoryPage({
 
         <section className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:px-8">
           <article className="bg-card px-6 py-8 shadow-sm sm:px-8">
-            <div className="mb-6 flex items-center gap-2 text-sm font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            <div className="mb-6 flex items-center gap-2 text-sm font-medium text-muted-foreground">
               <BookOpen className="h-4 w-4" />
               Story
             </div>
@@ -300,7 +300,7 @@ export default async function PublicStoryPage({
               <div className="grid gap-4 md:grid-cols-2">
                 {historicalContext.slice(0, 6).map((entry) => (
                   <article key={String(entry._id)} className="border border-border bg-card px-5 py-5">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {entry.topic.replace(/_/g, " ")} · {entry.timePeriod.startYear}-{entry.timePeriod.endYear}
                     </p>
                     <h3 className="mt-2 font-semibold text-foreground">{entry.title}</h3>

@@ -2,7 +2,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *):not(.light-island, .light-island *));
 
 @theme inline {
   --color-annotation: var(--annotation);
@@ -52,7 +52,9 @@
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
-:root {
+/* .light-island keeps older, hard-coded light pages readable inside the dark workspace. */
+:root,
+.dark .light-island {
   --radius: 0.5rem;
   --surface-wash: #e2d8bf;
   --surface-glow: #f0dcc2;
@@ -142,6 +144,12 @@
   --sidebar-accent-foreground: #f5f0e6;
   --sidebar-border: #ffffff1a;
   --sidebar-ring: #7ba5b8;
+}
+
+.light-island {
+  color-scheme: light;
+  background-color: var(--background);
+  color: var(--foreground);
 }
 
 @layer base {
@@ -255,7 +263,7 @@
   .research-desk { padding: 1.25rem 1rem; border-radius: .75rem; background: color-mix(in srgb, var(--secondary) 36%, transparent); }
   .folio-tray { min-width: 0; display: flex; flex-direction: column; position: relative; border: 1px solid var(--border); border-radius: .5rem; background: var(--card); box-shadow: 0 2px 3px color-mix(in srgb, var(--foreground) 5%, transparent); }
   .folio-tray-header { display: flex; align-items: flex-start; gap: 1rem; min-height: 3rem; padding: 1rem 1rem .5rem; }
-  .folio-tray-tab { position: relative; margin-top: -1.85rem; padding: .4rem .7rem; border: 1px solid var(--border); border-bottom: 0; border-radius: .4rem .4rem 0 0; background: var(--card); font: 600 .75rem/1.4 var(--font-ibm-plex-mono), monospace; letter-spacing: .06em; text-transform: uppercase; }
+  .folio-tray-tab { position: relative; margin-top: -1.85rem; padding: .4rem .7rem; border: 1px solid var(--border); border-bottom: 0; border-radius: .4rem .4rem 0 0; background: var(--card); font: 600 .75rem/1.4 var(--font-ibm-plex-mono), monospace; }
   .folio-tray-footer { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-top: auto; padding: .65rem 1rem; border-top: 1px solid var(--border); color: var(--primary); font-size: .875rem; font-weight: 600; }
   .folio-tray-footer:hover { background: var(--muted); }
   .folio-tray-footer:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

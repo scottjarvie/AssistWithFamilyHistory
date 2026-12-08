@@ -17,7 +17,7 @@ export const metadata: Metadata = createPageMetadata({
 // but the link still resolved publicly — better to land here than 404.
 export default function TimelinePlaceholderPage() {
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       <section className="border border-stone-200 bg-white px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_360px] lg:items-end">
           <div>
@@ -33,7 +33,7 @@ export default function TimelinePlaceholderPage() {
               context reports into a chronological view — useful for finding research gaps and
               telling a life as a sequence of sourced events.
             </p>
-            <div className="mt-5 flex flex-wrap gap-3 text-sm text-stone-500">
+            <div className="mt-5 flex flex-wrap gap-3 text-sm text-stone-600">
               <Badge variant="outline">GEN-24</Badge>
               <Badge variant="outline">area:story-studio</Badge>
               <Badge variant="outline">area:vault</Badge>
@@ -41,11 +41,11 @@ export default function TimelinePlaceholderPage() {
           </div>
           <div className="grid grid-cols-2 border border-stone-200">
             <div className="border-r border-stone-200 px-4 py-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-400">Status</p>
+              <p className="text-xs text-stone-600">Status</p>
               <p className="mt-2 text-lg font-semibold text-stone-950">In design</p>
             </div>
             <div className="px-4 py-4">
-              <p className="text-xs uppercase tracking-[0.18em] text-stone-400">Track</p>
+              <p className="text-xs text-stone-600">Track</p>
               <p className="mt-2 text-lg font-semibold text-stone-950">Backlog</p>
             </div>
           </div>

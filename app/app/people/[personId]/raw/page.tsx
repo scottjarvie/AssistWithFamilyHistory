@@ -149,7 +149,7 @@ export default function RawDocumentPage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-stone-400">
+      <div className="p-8 text-center text-muted-foreground">
         Generating raw document...
       </div>
     );
@@ -183,13 +183,13 @@ export default function RawDocumentPage({ params }: PageProps) {
   }
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className="light-island p-4 sm:p-8">
       {/* Header */}
       <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <Link 
             href={`/app/people/${personId}`}
-            className="inline-flex items-center gap-1 text-stone-500 hover:text-stone-900 mb-2"
+            className="inline-flex items-center gap-1 text-stone-600 hover:text-stone-900 mb-2"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to {personName}

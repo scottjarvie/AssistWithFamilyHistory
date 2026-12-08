@@ -42,7 +42,7 @@ function NotAuthorized() {
             <CardTitle>Operator access required</CardTitle>
           </div>
         </CardHeader>
-        <CardContent className="text-sm leading-6 text-stone-600">
+        <CardContent className="text-sm leading-6 text-muted-foreground">
           The Admin API is a control-plane surface limited to operators. Access is granted by adding
           your account id to the <code className="font-mono text-xs">ADMIN_USER_IDS</code> allowlist.
           If you should have operator access, set it in the deployment environment.

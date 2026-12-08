@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark";
 type ThemeChoice = Theme | "device";
@@ -50,6 +50,14 @@ function chooseTheme(choice: ThemeChoice) {
 
 export function HomeTheme({ children, folio }: { children: React.ReactNode; folio?: boolean }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => "light" as Theme);
+  // Mirror the theme onto <html> so portals (dialogs, sheets) and every route
+  // wrapped in HomeTheme, marketing and /app alike, share one palette.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark", theme === "dark");
+    root.style.colorScheme = theme;
+    return () => { root.classList.remove("dark"); root.style.colorScheme = ""; };
+  }, [theme]);
   return (
     <ThemeContext.Provider value={theme}>
       <div className={`min-h-screen bg-background text-foreground ${folio ? "fh-home" : ""} ${theme}`}>

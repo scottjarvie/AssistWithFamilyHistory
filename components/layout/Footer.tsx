@@ -27,7 +27,7 @@ export function Footer() {
           <div className="flex shrink-0 items-center gap-3">
             <SiteMark className="h-10 w-10 flex-shrink-0 rounded-lg border border-[#f2d7af77]" />
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#b8a987]">Assist With</p>
+              <p className="text-[10px] font-semibold text-[#b8a987]">Assist With</p>
               <p className="mt-1 whitespace-nowrap text-xl text-[#fff6e5]" data-display="true">Family History</p>
             </div>
           </div>

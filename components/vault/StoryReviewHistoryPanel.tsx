@@ -63,7 +63,7 @@ export function StoryReviewHistoryPanel({ events, initialLimit }: { events: Stor
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <SectionGlyph kind="history"/>
           Filter
         </div>

@@ -171,7 +171,7 @@ export default function AboutPage() {
           {/* Open Source Note */}
           <section className="text-center">
             <p className="text-muted-foreground">
-              Assisting your AI to assist you with Family History.
+              Assist your AI to assist you with your family history.
             </p>
           </section>
         </div>

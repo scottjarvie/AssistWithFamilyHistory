@@ -1,7 +1,7 @@
 /* Upload limits on the admin Storage tab. Phone first; the table takes over from 900px. */
 
 .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.kicker { margin: 0; color: var(--site-accent-ink); font: 600 var(--text-micro) var(--body); text-transform: uppercase; letter-spacing: .08em; }
+.kicker { margin: 0; color: var(--site-accent-ink); font: 600 var(--text-micro) var(--body); }
 .title { margin: 4px 0 0; font-family: var(--display); font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
 .pill { flex: none; padding: 4px 10px; border: 1px solid var(--hairline); border-radius: var(--radius-pill); color: var(--muted); font-size: var(--text-micro); }
 .pillAttention { border-color: var(--tone-warning-ink); color: var(--tone-warning-ink); background: var(--tone-warning-wash); }
@@ -59,7 +59,7 @@
 .cards > li.at { border-color: var(--tone-danger-ink); border-left-width: 4px; }
 .cardHead { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
 .cardHead strong { font: 700 1rem var(--body); overflow-wrap: anywhere; }
-.badge { font: .7rem ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.badge { font: .7rem ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
 .near .badge { color: var(--tone-warning-ink); }
 .at .badge { color: var(--tone-danger-ink); font-weight: 700; }
 
@@ -81,7 +81,7 @@
   .tableWrap { display: block; margin: 1rem 0; }
   .table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
   .table th, .table td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--hairline); vertical-align: top; }
-  .table thead th { color: var(--muted); font: 500 .72rem var(--body); text-transform: uppercase; letter-spacing: .04em; }
+  .table thead th { color: var(--muted); font: 500 .72rem var(--body); }
   .table tbody th { font: 700 .85rem var(--body); }
   .table tbody th small { font-family: var(--body); color: var(--muted); }
   .table td span:first-child { display: block; margin-bottom: .3rem; white-space: nowrap; }

@@ -11,7 +11,7 @@ export function FolioTray({ id, title, count, countLabel, summary, children, hre
       <div className="min-w-0 flex-1"><h2 id={id} className="folio-tray-tab inline-block">{title}</h2>{summary && <p className="mt-2 text-sm leading-6 text-muted-foreground">{summary}</p>}</div>
       {count !== undefined && <p className="ml-auto text-right">
         <span className="block font-display text-4xl leading-none tabular-nums">{count}</span>
-        <span className="mt-1 block font-mono text-[11px] uppercase tracking-wide text-muted-foreground">{countLabel}</span>
+        <span className="mt-1 block font-mono text-[11px] text-muted-foreground">{countLabel}</span>
       </p>}
     </header>
     <div className="min-w-0 flex-1">{children}</div>

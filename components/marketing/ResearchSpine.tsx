@@ -85,7 +85,7 @@ export function ResearchSpine({ activeStage }: ResearchSpineProps) {
               {stage.description}
             </p>
             {active ? (
-              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9f5a2d]">
+              <p className="mt-4 text-[11px] font-semibold text-[#9f5a2d]">
                 You are here
               </p>
             ) : null}

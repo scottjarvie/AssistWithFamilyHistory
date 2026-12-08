@@ -24,7 +24,7 @@ export default function OpenGraphImage() {
           fontFamily: "Georgia, serif",
         }}
       >
-        <div style={{ fontSize: 34, letterSpacing: 2, textTransform: "uppercase", color: "#92400e" }}>
+        <div style={{ fontSize: 34, color: "#92400e" }}>
           Family History AI
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -33,7 +33,7 @@ export default function OpenGraphImage() {
             <span>Family History</span>
           </div>
           <div style={{ fontSize: 34, maxWidth: "85%", color: "#44403c" }}>
-            Assisting your AI to assist you with Family History.
+            Assist your AI to assist you with your family history.
           </div>
         </div>
         <div style={{ fontSize: 28, color: "#57534e" }}>assistwithfamilyhistory.com</div>
