@@ -149,7 +149,7 @@ export default function RawDocumentPage({ params }: PageProps) {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-stone-600">
+      <div className="p-8 text-center text-muted-foreground">
         Generating raw document...
       </div>
     );

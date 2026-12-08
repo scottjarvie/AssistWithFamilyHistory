@@ -81,7 +81,7 @@ export default function ContextualizedPage({ params }: PageProps) {
   };
 
   if (loading) {
-    return <div className="p-8 text-center text-stone-600">Loading contextualized dossier...</div>;
+    return <div className="p-8 text-center text-muted-foreground">Loading contextualized dossier...</div>;
   }
 
   if (error) {

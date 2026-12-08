@@ -122,3 +122,11 @@ test("compact (drawer) collection options open inline so View radios stay inside
   const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
   assert.match(source, /className=\{compactPanel\?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4/);
 });
+
+test("person loading states outside the light island use theme text (>= 4.5:1 in both themes)", () => {
+  for (const page of ["ai", "contextualized", "raw"]) {
+    const source = readFileSync(`app/app/people/[personId]/${page}/page.tsx`, "utf8");
+    assert.match(source, /<div className="p-8 text-center text-muted-foreground">/, page);
+    assert.doesNotMatch(source, /<div className="p-8 text-center text-stone-/, page);
+  }
+});
