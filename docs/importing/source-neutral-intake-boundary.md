@@ -95,7 +95,6 @@ The FamilySearch browser capture adapter is represented by `familySearchCaptureT
 Run before and after provider-neutral intake work:
 
 ```bash
-pnpm check:familysearch-readiness-contract
 pnpm check:capture-validation
 pnpm check:familysearch-capture
 pnpm check:intake-envelope

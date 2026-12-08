@@ -33,7 +33,8 @@ Run:
 
 ```bash
 pnpm check:privacy-ai-safety
-pnpm check:public-beta-launch
+pnpm check:story-publish
+pnpm check:story-fixtures
 pnpm lint
 pnpm build
 ```

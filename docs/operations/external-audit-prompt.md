@@ -14,12 +14,12 @@ I want you to be **adversarial, not collegial**. Disagree with prior decisions i
 
 Read these files **in order**, then form opinions:
 
-1. `docs/archive/2026-dated-records/branch-wrap-up.md` — what shipped on this branch and why
+1. `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-dated-records/branch-wrap-up.md` — what shipped on this branch and why
 2. `AGENTS.md` — operating rules
 3. `docs/context/place-era-research-packs.md` — load-bearing data contract for historical context
 4. `docs/importing/familysearch-capture-storage-map.md` — load-bearing data contract for intake
 
-Run `pnpm verify` before forming any opinion. It runs 31 contract checks + typecheck + lint + tests + build in ~24s. Confirm baseline green. If anything fails on your machine, that is itself a finding.
+Run `pnpm verify` before forming any opinion. It runs the contract checks, typechecks, lint, tests, and build. Confirm baseline green. If anything fails on your machine, that is itself a finding.
 
 ## Five load-bearing invariants
 

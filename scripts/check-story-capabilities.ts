@@ -57,7 +57,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:story-capabilities failed");
 }
 
 console.log("Story capability assertions passed");

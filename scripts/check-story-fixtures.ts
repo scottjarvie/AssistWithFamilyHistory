@@ -13,7 +13,6 @@ import { buildStoryPublicSlug, publicStoryPath } from "../lib/stories/slug";
 type StoryFixtureManifest = {
   schemaVersion: string;
   route: string;
-  linearIssues: string[];
   fixtures: Array<{
     id: string;
     file: string;
@@ -29,7 +28,6 @@ const fixtureRoot = path.join(process.cwd(), "tests", "fixtures", "stories");
 const manifest = JSON.parse(readFileSync(path.join(fixtureRoot, "manifest.json"), "utf8")) as StoryFixtureManifest;
 const failures: string[] = [];
 
-const requiredLinearIssues = ["GEN-3", "GEN-48", "GEN-18", "GEN-44", "GEN-47", "GEN-46", "GEN-23", "GEN-45", "GEN-19"];
 const requiredCategories = [
   "publishable",
   "weak-story",
@@ -51,10 +49,6 @@ function assert(condition: boolean, message: string) {
 
 assert(manifest.schemaVersion === "2026-05-21", "Fixture manifest schema version should match this beta route");
 assert(manifest.route === "Repo-Backed Fixture And Agent QA Harness", "Fixture manifest route label is stale");
-
-for (const issue of requiredLinearIssues) {
-  assert(manifest.linearIssues.includes(issue), `Fixture manifest missing Linear issue ${issue}`);
-}
 
 const categories = new Set(manifest.fixtures.map((fixture) => fixture.category));
 for (const category of requiredCategories) {
@@ -155,7 +149,7 @@ if (failures.length > 0) {
   for (const failure of failures) {
     console.error(`- ${failure}`);
   }
-  process.exit(1);
+  throw new Error("check:story-fixtures failed");
 }
 
 console.log("Story fixture harness assertions passed");

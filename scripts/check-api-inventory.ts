@@ -86,7 +86,7 @@ if (missing.length > 0) {
   for (const route of missing) {
     console.error(`- ${route}`);
   }
-  process.exit(1);
+  throw new Error("check:api-inventory failed");
 }
 
 if (missingFromManifest.length > 0) {
@@ -94,7 +94,7 @@ if (missingFromManifest.length > 0) {
   for (const route of missingFromManifest) {
     console.error(`- ${route}`);
   }
-  process.exit(1);
+  throw new Error("check:api-inventory failed");
 }
 
 if (staleManifestRoutes.length > 0) {
@@ -102,7 +102,7 @@ if (staleManifestRoutes.length > 0) {
   for (const route of staleManifestRoutes) {
     console.error(`- ${route}`);
   }
-  process.exit(1);
+  throw new Error("check:api-inventory failed");
 }
 
 if (duplicateManifestRoutes.length > 0) {
@@ -110,7 +110,7 @@ if (duplicateManifestRoutes.length > 0) {
   for (const route of duplicateManifestRoutes) {
     console.error(`- ${route}`);
   }
-  process.exit(1);
+  throw new Error("check:api-inventory failed");
 }
 
 if (invalidManifestEntries.length > 0) {
@@ -118,7 +118,7 @@ if (invalidManifestEntries.length > 0) {
   for (const error of invalidManifestEntries) {
     console.error(`- ${error}`);
   }
-  process.exit(1);
+  throw new Error("check:api-inventory failed");
 }
 
 console.log("API inventory assertions passed");

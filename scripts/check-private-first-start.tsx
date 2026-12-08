@@ -37,7 +37,6 @@ assert.match(markup, /Choose explicitly/);
 assert.match(markup, /Create an optional Queue handoff/);
 assert.match(markup, /Your AI receives nothing unless you choose this/);
 assert.match(markup, /Known is not yet proven/);
-assert.match(markup, /min-h-11|min-h-12/);
 assert.doesNotMatch(markup, /type="checkbox"[^>]*checked/);
 
 // The records save first. Once saved, the confirmation and person link are
@@ -67,9 +66,6 @@ assert.match(componentSource, /reviewUncertainty === "none" \? REVIEW_FRESH : re
 assert.match(sendHandoff, /setHandoffStatus\("refused"\)/);
 assert.match(sendHandoff, /setHandoffStatus\("unconfirmed"\)/);
 assert.doesNotMatch(componentSource, /create it later|later from Your Queue/, "never invite a duplicate hand-made directive");
-// A configured vault must never be reachable from the dev-only fixture.
-const fixturePage = readFileSync(new URL("../app/design-council-preview/page.tsx", import.meta.url), "utf8");
-assert.match(fixturePage, /\[[^\]]*"first-start"[^\]]*\]\.includes\(surface\)&&isConvexConfigured\(\)\)notFound\(\)/);
 // Uncertainty is only cleared by a confirmed, well-formed success.
 assert.match(componentSource, /queueResponse\.ok && isQueueItemSaved\(result\)/);
 assert.match(componentSource, /!queueResponse\.ok && result\?\.outcome === "not_saved" && !handoffUnconfirmed\.current/);

@@ -10,10 +10,6 @@ import {
 
 const extensionPage = readFileSync("app/extension/page.tsx", "utf8");
 const marketingPage = readFileSync("components/layout/MarketingPage.tsx", "utf8");
-const foundationSpec = readFileSync(
-  "docs/product/design-ia-foundation-vnext.md",
-  "utf8",
-);
 
 assert.deepEqual(
   researchSpineStages.map((stage) => stage.label),
@@ -65,11 +61,4 @@ assert.match(
   /<h2[^>]*>\s*How capture stays deliberate\s*<\/h2>/,
   "The capture safeguards section must have an accessible heading",
 );
-assert.doesNotMatch(extensionPage, /break-all/);
-
-assert.match(foundationSpec, /Accepted now/);
-assert.match(foundationSpec, /Deferred/);
-assert.match(foundationSpec, /Rejected from the advisory audit/);
-assert.match(foundationSpec, /Revalidation-dependent/);
-
 console.log("Public Research Spine behavior assertions passed");

@@ -88,7 +88,6 @@ Provider API work is blocked until these risks have explicit handling:
 Run after changing API capability docs:
 
 ```bash
-pnpm check:familysearch-readiness-contract
 pnpm check:api-inventory
 pnpm check:familysearch-capture
 ```

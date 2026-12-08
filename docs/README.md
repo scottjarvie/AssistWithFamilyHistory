@@ -54,16 +54,16 @@ Point-in-time reports and audits. Useful as history, but read with their date in
 - [Public beta launch QA report](operations/public-beta-launch-qa-report.md)
 - [Family History MCP production acceptance — 2026-08-12](operations/family-history-mcp-production-acceptance-2026-08-12.md)
 - [Joined newcomer acceptance — 2026-08-13](operations/family-history-joined-newcomer-acceptance-2026-08-13.md)
-- [Code and AI-readiness audits](audits/)
+- Code and AI-readiness audits via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/audits`
 - [Audit comparison — self vs third-party](operations/audit-comparison.md)
 - [Claude self-audit report](operations/claude-self-audit-report.md)
 - [External audit prompt](operations/external-audit-prompt.md)
 
 ## Archive
 
-- [Retired Convex setup guides (archived 2026-11-24)](archive/2026-convex-guides/)
-- [Retired FamilySearch console extractor (archived 2026-11-24)](archive/2026-console-extractor/)
-- [Dated records archived 2026-11-24 (May vision, May codebase audit, GEN-110, branch wrap-up, release snapshots)](archive/2026-dated-records/)
-- [February 2026 Convex setup notes](archive/2026-02-convex-setup/)
-- [February 2026 import status](archive/2026-02-imports/import-summary.md)
-- [Historical implementation plans](archive/plans/)
+- Retired Convex setup guides (archived 2026-11-24) via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-convex-guides`
+- Retired FamilySearch console extractor (archived 2026-11-24) via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-console-extractor`
+- Dated records archived 2026-11-24 (May vision, May codebase audit, GEN-110, branch wrap-up, release snapshots) via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-dated-records`
+- February 2026 Convex setup notes via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-02-convex-setup`
+- February 2026 import status via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-02-imports/import-summary.md`
+- Historical implementation plans via `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/plans`

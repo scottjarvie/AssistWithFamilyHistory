@@ -2,7 +2,7 @@
 
 2026-11-05 · local council implementation, not a release receipt.
 
-Structure follows Scott's Assist design playbook (4 November). Product nouns, privacy and capability truth follow this repo's Site Guide. The run ledger and page-by-page status live in `design-council/2026-11-05-family-folio/`.
+Structure follows Scott's Assist design playbook (4 November). Product nouns, privacy and capability truth follow this repo's Site Guide. Read the council ledger and page-by-page status with `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:design-council/2026-11-05-family-folio/rounds.md` and `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:design-council/2026-11-05-family-folio/STATUS.md`.
 
 ## Roles
 

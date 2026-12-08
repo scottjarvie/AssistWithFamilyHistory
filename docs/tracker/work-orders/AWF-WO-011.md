@@ -372,7 +372,7 @@ neither CIMD nor DCR.
 copy-paste runbook — pinned exact-SHA deploy worktree, backend-first ordering,
 the Convex-vs-Vercel environment split, four post-deploy checks, and every
 `pnpm mcp:lifecycle` requirement including its four human pauses.
-`docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md` names the exact commit to deploy.
+`git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md` names the exact commit to deploy.
 
 **Not claimed.** No deploy, no provider change, no secret or environment value
 read, no real family record touched. AWF-0043 moves to `needs-you` because the
@@ -419,7 +419,7 @@ by this lane.
 
 `pnpm verify` passes all 56 steps, including the new
 `pnpm check:media-bytes` contract guard. Deploy and live proof remain Codex's,
-against the pinned commit in `docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md`.
+against the pinned commit in `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md`.
 
 **Not claimed.** No deploy, no provider change, no secret or environment value
 read, no real family record touched, and no client named.

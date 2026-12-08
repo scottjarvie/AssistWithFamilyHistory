@@ -49,7 +49,7 @@ if (offenders.length > 0) {
   for (const offender of offenders) {
     console.error(`- ${offender}`);
   }
-  process.exit(1);
+  throw new Error("check:no-raw-markdown-render failed");
 }
 
 console.log("No-raw-markdown-render check passed (story content renders through <Prose>).");

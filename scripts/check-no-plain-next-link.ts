@@ -66,7 +66,7 @@ for (const root of ROOTS) {
 if (failures.length > 0) {
   console.error("Next.js Link import guard failed:");
   for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
+  throw new Error("check:no-plain-next-link failed");
 }
 
 console.log("Next.js Link import guard passed.");

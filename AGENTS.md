@@ -37,7 +37,7 @@ explicit or ambiguous end dates stay enforced.
   `convex/mcpGrants.ts`, `lib/mcp/`. Queue: `convex/queue.ts`, `components/queue/`.
 - Media `lib/media/`; capture `extension/`, `lib/familysearch/`; checks `scripts/`.
   [Backend name map and contracts](convex/README.md#name-map).
-- `components/design/` is live. `components/design-preview/` is frozen dev-only.
+- Shared design components live in `components/design/`.
 
 ## Delivering changes
 

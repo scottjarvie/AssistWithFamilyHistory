@@ -37,4 +37,5 @@ production; see [How production deploys](docs/operations/how-production-deploys.
 | `scripts/` | Contract checks run by `pnpm verify`, plus local tooling |
 | `tests/` | Playwright specs and shared fixtures |
 | `docs/` | Site Guide, tracker, runbooks and audits ([index](docs/README.md)) |
-| `design-council/` | A finished design review round, kept for reference |
+
+Read the finished design review round with `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:design-council`.

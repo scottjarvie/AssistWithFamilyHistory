@@ -8,7 +8,7 @@ FamilySearch source capture is a core intake front door for the Research Vault. 
 - Priority page: `https://www.familysearch.org/en/tree/person/sources/<FAMILYSEARCH_ID>`.
 - Secondary page: `https://www.familysearch.org/en/tree/person/memories/<FAMILYSEARCH_ID>`.
 - Direct provider API access: pending. Do not design agent work that assumes API credentials or automated FamilySearch API calls are available.
-- Retired: the old console scripts (now in `scripts/legacy/`, which no longer run); their guides are in `docs/archive/2026-console-extractor/`.
+- The retired console scripts and guides are available with `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:scripts/legacy` and `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-console-extractor`.
 
 ## Allowed Work
 
@@ -113,8 +113,6 @@ Run local checks after changing extension or capture intake behavior:
 pnpm build:extension
 pnpm check:extension
 pnpm check:familysearch-capture
-pnpm check:familysearch-readiness-contract
-pnpm check:familysearch-live-pilot
 pnpm check:api-inventory
 pnpm check:protected-routes
 pnpm lint

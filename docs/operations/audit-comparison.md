@@ -17,7 +17,7 @@ If you only act on findings from one report, take the third-party report's Block
 | --- | --- | --- | --- |
 | Public story Convex query returns private internal bundle fields | **MISSED** | T-Blocker-1 | Filed as GEN-77 (Blocker) |
 | Legacy Convex queries bypass vault ownership (50+ exports) | B1 (Blocker) | T-Blocker-2 | Filed as GEN-69 (Blocker) — agreement |
-| Active script uses unapproved FamilySearch API (`scripts/enrich-tier2.ts`) | **MISSED** | T-High-1 | Filed as GEN-78 (High) |
+| An active script used an unapproved FamilySearch API. Read the retired script with `git show e4e7f053b67f657f4cba75c589258cb31d810ab5:scripts/legacy/enrich-tier2.ts`. | **MISSED** | T-High-1 | Filed as GEN-78 (High) |
 | `isContextPackEligibleContextItem` ignores `aiUseAllowed` | H2 (High) | T-High-2 | Filed as GEN-71 (High) — agreement |
 | `getVaultSnapshot` does full table scans; `by_owner` indexes unused | H1 (High) | T-Medium-1 | Filed as GEN-70 (High) — severity reconciled at High |
 | `check:story-slugs` doesn't catch public-route regression (mutation-confirmed) | **MISSED** | T-Medium-2 | Folded into GEN-75 with expanded scope |

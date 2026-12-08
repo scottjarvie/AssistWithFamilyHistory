@@ -16,6 +16,7 @@
 
 # next.js
 /.next/
+/tests/fixtures/first-start/.next/
 /out/
 
 # production

@@ -302,7 +302,7 @@ cd "$DEPLOY" && pnpm install --frozen-lockfile
 ```
 
 with `pnpm install --frozen-lockfile` already completed. See
-`docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md` for the staleness check — `origin/main`
+`git show e4e7f053b67f657f4cba75c589258cb31d810ab5:docs/archive/2026-08-awf-wo-011-deploy/deploy-pin-awf-wo-011.md` for the staleness check — `origin/main`
 is deliberately one docs-only commit ahead of the pin.
 
 Verify the worktree is exactly what you think it is before going further:

@@ -131,7 +131,7 @@ if (!preview.eyebrow.includes("Jane Example") || !preview.title.includes("Share 
 if (failures.length > 0) {
   console.error("Story slug/share assertions failed:");
   for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
+  throw new Error("check:story-slugs failed");
 }
 
 console.log("Story slug/share assertions passed");

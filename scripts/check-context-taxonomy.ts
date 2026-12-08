@@ -95,7 +95,7 @@ if (errors.length > 0) {
   for (const e of errors) {
     console.error(`- ${e}`);
   }
-  process.exit(1);
+  throw new Error("check:context-taxonomy failed");
 }
 
 const availableCount = routeKeys.filter((k) => ARTIFACT_ROUTES[k as keyof typeof ARTIFACT_ROUTES].available).length;

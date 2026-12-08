@@ -89,7 +89,7 @@ for (const route of expectedPublic) {
 
 if (failures.length > 0) {
   console.error(failures.join("\n"));
-  process.exit(1);
+  throw new Error("check:protected-routes failed");
 }
 
 console.log("Protected route assertions passed");
