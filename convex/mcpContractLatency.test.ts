@@ -481,3 +481,77 @@ describe("audit R1 regressions", () => {
     expect(full.raw).toContain("s".repeat(50_999));
   });
 });
+
+describe("audit R2 regressions", () => {
+  test("51 hidden child links ahead of one approved link never starve the approved relative", async () => {
+    const t = convexTest(schema, modules);
+    const { personId, allowedChild } = await t.run(async (ctx) => {
+      const person = (given: string) => ctx.db.insert("persons", { ...base, name: { given, surname: "Synthetic" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const personId = await person("Center");
+      // Inserted first, so the by_person1 index returns every hidden link before the approved one.
+      for (let i = 0; i < 51; i++) await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: await person(`HiddenChild${i}`) });
+      const allowedChild = await person("ApprovedChild");
+      await ctx.db.insert("relationships", { ...base, type: "ParentChild", person1: personId, person2: allowedChild });
+      return { personId: String(personId), allowedChild: String(allowedChild) };
+    });
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, boundary: { kind: "selected_people", personIds: [personId, allowedChild] } });
+    for (const call of [
+      () => ok(t, "family_history_get_contexts", { items: [{ kind: "person", id: personId }] }).then(r => ({ raw: r.raw, context: r.result.structuredContent.results[0].context })),
+      () => ok(t, "family_history_get_context", { kind: "person", id: personId }).then(r => ({ raw: r.raw, context: r.result.structuredContent })),
+    ]) {
+      const { raw, context } = await call();
+      expect(context.relatives).toEqual([expect.objectContaining({ personId: allowedChild, role: "child" })]);
+      expect(context.counts.relationships).toBe(1);
+      expect(context.countsCapped ?? []).not.toContain("relationships");
+      expect(raw).not.toContain("HiddenChild");
+    }
+  });
+
+  test("252 un-indexed people then 50 sources at limit 50: no page ever claims an exact total", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    await t.run(async (ctx) => {
+      // Plain inserts and no backfill: search falls back to the 251-row recent window.
+      for (let i = 0; i < 252; i++) await ctx.db.insert("persons", { ...base, name: { given: "Windowed", surname: `Synthetic${i}` }, sex: "unknown", living: false, researchStatus: "basic" });
+      for (let i = 0; i < 50; i++) await ctx.db.insert("sources", { ...base, type: "census", title: `Windowed census ${i}` });
+    });
+    const pages: ToolJson[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 12; i++) {
+      const page = (await ok(t, "family_history_search", { query: "windowed", kinds: ["person", "source"], limit: 50, ...(cursor ? { cursor } : {}) })).result.structuredContent;
+      pages.push(page);
+      cursor = page.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    const last = pages.at(-1);
+    expect(last.nextCursor).toBeNull();
+    expect(pages.flatMap((page: ToolJson) => page.results).filter((row: ToolJson) => row.kind === "source")).toHaveLength(50);
+    // The people window hid at least one match, so no page may report an exact total.
+    for (const page of pages) expect(page).toMatchObject({ totalCount: null, totalCountExact: false, truncated: true });
+    expect(last).toMatchObject({ earlierKindsIncomplete: true, totalCountAtLeast: 301 });
+  });
+
+  test("tools/list outlines keep every object constraint, so research: {} is refused by the advertised schema", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
+    const listed: { name: string; inputSchema: ToolJson }[] = JSON.parse(await (await t.fetch("/mcp", rpc("tools/list", await accessToken()))).text()).result.tools;
+    const outlined = listed.filter(tool => JSON.stringify(tool.inputSchema).includes("family_history_describe_tools"));
+    expect(outlined.map(tool => tool.name)).toEqual(expect.arrayContaining(["family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]));
+    const full = (await ok(t, "family_history_describe_tools", { names: outlined.map(tool => tool.name) })).result.structuredContent.tools;
+    for (const [index, tool] of outlined.entries()) {
+      expect(tool.inputSchema.required ?? []).toEqual(full[index].inputSchema.required ?? []);
+      for (const [key, property] of Object.entries<ToolJson>(full[index].inputSchema.properties)) {
+        const outline = tool.inputSchema.properties[key];
+        expect(outline, `${tool.name}.${key}`).toBeDefined();
+        if (property.type !== "object") continue;
+        for (const constraint of ["required", "minProperties", "maxProperties"]) expect(outline[constraint], `${tool.name}.${key}.${constraint}`).toEqual(property[constraint]);
+        if (property.additionalProperties === false) expect(outline.propertyNames, `${tool.name}.${key}`).toEqual({ enum: Object.keys(property.properties) });
+      }
+    }
+    const research = outlined.find(tool => tool.name === "family_history_save_complete_result")!.inputSchema.properties.research;
+    expect(research).toMatchObject({ type: "object", minProperties: 1 });
+    // The same rule the server enforces: an empty research object is refused.
+    const refused = await callTool(t, "family_history_save_complete_result", { research: {} });
+    expect(refused.result.isError).toBe(true);
+  });
+});

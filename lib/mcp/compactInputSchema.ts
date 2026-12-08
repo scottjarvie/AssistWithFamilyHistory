@@ -76,7 +76,16 @@ export function compactInputSchema(schema: z.ZodType) {
 function outlineProperty(property: Schema): Schema {
   const keep = (keys: string[]) => Object.fromEntries(keys.filter(key => key in property).map(key => [key, property[key]]));
   if (property.type === "array") return { ...keep(["type", "description", "minItems", "maxItems"]), items: { type: "object" } };
-  return { ...keep(["description"]), type: typeof property.type === "string" ? property.type : "object" };
+  // An object keeps every constraint on its own keys, so the outline is never
+  // looser about which keys, how many, or which are required.
+  const properties = property.properties && typeof property.properties === "object" ? Object.keys(property.properties as Schema) : null;
+  return {
+    ...keep(["description"]),
+    type: typeof property.type === "string" ? property.type : "object",
+    ...keep(["required", "minProperties", "maxProperties"]),
+    // Closed objects name their keys (additionalProperties alone would forbid all of them here).
+    ...(properties && property.additionalProperties === false ? { propertyNames: { enum: properties } } : {}),
+  };
 }
 
 /**

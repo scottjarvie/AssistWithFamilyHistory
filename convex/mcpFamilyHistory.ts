@@ -1563,17 +1563,22 @@ function searchCursorTag(needle: string, kinds: readonly string[], selected: boo
   return hash.toString(36);
 }
 
-/** Where the next page starts: a kind, an offset inside it, and how many came before. */
-type SearchPosition = { kind: number; offset: number; seen: number };
+/**
+ * Where the next page starts: a kind, an offset inside it, how many matches
+ * came before, and whether any kind already passed could not be read to its
+ * end (an old-row window or the depth ceiling). Once set, that flag keeps every
+ * later total from claiming to be exact.
+ */
+type SearchPosition = { kind: number; offset: number; seen: number; incomplete: boolean };
 
 function readSearchCursor(cursor: string | undefined, tag: string, kindCount: number): SearchPosition {
-  if (!cursor) return { kind: 0, offset: 0, seen: 0 };
-  const match = /^s2\.(\d{1,2})\.(\d{1,4})\.(\d{1,6})\.([a-z0-9]{1,8})$/.exec(cursor);
+  if (!cursor) return { kind: 0, offset: 0, seen: 0, incomplete: false };
+  const match = /^s3\.(\d{1,2})\.(\d{1,4})\.(\d{1,6})\.([01])\.([a-z0-9]{1,8})$/.exec(cursor);
   const [kind, offset, seen] = match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [NaN, NaN, NaN];
-  if (!match || match[4] !== tag || !(kind < kindCount) || !(offset <= FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth) || !(seen >= 0)) {
+  if (!match || match[5] !== tag || !(kind < kindCount) || !(offset <= FAMILY_HISTORY_MCP_LIMITS.searchMaxDepth) || !(seen >= 0)) {
     machineError("VALIDATION_ERROR", "This search cursor does not match the query.", "Send the same query and kinds with the nextCursor from the previous page, or search again without a cursor.");
   }
-  return { kind, offset, seen };
+  return { kind, offset, seen, incomplete: match[4] === "1" };
 }
 
 /**
@@ -1606,7 +1611,7 @@ export const search = internalQuery({
     // never enter a candidate window, counts or ranking.
     const kinds = SEARCH_ORDER.filter(kind => requested.has(kind) && (!args.personIds || kind === "person"));
     const tag = searchCursorTag(needle, kinds, !!args.personIds);
-    const start = kinds.length ? readSearchCursor(args.cursor, tag, kinds.length) : { kind: 0, offset: 0, seen: 0 };
+    const start = kinds.length ? readSearchCursor(args.cursor, tag, kinds.length) : { kind: 0, offset: 0, seen: 0, incomplete: false };
     const remaining = kinds.slice(start.kind);
 
     const [perKind, vaultTotals] = await Promise.all([
@@ -1653,9 +1658,11 @@ export const search = internalQuery({
       at = { kind: at.kind + 1, offset: 0 };
     }
     const seen = start.seen + results.length;
-    const nextCursor = at.kind < perKind.length ? `s2.${start.kind + at.kind}.${at.offset}.${seen}.${tag}` : null;
+    // Kinds this page has now passed carry their completeness forward.
+    const incomplete = start.incomplete || perKind.slice(0, at.kind).some(read => !read.exact);
+    const nextCursor = at.kind < perKind.length ? `s3.${start.kind + at.kind}.${at.offset}.${seen}.${incomplete ? 1 : 0}.${tag}` : null;
     const proven = start.seen + perKind.reduce((sum, read) => sum + Math.max(0, read.rows.length - read.from), 0);
-    const exact = perKind.every(read => read.exact);
+    const exact = !start.incomplete && perKind.every(read => read.exact);
     const visitedKinds = perKind.flatMap(read => read.coverage ? [{ kind: read.kind, ...read.coverage }] : []);
     const windowReached = visitedKinds.some(read => read.source === "recent_window" && read.windowReached);
     const depthReachedKinds = perKind.flatMap(read => "depthReached" in read && read.depthReached ? [read.kind] : []);
@@ -1671,6 +1678,7 @@ export const search = internalQuery({
       ...(exact ? {} : { totalCountAtLeast: proven }),
       ...(vaultTotals ? { vaultTotals } : {}),
       truncated: nextCursor !== null || !exact || windowReached,
+      ...(start.incomplete ? { earlierKindsIncomplete: true } : {}),
       // Selected-person diagnostics stay independent of owner-wide search state.
       coverage: args.personIds ? { status: "unavailable" as const } : {
         status: "reported" as const,
@@ -2332,6 +2340,8 @@ function relativeRole(relationship: Doc<"relationships">, personId: Id<"persons"
  * A selected-people grant filters relatives before any cap is applied.
  * Counts are bounded at contextRows + 1; `countsCapped` names any that hit it.
  */
+const RELATIONSHIP_SCAN = 500;
+
 export const getPersonSummary = internalQuery({
   args: {
     principal: principalValidator, personIdentifier: v.string(), personIds: v.optional(v.array(v.string())),
@@ -2348,8 +2358,10 @@ export const getPersonSummary = internalQuery({
     const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
       rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
     const [asPerson1, asPerson2, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
-      ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", person._id)).take(max + 1),
-      ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", person._id)).take(max + 1),
+      // Relationship rows are small. Read a wide window so a boundary or review
+      // filter applied next cannot be starved by rows it is about to drop.
+      ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", person._id)).take(RELATIONSHIP_SCAN),
+      ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", person._id)).take(RELATIONSHIP_SCAN),
       ctx.db.query("personEvents").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("citationLinks").withIndex("by_target", (q) => q.eq("targetType", "person").eq("targetId", String(person._id))).take(max + 1),
       living ? [] : ctx.db.query("stories").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
@@ -2393,7 +2405,9 @@ export const getPersonSummary = internalQuery({
       connections: related.connections.length,
     };
     const counts = Object.fromEntries(Object.entries(bounded).map(([key, n]) => [key, Math.min(n, max)]));
-    const countsCapped = Object.entries(bounded).filter(([key, n]) => n > max || (key === "connections" && related.truncated)).map(([key]) => key);
+    // A full scan window means more relationship rows may exist past it.
+    const scanFull = asPerson1.length >= RELATIONSHIP_SCAN || asPerson2.length >= RELATIONSHIP_SCAN;
+    const countsCapped = Object.entries(bounded).filter(([key, n]) => n > max || (key === "connections" && related.truncated) || (key === "relationships" && scanFull)).map(([key]) => key);
     return {
       kind: "person" as const,
       view: "summary" as const,
