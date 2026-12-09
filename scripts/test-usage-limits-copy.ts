@@ -2,11 +2,17 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,readdirSync} from "node:fs";
 import {createHash} from "node:crypto";
-test("shared usage core matches signed hash header",()=>{
- const source=readFileSync("convex/lib/usageLimits/core.ts","utf8"); const lines=source.split("\n");
- const hash=lines[0].match(/sha256:([a-f0-9]+)/)![1];
- assert.equal(createHash("sha256").update(lines.slice(2).join("\n")).digest("hex"),hash);
-});
+for (const [file, name, version] of [
+  ["core", "core", "2.0.1"],
+  ["proGates", "pro-gates", "2.1.0"],
+  ["proPasses", "pro-passes", "1.0.0"],
+]) {
+  test(`shared usage ${name} matches the v${version} hash header`, () => {
+    const [header, , ...body] = readFileSync(`convex/lib/usageLimits/${file}.ts`, "utf8").split("\n");
+    const hash = createHash("sha256").update(body.join("\n")).digest("hex");
+    assert.equal(header, `// assist-usage-limits-${name} v${version} sha256:${hash}`);
+  });
+}
 const allowanceLiteral=/\b(?:1000000000|10000000000|1073741824|10737418240|1e\+?9|1e\+?10|10e\+?9|2\s*\*\*\s*30|1024\s*\*\*\s*3|1024\s*\*\s*1024\s*\*\s*1024)\b/i;
 test("allowance scan recognizes decimal, scientific and binary expressions",()=>{for(const literal of ["1_000_000_000","10_737_418_240","1e9","1e+9","2 ** 30","10 * 1024 ** 3","1024*1024*1024"])assert.match(literal.replaceAll("_",""),allowanceLiteral);});
 test("storage allowance literals live only in the core or tests",()=>{

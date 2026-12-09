@@ -21,6 +21,21 @@ test("B1: Convex administrator list decides Pro and admin access without a Next 
  await person(t,admin).mutation(api.usageLimits.adminSetSiteLimits,{limits:{planStoredBytes:{pro:30}},reason:"Synthetic policy"});
  expect(await person(t,admin).action(api.usageLimits.adminOverview,{})).toMatchObject({site:{planStoredBytes:{pro:30}}});
 });
+test("owner storage uses the trusted pass for both the plan and storage cap", async () => {
+  const t = setup();
+  await settings(t, { planStoredBytes: { free: 20, pro: 30 } });
+  const now = Date.now();
+  const expiresAt = now + 60_000;
+  const active = { expiresAt, revokedAt: null };
+  const revoked = { expiresAt, revokedAt: now };
+
+  expect(await t.run(ctx => limitsFor(ctx, owner, { proPass: active })))
+    .toMatchObject({ plan: "pro", limits: { storedBytesPerUser: 30 } });
+  expect(await t.run(ctx => limitsFor(ctx, owner, { proExpiresAt: expiresAt })))
+    .toMatchObject({ plan: "pro", limits: { storedBytesPerUser: 30 } });
+  expect(await t.run(ctx => limitsFor(ctx, owner, { proPass: revoked, proExpiresAt: expiresAt })))
+    .toMatchObject({ plan: "free", limits: { storedBytesPerUser: 20 } });
+});
 test("B2: every allowance door rejects administrator AI claims",async()=>{
  const t=setup();const ai=person(t,admin,{client_id:"invented-client",scope:"family_history:write"});
  const counterId=await t.run(ctx=>ctx.db.insert("usageCounters",{ownerId:owner,storedBytes:0,reservedBytes:0,inFlight:0,hourKey:"",hourUploads:0,dayKey:"",dayUploads:0,dayUploadBytes:0,dayDownloadBytes:0,ready:true,revision:0,updatedAt:0}));

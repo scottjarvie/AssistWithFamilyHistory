@@ -1,4 +1,4 @@
-// assist-usage-limits-pro-gates v2.0.0 sha256:265fe4672bcece4afd2ecb1542424980ae1ccf7e02b6ffa7954b225154e4d05b
+// assist-usage-limits-pro-gates v2.1.0 sha256:7b92c7caa8879895d13464ad1465ead54291213b535789d0afcde154fc866f15
 // Synced from assistwithlife shared/usage-limits/pro-gates.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family Pro plan and feature gates — framework-free, data-driven entitlements.
@@ -9,12 +9,19 @@
  * Layers, lowest first: family code default ← the site's `siteDefaults.ts` config
  * (`defineProPlanConfig`) ← the stored `usageLimitSettings.proPlan` object an admin edits
  * (`applyAdminPlanPatch`). A stored change applies on the next read, with no deploy.
- * This module never reads billing: a site passes whatever `isPro` flag it has.
+ * This module never reads billing: a site passes whatever `isPro` flag it has, and may add a
+ * friend or tester pass (`proPass` from pro-passes, or a bare `proExpiresAt`) that ends on its own.
  */
 
 import { dayKey, nextDayStart, PRO_PLAN_STORED_BYTES_PRESETS, type Enforcement, type LimitSettings } from "./core";
 
-export const USAGE_LIMITS_PRO_GATES_VERSION = "2.0.0";
+export const USAGE_LIMITS_PRO_GATES_VERSION = "2.1.0";
+// Object.hasOwn, captured once and typed here so sites whose Convex tsconfig uses lib ES2021 still
+// compile, and so neither a replaced Object.prototype.hasOwnProperty nor a later Object.hasOwn
+// swap changes how own properties are read.
+const hasOwn: (o: object, key: PropertyKey) => boolean =
+  (Object as unknown as { hasOwn: (o: object, key: PropertyKey) => boolean }).hasOwn;
+
 
 export type GateWindow = "day" | "month" | "total";
 
@@ -69,7 +76,23 @@ export type ProPlanSettings = {
   featureGates?: Record<string, StoredFeatureGate>;
 };
 
-export type Access = { isPro?: boolean | null; isAdmin?: boolean | null };
+/**
+ * The times hasProAccess reads from a pass. Structurally matches `ProPassRecord` in pro-passes
+ * (kept separate so this file never imports it: sites copy both under different names).
+ */
+export type ProPassTimes = { expiresAt: number; revokedAt: number | null };
+
+export type Access = {
+  isPro?: boolean | null;
+  isAdmin?: boolean | null;
+  /**
+   * A friend or tester pass (pro-passes `findActiveProPass`). Pro while active; free after it ends.
+   * When given (not null), it decides on its own and `proExpiresAt` is ignored.
+   */
+  proPass?: ProPassTimes | null;
+  /** A bare time-limited grant, in whole milliseconds up to 2500. Used only when there is no `proPass`. */
+  proExpiresAt?: number | null;
+};
 export type PlanKey = "free" | "pro";
 
 const ENFORCEMENTS: readonly Enforcement[] = ["off", "warn", "on"];
@@ -90,18 +113,61 @@ export const UNLIMITED_FEATURES: readonly string[] = Object.freeze([
 
 export const isProtectedFeature = (key: string) => UNLIMITED_FEATURES.some((k) => k.toLowerCase() === key.toLowerCase());
 
-/** The one entitlement rule: an admin always has Pro. */
-export function hasProAccess(access: Access | null | undefined): boolean {
-  return access?.isAdmin === true || access?.isPro === true;
-}
-
-export const planKey = (access: Access | null | undefined): PlanKey => (hasProAccess(access) ? "pro" : "free");
-
 // Every dynamic key lookup goes through own/ownValue so a key like "constructor" or "toString"
 // never resolves to an inherited Object.prototype member.
-const own = (o: object | null | undefined, key: string) => o != null && Object.prototype.hasOwnProperty.call(o, key);
+const own = (o: object | null | undefined, key: string) => o != null && typeof o === "object" && hasOwn(o, key);
 const ownValue = <T>(o: Readonly<Record<string, T>> | null | undefined, key: string): T | undefined =>
   own(o, key) ? o![key] : undefined;
+
+/** Same bound as pro-passes MAX_PRO_PASS_TIME_MS (2500-01-01 UTC). */
+const MAX_PASS_TIME_MS = 16_725_225_600_000;
+const isTime = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= MAX_PASS_TIME_MS;
+
+/**
+ * Same rule as pro-passes `isProPassActive`: an own `revokedAt: null` and an own `expiresAt` after
+ * `now`, both whole-millisecond times from 1970 to 2500.
+ */
+function passActive(pass: unknown, now: number): boolean {
+  if (pass == null || typeof pass !== "object") return false;
+  const p = pass as Record<string, unknown>;
+  if (!own(p, "revokedAt") || p.revokedAt !== null) return false;
+  const expiresAt = ownValue(p, "expiresAt");
+  return isTime(expiresAt) && isTime(now) && expiresAt > now;
+}
+
+/** True only for an own `isAdmin: true`; an inherited flag never makes anyone an admin. */
+export const isAdminAccess = (access: Access | null | undefined): boolean =>
+  ownValue(access as Record<string, unknown> | null | undefined, "isAdmin") === true;
+
+export type ProAccessSource = "admin" | "pro" | "pass" | "free";
+
+/**
+ * Where an account's Pro comes from at `now`: an admin, a site's own `isPro`, an active friend or
+ * tester pass (`proPass` or `proExpiresAt`), or nothing. Every field is read as an own property
+ * only, and pass times fail closed on a missing, NaN or Infinity value.
+ */
+export function proAccessSource(access: Access | null | undefined, now: number = Date.now()): ProAccessSource {
+  if (access == null || typeof access !== "object") return "free";
+  if (isAdminAccess(access)) return "admin";
+  if (ownValue(access as Record<string, unknown>, "isPro") === true) return "pro";
+  // A supplied pass is authoritative: an ended or revoked pass is free even beside a stale proExpiresAt.
+  const pass = ownValue(access as Record<string, unknown>, "proPass");
+  if (pass !== undefined && pass !== null) return passActive(pass, now) ? "pass" : "free";
+  const until = ownValue(access as Record<string, unknown>, "proExpiresAt");
+  return isTime(until) && isTime(now) && until > now ? "pass" : "free";
+}
+
+/**
+ * The one entitlement rule: an admin always has Pro, `isPro` has Pro, and an active pass has Pro
+ * until it ends. An expired or revoked pass is simply free; `existingDataAccess` never changes.
+ */
+export function hasProAccess(access: Access | null | undefined, now: number = Date.now()): boolean {
+  return proAccessSource(access, now) !== "free";
+}
+
+export const planKey = (access: Access | null | undefined, now: number = Date.now()): PlanKey =>
+  (hasProAccess(access, now) ? "pro" : "free");
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
 // ---- Config ---------------------------------------------------------------------
@@ -277,13 +343,13 @@ function mergeBytes(base: PlanStoredBytes, stored: ProPlanSettings["planStoredBy
  * An admin gets the "admin" plan: unbounded storage unless `planStoredBytes.admin` (or an explicit
  * stored v1.x "admin" entry or owner override) sets a ceiling. Admins are never held to the Pro cap.
  */
-export function storageLimitInputs(config: ProPlanConfig, access: Access | null | undefined, site?: LimitSettings | null): {
+export function storageLimitInputs(config: ProPlanConfig, access: Access | null | undefined, site?: LimitSettings | null, now: number = Date.now()): {
   plan: PlanKey | "admin";
   site: LimitSettings;
 } {
   const { admin, ...plans } = config.planStoredBytes;
   return {
-    plan: access?.isAdmin === true ? "admin" : planKey(access),
+    plan: isAdminAccess(access) ? "admin" : planKey(access, now),
     site: { ...(site ?? {}), planStoredBytes: { ...plans, admin: admin ?? ADMIN_UNBOUNDED_BYTES, ...(site?.planStoredBytes ?? {}) } },
   };
 }
@@ -392,8 +458,8 @@ const featureLabel = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
 export function checkFeature(
   config: ProPlanConfig, feature: string, access: Access | null | undefined, usage: FeatureUsage = {}, now = Date.now(),
 ): FeatureDecision {
-  const isAdmin = access?.isAdmin === true;
-  const plan = planKey(access);
+  const isAdmin = isAdminAccess(access);
+  const plan = planKey(access, now);
   const gate = own(config.featureGates, feature) ? config.featureGates[feature] : undefined;
   const window = gate?.window ?? "month";
   const used = usageAmount(usage.used, 0);

@@ -1,4 +1,4 @@
-// assist-usage-limits-core v2.0.0 sha256:c9e38095b8688b9098cf93088332d9f7f76d0bca53b0bcb0b894ab075714baac
+// assist-usage-limits-core v2.0.1 sha256:42ccbe7ffaaf3f30ec007234101a985b1107813dc66cf688763793b042c7e0d5
 // Synced from assistwithlife shared/usage-limits/core.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family upload and usage limits — framework-free core.
@@ -6,7 +6,13 @@
  * sites receive it through scripts/sync-usage-limits.mjs and must not edit it locally.
  */
 
-export const USAGE_LIMITS_CORE_VERSION = "2.0.0";
+export const USAGE_LIMITS_CORE_VERSION = "2.0.1";
+// Object.hasOwn, captured once and typed here so sites whose Convex tsconfig uses lib ES2021 still
+// compile, and so neither a replaced Object.prototype.hasOwnProperty nor a later Object.hasOwn
+// swap changes how own properties are read.
+const hasOwn: (o: object, key: PropertyKey) => boolean =
+  (Object as unknown as { hasOwn: (o: object, key: PropertyKey) => boolean }).hasOwn;
+
 
 export type Enforcement = "off" | "warn" | "on";
 
@@ -53,7 +59,7 @@ export const PRO_PLAN_STORED_BYTES_PRESETS = Object.freeze({
 
 // Unknown keys must not resolve to inherited Object properties.
 const tableValue = (table: Readonly<Record<string, number>> | undefined, key: string): number | undefined =>
-  table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+  table && hasOwn(table, key) ? table[key] : undefined;
 
 export const LIMIT_NAMES = Object.keys(DEFAULT_LIMITS) as LimitName[];
 
@@ -437,7 +443,7 @@ const LIMIT_LABELS: Record<LimitName, string> = {
 
 // A refusal can arrive from JSON with any `limit`; never read an inherited Object.prototype member.
 const ownLabel = (table: Partial<Record<string, string>>, key: string): string | undefined =>
-  Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+  hasOwn(table, key) ? table[key] : undefined;
 const limitLabel = (limit: string) => ownLabel(LIMIT_LABELS, limit) ?? "usage";
 
 const amount = (r: Pick<Refusal, "unit">, n: number) => (r.unit === "bytes" ? formatBytes(n) : count(n));

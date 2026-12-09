@@ -30,7 +30,7 @@ import {
   type UsageLimitError,
   type UsageLimits,
 } from "./lib/usageLimits/core";
-import { defineProPlanConfig, planKey, storageLimitInputs } from "./lib/usageLimits/proGates";
+import { defineProPlanConfig, planKey, storageLimitInputs, type Access } from "./lib/usageLimits";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
 
 /**
@@ -75,20 +75,25 @@ async function overrideFor(ctx: Ctx, ownerId: string) {
   return normalizedUploadSettings(await ctx.db.query("usageLimitOverrides").withIndex("by_owner", (q) => q.eq("ownerId", ownerId)).unique());
 }
 
-export async function limitsFor(ctx: Ctx, ownerId: string): Promise<EffectiveLimits> {
-  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId);
+type OwnerProPass = Pick<Access, "proPass" | "proExpiresAt">;
+
+/** Passes supplied here must already be resolved for the owner by trusted server code. */
+export async function limitsFor(ctx: Ctx, ownerId: string, proPass?: OwnerProPass): Promise<EffectiveLimits> {
+  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, proPass);
 }
 
 function ownerLimits(
   settings: Doc<"usageLimitSettings"> | null,
   override: Doc<"usageLimitOverrides"> | null,
   ownerId: string,
+  proPass?: OwnerProPass,
 ): EffectiveLimits {
-  const access = { isAdmin: isConvexAdmin(ownerId) };
+  const access: Access = { proPass: proPass?.proPass, proExpiresAt: proPass?.proExpiresAt, isAdmin: isConvexAdmin(ownerId) };
+  const now = Date.now();
   // Family History used the pro key exclusively for admins before v2. Keep
   // explicit legacy caps in force until an admin cap is set at that layer.
-  const { site, plan } = storageLimitInputs(PRO_PLAN_DEFAULTS, access, sitePolicy(withLegacyAdminCap(settings)));
-  return { ...effectiveLimits(site, withLegacyAdminCap(override), plan), plan: planKey(access) };
+  const { site, plan } = storageLimitInputs(PRO_PLAN_DEFAULTS, access, sitePolicy(withLegacyAdminCap(settings)), now);
+  return { ...effectiveLimits(site, withLegacyAdminCap(override), plan), plan: planKey(access, now) };
 }
 
 function withLegacyAdminCap<T extends { planStoredBytes?: Record<string, number> }>(settings: T | null): T | null {
