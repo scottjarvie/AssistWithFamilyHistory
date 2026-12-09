@@ -183,7 +183,8 @@ export function VisualAtlas({
 
   const definition = ATLAS_VIEWS.find((row) => row.id === view)!;
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
-  const establishedRelationships = snapshot.relationships.length - proposedRelationships;
+  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted").length;
+  const unreviewedRelationships = snapshot.relationships.length - proposedRelationships - acceptedRelationships;
   const cappedTables = (Object.keys(snapshot.limits) as AtlasTable[]).filter((table) => snapshot.limits[table].capped);
   const scanStoppedEarly = cappedTables.some((table) => snapshot.limits[table].scanIncomplete);
   const byteTrimmed = cappedTables.some((table) => snapshot.limits[table].byteTrimmed);
@@ -201,7 +202,23 @@ export function VisualAtlas({
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Your family drawn ten ways from what the vault records:{" "}
             <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
-            <span className="font-mono tabular-nums text-foreground">{establishedRelationships.toLocaleString("en-US")}</span> accepted relationships
+            {unreviewedRelationships === 0 ? (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted{" "}
+                {acceptedRelationships === 1 ? "relationship" : "relationships"}
+              </>
+            ) : acceptedRelationships === 0 && proposedRelationships === 0 ? (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
+                {unreviewedRelationships === 1 ? "relationship" : "relationships"}
+              </>
+            ) : (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted,{" "}
+                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
+                {unreviewedRelationships === 1 && acceptedRelationships === 0 ? "relationship" : "relationships"}
+              </>
+            )}
             {proposedRelationships > 0 && (
               <> (<span className="font-mono tabular-nums text-foreground">{proposedRelationships.toLocaleString("en-US")}</span> proposed)</>
             )},{" "}
@@ -226,10 +243,14 @@ export function VisualAtlas({
         )}
       </header>
 
-      {proposedRelationships > 0 && !includeProposed && establishedRelationships === 0 && (
+      {proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
           <p className="min-w-0 flex-1">
-            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested relationships pending review (0 accepted yet), so established views show no family links.
+            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested{" "}
+            {proposedRelationships === 1 ? "relationship" : "relationships"} pending review (0 accepted yet),{" "}
+            {unreviewedRelationships === 0
+              ? "so established views show no family links."
+              : "so proposed links stay hidden until you include or accept them."}
           </p>
           <button
             type="button"
@@ -243,7 +264,7 @@ export function VisualAtlas({
 
       {includeProposed && proposedRelationships > 0 && (
         <p role="status" className="rounded-lg border border-dashed border-annotation/70 bg-annotation-surface px-4 py-2.5 text-sm text-foreground print:hidden">
-          Viewing proposed links alongside accepted family. Every proposed relationship is marked <span className="font-mono text-xs text-annotation">Proposed</span> until you review and accept it.
+          Viewing proposed links alongside established family. Every proposed relationship is marked <span className="font-mono text-xs text-annotation">Proposed</span> until you review and accept it.
         </p>
       )}
 

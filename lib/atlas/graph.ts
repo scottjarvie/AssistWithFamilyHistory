@@ -27,6 +27,8 @@ export type AtlasIndex = {
   proposedChildren: Map<string, string[]>;
   proposedSpouses: Map<string, SpouseLink[]>;
   parentChildRelationship: Map<string, string>;
+  /** Parent>Child keys backed by an explicitly accepted relationship. */
+  parentChildAccepted: Set<string>;
   /** Parent>Child keys in `parents`/`children` that come from a proposed relationship. */
   parentChildProposed: Set<string>;
   events: Map<string, AtlasEvent>;
@@ -65,21 +67,30 @@ export function indexAtlas(snapshot: AtlasSnapshot, includeProposed = false): At
   const proposedChildren = new Map<string, string[]>();
   const proposedSpouses = new Map<string, SpouseLink[]>();
   const parentChildRelationship = new Map<string, string>();
+  const parentChildAccepted = new Set<string>();
   const parentChildProposed = new Set<string>();
-  // Pass 1: index established relationships first so accepted edges always take precedence.
-  for (const row of snapshot.relationships) {
-    if (row.reviewStatus === "proposed") continue;
+  const addEstablished = (row: AtlasSnapshot["relationships"][number], accepted: boolean) => {
     if (row.type === "ParentChild") {
+      const key = `${row.person1}>${row.person2}`;
+      if (accepted) parentChildAccepted.add(key);
       const existing = parents.get(row.person2) ?? [];
-      if (existing.includes(row.person1)) continue;
+      if (existing.includes(row.person1)) return;
       push(parents, row.person2, row.person1);
       push(children, row.person1, row.person2);
-      parentChildRelationship.set(`${row.person1}>${row.person2}`, row.id);
+      parentChildRelationship.set(key, row.id);
     } else if (row.type === "Couple") {
-      if ((spouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) continue;
+      if ((spouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) return;
       push(spouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts, proposed: false });
       push(spouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts, proposed: false });
     }
+  };
+  // Pass 1a: index explicitly accepted relationships first so they always take precedence.
+  for (const row of snapshot.relationships) {
+    if (row.reviewStatus === "accepted") addEstablished(row, true);
+  }
+  // Pass 1b: index legacy unreviewed relationships (reviewStatus === null) next.
+  for (const row of snapshot.relationships) {
+    if (row.reviewStatus === null) addEstablished(row, false);
   }
   // Pass 2: always index proposed edges separately; when opted in, also add them to traversal marked proposed.
   for (const row of snapshot.relationships) {
@@ -132,7 +143,7 @@ export function indexAtlas(snapshot: AtlasSnapshot, includeProposed = false): At
   }
   const index: AtlasIndex = {
     includeProposed, people, parents, children, spouses, proposedParents, proposedChildren, proposedSpouses,
-    parentChildRelationship, parentChildProposed, events, eventsByPerson, peopleByEvent,
+    parentChildRelationship, parentChildAccepted, parentChildProposed, events, eventsByPerson, peopleByEvent,
     places, placeChildren, sources, citations, citationsBySource, citationIdsByTarget, claimsByPerson, claimsBySource,
   };
   bucket.set(snapshot, index);
@@ -186,18 +197,57 @@ export function compareByBirth(a: AtlasPerson, b: AtlasPerson): number {
   return compareNullableYear(a.birthYear, b.birthYear) || personName(a).localeCompare(personName(b)) || a.id.localeCompare(b.id);
 }
 
-/** Father first, then mother, then parents of unrecorded sex. */
+/** Father first, then mother, then parents of unrecorded sex; accepted edges outrank legacy and proposed edges. */
 export function orderedParents(index: AtlasIndex, personId: string): { father: AtlasPerson | null; mother: AtlasPerson | null; others: AtlasPerson[] } {
-  const list = (index.parents.get(personId) ?? [])
-    .map((id) => index.people.get(id))
-    .filter((person): person is AtlasPerson => Boolean(person))
-    .sort((a, b) => a.id.localeCompare(b.id));
-  let father = list.find((person) => person.sex === "male") ?? null;
-  let mother = list.find((person) => person.sex === "female") ?? null;
-  const rest = list.filter((person) => person !== father && person !== mother);
-  if (!father && rest.length) father = rest.shift() ?? null;
-  if (!mother && rest.length) mother = rest.shift() ?? null;
-  return { father, mother, others: rest };
+  const accepted: AtlasPerson[] = [];
+  const legacy: AtlasPerson[] = [];
+  const proposed: AtlasPerson[] = [];
+  for (const id of index.parents.get(personId) ?? []) {
+    const person = index.people.get(id);
+    if (!person) continue;
+    const key = `${id}>${personId}`;
+    if (index.parentChildProposed.has(key)) proposed.push(person);
+    else if (index.parentChildAccepted.has(key)) accepted.push(person);
+    else legacy.push(person);
+  }
+  const byId = (a: AtlasPerson, b: AtlasPerson) => a.id.localeCompare(b.id);
+  accepted.sort(byId);
+  legacy.sort(byId);
+  proposed.sort(byId);
+
+  const slots: { father: AtlasPerson | null; mother: AtlasPerson | null; others: AtlasPerson[] } = {
+    father: null,
+    mother: null,
+    others: [],
+  };
+  const fillTier = (tier: AtlasPerson[], blockCrossSexProposed: { fatherMale: boolean; motherFemale: boolean } | null) => {
+    const remaining = [...tier];
+    if (!slots.father) {
+      const idx = remaining.findIndex((person) => person.sex === "male");
+      if (idx >= 0) slots.father = remaining.splice(idx, 1)[0]!;
+    }
+    if (!slots.mother) {
+      const idx = remaining.findIndex((person) => person.sex === "female");
+      if (idx >= 0) slots.mother = remaining.splice(idx, 1)[0]!;
+    }
+    if (!slots.father && remaining.length) {
+      const idx = blockCrossSexProposed?.motherFemale
+        ? remaining.findIndex((person) => person.sex !== "female")
+        : 0;
+      if (idx >= 0) slots.father = remaining.splice(idx, 1)[0]!;
+    }
+    if (!slots.mother && remaining.length) {
+      const idx = blockCrossSexProposed?.fatherMale
+        ? remaining.findIndex((person) => person.sex !== "male")
+        : 0;
+      if (idx >= 0) slots.mother = remaining.splice(idx, 1)[0]!;
+    }
+    slots.others.push(...remaining);
+  };
+  fillTier(accepted, null);
+  fillTier(legacy, null);
+  fillTier(proposed, { fatherMale: slots.father?.sex === "male", motherFemale: slots.mother?.sex === "female" });
+  return slots;
 }
 
 export function childrenOf(index: AtlasIndex, personId: string): AtlasPerson[] {

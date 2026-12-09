@@ -172,7 +172,7 @@ export function MigrationMapView({ snapshot, focusId, selectedId, includePropose
               </ul>
             </div>
           )}
-          <details open={map.points.length === 0 && map.ungeocoded.length > 0} className="folio-tray p-3">
+          <details open={map.ungeocoded.length > 0} className="folio-tray p-3">
             <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium text-foreground">
               Places without coordinates
               <span className="font-mono text-xs text-muted-foreground">{map.ungeocoded.length}</span>

@@ -162,15 +162,35 @@ export function buildMigrationMap(
   const people = snapshot.people.filter((person) => !allowed || allowed.has(person.id)).sort((a, b) => a.id.localeCompare(b.id));
   for (const person of people) {
     const stops: Stop[] = [];
-    if (person.birthPlaceId || person.birthPlaceName) stops.push({ placeId: person.birthPlaceId, name: placeLabel(index, person.birthPlaceId, person.birthPlaceName) ?? "Unnamed place", year: person.birthYear, order: 0 });
-    for (const link of index.eventsByPerson.get(person.id) ?? []) {
-      if (link.role !== "primary") continue;
-      const { event } = link;
-      if (event.type === "birth" || event.type === "death") continue;
-      if (!event.placeId && !event.placeName) continue;
+    const hasPersonBirthPlace = Boolean(person.birthPlaceId || person.birthPlaceName);
+    const hasPersonDeathPlace = Boolean(person.deathPlaceId || person.deathPlaceName);
+    if (hasPersonBirthPlace) {
+      stops.push({ placeId: person.birthPlaceId, name: placeLabel(index, person.birthPlaceId, person.birthPlaceName) ?? "Unnamed place", year: person.birthYear, order: 0 });
+    }
+    const primaryEvents = (index.eventsByPerson.get(person.id) ?? [])
+      .filter((link) => link.role === "primary" && Boolean(link.event.placeId || link.event.placeName))
+      .map((link) => link.event)
+      .sort((a, b) => (a.placeId ? 0 : 1) - (b.placeId ? 0 : 1) || (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id));
+    let addedEventBirth = false;
+    let addedEventDeath = false;
+    for (const event of primaryEvents) {
+      if (event.type === "birth") {
+        if (hasPersonBirthPlace || addedEventBirth) continue;
+        addedEventBirth = true;
+        stops.push({ placeId: event.placeId, name: placeLabel(index, event.placeId, event.placeName) ?? "Unnamed place", year: event.year ?? person.birthYear, order: 0 });
+        continue;
+      }
+      if (event.type === "death") {
+        if (hasPersonDeathPlace || addedEventDeath) continue;
+        addedEventDeath = true;
+        stops.push({ placeId: event.placeId, name: placeLabel(index, event.placeId, event.placeName) ?? "Unnamed place", year: event.year ?? person.deathYear, order: 2 });
+        continue;
+      }
       stops.push({ placeId: event.placeId, name: placeLabel(index, event.placeId, event.placeName) ?? "Unnamed place", year: event.year, order: 1 });
     }
-    if (person.deathPlaceId || person.deathPlaceName) stops.push({ placeId: person.deathPlaceId, name: placeLabel(index, person.deathPlaceId, person.deathPlaceName) ?? "Unnamed place", year: person.deathYear, order: 2 });
+    if (hasPersonDeathPlace) {
+      stops.push({ placeId: person.deathPlaceId, name: placeLabel(index, person.deathPlaceId, person.deathPlaceName) ?? "Unnamed place", year: person.deathYear, order: 2 });
+    }
     const visible = stops
       .filter((stop) => inWindow(stop.year))
       .sort((a, b) => (a.year ?? (a.order === 0 ? -Infinity : Infinity)) - (b.year ?? (b.order === 0 ? -Infinity : Infinity)) || a.order - b.order);

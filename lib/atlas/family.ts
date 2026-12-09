@@ -387,24 +387,33 @@ export function buildDescendancyTree(
       spouse,
       relationshipId: link.relationshipId,
       spouseProposed: link.proposed,
-      marriageYear: marriageYear(link),
+      marriageYear: marriageYear(link) ?? sharedMarriageEvent(index, person.id, spouse.id)?.year ?? null,
       children: [],
     }));
     const unknown: DescendancyFamily = { spouse: null, relationshipId: null, spouseProposed: false, marriageYear: null, children: [] };
     for (const child of kids) {
       const childProposed = index.parentChildProposed.has(`${person.id}>${child.id}`);
       const otherParents = (index.parents.get(child.id) ?? []).filter((id) => id !== person.id);
-      const family = families.find((row) => row.spouse && otherParents.includes(row.spouse.id));
-      if (family) family.children.push(visit(child, generation + 1, nextPath, childProposed));
-      else {
-        const otherId = otherParents.find((id) => index.people.has(id));
+      const matchingFamilies = families.filter((row) => row.spouse && otherParents.includes(row.spouse.id));
+      const family =
+        matchingFamilies.find((row) => !index.parentChildProposed.has(`${row.spouse!.id}>${child.id}`)) ??
+        matchingFamilies[0];
+      if (family && family.spouse) {
+        const coParentProposed = index.parentChildProposed.has(`${family.spouse.id}>${child.id}`);
+        if (family.relationshipId === null && !coParentProposed) family.spouseProposed = false;
+        family.children.push(visit(child, generation + 1, nextPath, childProposed || coParentProposed));
+      } else {
+        const otherId =
+          otherParents.find((id) => index.people.has(id) && !index.parentChildProposed.has(`${id}>${child.id}`)) ??
+          otherParents.find((id) => index.people.has(id));
         if (otherId) {
+          const coParentProposed = index.parentChildProposed.has(`${otherId}>${child.id}`);
           const created: DescendancyFamily = {
             spouse: index.people.get(otherId)!,
             relationshipId: null,
-            spouseProposed: index.parentChildProposed.has(`${otherId}>${child.id}`),
+            spouseProposed: coParentProposed,
             marriageYear: null,
-            children: [visit(child, generation + 1, nextPath, childProposed)],
+            children: [visit(child, generation + 1, nextPath, childProposed || coParentProposed)],
           };
           families.push(created);
         } else unknown.children.push(visit(child, generation + 1, nextPath, childProposed));
@@ -455,15 +464,18 @@ const sheetPerson = (index: AtlasIndex, person: AtlasPerson): SheetPerson => ({
 const parentRole = (person: AtlasPerson): "Father" | "Mother" | "Parent" =>
   person.sex === "male" ? "Father" : person.sex === "female" ? "Mother" : "Parent";
 
-/** Find a shared marriage event when the relationship record itself has no embedded marriage fact. */
+/** Find a shared primary marriage event when the relationship record itself has no embedded marriage fact. */
 function sharedMarriageEvent(index: AtlasIndex, personA: string, personB: string): AtlasEvent | null {
+  const matches: AtlasEvent[] = [];
   for (const link of index.eventsByPerson.get(personA) ?? []) {
-    if (link.event.type !== "marriage") continue;
-    if ((index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === personB)) {
-      return link.event;
+    if (link.role !== "primary" || link.event.type !== "marriage") continue;
+    if ((index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === personB && row.role === "primary")) {
+      matches.push(link.event);
     }
   }
-  return null;
+  if (!matches.length) return null;
+  matches.sort((a, b) => (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id));
+  return matches[0] ?? null;
 }
 
 /** One archival sheet: parents, each marriage, every child in birth order and the citations behind them. */
@@ -496,12 +508,28 @@ export function buildFamilyGroupSheet(
       proposed: index.parentChildProposed.has(`${person.id}>${focus.id}`),
     }));
   const kids = childrenOf(index, focus.id);
+  const spouseEntries = spousesOf(index, focus.id);
+  const childrenBySpouse = new Map<string, { child: AtlasPerson; coParentProposed: boolean }[]>();
   const placed = new Set<string>();
-  const families: FamilyGroupSheet["families"] = spousesOf(index, focus.id).map(({ person: spouse, link }) => {
+  for (const child of kids) {
+    const childParents = index.parents.get(child.id) ?? [];
+    const matchingSpouses = spouseEntries.filter(({ person: spouse }) => childParents.includes(spouse.id));
+    if (!matchingSpouses.length) continue;
+    const establishedMatches = matchingSpouses.filter(
+      ({ person: spouse }) => !index.parentChildProposed.has(`${spouse.id}>${child.id}`),
+    );
+    const chosen = establishedMatches.length ? establishedMatches : matchingSpouses;
+    for (const { person: spouse } of chosen) {
+      const list = childrenBySpouse.get(spouse.id) ?? [];
+      list.push({ child, coParentProposed: index.parentChildProposed.has(`${spouse.id}>${child.id}`) });
+      childrenBySpouse.set(spouse.id, list);
+    }
+    placed.add(child.id);
+  }
+  const families: FamilyGroupSheet["families"] = spouseEntries.map(({ person: spouse, link }) => {
     const fact = link.facts.find((row) => /marri/i.test(row.type)) ?? link.facts[0] ?? null;
     const sharedEvent = fact ? null : sharedMarriageEvent(index, focus.id, spouse.id);
-    const children = kids.filter((child) => (index.parents.get(child.id) ?? []).includes(spouse.id));
-    for (const child of children) placed.add(child.id);
+    const spouseChildren = childrenBySpouse.get(spouse.id) ?? [];
     return {
       spouse: sheetPerson(index, spouse),
       spouseProposed: link.proposed,
@@ -510,10 +538,10 @@ export function buildFamilyGroupSheet(
         : sharedEvent
           ? { year: sharedEvent.year, date: sharedEvent.date, place: placeLabel(index, sharedEvent.placeId, sharedEvent.placeName) }
           : null,
-      children: children.map((child) => ({
+      children: spouseChildren.map(({ child, coParentProposed }) => ({
         ...sheetPerson(index, child),
         spouseCount: (index.spouses.get(child.id) ?? []).length,
-        proposed: index.parentChildProposed.has(`${focus.id}>${child.id}`),
+        proposed: index.parentChildProposed.has(`${focus.id}>${child.id}`) || coParentProposed,
       })),
     };
   });

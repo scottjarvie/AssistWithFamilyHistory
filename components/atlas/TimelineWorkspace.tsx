@@ -83,7 +83,7 @@ export function TimelineWorkspace({
   };
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState title="Timeline" />;
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
-  const establishedRelationships = snapshot.relationships.length - proposedRelationships;
+  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted").length;
   const fullAtlasHref = includeProposed ? `${atlasHref("timeline", focusId)}&proposed=1` : atlasHref("timeline", focusId);
   return (
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
@@ -114,10 +114,11 @@ export function TimelineWorkspace({
           </SafeLink>
         </div>
       </header>
-      {proposedRelationships > 0 && !includeProposed && establishedRelationships === 0 && (
+      {proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0 && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground">
           <p className="min-w-0 flex-1">
-            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested relationships pending review (0 accepted yet).
+            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested{" "}
+            {proposedRelationships === 1 ? "relationship" : "relationships"} pending review (0 accepted yet).
           </p>
           <button
             type="button"

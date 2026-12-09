@@ -370,6 +370,75 @@ describe("family views", () => {
     assert.equal(sheetProposed.families[0].marriage?.place, "Boise, Idaho");
   });
 
+  test("proposed parent never displaces accepted parent, co-parent proposed links stay labeled, and marriage fallback requires primary roles", () => {
+    const snap = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("child", "Child", "One", { birthYear: 1925 }),
+        person("zed", "Zed", "Accepted", { sex: "male", birthYear: 1895 }),
+        person("a", "Aaron", "Proposed", { sex: "male", birthYear: 1894 }),
+        person("mom", "Mary", "Spouse", { sex: "female", birthYear: 1898 }),
+      ],
+      relationships: [
+        { id: "r-zed", type: "ParentChild", person1: "zed", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r-a", type: "ParentChild", person1: "a", person2: "child", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        { id: "r-mom", type: "ParentChild", person1: "mom", person2: "child", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        { id: "r-couple", type: "Couple", person1: "zed", person2: "mom", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+      events: [
+        { id: "e-other-wed", type: "marriage", label: "Marriage", year: 1905, date: "1905", endYear: null, placeId: null, placeName: "Wrong Town", description: null },
+        { id: "e-real-wed", type: "marriage", label: "Marriage", year: 1920, date: "1920", endYear: null, placeId: null, placeName: "Right Town", description: null },
+      ],
+      personEvents: [
+        { personId: "zed", eventId: "e-other-wed", role: "primary" },
+        { personId: "mom", eventId: "e-other-wed", role: "witness" },
+        { personId: "zed", eventId: "e-real-wed", role: "primary" },
+        { personId: "mom", eventId: "e-real-wed", role: "primary" },
+      ],
+    }, {}, 0);
+
+    // Accepted father `zed` is never displaced by proposed father `a` (even though "a" < "zed").
+    const ped = buildPedigreeTree(snap, "child", 2, { includeProposed: true });
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 2)?.person?.id, "zed");
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 2)?.edgeProposed, false);
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 3)?.person?.id, "mom");
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 3)?.edgeProposed, true);
+    const fan = buildFanChartArcs(snap, "child", 2, { includeProposed: true });
+    assert.equal(fan.arcs.find((arc) => arc.ahnentafel === 2)?.person?.id, "zed");
+    assert.equal(fan.arcs.find((arc) => arc.ahnentafel === 2)?.edgeProposed, false);
+
+    // Without mother, proposed competing father `a` still must not displace accepted `zed` or take Mother slot.
+    const noMomSnap = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("child", "Child", "One", { birthYear: 1925 }),
+        person("zed", "Zed", "Accepted", { sex: "male", birthYear: 1895 }),
+        person("a", "Aaron", "Proposed", { sex: "male", birthYear: 1894 }),
+      ],
+      relationships: [
+        { id: "r-zed", type: "ParentChild", person1: "zed", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r-a", type: "ParentChild", person1: "a", person2: "child", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      ],
+    }, {}, 0);
+    const pedNoMom = buildPedigreeTree(noMomSnap, "child", 2, { includeProposed: true });
+    assert.equal(pedNoMom.nodes.find((n) => n.ahnentafel === 2)?.person?.id, "zed");
+    assert.equal(pedNoMom.nodes.find((n) => n.ahnentafel === 3)?.person, null);
+
+    // Proposed co-parent link (`mom > child`) stays marked proposed in both Descendancy and Family Group Sheet.
+    const desc = buildDescendancyTree(snap, "zed", 2, { includeProposed: true });
+    assert.equal(desc.root!.families[0].spouse?.id, "mom");
+    assert.equal(desc.root!.families[0].marriageYear, 1920, "ignores witness marriage event in Descendancy");
+    assert.equal(desc.root!.families[0].children[0].person.id, "child");
+    assert.equal(desc.root!.families[0].children[0].edgeProposed, true);
+
+    const sheet = buildFamilyGroupSheet(snap, "zed", { includeProposed: true });
+    assert.equal(sheet.families[0].spouse?.person.id, "mom");
+    assert.equal(sheet.families[0].marriage?.year, 1920, "ignores 1905 wedding where spouse was witness");
+    assert.equal(sheet.families[0].marriage?.place, "Right Town");
+    assert.equal(sheet.families[0].children[0].person.id, "child");
+    assert.equal(sheet.families[0].children[0].proposed, true);
+  });
+
   test("descendancy groups children by spouse, excludes anchor from cycles, and expands shallower shared paths", () => {
     const tree = buildDescendancyTree(fixture(), "ada", 3);
     const families = tree.root!.families;
@@ -505,6 +574,19 @@ describe("migration map", () => {
     assert.equal(Math.round(projectLngLat(180, -58).y), MAP_HEIGHT);
     const europe = presetViewBox("europe");
     assert.ok(europe.width < MAP_WIDTH / 4 && europe.height > 0);
+
+    // Primary birth/death events populate stops when person.birth/death place fields are empty.
+    const eventOnlyBirth = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("p1", "Event", "Birth", { birthYear: 1875 })],
+      events: [
+        { id: "e-b", type: "birth", label: "Birth", year: 1875, date: "1875", endYear: null, placeId: null, placeName: "Logan, Utah", description: null },
+      ],
+      personEvents: [{ personId: "p1", eventId: "e-b", role: "primary" }],
+    }, {}, 0);
+    const eventMap = buildMigrationMap(eventOnlyBirth, { personIds: ["p1"] });
+    assert.equal(eventMap.peopleWithStops, 1);
+    assert.deepEqual(eventMap.ungeocoded.map((row) => row.name), ["Logan, Utah"]);
   });
 });
 

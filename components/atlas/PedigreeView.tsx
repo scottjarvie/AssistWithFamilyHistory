@@ -38,7 +38,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
         </div>
         <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
       </header>
-      <ZoomPanSvg key={`${focusId}:${generations}`} initialViewBox={viewBox} label={`Pedigree of ${personName(snapshot.people.find((row) => row.id === focusId))}`}>
+      <ZoomPanSvg key={`${focusId}:${generations}:${includeProposed ? 1 : 0}`} initialViewBox={viewBox} label={`Pedigree of ${personName(snapshot.people.find((row) => row.id === focusId))}`}>
         {() => (
           <g>
             {layout.links.map(({ from, to }) => {

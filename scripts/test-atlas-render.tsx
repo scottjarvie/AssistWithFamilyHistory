@@ -139,3 +139,44 @@ test("fresh proposed-only harvest offers explicit proposed-links opt-in and rend
   assert.match(mapRender, /Provo, Utah/);
   assert.doesNotMatch(mapRender, /No recorded places for these people yet/);
 });
+
+test("legacy unreviewed links never count as accepted, keep opt-in banner visible, and Migration Map opens ungeocoded places alongside geocoded stops", () => {
+  const mixed = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("p1", "Legacy", "Person", { birthYear: 1920, birthPlaceId: "pl-geo", birthPlaceName: "Boston, MA" }),
+      person("p2", "Parent", "Legacy", { sex: "male", birthYear: 1895 }),
+      person("p3", "Parent", "Proposed", { sex: "female", birthYear: 1898 }),
+    ],
+    places: [
+      { id: "pl-geo", name: "Boston", fullName: "Boston, Massachusetts", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
+    ],
+    relationships: [
+      { id: "r-leg", type: "ParentChild", person1: "p2", person2: "p1", childRelationType: null, reviewStatus: null, facts: [] },
+      { id: "r-prop", type: "ParentChild", person1: "p3", person2: "p1", childRelationType: null, reviewStatus: "proposed", facts: [] },
+    ],
+    events: [
+      { id: "e-b", type: "birth", label: "Birth", year: 1895, date: "1895", endYear: null, placeId: null, placeName: "Ogden, Utah", description: null },
+    ],
+    personEvents: [
+      { personId: "p2", eventId: "e-b", role: "primary" },
+    ],
+  }, {}, 1);
+
+  const atlasMarkup = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="pedigree" initialPersonId="p1" />);
+  assert.doesNotMatch(atlasMarkup, /1<\/span> accepted relationship/);
+  assert.match(atlasMarkup, /0<\/span> accepted, <span[^>]*>1<\/span> unreviewed relationship/);
+  assert.match(atlasMarkup, /Show proposed links in views/);
+
+  const timelineMarkup = renderToStaticMarkup(<TimelineWorkspace snapshot={mixed} initialPersonId="p1" />);
+  assert.match(timelineMarkup, /Show proposed family/);
+
+  // Both geocoded Boston AND text-only Ogden exist -> Places without coordinates starts open.
+  const mapMixed = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="map" initialPersonId="p1" />);
+  assert.match(mapMixed, /<details open=""[^>]*>[\s\S]*Places without coordinates[\s\S]*Ogden, Utah/);
+
+  // Person with ONLY a primary birth event text-only place shows it instead of empty-state copy.
+  const mapEventBirth = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="map" initialPersonId="p2" />);
+  assert.match(mapEventBirth, /Ogden, Utah/);
+  assert.doesNotMatch(mapEventBirth, /No recorded places for these people yet/);
+});
