@@ -9,7 +9,8 @@ import { UsageLimitsController } from "@/components/v2/admin/UsageLimitsControll
  */
 import type { Metadata } from "next";
 import {ApiCenterView} from "@/components/api/ApiCenterView";
-import { ShieldAlert } from "lucide-react";
+import { Gift, ShieldAlert } from "lucide-react";
+import { SafeLink } from "@/components/layout/SafeLink";
 import { type ApiKeyRow } from "@/components/api/ApiKeyManager";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,6 +53,24 @@ function NotAuthorized() {
   );
 }
 
+/** The way into the friend and tester Pro pass card, first on the Admin page. */
+function ProPassAdminLink() {
+  return (
+    <div className="px-4 pt-6 sm:px-8 sm:pt-8">
+      <SafeLink
+        href="/app/api/admin/pro-passes"
+        className="flex min-h-11 w-full max-w-3xl items-center gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground hover:border-primary"
+      >
+        <Gift className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block font-medium">Give 1-Year Friend &amp; Tester Pro Pass</span>
+          <span className="block text-sm text-muted-foreground">Complimentary Pro by email, even before they sign up. Extend, revoke or give again.</span>
+        </span>
+      </SafeLink>
+    </div>
+  );
+}
+
 export default async function AdminApiPage() {
   if (!isConvexConfigured()) {
     const issue = getConvexUnavailableState("Admin API", "Key oversight needs the canonical vault backend.");
@@ -90,5 +109,5 @@ export default async function AdminApiPage() {
     return <NotAuthorized />;
   }
 
-  return <><ApiCenterView keys={keys} ownerKey={ownerKey} admin operatorView/><UsageLimitsController/></>;
+  return <><ProPassAdminLink/><ApiCenterView keys={keys} ownerKey={ownerKey} admin operatorView/><UsageLimitsController/></>;
 }

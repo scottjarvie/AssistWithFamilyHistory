@@ -29,6 +29,8 @@ const PUBLIC_UNSCOPED_ALLOWLIST: Record<string, string> = {
   "usageLimits.ts:adminOverview": "Control-plane operation behind existing ADMIN_USER_IDS guard.",
   "usageLimits.ts:adminSetSiteLimits": "Control-plane operation behind existing ADMIN_USER_IDS guard.",
   "usageLimits.ts:adminSetPersonLimits": "Control-plane operation behind existing ADMIN_USER_IDS guard.",
+  "proPasses.ts:claimEmailProPass":
+    "Binds only the caller's own verified-email Pro pass to the caller's website session; takes no owner argument and returns only a boolean.",
 
   // Public story-by-slug lookup. Bound by `status === "published"` before
   // any data is returned; uses buildPublicStoryBundle which filters fields.

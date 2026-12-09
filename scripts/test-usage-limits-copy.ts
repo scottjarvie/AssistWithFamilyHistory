@@ -6,6 +6,8 @@ for (const [file, name, version] of [
   ["core", "core", "2.0.1"],
   ["proGates", "pro-gates", "2.1.0"],
   ["proPasses", "pro-passes", "1.0.0"],
+  ["proPassAdmin", "pro-pass-admin", "1.1.0"],
+  ["proPassConvex", "pro-pass-convex", "1.1.0"],
 ]) {
   test(`shared usage ${name} matches the v${version} hash header`, () => {
     const [header, , ...body] = readFileSync(`convex/lib/usageLimits/${file}.ts`, "utf8").split("\n");

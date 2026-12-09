@@ -718,6 +718,33 @@
       "reviewLevel": "administrator-only",
       "scopes": [],
       "notes": "Counter-only control plane behind the existing administrator allowlist. Writes require a reason and append audit entries."
+    },
+    {
+      "route": "/api/usage-limits/claim-pro-pass",
+      "methods": [
+        "POST"
+      ],
+      "agentSupport": "not-supported",
+      "risk": "medium",
+      "capability": "pro_pass_claim",
+      "environment": "website-person",
+      "reviewLevel": "owner-only",
+      "scopes": [],
+      "notes": "Binds only the caller's own email-only friend or tester Pro pass, proved by the verified email on their own Clerk token. Returns a boolean; no billing."
+    },
+    {
+      "route": "/api/usage-limits/pro-passes",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "agentSupport": "not-supported",
+      "risk": "high",
+      "capability": "pro_pass_administration",
+      "environment": "website-person",
+      "reviewLevel": "administrator-only",
+      "scopes": [],
+      "notes": "Complimentary friend and tester Pro passes (no billing). Operator allowlist plus the Convex control-plane admin check on every call; audit rows hold pass id and action only."
     }
   ]
 }

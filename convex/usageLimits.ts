@@ -32,6 +32,8 @@ import {
 } from "./lib/usageLimits/core";
 import { defineProPlanConfig, planKey, storageLimitInputs, type Access } from "./lib/usageLimits";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
+import { findActiveProPass } from "./lib/usageLimits/proPasses";
+import { activeProPassFor } from "./lib/proPassAccess";
 
 /**
  * Per-owner upload and usage limits.
@@ -62,6 +64,7 @@ function normalizedUploadSettings<T extends { maxFileBytes?: Record<string, numb
 }
 const RECOMPUTE_PAGE = 100;
 const ADMIN_ROW_LIMIT = 500;
+const ADMIN_PASS_SCAN_LIMIT = 2000;
 const EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PRO_PLAN_DEFAULTS = defineProPlanConfig();
 
@@ -77,9 +80,27 @@ async function overrideFor(ctx: Ctx, ownerId: string) {
 
 type OwnerProPass = Pick<Access, "proPass" | "proExpiresAt">;
 
-/** Passes supplied here must already be resolved for the owner by trusted server code. */
+/**
+ * The owner's effective limits. A supplied pass must already be resolved for the
+ * owner by trusted server code; otherwise the owner's friend or tester Pro pass
+ * is looked up here, so website uploads, the AI connector and background work
+ * all get the same plan.
+ */
 export async function limitsFor(ctx: Ctx, ownerId: string, proPass?: OwnerProPass): Promise<EffectiveLimits> {
-  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, proPass);
+  const resolved = proPass ?? { proPass: await activeProPassFor(ctx, ownerId, Date.now()) };
+  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, resolved);
+}
+
+/** Live passes bound to an account, by owner, for the admin overview. Email-only passes bind on sign-in. */
+async function livePassesByOwner(ctx: Ctx, now: number) {
+  const rows = await ctx.db.query("proPasses").withIndex("by_expiresAt", (q) => q.gt("expiresAt", now)).take(ADMIN_PASS_SCAN_LIMIT);
+  const byOwner = new Map<string, OwnerProPass>();
+  for (const row of rows) {
+    if (row.userId === null) continue;
+    const pass = findActiveProPass([{ ...row, id: String(row._id) }], { userId: row.userId }, now);
+    if (pass) byOwner.set(row.userId, { proPass: pass });
+  }
+  return byOwner;
 }
 
 function ownerLimits(
@@ -337,9 +358,10 @@ export const adminOverviewInternal = internalQuery({
     const overrideBy = new Map(overrides.map((row) => [row.ownerId, normalizedUploadSettings(row)]));
     const labels = new Map(rows.map((row) => [row.ownerId, labelOf(row.ownerId)]));
     const byCounter = new Map(rows.map((row) => [String(row._id), labelOf(row.ownerId)]));
+    const passBy = await livePassesByOwner(ctx, now);
     const people = rows.slice(0, ADMIN_ROW_LIMIT).map((row) => {
       const override = overrideBy.get(row.ownerId) ?? null;
-      const effective = ownerLimits(settings, override, row.ownerId);
+      const effective = ownerLimits(settings, override, row.ownerId, passBy.get(row.ownerId));
       const counters = rollBuckets(countersOf(row), now);
       return {
         id: row._id,
@@ -358,7 +380,7 @@ export const adminOverviewInternal = internalQuery({
     const events = (await ctx.db.query("usageLimitEvents").withIndex("by_at", (q) => q.gt("at", now - EVENT_WINDOW_MS)).order("desc").take(50))
       .map((event) => ({ id: event._id, at: event.at, label: labels.get(event.ownerId) ?? "An account not counted yet", limit: event.limit, mode: event.mode, source: event.source, used: event.used, cap: event.cap }));
     const audit = (await ctx.db.query("usageLimitAudit").withIndex("by_at").order("desc").take(50))
-      .map((entry) => ({ id: entry._id, at: entry.at, target: entry.target === "site" ? "Site" : byCounter.get(entry.target) ?? "An account", field: entry.field, before: entry.before, after: entry.after, reason: entry.reason }));
+      .map((entry) => ({ id: entry._id, at: entry.at, target: entry.target === "site" ? "Site" : entry.field === "proPass" ? "Pro pass" : byCounter.get(entry.target) ?? "An account", field: entry.field, before: entry.before, after: entry.after, reason: entry.reason }));
     return {
       site: { planStoredBytes:{...PRO_PLAN_DEFAULTS.planStoredBytes,...settings?.planStoredBytes}, maxFileBytes:settings?.maxFileBytes ?? {}, limits: site.limits, enforcement: site.enforcement, downloadEnforcement: site.downloadEnforcement, saved: settings !== null },
       people,

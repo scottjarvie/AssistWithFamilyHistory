@@ -1,0 +1,109 @@
+/**
+ * Which friend and tester Pro pass, if any, applies to an account.
+ *
+ * One lookup for every place Family History decides the plan: website uploads,
+ * the AI connector (MCP), background work and the admin overview. No billing:
+ * a pass only lifts the account to the Pro storage plan until it ends, and when
+ * it ends the person keeps every record and file they made.
+ *
+ * Two ways a pass can match, both decided on the server:
+ *
+ * - **Bound to the account.** A pass whose `userId` is the owner's Clerk
+ *   subject. This is the only path an AI connection or background job can use,
+ *   because neither carries the person's email.
+ * - **Email-only, before it is bound.** An unbound pass (`userId: null`) whose
+ *   email equals the verified email on the person's own website session, read
+ *   from the Clerk token for that very owner. Never from a request argument,
+ *   never from an AI/OAuth identity, never for a different owner. A pass bound
+ *   to another account never matches here, so an email that moves to a new
+ *   account cannot take over someone else's pass.
+ */
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { requireWebsitePerson } from "../access";
+import {
+  findActiveProPass,
+  normalizeProPassEmail,
+  normalizeProPassUserId,
+  proPassHasOwn,
+  type ProPassRecord,
+} from "./usageLimits/proPasses";
+
+type Ctx = Pick<QueryCtx | MutationCtx, "db" | "auth">;
+type PassDoc = Doc<"proPasses">;
+export type StoredProPass = ProPassRecord & { id: string; _id: PassDoc["_id"] };
+
+/** Most passes read per account or email. More than this is an admin mistake, not a real account. */
+export const PRO_PASS_ACCOUNT_LOOKUP_LIMIT = 50;
+
+const toRecord = (row: PassDoc): StoredProPass => ({ ...row, id: String(row._id) });
+
+/**
+ * The verified email on the caller's own website session, only when that
+ * session belongs to `ownerId`. Null for no session, an AI or OAuth identity,
+ * a different account, an unverified email, or a missing claim.
+ */
+export async function verifiedSessionEmailFor(ctx: Pick<Ctx, "auth">, ownerId: string): Promise<string | null> {
+  let identity: Awaited<ReturnType<typeof requireWebsitePerson>>;
+  try {
+    identity = await requireWebsitePerson(ctx);
+  } catch {
+    return null;
+  }
+  if (normalizeProPassUserId(identity.subject) !== ownerId) return null;
+  // Own provider fields only: Clerk sets these on the "convex" token itself.
+  if (!proPassHasOwn(identity, "emailVerified") || identity.emailVerified !== true) return null;
+  if (!proPassHasOwn(identity, "email")) return null;
+  return normalizeProPassEmail(identity.email);
+}
+
+/** Passes bound to this account. */
+export async function boundProPasses(ctx: Pick<Ctx, "db">, userId: string): Promise<StoredProPass[]> {
+  const rows = await ctx.db
+    .query("proPasses")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT);
+  return rows.map(toRecord);
+}
+
+/** Unbound (email-only) passes for this normalized email. Bound ones are left out on purpose. */
+export async function unboundEmailProPasses(ctx: Pick<Ctx, "db">, email: string): Promise<StoredProPass[]> {
+  const rows = await ctx.db
+    .query("proPasses")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT);
+  return rows.filter((row) => row.userId === null).map(toRecord);
+}
+
+/**
+ * The active pass that applies to `ownerId` now, or null. Bound passes always
+ * count; an email-only pass counts only on that owner's own verified website
+ * session (see the module note).
+ */
+export async function activeProPassFor(ctx: Ctx, ownerId: string, now: number): Promise<StoredProPass | null> {
+  const userId = normalizeProPassUserId(ownerId);
+  if (!userId) return null;
+  const bound = await boundProPasses(ctx, userId);
+  const email = await verifiedSessionEmailFor(ctx, userId);
+  const unbound = email ? await unboundEmailProPasses(ctx, email) : [];
+  return findActiveProPass([...bound, ...unbound], { userId, email, emailVerified: email !== null }, now) ?? null;
+}
+
+/**
+ * The email-only pass this signed-in person may bind to their account now:
+ * their own website session, a verified email, an active unbound pass for it.
+ */
+export async function claimableProPass(ctx: Ctx, now: number) {
+  let subject: string | null;
+  try {
+    subject = normalizeProPassUserId((await requireWebsitePerson(ctx)).subject);
+  } catch {
+    return null;
+  }
+  if (!subject) return null;
+  const email = await verifiedSessionEmailFor(ctx, subject);
+  if (!email) return null;
+  const identity = { userId: subject, email, emailVerified: true };
+  const pass = findActiveProPass(await unboundEmailProPasses(ctx, email), identity, now);
+  return pass ? { pass, identity } : null;
+}

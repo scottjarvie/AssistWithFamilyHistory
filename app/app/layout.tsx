@@ -21,6 +21,7 @@ import { AppFamilyRow } from "@/components/layout/FamilyRow";
 import { AppTopBar } from "@/components/layout/AppTopBar";
 import { QueueNavCountsProvider } from "@/components/queue/QueueNavCounts";
 import { GuestVaultMigrationGate } from "@/components/layout/GuestVaultMigrationGate";
+import { ProPassClaimGate } from "@/components/layout/ProPassClaimGate";
 import { SafeLink } from "@/components/layout/SafeLink";
 import type { Metadata } from "next";
 import { isClerkEnabled } from "@/lib/clerk/config";
@@ -62,6 +63,8 @@ export default async function AppLayout({
           auth. Mounting it unconditionally crashed env-less prerenders (CI build)
           and would crash any Clerk-disabled deploy at runtime. */}
       {isClerkEnabled() && !localPublicAuthEnabled() && <GuestVaultMigrationGate />}
+      {/* Binds a friend or tester Pro pass given by email to this account. */}
+      {accessContext.mode === "user" && <ProPassClaimGate accountId={accessContext.vaultOwnerId} />}
       <main className="min-h-screen min-w-0 overflow-x-clip transition-all duration-300 md:ml-64">
         <AppTopBar clerkEnabled={isClerkEnabled()} />
         {children}

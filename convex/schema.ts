@@ -7,6 +7,7 @@ import { scoreRowFields } from "./personScoreModel";
 import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { defineSchema, defineTable } from "convex/server";
 import { usageLimitTables } from "./usageLimitsSchema";
+import { proPassesTable } from "./lib/usageLimits/proPassConvex";
 import { v } from "convex/values";
 import {
   eventDateValidator,
@@ -102,6 +103,9 @@ const mediaMetadataProposalValidator = v.object({
 
 export default defineSchema({
   ...usageLimitTables,
+  // Complimentary friend and tester Pro passes (no billing). Additive table from
+  // the shared kit; see convex/proPasses.ts.
+  proPasses: proPassesTable,
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({
