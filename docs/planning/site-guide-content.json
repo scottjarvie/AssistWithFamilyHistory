@@ -225,7 +225,79 @@
       "answered": {
         "date": "2026-10-06",
         "choice": "not-yet",
-        "note": "Existing guarded public-story publishing stays. Future sharing is per tree."
+        "note": "Existing guarded public-story publishing stays. Future sharing is per tree. Superseded in Phase 2 direction on 2026-12-08: Shared-Ancestor Lenses (living-person shield, shared deceased ancestor upstream visibility, per-item Just-for-me / Immediate-family / Shared-bloodline control, and View + Drop-In Proposals)."
+      }
+    },
+    {
+      "id": "proof-ladder",
+      "title": "How should AI-harvested research balance speed with professional genealogical rigor?",
+      "why": "A 1,000-person FamilySearch harvest stalls if every single fact waits in a manual inbox, yet silently presenting unverified AI extractions as proven truth violates the BCG Genealogical Proof Standard.",
+      "options": [
+        {
+          "id": "four-rung-orthogonal-provenance",
+          "label": "4-rung Proof Ladder + separate provenance",
+          "detail": "Harvested → Audited → Accepted → Proof-Ready, visible immediately with honest badges, while a separate provenance record logs human vs. AI, exact model, date, and evidence valuation."
+        },
+        {
+          "id": "strict-inbox",
+          "label": "Strict manual inbox",
+          "detail": "Hide all AI extractions until manually approved one by one."
+        }
+      ],
+      "recommend": "four-rung-orthogonal-provenance",
+      "reason": "Eliminates approval paralysis on large harvests while honoring BCG GPS standards and multi-AI cross-auditing.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "four-rung-orthogonal-provenance",
+        "note": "Keep AI out of the proof rung names (Harvested, Audited, Accepted, Proof-Ready); record human vs. AI, exact model, and date cleanly in separate provenance."
+      }
+    },
+    {
+      "id": "interchange-standard",
+      "title": "Stick strictly to legacy GEDCOM, or pioneer a bolder AI-native open format on top of it?",
+      "why": "GEDCOM 7 / GEDZip is required for interoperability, but cannot capture competing claims, proof reasoning, multi-AI audit trails, region/page anchors, negative searches, or <2 KB Gap Radars.",
+      "options": [
+        {
+          "id": "openheritage-polyglot",
+          "label": "OpenHeritage Vault (OHV-1) polyglot superset",
+          "detail": "100% valid GEDCOM 7 / GEDZip + RO-Crate fixity + AI-native OpenHeritage Vault layers in one portable bundle."
+        },
+        {
+          "id": "gedcom-only",
+          "label": "GEDCOM 7 only",
+          "detail": "Maximum simplicity, but loses AI-era evidence and audit richness on export."
+        }
+      ],
+      "recommend": "openheritage-polyglot",
+      "reason": "Zero lock-in with legacy genealogy apps while moving the whole industry forward for the AI era.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "openheritage-polyglot",
+        "note": "Working name OpenHeritage Vault (OHV-1); continue refining for broad industry adoption."
+      }
+    },
+    {
+      "id": "visual-atlas-hierarchy",
+      "title": "Offer one fixed tree view, or a multi-view Visual Atlas with clear hierarchy?",
+      "why": "Genealogists expect classic views (Pedigree, Fan Chart, Descendancy, Family Group Sheet, Timeline, Map) while AI-rich vaults unlock bold new views (Census X-Ray, FAN-Club Web, Detective Board, Place Time-Machine).",
+      "options": [
+        {
+          "id": "tiered-atlas",
+          "label": "Tiered Visual Atlas (Primary + Explorer Lab)",
+          "detail": "Strong visual hierarchy putting classic core views front-and-center, with an Explorer Lab tier where bold experimental views can thrive, earn promotion, or be retired."
+        },
+        {
+          "id": "single-view",
+          "label": "Single fixed view",
+          "detail": "Less UI surface, but misses core genealogy workflows."
+        }
+      ],
+      "recommend": "tiered-atlas",
+      "reason": "Delivers familiar power immediately while letting experimental views compete on real usefulness.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "tiered-atlas",
+        "note": "Primary hierarchy first; let experimental views earn promotion or be cleanly removed."
       }
     },
     {
@@ -249,11 +321,13 @@
     }
   ],
   "changes": [
-    "The Site Guide is canonical (edition 2), with the Project Philosophy kept as the trust-boundary and evidence reference.",
+    "The Site Guide is canonical (edition 3 — Living Heritage Vault North Star), with the Project Philosophy kept as the historical trust-boundary reference.",
     "Projects join the building blocks and hold Questions.",
-    "Claims replace Facts throughout.",
-    "Several trees, each a separate workspace, with account-level Resources, Preferences, Instructions, AI connection and Queue.",
-    "Photos stay inside Sources and connect to everything they matter to.",
-    "Signing in approves the AI; no new sharing in the first builds."
+    "Claims replace Facts throughout, climbing the 4-rung Proof Ladder (Harvested → Audited → Accepted → Proof-Ready) with separate orthogonal provenance (Human vs. AI, exact model, date) and evidence valuation.",
+    "Several trees, each a separate workspace, with account-level Library Skills, Curated Archive Directory, Personal AI Instructions, Preferences, Topics, AI Connections and Queue.",
+    "Photos and raw documents stay inside Sources (byte-exact in per-user private B2 storage) and connect across people, places, buildings, events, Projects and Creations.",
+    "OpenHeritage Vault (OHV-1) polyglot specification pairs 100% GEDCOM 7 / GEDZip compatibility with AI-native evidence, region/page anchors, negative-search logs and <=2 KB Gap Radars.",
+    "Multi-View Visual Atlas establishes Primary core views plus an Explorer Lab tier where experimental views earn promotion or retirement.",
+    "Signing in approves the AI; Shared-Ancestor Lenses (View + Drop-In Proposals, living-person shield, per-item privacy) and Stories/Audio Creations Studio sequence after deep 4-generation research lands."
   ]
 }

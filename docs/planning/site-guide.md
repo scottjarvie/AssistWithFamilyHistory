@@ -1,255 +1,263 @@
 # Assist With Family History — Site Guide
 
-The one product document for Assist With Family History. It is written for the people and AIs who build and maintain the site, and states the rules as they stand now. Git keeps the history; the [tracker](../tracker/GUIDE.md) holds current work. Shared rules every Assist site follows (support, storage limits, URL map, launch and update rules, navigation, the delivery rule) live in the family [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md); this guide covers only what is specific to Family History. Page layout lives in code and the [Family Folio design system](../design/family-folio-system.md). Open owner questions are in [`site-guide-content.json`](site-guide-content.json).
+The canonical product North Star and operating guide for **Assist With Family History**. Written for the people and AIs who build, audit, and evolve the site. Git keeps history; the [tracker](../tracker/GUIDE.md) holds active work. Shared rules every Assist site follows (support, storage limits, URL map, launch and update rules, navigation, delivery) live in the family [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md); visual language lives in the [Family Folio design system](../design/family-folio-system.md); the open AI-era interchange format lives in the [OpenHeritage Vault Standard](../product/openheritage-vault-standard.md); settled owner rulings live in [`site-guide-content.json`](site-guide-content.json).
 
 ---
 
-## What Family History is
+## The North Star: The Multi-AI Living Heritage Vault
 
-**Assist your AI to assist you with your family history.** It is a durable, user-controlled research-to-story workspace: the person and their AI keep the people, how they are related, the sources behind every important detail, the questions still open, and the stories that come from it all — connected, attributed and still there when they return months later, possibly with a different AI.
+**Assist your AI to assist you with your family history.**
 
-The subject of the work can be a person, a family line, a relationship, a place, a building, a community, a religion, an event or an era — not only a pedigree position. A family tree is one view of the research, not its limit.
+We are entering the era where people point their own AI—and whole swarms of specialized AIs—at archives, censuses, church registers, newspapers, shoebox photos, and local histories to uncover generations of real family history in a weekend. Chat threads scroll away and die. Traditional genealogy sites were built in the 1990s around *one tree, one box, one "official" answer*—terrible for conflicting records, spelling variants, faded scans, place and building histories, private family lore, or handing work cleanly from one AI to another.
 
-- **Not a family tree website.** FamilySearch and Ancestry are built around one tree and one answer per detail. Here the centre is the research — evidence, uncertainty, competing interpretations, questions and stories. FamilySearch stays the shared tree; this is the person's private research desk beside it.
-- **Not an AI on its own.** The AI's work is organized, sourced and connected, and survives the conversation, the subscription and a change of AI.
-- **Not a folder of scans.** Every file knows who and what it is about, what it says, and which claims and stories depend on it.
-- **Not an autonomous genealogy service.** It does not promise complete genealogy, archive access, unattended research, automatic import, infallible conclusions or automatic publishing.
+**Assist With Family History is the permanent, visual, multi-AI Living Heritage Vault.**
 
-**Store generously; retrieve selectively.** Keep the original record, the exact wording, the transcription, who extracted which claim, the searches that came up empty, and why one interpretation currently leads — so a later, more capable AI can notice what nobody saw the first time. Give any AI a compact way to find the specific people, sources and questions it needs without loading the whole family into every request.
+It is the place you point **any** AI you choose—one AI to harvest records and scans, a second independent AI to cross-audit handwriting, dates, and family legends, a third to research the 1880s valley, farmhouse, and church, and a fourth to craft stories, audio episodes, illustrated books, or documentaries once the research is rich—all grounded in raw primary evidence that stays yours forever.
 
-## The person, their AI, and the site
+### Four Defining Principles
 
-- **The person** decides what to research, which conclusions to accept, what is shared or published, and which AI they use.
-- **Their AI** reads records, transcribes, compares evidence, proposes identities and relationships, researches context, plans research and drafts stories, using whatever abilities its client has.
-- **The site** stores, organizes, connects and shows what they save, and offers tools a connected AI can use. It has no AI of its own and does not research on its own.
+1. **AI-scale depth; human-first clarity.** AIs can gather, cross-reference, and write mountains of evidence, citations, alternate readings, and historical context—and we should store all of it generously. Yet when a human opens a person, place, or family line, **what matters most leads first**: current best understanding, key evidence, open conflicts, and clear visual hierarchy, with deeper layers one click away.
+2. **Store raw forever so 2030 AIs out-read 2026 AIs.** Keep the original scan, photograph, journal page, book PDF, audio recording, and verbatim transcription untouched in per-user private storage—linked once across every person, household, street, and town it touches. Never summarize an original away; future models will decipher faded handwriting and cross-correlate clues today's models miss.
+3. **Separate *how proven something is* from *who did the work*.** Every claim climbs an honest 4-rung **Proof Ladder** (`Harvested → Audited → Accepted → Proof-Ready`), while **Provenance** sits cleanly beside it—recording whether a human or an AI performed each step, which model/client did it, on what date, and the evidentiary weight of the source.
+4. **Zero lock-in, bold open standards.** Speak fluent **GEDCOM 7 / GEDZip** so legacy genealogy apps open your tree effortlessly, while pioneering the open **[OpenHeritage Vault (OHV-1)](../product/openheritage-vault-standard.md)** standard for everything legacy formats forgot: exact page/region anchors, competing claims, multi-AI audit trails, expiring dead-end search logs, place/building dossiers, and `<2 KB` AI Gap Radars.
 
-**The site governs only its own boundary.** The person may discuss anything with their AI and ask it to do anything in its own environment — search FamilySearch, read an archive, write to a cousin. Family History does not monitor or police that. It decides only whether that AI may use Family History's tools and data. A refused tool call limits the product operation, never the conversation; a broad conversation never authorizes one private read or one change here.
+### What Family History Is *Not*
 
-**The site never acts in the outside world.** It does not contact relatives, archives, churches or record providers, buy, publish elsewhere, crawl in the background, or act on FamilySearch. It never stores FamilySearch, Ancestry, archive, browser or AI passwords, cookies or sessions, and inherits none of the AI's outside access. Only what is deliberately saved through its own tools becomes Family History data.
-
-**Human work is complete without an AI.** Everything an AI can save, the person can add, inspect, correct and organize by hand.
-
-## Family History's trust rules
-
-Genealogy has real consequences for real families. These hold everywhere in the product, for every person and every AI.
-
-1. **Evidence first.** An important claim without a source is visibly marked unsourced. A source reference alone does not prove a claim: show which detail the source supports, how directly, what conflicts, and who reviewed it.
-2. **Proposals are not conclusions.** An AI may *propose* a claim, identity match or relationship; only the person accepts it. Proposed, Accepted, Disputed and Rejected look different.
-3. **Never silently merge people.** Two records that might be the same person stay separate until the person decides. No AI can merge or split identities.
-4. **Keep the kinds of knowing apart.** Never flatten these into one undifferentiated truth: a record-supported fact, an exact quotation or transcription, the person's conclusion, a reasonable inference, historical context, family memory or lore, an AI suggestion or synthesis, and an unresolved contradiction.
-5. **Context is setting, not proof.** "Cork was in famine in 1847" can enrich a story; it is not evidence that this family experienced it. If a parish was central to local life, that does not prove the person attended it.
-6. **Corrections keep the trail.** Accepted claims can be superseded and names renormalized, but a correction is an attributed change, never a silent overwrite, and the path that led to the current understanding stays.
-7. **Living people are private by default** (see [Living people and private material](#living-people-and-private-material)).
-8. **Sharing and publishing are explicit acts**, never a side effect of import, AI use, a suggestion or a connection.
-9. **No guarantee of accuracy.** The product never claims genealogical certainty, legal rights, archival completeness or that research is finished.
+- **Not a single-answer tree website.** FamilySearch stays the shared global tree; this is your private, evidence-first Living Heritage Vault beside it.
+- **Not an autonomous scraper or credential vault.** Your AI works in *your* environment under *your* direction. The site never holds FamilySearch, Ancestry, archive, or AI passwords, cookies, or sessions, and never crawls or acts in the outside world on its own.
+- **Not a flat folder of files.** Every scan, photo, journal, book, and recording knows every person, place, building, event, claim, and creation connected to it.
+- **Complete without an AI.** Everything an AI can import, organize, inspect, or edit can also be added, imported, reviewed, and curated directly by hand.
 
 ---
 
-## Trees: separate workspaces
+## The Person, Their AI Swarm, and the Site
 
-A person can keep **several trees**, each its own workspace, switched like a profile — for their own family, a friend's or relative's, or a genealogist's clients. Switching is a deliberate move, not a filter.
+- **The person** sets priorities, directs research, decides identity merges, approves sharing/publishing, owns their vault, and chooses which AI(s) connect.
+- **Their AI swarm** hunts records in archives and FamilySearch, downloads scans and photos, transcribes handwriting, audits another AI's claims, researches towns and buildings, tracks dead ends, and creates stories and media—playing to each model's strengths across weeks, months, or years.
+- **The site** preserves raw evidence byte-for-byte, models the full people/place/building/context graph, hands any connecting AI a `<2 KB` Gap Radar and Library Playbook so zero tokens are wasted, visualizes the vault through classic and experimental views, enforces strict privacy and proof boundaries, and guarantees portable export.
 
-- **Inside a tree:** People, Relationships, Events, Claims, Sources and their files, the Places used, Projects and Questions, Stories, Notes, Research and Lists. Nothing in one tree appears in another.
-- **Across all trees (account level):** Resources (websites, software and other research tools), Preferences, Instructions, the AI connection and the Queue (each Queue item names its tree). Whether Topics sit at account level or in each tree is an open owner question.
-- **The AI** works in the active tree by default, switches only when the person asks or names a tree, and never mixes records between trees.
+**Boundary rule:** The site governs only its own boundary—which tools and records a connected AI may read or save here. A broad conversation never authorizes one private read or write inside Family History, and a refused tool call never polices the user's outside conversation.
 
-## Building blocks
+---
 
-A **building block** is a named kind of information the person and their AI can save, connect and revisit. Each has a stable link and a place to inspect and correct it.
+## Trust Rules & The 4-Rung Proof Ladder
 
-### Main blocks
+Genealogy carries real emotional and factual weight for living families. These rules hold everywhere—for every user, every import, and every AI:
 
-| Block | What it is |
+### The 4-Rung Proof Ladder *(Orthogonal to Provenance)*
+
+Inspired by the **Board for Certification of Genealogists (BCG)** and the 5-part **Genealogical Proof Standard (GPS)** (*reasonably exhaustive research, complete citations, thorough analysis & correlation, conflict resolution, and a soundly reasoned written conclusion*), without forcing approval paralysis during a 1,000-person harvest:
+
+| Rung | Meaning | What the User Sees |
+| --- | --- | --- |
+| **1. Harvested** | Captured from an import, FamilySearch walk, archive search, or upload—visible immediately so exploration is instant, never masquerading as proven fact. | Clearly badged **Harvested** (unverified). |
+| **2. Audited** | Independently cross-checked against original evidence (by a human or a second AI): transcription compared to image, spelling variants grouped, conflicts surfaced, and *"why this leads"* drafted. | Badged **Audited**, with any open conflicts highlighted in amber. |
+| **3. Accepted** | Explicitly confirmed by the vault owner (individually or via clean zero-conflict batch approval). Conflicts, identity merges, and living-person status always require explicit owner confirmation. | Badged **Accepted**—leads the canonical profile while keeping competing claims visible beside it. |
+| **4. Proof-Ready** | Meets all 5 Genealogical Proof Standard checks: original primary evidence cited, exhaustive search log including negative searches, zero unresolved conflicts, and a written proof summary. | Badged **Proof-Ready** (gold archival standard). |
+
+### Separate Provenance & Evidence Valuation
+
+Never bake `"AI"` into the proof rung name. Store provenance cleanly beside every record and transition:
+- **Actor & Method:** `human` vs. `ai` (server-derived authority via verified session or OAuth grant), plus display attribution (**client/model name**, **exact date**, and **method**: manual entry, GEDCOM/FamilySearch import, MCP harvest, cross-audit).
+- **Evidence Valuation:** Distinguish **Primary Original** (e.g., original parish register scan), **Primary Derivative** (typed index/transcript), **Secondary** (death certificate naming birth year), **Authored** (county history book), and **Family Lore** (oral history/memory).
+- **Reasoning ("The WHY"):** Every leading conclusion explains *why* it currently wins over competing claims (e.g., *"1842 leads over 1840 headstone because the parish baptism was recorded within days of birth"*).
+
+### Non-Negotiable Guardrails
+
+1. **Evidence first.** Important claims without a supporting source are visibly marked unsourced.
+2. **Proposals are not silent overwrites.** An AI may *harvest*, *propose*, or *audit* claims, relationships, and possible matches; only the person accepts conclusions or merges/splits identities.
+3. **Never silently merge people.** Possible duplicate identities stay linked as *Possible match* until the person decides *same person*, *different people*, or *not sure yet*.
+4. **Keep kinds of knowing apart.** Never flatten a primary record, verbatim quote, transcription, inference, historical context, family lore, AI synthesis, and unresolved conflict into one undifferentiated "fact."
+5. **Context is setting, not personal proof.** *"Cork suffered famine in 1847"* enriches a Place or Topic; it never becomes proof about an individual without evidence.
+6. **Corrections keep the trail.** Superseding a claim, transcription, or file appends to history rather than erasing prior readings.
+7. **Living people are private by default** (never infer death from age alone).
+8. **Sharing and publishing are explicit acts**, never side effects of import, AI connection, or suggestion.
+9. **Honest limits.** The product never claims genealogical certainty, legal rights, archival completeness, or finished research.
+
+---
+
+## Trees: Separate Workspaces
+
+A person can keep **several trees**, each its own clean workspace switched like a profile—for their own family, a spouse's lines, a relative's tree, or a genealogist's client work.
+
+- **Inside a tree:** People, Relationships, Events, Claims, Sources and their files, Places, Projects, Questions, Stories/Creations, Notes, Research Logs, Negative Searches, and Lists. Nothing leaks across trees.
+- **Across all trees (account level):** Library Skills & Curated Archive Directory, Personal Preferences & AI Instructions, Topics (reusable historical context), AI Connections, and the Queue (each Queue item names its tree).
+- **Connected AIs** operate in the active tree by default and switch only when explicitly directed.
+
+---
+
+## Building Blocks: The Living Heritage Graph
+
+A family tree is one view of the vault, never its ceiling. The vault connects people, raw evidence, places, buildings, communities, eras, research loops, and finished creations:
+
+### Core Blocks
+
+| Block | What It Holds |
 | --- | --- |
-| **Person** | Someone who lived or lives: names over time (birth, married, anglicized, nicknames), sex, living or deceased, life summary, identifiers such as a FamilySearch ID. Can be a family member, a witness, a neighbour, or someone whose identity is still uncertain. |
-| **Source** | Anything that tells us something: a record, document, photograph, letter, journal, headstone, book, newspaper item, recording, or a family memory written down. Holds the original file(s), where it came from, a citation, a transcription, rights and privacy. Preserved once and connected to every person, place and event it mentions — never owned by one profile. |
-| **Place** | A location as it was known at the time — country, county, parish, town, address, cemetery, church, school, farm, ship, mine. Places nest and their names and borders change over time. Buildings and institutions are places too. |
-| **Project** | A piece of research work with a purpose (*Trace the Scottish line*, *Prepare for the reunion*, a client's request). Holds Questions and gathers the Research, Sources, Lists and Stories for the work. A scope for work, never permission to merge what is inside it. |
-| **Question** | An open research problem (*Who were Mary Kelly's parents? Is this the same John Smith?*), inside a Project or standing alone. Holds the AI's plan, the research log (searched, found, *not* found), the Research produced, and the conclusion with its reasoning when answered. Questions can nest and can stay open for years without blocking other work. |
-| **Story** | Something written to be read: a life sketch, migration story, day in the life, family narrative, a story about a place or a war. Every version records who wrote it and what was asked for. |
-| **Topic** | A subject that connects many lives and is worth researching once: a war, a migration, a famine, a religious movement, an occupation, a community, a ship. Historical context attaches here and to Places, always labelled as context, with its own sources, confidence and time-and-place scope. |
+| **Person** | Living or deceased individual: primary name, alternate names over time, **spelling-variant clusters** (*Jarvie / Garvie / Jarvey* with handwriting notes), sex, living status, life summary, external IDs (FamilySearch PID, Find a Grave, WikiTree), Proof Ladder state, and provenance. Can be an ancestor, relative, witness, neighbor, or unresolved persona. |
+| **Source & Raw Files** | Any original artifact: census scan, vital certificate, church register, photograph, handwritten journal, letter, county history book, newspaper clipping, headstone, map, audio oral history, or video. Preserved byte-exact once in per-user private storage and linked across every person, household, event, place, and creation it touches—with **exact page, line, and image-region anchors** and append-only verbatim transcriptions, indexed fields, translations, and multi-AI readings. |
+| **Claim** | One structured, source-backed statement about a Person, Relationship, Event, Place, or Building: exact original wording, normalized value, Proof Ladder rung, separate provenance (actor, model, date), evidence valuation, confidence, competing claims, and plain-English **"why it leads."** The product says **Claim**, never flattening uncertainty into "Fact." |
+| **Place & Building** | Hierarchical, time-aware locations: countries, counties, parishes, towns, streets, **homesteads, farms, churches, temples, schools, mines, workplaces, ships, and cemeteries**. Tracks former names, border shifts, coordinates, reusable era context, linked books/photos, and modern heritage/visiting details. |
+| **Topic** | Reusable historical context connecting many lives—a war, migration corridor, famine, religious movement, trade, epidemic, or ship—explicitly marked as historical context with time/place scope and sources. |
+| **Project & Question** | Goal-driven research scopes (*Trace the 4-generation jarvie line*, *Break the 1840 Scotland brick wall*) containing open Questions, plans, research logs, **expiring negative-search logs** (where searched, query used, why empty/paywalled, `retryAfter` date), and reasoned written conclusions. |
+| **Story & Creations** | Written biographies, migration narratives, life sketches—and as research matures, **multimedia creations** produced from the vault: audio podcast episodes, illustrated family books, and short documentaries, each storing a frozen citation trail back to the exact primary scans behind it. |
 
-### Who made it is never ambiguous
+### Clear Authorship & Supporting Structures
 
-| Block | Who writes it |
-| --- | --- |
-| **Note** | Only the person: their thinking, a reminder, a hunch, something they remember. |
-| **Research** | Only their AI: a saved report of what it looked at, found and did not find, its reasoning, sources, which AI, and the Preferences it followed. |
-| **Story** | Made together; every version says who wrote it. |
-
-### Supporting records
-
-- **Relationship** — a link between two people (biological, adoptive, step, foster, guardian, spouse, partner, household, godparent, witness, neighbour, employer) with dates, evidence, confidence and state. Relationships get disputed, so each has its own small page. A provisional relative is research material, not an accepted identity.
-- **Claim** — one statement a source makes about a subject: the exact original wording, the normalized value, the sources and citations that support or contradict it, primary / secondary / derivative / family lore, confidence, state (**Proposed · Accepted · Disputed · Rejected**), who added or accepted it, and why it currently leads. The interface and the AI tools say **Claim**, never "Fact". A Person's birth date is the currently accepted Claim; the others stay visible beside it.
-- **Event** — something that happened (birth, baptism, marriage, census, migration, military service, death, burial) with a date that may be exact, approximate, inferred, disputed or a range, a place, and participants in roles.
-- **Citation** — exactly where in a source a claim is found: page, line, image number, entry.
-- **File** — an uploaded original and what is derived from it (see [Media](#media)).
-- **Possible match** — two people suspected to be the same, with the evidence for and against, waiting for the person's *same person*, *different people* or *not sure yet*.
-- **Import** — one FamilySearch capture or other import: what arrived, what was matched, warnings, and its review state.
-- **External identifier** — a FamilySearch ID, Find a Grave ID or other link to the same person or record elsewhere.
-- **Version and request** — saved versions of Research and Stories, each with its author and the request behind it.
-- **Plan item** — one step in a Question's plan: what to search, in what order, who is doing it, what happened.
-- **Connection** — any other link between two things (below).
-
-### Shared family blocks, in Family History
-
-- **Lists** — the person's own gatherings (*Ancestors missing a birth record · Graves to photograph · Photos to identify · Brick walls*). Entries point at real records; one person can be on many Lists.
-- **Library** — shelves **Research · Sources · Instructions · Stories**. The Sources shelf is a flag on the sources the person returns to most (the family Bible, a grandfather's journal), not a copy of every source.
-- **Preferences** — how the person wants help: research depth, citation style, original records over indexes, which lines matter most, story tone, what to do about living relatives. Preferences guide; they never grant permission.
-- **Queue**, including its filtered **AI suggestions** view — see [The Queue](#the-queue).
-
-## How the blocks fit together
-
-**Person, Relationship, Event, Place — the family picture.** The Tree, Timeline and Map are views over these records, not separate data. The friendliest start is one person and one known relationship; imports and the AI's research are accelerators into that picture, never a required shape.
-
-**Source → Claim → Person — the evidence chain.** A Source is preserved once. Claims extracted from it each name their subject and citation. A page can always show the alternatives: *Census 1851 says about 1842; headstone says 1840; family memory says 1843 — 1842 leads because…*. This is the site's most important difference from a tree website.
-
-**Project → Question → Plan → Research → Conclusion — the research loop.** The AI writes a plan; each piece of work becomes Research with its sources, including negative results, which stop the next AI repeating a dead end. New Claims and Possible matches arrive as **Proposed**. When answered, the Question holds the conclusion and its reasoning.
-
-**Topic and Place — context reused.** Context about *the 1847 famine in Cork* is saved once on the Topic or Place, then shown wherever a life touches it, always labelled as historical context.
-
-**Story — the output that leads back.** A story draws on accepted Claims, Sources, Notes and context. It can reveal a weak link and open a new Question.
-
-**Where a starting thought lives.** Something the person remembers is a **Note**; a memory recorded from a relative is a **Source** of kind *family memory* that can support Claims labelled as family lore. A record they found is a **Source**. A piece of research work is a **Project**; a problem inside it is a **Question**. A request for their AI is a **Queue item**. Something to gather is a **List**.
-
-**Separate interpretations.** Shared evidence does not force one answer. Each researcher, or their AI acting for them, may hold a different interpretation of the same records with its own reasoning, confidence, sources and authorship. The product keeps them side by side rather than resolving the conflict silently.
-
-### Connections
-
-Most links have a home of their own: a Claim links a Source to a Person, a Relationship links two People, an Event links People to a Place. Everything else is a **Connection** — two ends, a kind (*about, mentions, depicts, answers, contradicts, same as?*), a short reason, who made it, and the Research it came from. Connections show on both ends; the person can remove any of them, and every AI-made batch can be reviewed or removed together.
-
-**Photos are the commonest case.** A wedding photo is one Source (perhaps two files: the front and the handwritten back), connected to each person shown in it (with an optional face box), the wedding Event, the church Place and any Story or Project that uses it. It appears on every one of those pages but is still one file, so a better scan or a correction updates it everywhere. AI-suggested tags and connections arrive as suggestions the person accepts.
-
-**When an AI finds many things at once** — say 30 baptisms with the surname in a parish register — it saves (1) **Research** describing the search, criteria and what it left out; (2) a **List** of the 30 with its reason for each; and (3) **Proposed** Claims or Possible matches only for entries it believes belong to this family. The 30 never go straight onto anyone's Person page.
+- **Note** *(human-authored)* vs. **Research** *(AI-authored findings, audits, and negative searches)* vs. **Story / Creations** *(co-authored, every version attributed)*.
+- **Record Persona** — a person *exactly as one record writes them* (`"Jno. Smyth, Head, 42, b. Ireland"`), kept distinct from the canonical Person until linked.
+- **Relationship** — direct Person↔Person links (`Couple`, `ParentChild` with biological/adoptive/step/foster/guardianship lineage, `Godparent`, `Guardian`, `Witness`, `Neighbor`, `Associate`) with dates, proof state, and citations.
+- **Event** — dated/approximate/range occurrences (vital, census, migration, military, land, probate, church, residence, occupation) with multi-person roles (`primary`, `witness`, `officiant`, `family`, `neighbor`).
+- **Connection** — typed graph links (`depicts`, `mentions`, `lived_at`, `worked_at`, `buried_at`, `supports`, `contradicts`, `possibly_same_as`) with optional face/region boxes on scans and photos.
+- **Lists, Preferences & Library** — custom research lists (*Brick walls · Graves to photograph · Missing 1880 census*), personal Preferences, and the active Library Playbook.
 
 ---
 
-## Living people and private material
+## Multi-View Visual Atlas *(With Clear Visual Hierarchy)*
 
-Privacy is a quiet boundary, not the product's headline: historical research mostly uses public records about people long dead. But living people and private family material need deliberate control.
+People do not experience family history through a single spreadsheet. The site embraces a **rich, playful multi-view Visual Atlas** organized in two clear tiers so proven views lead and bold experimental views can thrive, earn promotion, or be retired cleanly:
 
-- **Private by default** covers living people, private notes, correspondence, recent addresses, contributor details, restricted media, sensitive relationships, oral histories and unreviewed family claims. Private does not mean hidden from the owner's own workspace.
-- **Records about living people and private memories stay unreadable to the AI until the person has reviewed them.**
-- **Never infer death from age.** Deceased status comes from the person's explicit statement or supporting evidence, with its provenance visible.
-- **Private, AI-readable and public are separate states.** Something may be visible to the owner but not to the AI; readable by the AI but never public. Public historical context never makes linked family details public. A deceased label never makes linked living relatives, private notes or sensitive relationships shareable.
-- **Public stories pass a living-person and privacy check**, a light sensitive-info check, and can be unpublished by the person or their AI. Publishing one story never exposes the people, sources, notes or tree around it.
-- **Sharing.** The only sharing is guarded public-story publishing. Any wider sharing is per tree, never a whole account; uses the family access words (Private, Unlisted, Trusted, Public); is explicit, previewable, revocable and attributed; and never broadens linked records.
-- **Admin sees counts and metadata, never the content of anyone's family records.**
-- **Marketing and examples use synthetic, clearly labelled families only** — never private data, real credentials or unresolved living-person material.
-- **Identity is site-specific.** Signing in to or deleting a Family History account never signs a person into, deletes from, or moves data through another Assist site.
-- **The person owns their data**: they can view and correct it, export it in a useful form, and delete records and their account. Deleting a record removes its attachments and content-bearing history.
+### Primary Views *(Front-and-Center Hierarchy)*
+1. **Interactive Pedigree / Landscape Tree** — smooth pan/zoom ancestor exploration with quick recenter and Proof Ladder / source depth indicators.
+2. **Dynamic Color-Coded Fan Chart** — multi-generation radial fan chart with instant color lenses (*Generation*, *Birth Region/Country*, *Source Count*, *Proof Ladder Rung*, *Missing Evidence Heatmap*).
+3. **Descendancy Explorer** — anchor on any ancestor (such as a 4th-generation great-great-grandparent) and cascade down through every spouse, child, and cousin branch.
+4. **Classic Family Group Sheet** — clean archival folio sheet for parents, marriage details, every child in birth order, events, and citations.
+5. **Comparative Multi-Person Timeline** — stack an ancestor, household, or branch chronologically alongside overlapping historical context eras, automatically spotlighting multi-year source droughts.
+6. **Migration & Place Atlas Map** — geographic map plotting life events, homesteads, and migration arcs over time.
 
-## Stories
+### Explorer Lab Views *(Secondary Tier — Built to Experiment, Promote, or Retire)*
+7. **Census & Evidence X-Ray** — split-pane view pairing scanned documents/transcriptions with every linked household member, address, and competing AI reading.
+8. **FAN-Club Social Web** — visual cluster graph of Friends, Associates, and Neighbors (witnesses, shared-event participants, overlapping-era neighbors) for breaking brick walls.
+9. **Detective Board *(Conflicts & Gaps Matrix)*** — triage board grouping disputed dates, possible duplicate matches, and missing critical records across the active line.
+10. **Place Time-Machine** — pick any town, church, or homestead and scrub a decade slider to see every ancestor, event, scan, and local history note from that era.
 
-Storytelling is a primary capability, not a decorative export. The author — the person or their AI — stays in control of voice, structure and imagination; the product does not require a citation on every sentence.
+---
 
-- **The evidence layer is optional.** A passage *may* link to people, relationships, sources, events, places, claims, uncertainty notes and labelled context. The story stands on its own; a curious reader can open what lies behind a passage. Writers may link densely, lightly or not at all.
-- **Context stays distinguishable from evidence** in the reader layer, and story language should make that difference clear without turning every paragraph into a disclaimer.
-- **Corrections flow through.** A corrected claim updates the reader layer without erasing earlier versions or the research trail.
-- **Every version records who wrote it and what was asked for.** Review and publication follow the guarded path above.
+## Multi-AI Swarm Readiness, `<2 KB` Gap Radars & The Library
 
-## Media
+Any connected AI—whether it is arriving for the first time or picking up six months after a different model—should achieve instant situational awareness without burning tokens re-reading 1,000 profiles:
 
-Family history is media-heavy: scanned records, old photographs, certificates, letters, headstones, recorded interviews, sometimes film. The family media storage standard (linked from Core) owns how bytes are stored. In Family History:
+- **`<2 KB` Gap Radar:** A guaranteed `<= 2,048`-byte structured summary for any person or vault priority slice reporting Proof Ladder status, facet completeness (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources`), open conflicts, known spelling variants, and active (unexpired) dead-end searches.
+- **Expiring Negative-Search Logs:** Recording *what was searched and NOT found* prevents the next AI from repeating wasted searches—while an explicit `retryAfter` date ensures a 2026 paywall or undigitized register gets re-checked automatically in 2028.
+- **The Real Library (`/app/library`):** Four living shelves instead of static copy-paste notes:
+  1. **Personal AI Instructions** — the owner's standing rules (citation rigor, priority lines, storytelling tone, privacy preferences), automatically surfaced to connected AIs.
+  2. **Research Skills & Playbooks** — reusable workflows any AI can run (*Harvest 4 Generations + All Descendants from FamilySearch*, *BCG Genealogical Proof Standard Audit*, *1800s Handwriting & Spelling-Variant Detective*, *Place & Building Historian*, *Family Myth Fact-Checker*).
+  3. **Curated Archive & Site Directory** — region- and era-organized starting directories beyond FamilySearch (newspapers, parish registers, land/probate indexes, passenger lists, local historical societies) that help AIs hunt broadly and go even further.
+  4. **Research & Context Archive** — saved findings, research tasks, place/era dossiers, and topics.
 
-- **Every file belongs to a Source**, stored once and connected to everything it matters to. A portrait is a crop of a Source image chosen for that person. A photo uploaded with no context becomes a Source of kind *photograph* that can be described later.
-- **One upload path for everyone.** The person's uploads and the AI's uploads use the same private storage, the same display sizes and the same deletion.
-- **New uploads are private, unreviewed and not readable by the AI** until the person reviews them.
-- **Originals are never altered.** Display sizes, portrait crops, enhanced copies, transcripts and translations are derived files linked to the original. Capture time and location in a file are proposals the person reviews, handled under the standard's privacy rules.
-- **The AI reads the actual image, scan or audio** the person has allowed, not only its title, and never receives a raw storage link.
-- **Place media means accepted links.** A Place’s media count and list use accepted explicit Connections. Possible mentions in titles or descriptions are suggestions kept separately; a mention never becomes an accepted link by itself. “Unlink from this place” rejects accepted connections while keeping the media. Paged Place People and Sources badges say “loaded”, while the other Place totals cover the whole place.
-- **Audio and video need a transcript** as a derived file; oral history matters more here than on most sites.
+### Manual + AI Intake & The 4-Generation Real-World Benchmark
+
+The vault supports **both** rich manual imports (GEDCOM 5.5.1 / 7.0 uploads, direct scan/photo/book uploads, browser capture) **and** high-throughput AI harvests where a user lets their AI (such as Codex or Grokbot in their own browser session) walk FamilySearch or archives to pull **every person, every relationship, every vital/event detail, every source, every verbatim transcription, and every original scan/photo**.
+
+Our flagship real-world benchmark is a **4-generation-plus-all-descendants harvest** (~1,000 people with attached sources, census images, photos, and local context), paired with live storage-and-cost telemetry so Free vs. Pro tiers reflect real-world per-user database and Backblaze B2 economics rather than guesses.
+
+---
+
+## Living People, Privacy & Shared-Ancestor Lenses
+
+Privacy is a quiet, rock-solid foundation—protecting living families while making generational sharing effortless:
+
+### Default Protections *(Enforced Everywhere Today)*
+- **Private by default** covers living people, unknown living status, private notes, correspondence, unreviewed media, sensitive relationships, oral histories, and unreviewed family claims.
+- **Never infer death from age.** Deceased status requires explicit owner statement or documented death evidence.
+- **Private, AI-readable, and shareable are independent states.** Unreviewed media and living-person private notes remain unreadable to connected AIs until reviewed.
+- **Guarded Public Stories** pass living-person and sensitive-info checks before publication and never expose the surrounding tree, raw scans, or private notes.
+- **Admin sees counts and metadata only**—never anyone's private family content.
+
+### Shared-Ancestor Lenses *(Target Family Sharing Architecture)*
+To solve the real-world *"my cousin should see our shared grandparents, never my living mom or private hunches"* challenge cleanly:
+- **Living-Person Shield:** Living relatives outside a viewer's own explicitly authorized inner circle are completely invisible (never even revealing existence).
+- **Shared-Ancestor Lens:** Connecting with a relative anchors on a **shared deceased ancestor** (e.g., paternal grandparents). The relative automatically sees those shared ancestors and everyone *upstream*—plus linked non-private census scans, homestead dossiers, stories, and creations—while unrelated branches (like your mother's side) remain completely hidden.
+- **Three-Level Per-Item Control:** Any note, journal, photo, or claim can be marked **"Just for me"** (strictly owner-only even on a shared ancestor), **"Immediate family"**, or **"Shared bloodline."**
+- **View + Drop-In Proposals:** Connected relatives can explore shared lines and contribute their own photos, memories, or corrections as **Proposals** that the vault owner reviews and accepts—never overwriting the owner's research.
+
+*(Implementation note: today's live sharing surface is guarded public-story publishing; Shared-Ancestor Lenses ship in Phase 2 after the 1,000-person benchmark validates the vault model and storage economics.)*
+
+---
+
+## Media, Originals & Creative Studio
+
+Family history is deeply visual and documentary. Every file belongs to a Source (or Creation), is stored byte-exact in per-user private Backblaze B2 object storage, and is never mutated:
+
+- **One private upload path** for humans and connected AIs, with multipart uploads up to 512 MB for scanned books, multi-page PDFs, TIFFs, and oral-history audio (expanding to video and finished book bundles as the Creations Studio comes online).
+- **Metadata hygiene:** Display renditions strip EXIF/GPS; embedded camera capture time and GPS arrive only as reversible private proposals.
+- **Direct AI visual reading without raw storage links:** Connected AIs read reviewed, AI-allowed scans and audio through short-lived, re-verified capability delivery—never receiving raw bucket credentials or shareable storage URLs.
+- **Place media uses accepted explicit Connections only**—mentions in titles never become accepted place links automatically.
+- **Creations Studio *(Horizon after Deep Research)*:** Once a line has strong primary evidence, AIs craft written narratives, multi-voice audio episodes, illustrated books, and short documentaries—stored back in the vault with frozen citation manifests linking every output to the exact sources behind it.
+
+---
+
+## Exportability & Zero Lock-In
+
+Everything in a user's workspace belongs to the user:
+- **Today:** Complete paginated owner JSON export of all structured records and provenance, plus honest account-deletion roadmap.
+- **Target Full Portable Export:** 1-click download of a **polyglot [OpenHeritage Vault (OHV-1)](../product/openheritage-vault-standard.md) bundle**—simultaneously a valid **GEDCOM 7 / GEDZip** archive (for FamilySearch, Ancestry, Gramps, RootsMagic), a valid **RO-Crate** with SHA-256 fixity, and a lossless AI-native vault including every original scan, photo, journal, book, proof trail, and creation.
 
 ---
 
 ## The Queue
 
-The Queue is how the person hands work to their AI. Family History follows the family Queue in Core; what is specific here:
+The Queue carries explicit human directives to a connected AI, following the Assist family Queue contract:
 
-- **The directive is enough.** The person's words alone create an item. "Add context" is optional and offers three Family History groups: **who or where** (person, relationship, place, topic), **evidence** (source, claim, photo) and **work** (project, question, story, list).
-- **Lifecycle and order** follow Core: **Waiting on AI · AI working · Needs your input · Answered · Everything**, with *Needs your input* as a flag. Record states — proposed, disputed, needs review, publishable — are never Queue states.
-- **A directive never widens authority.** It cannot give the AI access to a person or source it may not read, or authorize a new objective, permanent deletion, an identity merge, accepting a disputed claim. When something only the person can supply is missing, the item asks the smallest exact question.
-- **Priority is the person's.** The AI never sets it.
-- Requests you ask your AI to add are ordinary Queue items, marked added by your AI. Your AI’s own ideas are AI suggestions in your private Queue, hidden by default with a count; you can edit first, accept or dismiss them. Nothing runs before you accept. Needs your input is a flag on an item, never a state. Family-history conclusions stay on their records as AI proposal until you decide, never in the Queue.
-- **The Queue is not the build tracker** (`docs/tracker/`) and not a research-task list; it carries a person's directives inside the product.
-
-## The AI connection and tools
-
-The site's `/mcp` server is how a connected AI reads and saves. The family MCP and OAuth standard (linked from Core) owns the connection rules. Tool names start `family_history_`; tools return record identifiers and links so the AI can continue an existing record, tolerate a repeated request without duplicating, and attribute everything to the AI that did it.
-
-**Connecting.** A first connection gets every current and future tool with no end date. Each new client ID starts with the narrowest unreleased limits in the person's durable restriction record, across all connections. No name or app identity matching is used. Existing client IDs keep their own grants. Either the person or AI can narrow, pause, revoke or shorten an end date; only a revision-checked person action can Restore, Resume, widen, change an end date or Forget. The floor is read without history scans; legacy conversion pages through all records and fails closed while incomplete. Settings lists every current connection separately. Archive and restore are reversible. AI may publish or unpublish stories after the light batch sensitive-info check. Media review, rights and living-person protections remain.
-
-**No AI can ever** accept its own proposals, merge or split people, invite new people or change another person’s access, permanently delete, export the tree, act on FamilySearch or any outside provider, or touch billing. **No AI ever sees** another owner's records, raw storage links, provider credentials or raw database access. These are not grantable.
-
-What the AI must be able to do, by job:
-
-1. **Get oriented** — the active tree and the list of trees, then the tree's overview: counts, the home person, recent work, open Questions, what is waiting for review, Preferences and the Library catalogue.
-2. **Find** — people (with name variants and lifespan), sources, places, projects, questions, topics, stories and lists, with the same filter families the pages use.
-3. **Read** — one record with its connected context in manageable amounts: a person with claims, relationships, events and sources; a source with its file, transcription and claims; a question with its plan and log.
-4. **Look at the evidence** — the actual image, scan or audio the person allows.
-5. **Save** — people, relationships, events, places, sources with files, connections and photo tags as suggestions, proposed claims, possible matches, research, projects, plans and log entries, topics, stories and versions, notes the person dictates, and lists — in batches with per-item results.
-6. **Work the Queue** — pick up, report progress, ask the person a question, answer, add attributed follow-ups, and park unrequested work ideas in the Queue’s AI suggestions view.
-7. **Switch trees** — only when the person asks or names a tree.
-
-## Language
-
-- Say **your AI** for the AI the person chooses; avoid "agent" in user-facing copy. Family History is the workspace, never the AI itself.
-- Prefer **person, family, relationship, place, event, source, claim, question, context, story** over data-model terms; **where this came from** or **research trail** over "provenance" for general readers.
-- Label the actual state: **source-backed**, **inferred**, **disputed**, **family lore**, **historical context**. Distinguish original, transcription, extraction, conclusion, synthesis and narrative.
-- Describe hypotheses and separate interpretations as legitimate research states, not errors to hide.
-- Never say "the AI knows your family", "automatic genealogy", "searches every archive", "imports everything", "proves your ancestry", "writes the true story", "works with any AI", "connects all your accounts".
-- Name an AI client only to illustrate choice, never to imply a supported integration unless that client has been proven against production.
-- The product is **Assist With Family History**, or **Family History** where shorter is clearer. "Discover Their Stories" is a retired name, kept only in historical records and required technical identifiers.
-- The voice is calm, curious, humane and specific. It invites correction without scolding and never makes private-family safeguards the emotional headline. The visual character — a serious research folio, not a SaaS dashboard or chatbot — is set in the [Family Folio design system](../design/family-folio-system.md).
+- **The directive is enough.** Optional context links attach **who or where** (person, relationship, place, topic), **evidence** (source, claim, photo), or **work** (project, question, story, list).
+- **Lifecycle and order:** **Waiting on AI · AI working · Needs your input · Answered · Everything**, with *Needs your input* as an independent flag. Record states—harvested, audited, proposed, disputed, needs review, publishable—are never Queue states.
+- **A directive never widens authority.** Priority belongs strictly to the person. AI-originated work ideas park quietly in **AI suggestions** (hidden by default with a count) and never run until the person accepts.
 
 ---
 
-## For the person and their AI: defaults we set
+## The AI Connection and Tools
 
-This section is guidance for end users and the AI they connect — what `/ai`, `/ai.txt`, the Library Instructions and the tool descriptions should teach. These are defaults; the person's own Preferences and instructions win wherever the trust rules allow.
+The site's `/mcp` server (Streamable HTTP + OAuth) exposes `family_history_*` tools. Every tool is replay-safe, owner-scoped, boundary-checked, and attributed:
 
-- **Start oriented.** Read the active tree's overview, the person's Preferences and the Library Instructions before researching. Work in the active tree; never mix trees.
-- **Search before creating.** Find the existing person, source or question and continue it rather than making a duplicate.
-- **Keep the original.** Save the source with its exact wording, citation and file before extracting claims from it. Preserve where it came from, when it was retrieved, and any transcription or translation as a derived item.
-- **Propose, don't decide.** Save claims, identity matches and relationships as Proposed with a confidence and a one-line reason. The person accepts.
-- **Record what was not found.** A search that came up empty is Research worth saving, with where and how it was searched.
-- **Label context as context.** Place-and-era research goes on the Topic or Place and is never written onto a person as fact.
-- **Many results → Research + List + a few proposals**, as described [above](#connections).
-- **Living people stay private.** Do not ask to read or include unreviewed living-person or private-memory records, and treat anything about the living as private in stories and summaries.
-- **Answer in chat, save as you go.** Batch saves into one call; say what was saved and link to it.
-- **Ask the smallest question.** When only the person can supply something, set *Needs your input* with one exact question rather than guessing.
-- **Prompts and research loops in the Library are optional starting points** — *make a research plan for an ancestor*, *compare evidence for a same-person hypothesis*, *research place and era context*, *draft interview questions for a relative*, *transcribe and translate a record*. Each carries its version, date, purpose and limits; the person or AI may edit, combine or ignore any of them. A prompt is one instruction; a loop is a repeatable pattern (gather, compare, record, find the next gap) run under the person's direction, never an autonomous engine.
-- **Outside the site, the person directs their AI.** Searching FamilySearch, writing to an archive or contacting a cousin happens in the AI's own environment under the person's instructions; Family History stores only what is deliberately saved back.
+- **Connecting & Restrictions (AWL-0015):** A first connection gets every current and future tool with no end date. Each new client ID starts at the person's narrowest unreleased restriction floor across connections (no app-name matching). Either the person or AI can narrow, pause, revoke, or shorten expiry; only a revision-checked person action can restore, resume, widen, or forget. Archive and restore are reversible. Story publishing runs batch sensitive-info checks (secrets refuse; contact details accept one batch acknowledgement).
+- **Hard Never-Permitted Boundary:** No AI can ever accept its own proposals, merge or split identities, invite relatives or alter sharing access, permanently delete records or files, bulk-export the whole vault, act on external providers, or touch billing. No AI ever sees another owner's records, raw storage URLs, provider credentials, or raw database access.
+- **Core AI Tool Jobs:**
+  1. **Orient** — active tree overview, counts, personal Library instructions, open Queue work, and `<2 KB` Gap Radars.
+  2. **Find & Read** — server-side filtered, paginated search across people (including alternate names and FamilySearch IDs), sources, places, topics, events, stories, and research; summary-first hydration with opt-in full detail.
+  3. **Inspect Evidence** — read reviewed, AI-allowed scans, images, transcriptions, and audio directly.
+  4. **Harvest & Save** — high-throughput resumable tree/source/event batch imports, atomic or per-item rich record saves (preserving verbatim `sourceContents`, `recordPersonas`, Proof Ladder states, spelling variants, negative searches, and connections), and replay-safe private media uploads.
+  5. **Work the Queue** — claim, checkpoint, ask the smallest exact question, complete, or suggest follow-up work.
 
 ---
 
-## Related documents
+## Voice, Language & Truthfulness
 
-| Document | Use it for |
-| --- | --- |
-| [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md) (Assist With Life) | Shared pages, URL map, Queue lifecycle, support, storage, launch, `/updates`, navigation and delivery rules for every Assist site; it links the family MCP/OAuth and media storage standards |
-| [Family Folio design system](../design/family-folio-system.md) | Visual character, components and page families |
-| [Ancestor data vault architecture](../product/ancestor-data-vault-philosophy-and-architecture.md) | Research-backed layered data model (originals, citations, mentions, candidate claims, conclusions, context graph); this guide's rules win where they differ |
-| [Tracker](../tracker/GUIDE.md) | Current work, Cards and Work Orders |
+- Say **your AI** in user-facing copy (avoid robotic "agent" jargon). Family History is the workspace, not the AI.
+- Lead with human words: **person, family, relationship, place, building, event, source, claim, proof, question, context, story**.
+- Label states honestly: **Harvested, Audited, Accepted, Proof-Ready** beside clear attribution (*Human* or *AI · Model · Date*) and evidence type (*Primary original, Derivative, Family lore, Historical context*).
+- Never overclaim: never say *"automatic genealogy," "searches every archive," "proves your ancestry,"* or *"connects all your accounts."*
+- Visual character: a calm, luminous archival **Family Folio**—warm parchment and crisp ink, generous hierarchy, zero generic SaaS slop.
+
+---
+
+## Live Platform Contracts & Pending Rollout Notes
 
 ### AWL-0015 revised decisions (2026-11-09)
-
-Every new AI connection starts at the person’s narrowest unreleased restriction floor; existing client IDs keep their own grant. Names and app identities never match connections. Only revision-checked person actions release restrictions. Settings offers Restore and Forget and lists every current connection. Your AI may publish and unpublish stories after one batch sensitive-info check: secrets refuse; one acknowledgeContactDetails count object covers contact details and can accompany the first call. Business contacts are expected; remove only the person’s own private details. Media review, rights and living-person protections stay.
-
+Every new AI connection starts at the person's narrowest unreleased restriction floor; existing client IDs keep their own grant. Names and app identities never match connections. Only revision-checked person actions release restrictions. Settings offers Restore and Forget and lists every current connection. Your AI may publish and unpublish stories after one batch sensitive-info check: secrets refuse; one `acknowledgeContactDetails` count object covers contact details and can accompany the first call. Business contacts are expected; remove only the person's own private details. Media review, rights, and living-person protections stay.
 
 ### Collection scaling contracts — batch B implementation pending release
-
-Stories can load additional pages; its search, facets, grouping and sorting
-cover loaded stories. The private merge-target lookup uses the same paged People
-Explorer as the website, with Load more and server-side substring search. Public
-stories keep their existing publication/privacy/redaction gates while reading a
-story-scoped graph. Operational migration details and remaining page work are in
-[the scale runbook](../operations/vault-counts-scale.md#batch-b-scoped-reads-and-compatibility-changes-release-pending).
+Stories can load additional pages; its search, facets, grouping and sorting cover loaded stories. The private merge-target lookup uses the same paged People Explorer as the website, with Load more and server-side substring search. Public stories keep their existing publication/privacy/redaction gates while reading a story-scoped graph. Operational migration details and remaining page work are in [the scale runbook](../operations/vault-counts-scale.md#batch-b-scoped-reads-and-compatibility-changes-release-pending).
 
 Implementation note (pending release): Operations summaries cover the whole vault before filters; Operations and Story Writer use paged maintained scores after the v6 migration. Handoff export is paged with continuation. See [score scaling](../operations/person-scores-scale.md); Audit remains on its legacy path.
 
-## Decisions
+---
+
+## Related Documents
+
+| Document | Purpose |
+| --- | --- |
+| [OpenHeritage Vault Standard (OHV-1)](../product/openheritage-vault-standard.md) | Open AI-native genealogy & heritage interchange format (polyglot GEDCOM 7 / GEDZip + RO-Crate + AI evidence/proof layers) |
+| [Family Folio design system](../design/family-folio-system.md) | Visual tokens, page families, and component architecture |
+| [Ancestor data vault architecture](../product/ancestor-data-vault-philosophy-and-architecture.md) | Earlier layered data model reference (June 2026); this guide and OHV-1 supersede where newer |
+| [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md) | Shared Assist family rules (Queue, MCP/OAuth, media, storage limits, navigation, launch) |
+| [Tracker](../tracker/GUIDE.md) | Active build work, Cards, and Work Orders |
+
+---
+
+## Owner Decisions Log
 
 | Date | Decision |
 | --- | --- |
-| 2026-11-17 | Scott: the home leads with the family motto (family home campaign). The signed-out home uses the drawn family recipe, with six parts from the live ideas list and seven record-kind chips. |
+| 2026-10-06 | Canonical Site Guide adopted; Projects + Questions, Claims (never "Facts"), multi-tree model, Photos inside Sources, Topics for reusable context, sign-in approves AI. |
+| 2026-11-17 | Home leads with the family motto (`Assist your AI to assist you with your family history.`), drawn family recipe with six parts and seven record-kind chips. |
+| 2026-12-08 | **Living Heritage Vault North Star locked:** (1) 4-rung **Proof Ladder** (`Harvested → Audited → Accepted → Proof-Ready`) with separate orthogonal provenance (**Human vs. AI, exact model, date**) and evidence valuation; (2) **OpenHeritage Vault (OHV-1)** open standard pairing lossless GEDCOM 7/GEDZip compatibility with modern AI-era evidence, audit, anchor, negative-search, and `<2 KB` Gap Radar layers; (3) **Multi-View Visual Atlas** with clear visual hierarchy (Primary core views + Explorer Lab views that can thrive, earn promotion, or retire); (4) **Manual + AI Full Harvest** benchmarked on **4 generations up + all descendants** (~1,000 people with every source and scan); (5) **Shared-Ancestor Lenses** (View + Drop-In Proposals, living-person shield, per-item privacy) and **Stories/Audio Creations Studio** sequenced after deep research lands. |
