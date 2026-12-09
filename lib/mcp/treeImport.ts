@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVIDENCE_VALUATIONS, PROOF_LEVELS } from "../vault/proofLadder";
 
 export const TREE_IMPORT_LIMIT = 500;
 export const IMPORT_TREE_BATCH_TOOL = "family_history_import_tree_batch";
@@ -7,6 +8,109 @@ export const GET_TREE_IMPORT_TOOL = "family_history_get_tree_import";
 const importKey = z.string().trim().min(1).max(100);
 const personFsId = z.string().trim().min(1).max(32).regex(/^[a-z0-9-]+$/i).toUpperCase();
 const namePart = z.string().trim().max(100);
+const name = z.object({ given: namePart, surname: namePart }).strict();
+const note = z.string().trim().min(1).max(4_000);
+const detail = z.string().trim().min(1).max(500);
+const modelHint = z.string().trim().min(1).max(100);
+const harvestProofLevel = z.enum([PROOF_LEVELS[0], PROOF_LEVELS[1]]);
+const vital = z.object({ date: detail.optional(), place: detail.optional() }).strict()
+  .refine(value => Boolean(value.date || value.place), { message: "Give a date or place." });
+
+export const treePersonSchema = z.object({
+  fsId: personFsId,
+  name,
+  sex: z.enum(["male", "female", "unknown"]).optional(),
+  living: z.boolean().optional(),
+  deceasedEvidenceNote: z.string().trim().min(12).max(4_000).optional(),
+  birth: vital.optional(),
+  death: vital.optional(),
+  alternateNames: z.array(name.extend({
+    type: detail, suffix: namePart.optional(), prefix: namePart.optional(),
+  })).max(24).optional(),
+  spellingVariants: z.array(z.object({ variant: detail, note: detail.optional() }).strict()).max(24).optional(),
+  notes: note.optional(),
+  tags: z.array(detail).max(24).optional(),
+  researchStatus: z.enum(["not_started", "basic", "in_progress", "thorough", "complete"]).optional(),
+  proofLevel: harvestProofLevel.optional(),
+  model: modelHint.optional(),
+}).strict().refine(input => input.living !== false || Boolean(input.death || input.deceasedEvidenceNote), {
+  message: "Mark a person deceased only with explicit death evidence or deceasedEvidenceNote.",
+  path: ["living"],
+});
+
+export const treeRelationshipSchema = z.object({
+  fsId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/i),
+  type: z.enum(["Couple", "ParentChild"]),
+  person1FsId: personFsId,
+  person2FsId: personFsId,
+  parentSlot: z.enum(["parent1", "parent2"]).optional(),
+  childRelationType: z.enum(["Biological", "Adopted", "Step", "Foster", "Guardianship", "Unknown"]).optional(),
+}).strict();
+
+export const treeEventSchema = z.object({
+  importKey,
+  personFsId,
+  role: z.enum(["primary", "witness", "officiant", "family", "other"]).optional(),
+  type: z.enum(["birth", "death", "burial", "baptism", "christening", "marriage", "divorce", "immigration", "emigration", "residence", "occupation", "military", "census", "naturalization", "probate", "land_record", "adoption", "engagement", "confirmation", "ordination", "religious_ordinance", "religious_membership", "education", "graduation", "retirement", "funeral", "cremation", "custom"]),
+  customType: detail.optional(),
+  date: detail.optional(),
+  place: detail.optional(),
+  description: note.optional(),
+  notes: note.optional(),
+}).strict();
+
+const citation = z.object({
+  importKey,
+  personFsId: personFsId.optional(),
+  eventImportKey: importKey.optional(),
+  field: detail.optional(),
+  page: detail.optional(),
+  extractedText: z.string().max(8_000).optional(),
+  url: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
+}).strict();
+const sourceContent = z.object({
+  importKey,
+  kind: z.enum(["indexed_fields", "transcription", "extract", "full_text"]),
+  text: z.string().min(1).max(100_000).optional(),
+  fields: z.array(z.object({ label: detail, value: z.string().max(8_000) }).strict()).min(1).max(32).optional(),
+  language: detail.optional(),
+  location: detail.optional(),
+  madeBy: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]).optional(),
+}).strict().refine(item => Boolean(item.text || item.fields), { message: "Supply verbatim text or indexed fields." });
+const sourceFact = z.object({
+  importKey,
+  personFsId,
+  citationImportKey: importKey,
+  factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]),
+  label: detail,
+  value: detail,
+  date: detail.optional(),
+  place: detail.optional(),
+  originalText: z.string().max(8_000).optional(),
+  confidence: z.enum(["high", "medium", "low"]).optional(),
+  proofLevel: harvestProofLevel.optional(),
+  evidenceValuation: z.enum(EVIDENCE_VALUATIONS).optional(),
+  whyLeading: note.optional(),
+  model: modelHint.optional(),
+}).strict();
+
+export const treeSourceSchema = z.object({
+  fsId: z.string().trim().min(1).max(100).optional(),
+  importKey: importKey.optional(),
+  title: detail,
+  type: z.enum(["census", "vital_record", "church_record", "military", "immigration", "newspaper", "obituary", "photograph", "letter", "book", "website", "repository", "collection", "headstone", "journal", "family_bible", "family_memory", "oral_history", "probate", "land", "court", "directory", "school", "employment", "map", "other"]).optional(),
+  repository: detail.optional(),
+  author: detail.optional(),
+  publicationDate: detail.optional(),
+  recordDate: detail.optional(),
+  recordPlace: detail.optional(),
+  citationText: note.optional(),
+  notes: note.optional(),
+  url: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
+  citations: z.array(citation).max(24).optional(),
+  sourceContents: z.array(sourceContent).max(12).optional(),
+  sourceFacts: z.array(sourceFact).max(24).optional(),
+}).strict().refine(item => Boolean(item.fsId || item.importKey), { message: "Supply fsId or importKey." });
 
 export const treeImportStatusSchema = z.object({ importKey }).strict();
 export const treeImportBatchSchema = z.object({
@@ -14,21 +118,23 @@ export const treeImportBatchSchema = z.object({
   batchIndex: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
   cursor: z.string().max(500).optional(),
   dryRun: z.boolean().optional(),
-  people: z.array(z.object({
-    fsId: personFsId,
-    name: z.object({ given: namePart, surname: namePart }).strict(),
-  }).strict()).max(TREE_IMPORT_LIMIT).optional(),
-  relationships: z.array(z.object({
-    fsId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/i),
-    type: z.enum(["Couple", "ParentChild"]),
-    person1FsId: personFsId,
-    person2FsId: personFsId,
-    parentSlot: z.enum(["parent1", "parent2"]).optional(),
-    childRelationType: z.enum(["Biological", "Adopted", "Step", "Foster", "Guardianship", "Unknown"]).optional(),
-  }).strict()).max(TREE_IMPORT_LIMIT).optional(),
-}).strict().refine(({ people, relationships }) => {
-  const size = (people?.length ?? 0) + (relationships?.length ?? 0);
+  people: z.array(treePersonSchema).max(TREE_IMPORT_LIMIT).describe("People identified by a FamilySearch PID.").optional(),
+  relationships: z.array(treeRelationshipSchema).max(TREE_IMPORT_LIMIT).describe("Couple and parent-child links between FamilySearch PIDs.").optional(),
+  sources: z.array(treeSourceSchema).max(TREE_IMPORT_LIMIT).describe("Sources, citations, original text and candidate claims.").optional(),
+  events: z.array(treeEventSchema).max(TREE_IMPORT_LIMIT).describe("Events linked to a FamilySearch PID with a participant role.").optional(),
+}).strict().refine(input => {
+  const size = treeImportItemCount(input);
   return size > 0 && size <= TREE_IMPORT_LIMIT;
-}, { message: "Send 1 to 500 people and relationships combined." });
+}, { message: "Send 1 to 500 rows combined, including citations, contents and claims." });
+
+type ImportRows = {
+  people?: unknown[]; relationships?: unknown[]; events?: unknown[];
+  sources?: { citations?: unknown[]; sourceContents?: unknown[]; sourceFacts?: unknown[] }[];
+};
+export function treeImportItemCount(input: ImportRows) {
+  return (input.people?.length ?? 0) + (input.relationships?.length ?? 0) + (input.events?.length ?? 0)
+    + (input.sources ?? []).reduce((count, row) =>
+      count + 1 + (row.citations?.length ?? 0) + (row.sourceContents?.length ?? 0) + (row.sourceFacts?.length ?? 0), 0);
+}
 
 export type TreeImportBatch = z.infer<typeof treeImportBatchSchema>;

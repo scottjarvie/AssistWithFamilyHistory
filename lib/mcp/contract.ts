@@ -1,3 +1,7 @@
+export const GAP_RADAR_TOOL = "family_history_get_gap_radar";
+export const GAP_RADAR_MAX_BYTES = 2_048;
+export const GAP_RADAR_LIMIT = 10;
+
 export const FAMILY_HISTORY_MCP_TOOL_NAMES = [
   "get_family_history_brief",
   "search_family_history",

@@ -206,3 +206,59 @@ test.runIf(process.env.AWF_TEST_TREE_IMPORT_5K === "1")("5,000 synthetic people 
     activity: (await ctx.db.query("agentActivity").collect()).length,
   }))).toEqual({ people: 5001, relationships: 4999, receipts: 21, activity: 21 });
 });
+
+test("imports a rich graph, preserves original wording and replays across batches", async () => {
+  const { t, send } = await setup();
+  const eventKey = "census-page-7";
+  const input: TreeImportBatch = {
+    importKey: "rich-tree", batchIndex: 0,
+    people: [{ ...person(1), sex: "female", living: false, death: { date: "1962" },
+      birth: { date: "ABT 1888", place: "Invented Township" },
+      spellingVariants: [{ variant: "Fiksture" }], proofLevel: "audited", model: "Self-reported fixture" }],
+    events: [{ importKey: eventKey, personFsId: person(1).fsId, type: "census", date: "1920", role: "primary" }],
+    sources: [{
+      fsId: "RECORD:SYNTHETIC-7", importKey: "census-7", type: "census", title: "Invented census",
+      citations: [{ importKey: "page-7", personFsId: person(1).fsId, eventImportKey: eventKey, page: "Sheet 7" }],
+      sourceContents: [{ importKey: "transcription", kind: "transcription", text: "  Exact text\n", madeBy: "indexer" }],
+      sourceFacts: [{ importKey: "claim-1", citationImportKey: "page-7", personFsId: person(1).fsId, factType: "census_residence",
+        label: "Residence", value: "Invented Township", evidenceValuation: "primary_derivative", whyLeading: "Reads consistently across both columns." }],
+    }],
+  };
+  const preview = await send({ ...input, dryRun: true });
+  expect(preview.results.map(row => row.status)).toEqual(["created", "created", "created"]);
+  const saved = await send(input);
+  expect(saved.results.map(row => row.status)).toEqual(["created", "created", "created"]);
+  expect(await send(input)).toEqual({ ...saved, replayed: true });
+  const next = await send({ ...input, batchIndex: 1, sources: [input.sources![0]] });
+  expect(next.results.map(row => row.status)).toEqual(["unchanged", "unchanged", "unchanged"]);
+  const data = await t.run(async ctx => ({
+    people: await ctx.db.query("persons").collect(),
+    events: await ctx.db.query("events").collect(),
+    roles: await ctx.db.query("personEvents").collect(),
+    sources: await ctx.db.query("sources").collect(),
+    facts: await ctx.db.query("sourceFacts").collect(),
+    original: await ctx.db.query("sourceContents").collect(),
+    links: await ctx.db.query("citationLinks").collect(),
+  }));
+  expect(data.people[0]).toMatchObject({ living: false, sex: "female", birth: { date: { original: "ABT 1888", year: 1888 } },
+    proofLevel: "audited", proofProvenance: { actorKind: "ai", model: "Self-reported fixture" },
+    creationProvenance: { actorId: principal.clientId, actorKind: "chosen_ai" } });
+  expect(data.events).toHaveLength(1);
+  expect(data.roles).toMatchObject([{ personId: data.people[0]._id, eventId: data.events[0]._id }]);
+  expect(data.sources).toHaveLength(1);
+  expect(data.original).toMatchObject([{ text: "  Exact text\n", madeBy: { kind: "indexer" } }]);
+  expect(data.facts).toMatchObject([{ status: "candidate", proofLevel: "harvested", evidenceValuation: "primary_derivative",
+    auditTrail: [{ level: "harvested", actorKind: "ai" }] }]);
+  expect(data.links.map(row => row.targetType).sort()).toEqual(["event", "person"]);
+});
+
+test("rejects age-based death, human proof rungs, and oversized nested imports", () => {
+  const base = { importKey: "bad-input", batchIndex: 0 };
+  expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), living: false, birth: { date: "1780" } }] }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), proofLevel: "accepted" }] }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({
+    ...base,
+    people: Array.from({ length: 499 }, (_, index) => person(index)),
+    sources: [{ importKey: "source", title: "Sample", citations: [{ importKey: "cite" }] }],
+  }).success).toBe(false);
+});

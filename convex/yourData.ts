@@ -10,9 +10,13 @@ import type { FunctionReference } from "convex/server";
 import type { Doc, TableNames } from "./_generated/dataModel";
 import { action, internalQuery, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireWebsitePerson, authorizeTenantAction, type TrustBoundaryShadowEntry } from "./access";
+import { mutation } from "./searchServer";
+import { requireWebsitePerson, authorizeTenantAction, authorizeTenantMutation, type TrustBoundaryShadowEntry } from "./access";
 import { EXPORT_TABLES, type ExportTable } from "../lib/vault/exportTables";
 import { readConnections } from "./mcpGrants";
+import { countsReady, ownerTableCounter } from "./vaultCounts";
+import { storageTotalsFor } from "./usageLimits";
+import { INSTRUCTION_LIMITS } from "../lib/vault/instructions";
 
 const self = (internal as unknown as {
   yourData: {
@@ -28,6 +32,7 @@ const shadowRecorder = (internal as unknown as {
 /** Persons are counted up to this; everything else up to SMALL_CAP. */
 const PEOPLE_CAP = 5_000;
 const SMALL_CAP = 1_000;
+const B2_USD_PER_BYTE_MONTH = 0.006 / (1_000 ** 3);
 const DAY = 24 * 60 * 60 * 1000;
 
 async function ownedRows<T extends TableNames>(ctx: QueryCtx, table: T, owner: string, cap: number, order: "asc" | "desc" = "asc") {
@@ -62,7 +67,7 @@ async function queueTotals(ctx:QueryCtx,owner:string){
 }
 
 async function readYourStats(ctx: QueryCtx, owner: string) {
-  const [people, relationships, sources, citations, stories, queue, grants, activity] = await Promise.all([
+  const [people, relationships, sources, citations, stories, queue, grants, activity, footprint] = await Promise.all([
     ownedRows(ctx, "persons", owner, PEOPLE_CAP),
     ownedRows(ctx, "relationships", owner, SMALL_CAP),
     ownedRows(ctx, "sources", owner, SMALL_CAP),
@@ -71,6 +76,7 @@ async function readYourStats(ctx: QueryCtx, owner: string) {
     queueTotals(ctx,owner),
     readConnections(ctx, owner),
     ownedRows(ctx, "agentActivity", owner, SMALL_CAP, "desc"),
+    readFootprint(ctx, owner),
   ]);
   const since = Date.now() - 30 * DAY;
   const recentAi = activity.rows.filter((row) => row.principalKind === "mcp" && row.outcome === "ok" && row.createdAt >= since);
@@ -87,6 +93,12 @@ async function readYourStats(ctx: QueryCtx, owner: string) {
     citations: { count: citations.rows.length, more: citations.more },
     stories: { count: stories.rows.length, more: stories.more, byStatus: tally(stories.rows, (row) => String(row.status)) },
     queue,
+    storage: {
+      ...footprint,
+      averageBytesPerPerson: footprint.storedBytes !== null && people.rows.length > 0
+        ? footprint.storedBytes / (footprint.activePeopleCount || people.rows.length) : null,
+      averageUsesCappedCount: footprint.activePeopleCount === null && people.more,
+    },
     ai: {
       activeConnections: new Set(grants.connections
         .filter((row) => row.status === "active")
@@ -98,6 +110,21 @@ async function readYourStats(ctx: QueryCtx, owner: string) {
   };
 }
 
+async function readFootprint(ctx: QueryCtx, owner: string) {
+  const [storage, ready, media, people] = await Promise.all([
+    storageTotalsFor(ctx, owner), countsReady(ctx),
+    ownerTableCounter(ctx, owner, "media"), ownerTableCounter(ctx, owner, "persons"),
+  ]);
+  return {
+    storedBytes: storage.storedBytes,
+    capBytes: storage.capBytes,
+    mediaCount: ready ? media.counts.active ?? 0 : null,
+    activePeopleCount: ready ? people.counts.active ?? 0 : null,
+    estimatedMonthlyB2Usd: storage.storedBytes === null ? null
+      : storage.storedBytes * B2_USD_PER_BYTE_MONTH,
+  };
+}
+
 export const getYourStatsInternal = internalQuery({
   args: { vaultOwnerId: v.string() },
   handler: (ctx, args) => readYourStats(ctx, args.vaultOwnerId),
@@ -106,13 +133,18 @@ export const getYourStatsInternal = internalQuery({
 export type LibraryShelves = Awaited<ReturnType<typeof readLibraryShelves>>;
 
 async function readLibraryShelves(ctx: QueryCtx, owner: string) {
-  const [log, tasks, packs, topics] = await Promise.all([
+  const [log, tasks, packs, topics, instructions] = await Promise.all([
     ownedRows(ctx, "researchLog", owner, 50, "desc"),
     ownedRows(ctx, "researchTasks", owner, 50, "desc"),
     ownedRows(ctx, "historicalContext", owner, 50, "desc"),
     ownedRows(ctx, "topics", owner, 50, "desc"),
+    ctx.db.query("vaultInstructions").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).unique(),
   ]);
   return {
+    instructions: instructions ? {
+      instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
+      priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
+    } : null,
     researchMore: log.more || tasks.more || log.rows.length + tasks.rows.length > 60,
     resourcesMore: packs.more || topics.more,
     research: [
@@ -207,6 +239,41 @@ export const getLibraryShelves = action({
   args: { vaultOwnerId: v.string() },
   handler: async (ctx, args): Promise<LibraryShelves> =>
     ctx.runQuery(self.getLibraryShelvesInternal, { vaultOwnerId: await authorizedOwner(ctx, "yourData.getLibraryShelves", args.vaultOwnerId) }),
+});
+
+export const saveVaultInstructions = mutation({
+  args: {
+    vaultOwnerId: v.string(),
+    instructionsMarkdown: v.string(), citationStyle: v.string(),
+    priorityLines: v.array(v.string()), storyVoice: v.string(),
+    expectedUpdatedAt: v.union(v.number(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const person = await requireWebsitePerson(ctx);
+    const decision = await authorizeTenantMutation(ctx, "yourData.saveVaultInstructions", args.vaultOwnerId);
+    if (!decision.allowed || decision.owner !== person.subject || args.vaultOwnerId !== person.subject) {
+      throw new Error("Only the vault owner can save research instructions.");
+    }
+    const priorityLines = args.priorityLines.map(line => line.trim()).filter(Boolean);
+    const fields = {
+      instructionsMarkdown: args.instructionsMarkdown.trim(), citationStyle: args.citationStyle.trim(),
+      priorityLines, storyVoice: args.storyVoice.trim(),
+    };
+    if (fields.instructionsMarkdown.length > INSTRUCTION_LIMITS.instructionsMarkdown ||
+        fields.citationStyle.length > INSTRUCTION_LIMITS.citationStyle ||
+        fields.storyVoice.length > INSTRUCTION_LIMITS.storyVoice || priorityLines.length > INSTRUCTION_LIMITS.priorityLines ||
+        priorityLines.some(line => line.length > INSTRUCTION_LIMITS.priorityLine)) {
+      return { ok: false as const, error: "Shorten your instructions or priority lines and try again." };
+    }
+    const existing = await ctx.db.query("vaultInstructions").withIndex("by_owner", q => q.eq("vaultOwnerId", decision.owner)).unique();
+    if ((existing?.updatedAt ?? null) !== args.expectedUpdatedAt) {
+      return { ok: false as const, error: "Your instructions changed in another tab. Copy your edits before reloading." };
+    }
+    const updatedAt = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
+    if (existing) await ctx.db.patch(existing._id, { ...fields, updatedAt });
+    else await ctx.db.insert("vaultInstructions", { vaultOwnerId: decision.owner, ...fields, updatedAt });
+    return { ok: true as const, updatedAt };
+  },
 });
 
 export const exportPage = action({

@@ -23,7 +23,7 @@ export function GET() {
     "Call family_history_connection for actual powers, limits and revision. GRANT_REQUIRED, GRANT_EXPIRED, GRANT_REVOKED, SCOPE_NOT_GRANTED and OUTSIDE_GRANT_BOUNDARY are refusals. Stop that operation and explain it.",
     "",
     "## Work with records",
-    "1. If listed, call family_history_get_brief first for workspace orientation and batch limits.",
+    "1. If listed, call family_history_get_brief first for workspace orientation, personal research instructions and batch limits. Use family_history_get_gap_radar for a 2,048-byte overview or pass a personId for this person’s gaps.",
     "2. Search before creating; follow nextCursor while you need more. Open contexts (summaries by default; ask for sections or view full) in one family_history_get_contexts call for IDs and current updatedAt before editing. Reuse createKey for the same record and operationId for the same write retry.",
     "3. Keep source wording, people as named in the record, citations and provenance separate from interpretations. Record conflicts as proposed claims.",
     "4. Use family_history_save_records for per-item results (atomic: true for one fast all-or-nothing transaction) and family_history_save_complete_result for an atomic pass. Batch Queue updates and archives with their _batch tools.",

@@ -222,6 +222,7 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       // useless the moment one item was out of bounds.
       break;
     }
+    case "family_history_get_gap_radar":
     case "family_history_begin_evidence_upload": {
       pushId(found.personIds, args.personId);
       break;

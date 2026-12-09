@@ -28,6 +28,12 @@ function fixture(capped: boolean): YourStats {
     citations: { count: 0, more: capped },
     stories: { count: 0, more: capped, byStatus: {} },
     queue: { available:!capped,count:capped?null:0,more:false,needsInput:capped?null:0,suggestions:capped?null:0,byState:{waiting_for_your_ai:capped?null:0,working:capped?null:0,done:capped?null:0} },
+    storage: {
+      mediaCount: capped ? null : 3, storedBytes: capped ? null : 1_000_000,
+      capBytes: 5_000_000_000, activePeopleCount: capped ? null : 5,
+      estimatedMonthlyB2Usd: capped ? null : 0.000006,
+      averageBytesPerPerson: capped ? null : 200_000, averageUsesCappedCount: false,
+    },
     ai: { activeConnections: 3, connectionsCapped: capped, savesLast30Days: 0, savesCapped: capped },
   };
 }
@@ -45,6 +51,7 @@ test("partial stats retain sampled indicators while uninitialized exact Queue co
   expect(text).toContain("3+ active connections");
   expect(text).toContain("0+ saves in the last 30 days");
   expect(text).toMatch(/Needs your input\s+Unavailable/);
+  expect(text).toMatch(/Media records\s+Counting/);
   expect(text).toMatch(/1\+ people were added by your AI\.\s*2\+ people came through an import\./);
   expect(text).not.toContain("of them through an import");
 });
@@ -55,6 +62,7 @@ test("complete stats show exact counts and independent AI and import categories"
   expect(text).toContain("3 active connections");
   expect(text).toMatch(/1 people were added by your AI\.\s*2 people came through an import\./);
   expect(text).not.toMatch(/\d\+/);
+  expect(text).toMatch(/1,000-ancestor benchmark\s+200 MB/);
 });
 
 
