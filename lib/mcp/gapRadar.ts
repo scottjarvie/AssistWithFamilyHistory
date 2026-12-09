@@ -29,7 +29,9 @@ export function radarText(value: string, maxBytes: number) {
 }
 
 type DeadEnd = {
-  searchedTarget: string; queryUsed?: string; resultKind: "not_found" | "paywalled" | "unavailable"; retryAfter?: string;
+  researchLogId?: string;
+  resultKind: "not_found" | "paywalled" | "unavailable";
+  retryAfter?: string;
 };
 type PersonRadar = {
   subject: { kind: "person"; id: string; name?: string; living: boolean; redacted?: true };
@@ -38,7 +40,7 @@ type PersonRadar = {
   facets: Facets;
   gaps: GapFacet[];
   conflicts: GapFacet[];
-  spellingVariants: { variant: string; note?: string }[];
+  spellingVariants: { variant: string }[];
   activeDeadEnds: DeadEnd[];
   evidenceScanCapped?: true;
 };
@@ -49,7 +51,7 @@ type VaultRadar = {
 };
 type RadarBody = PersonRadar | VaultRadar;
 
-export function activeDeadEnd(search: DeadEnd, now: number) {
+export function activeDeadEnd(search: { retryAfter?: string }, now: number) {
   if (!search.retryAfter) return true;
   const retry = Date.parse(search.retryAfter);
   return Number.isFinite(retry) && retry > now;
@@ -80,10 +82,11 @@ export function packGapRadar(radar: RadarBody) {
     provenance: radar.provenance ? {
       ...radar.provenance, model: clipped(radar.provenance.model), clientName: clipped(radar.provenance.clientName),
     } : null,
-    spellingVariants: radar.spellingVariants.map(row => ({ variant: radarText(row.variant, 144), note: clipped(row.note) })),
+    spellingVariants: radar.spellingVariants.map(row => ({ variant: radarText(row.variant, 144) })),
     activeDeadEnds: radar.activeDeadEnds.map(row => ({
-      searchedTarget: radarText(row.searchedTarget, 144), queryUsed: clipped(row.queryUsed),
-      resultKind: row.resultKind, retryAfter: clipped(row.retryAfter),
+      ...(row.researchLogId ? { researchLogId: radarText(row.researchLogId, 110) } : {}),
+      resultKind: row.resultKind,
+      ...(row.retryAfter !== undefined ? { retryAfter: clipped(row.retryAfter) } : {}),
     })),
     truncated: false,
   };

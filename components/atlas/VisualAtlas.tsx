@@ -1,0 +1,383 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { FlaskConical } from "lucide-react";
+import { defaultFocusPersonId, indexAtlas, personName } from "@/lib/atlas/graph";
+import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
+import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasViewProps } from "./AtlasParts";
+import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, parseAtlasView, type AtlasViewId } from "./atlasViews";
+import { PedigreeView } from "./PedigreeView";
+import { FanChartView } from "./FanChartView";
+import { DescendancyView } from "./DescendancyView";
+import { FamilyGroupSheetView } from "./FamilyGroupSheetView";
+import { TimelineView } from "./TimelineView";
+import { MigrationMapView } from "./MigrationMapView";
+import { EvidenceXRayView } from "./EvidenceXRayView";
+import { FanClubView } from "./FanClubView";
+import { DetectiveBoardView } from "./DetectiveBoardView";
+import { PlaceTimeMachineView } from "./PlaceTimeMachineView";
+
+function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
+  switch (view) {
+    case "pedigree": return <PedigreeView {...props} />;
+    case "fan": return <FanChartView {...props} />;
+    case "descendancy": return <DescendancyView {...props} />;
+    case "family": return <FamilyGroupSheetView {...props} />;
+    case "timeline": return <TimelineView {...props} />;
+    case "map": return <MigrationMapView {...props} />;
+    case "xray": return <EvidenceXRayView {...props} />;
+    case "fanclub": return <FanClubView {...props} />;
+    case "detective": return <DetectiveBoardView {...props} />;
+    case "place": return <PlaceTimeMachineView {...props} />;
+  }
+}
+
+const TABLE_LABELS: Record<AtlasTable, string> = {
+  persons: "people",
+  relationships: "relationships",
+  events: "events",
+  personEvents: "event roles",
+  places: "places",
+  sources: "sources",
+  citations: "citations",
+  citationLinks: "citation links",
+  sourceFacts: "claims",
+  connections: "connections",
+  historicalContext: "history notes",
+};
+
+/** A person id or FamilySearch ID from the URL, else a sensible default. */
+export function resolveInitialPerson(snapshot: AtlasSnapshot, requested: string | null, includeProposed = false): string | null {
+  if (requested) {
+    if (indexAtlas(snapshot, includeProposed).people.has(requested)) return requested;
+    const byFsId = snapshot.people.find((person) => person.fsId && person.fsId.toLowerCase() === requested.toLowerCase());
+    if (byFsId) return byFsId.id;
+  }
+  return defaultFocusPersonId(snapshot, includeProposed);
+}
+
+/** Keep the URL shareable without triggering Next's internal state bypass. */
+function writeUrl(view: AtlasViewId, personId: string, includeProposed: boolean) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("view", view);
+  params.set("person", personId);
+  if (includeProposed) params.set("proposed", "1");
+  else params.delete("proposed");
+  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+}
+
+function handleTabListKeyDown<T extends string>(
+  event: KeyboardEvent<HTMLButtonElement>,
+  items: readonly { id: T }[],
+  index: number,
+  onSelect: (id: T) => void,
+  refs: Map<string, HTMLButtonElement | null>,
+) {
+  let nextIndex = -1;
+  if (event.key === "ArrowRight") nextIndex = (index + 1) % items.length;
+  else if (event.key === "ArrowLeft") nextIndex = (index - 1 + items.length) % items.length;
+  else if (event.key === "Home") nextIndex = 0;
+  else if (event.key === "End") nextIndex = items.length - 1;
+  if (nextIndex === -1) return;
+  event.preventDefault();
+  const target = items[nextIndex];
+  onSelect(target.id);
+  refs.get(target.id)?.focus();
+}
+
+export function VisualAtlas({
+  snapshot,
+  initialView,
+  initialPersonId,
+  initialIncludeProposed = false,
+}: {
+  snapshot: AtlasSnapshot;
+  initialView: AtlasViewId;
+  initialPersonId: string | null;
+  initialIncludeProposed?: boolean;
+}) {
+  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
+  const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
+  const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
+  const [nav, setNav] = useState(() => ({
+    propKey,
+    view: initialView,
+    focusId: defaultFocus,
+    selectedId: defaultFocus,
+    labOpen: defaultLabOpen,
+    includeProposed: initialIncludeProposed,
+    explicitPerson: Boolean(initialPersonId),
+  }));
+  const current =
+    nav.propKey === propKey
+      ? nav
+      : {
+          propKey,
+          view: initialView,
+          focusId: defaultFocus,
+          selectedId: defaultFocus,
+          labOpen: defaultLabOpen,
+          includeProposed: initialIncludeProposed,
+          explicitPerson: Boolean(initialPersonId),
+        };
+  const { view, focusId, selectedId, labOpen, includeProposed } = current;
+  const index = indexAtlas(snapshot, includeProposed);
+  const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
+  // Keep view and focus synchronized with browser back/forward navigation.
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const nextView = parseAtlasView(params.get("view") ?? undefined);
+      const nextProposed = params.get("proposed") === "1";
+      const requestedPerson = params.get("person");
+      const resolved = resolveInitialPerson(snapshot, requestedPerson, nextProposed);
+      setNav((prev) => ({
+        propKey,
+        view: nextView,
+        focusId: resolved,
+        selectedId: resolved,
+        labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
+        includeProposed: nextProposed,
+        explicitPerson: Boolean(requestedPerson),
+      }));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [snapshot, propKey]);
+
+  const setSelectedId = (nextSelectedId: string | null) => {
+    setNav({ ...current, propKey, selectedId: nextSelectedId });
+  };
+  const toggleLab = () => {
+    setNav({ ...current, propKey, labOpen: !current.labOpen });
+  };
+  const toggleProposed = (nextProposed: boolean) => {
+    const nextFocus = current.explicitPerson
+      ? current.focusId
+      : defaultFocusPersonId(snapshot, nextProposed) ?? current.focusId;
+    setNav({
+      ...current,
+      propKey,
+      includeProposed: nextProposed,
+      focusId: nextFocus,
+      selectedId: current.explicitPerson ? current.selectedId : nextFocus,
+    });
+    if (nextFocus) writeUrl(current.view, nextFocus, nextProposed);
+  };
+  const chooseView = (next: AtlasViewId) => {
+    setNav({
+      ...current,
+      propKey,
+      view: next,
+      labOpen: current.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === next),
+    });
+    if (current.focusId) writeUrl(next, current.focusId, current.includeProposed);
+  };
+  const focus = (personId: string) => {
+    setNav({ ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true });
+    writeUrl(current.view, personId, current.includeProposed);
+  };
+
+  if (!snapshot.people.length || !focusId) return <AtlasEmptyState />;
+
+  const definition = ATLAS_VIEWS.find((row) => row.id === view)!;
+  const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
+  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted").length;
+  const unreviewedRelationships = snapshot.relationships.length - proposedRelationships - acceptedRelationships;
+  const cappedTables = (Object.keys(snapshot.limits) as AtlasTable[]).filter((table) => snapshot.limits[table].capped);
+  const scanStoppedEarly = cappedTables.some((table) => snapshot.limits[table].scanIncomplete);
+  const byteTrimmed = cappedTables.some((table) => snapshot.limits[table].byteTrimmed);
+  const fullWidth = view === "detective" || view === "xray" || view === "map";
+  const primaryActive = PRIMARY_ATLAS_VIEWS.some((row) => row.id === view);
+  const labActive = LAB_ATLAS_VIEWS.some((row) => row.id === view);
+  const activeTabMounted = primaryActive || labOpen;
+
+  return (
+    <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
+      <header className="flex flex-wrap items-end justify-between gap-4 print:hidden">
+        <div>
+          <p className="font-mono text-xs text-muted-foreground">Vault · read-only</p>
+          <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Your family drawn ten ways from what the vault records:{" "}
+            <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
+            {unreviewedRelationships === 0 ? (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted{" "}
+                {acceptedRelationships === 1 ? "relationship" : "relationships"}
+              </>
+            ) : acceptedRelationships === 0 && proposedRelationships === 0 ? (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
+                {unreviewedRelationships === 1 ? "relationship" : "relationships"}
+              </>
+            ) : (
+              <>
+                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted,{" "}
+                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
+                {unreviewedRelationships === 1 && acceptedRelationships === 0 ? "relationship" : "relationships"}
+              </>
+            )}
+            {proposedRelationships > 0 && (
+              <> (<span className="font-mono tabular-nums text-foreground">{proposedRelationships.toLocaleString("en-US")}</span> proposed)</>
+            )},{" "}
+            <span className="font-mono tabular-nums text-foreground">{snapshot.events.length.toLocaleString("en-US")}</span> events and{" "}
+            <span className="font-mono tabular-nums text-foreground">{snapshot.sources.length.toLocaleString("en-US")}</span> sources.
+          </p>
+        </div>
+        {proposedRelationships > 0 && (
+          <button
+            type="button"
+            aria-pressed={includeProposed}
+            onClick={() => toggleProposed(!includeProposed)}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
+              includeProposed
+                ? "border-annotation bg-annotation-surface text-foreground"
+                : "border-border bg-card text-foreground hover:bg-muted"
+            }`}
+          >
+            {includeProposed ? "Showing proposed links" : "Include proposed links"}
+            <span className="font-mono text-xs text-muted-foreground">{proposedRelationships.toLocaleString("en-US")}</span>
+          </button>
+        )}
+      </header>
+
+      {proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
+          <p className="min-w-0 flex-1">
+            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested{" "}
+            {proposedRelationships === 1 ? "relationship" : "relationships"} pending review (0 accepted yet),{" "}
+            {unreviewedRelationships === 0
+              ? "so established views show no family links."
+              : "so proposed links stay hidden until you include or accept them."}
+          </p>
+          <button
+            type="button"
+            onClick={() => toggleProposed(true)}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            Show proposed links in views
+          </button>
+        </div>
+      )}
+
+      {includeProposed && proposedRelationships > 0 && (
+        <p role="status" className="rounded-lg border border-dashed border-annotation/70 bg-annotation-surface px-4 py-2.5 text-sm text-foreground print:hidden">
+          Viewing proposed links alongside established family. Every proposed relationship is marked <span className="font-mono text-xs text-annotation">Proposed</span> until you review and accept it.
+        </p>
+      )}
+
+      {cappedTables.length > 0 && (
+        <p role="status" className="rounded-lg border border-accent/50 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
+          {scanStoppedEarly
+            ? "Scanning stopped before every table finished. Loaded "
+            : byteTrimmed
+              ? "This vault exceeded the Atlas snapshot size limit and was trimmed to fit. Loaded "
+              : "This vault is larger than the Atlas reads at once. Loaded "}
+          {cappedTables.map((table, i) => (
+            <span key={table}>
+              {i > 0 && (i === cappedTables.length - 1 ? " and " : ", ")}
+              <span className="font-mono">{snapshot.limits[table].loaded.toLocaleString("en-US")}</span> {TABLE_LABELS[table]}
+            </span>
+          ))}
+          ; some links or evidence may be omitted from these views. Every record stays complete in People and Places.
+        </p>
+      )}
+
+      <div className="print:hidden">
+        <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} />
+      </div>
+
+      <nav aria-label="Atlas views" className="grid gap-2 print:hidden">
+        <div role="tablist" aria-label="Primary views" className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-muted/60 p-1">
+          {PRIMARY_ATLAS_VIEWS.map((row, idx) => {
+            const active = row.id === view;
+            return (
+              <button
+                key={row.id}
+                ref={(el) => { tabRefs.current.set(row.id, el); }}
+                id={`atlas-tab-${row.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls="atlas-view-panel"
+                tabIndex={active || (!primaryActive && idx === 0) ? 0 : -1}
+                title={row.summary}
+                onClick={() => chooseView(row.id)}
+                onKeyDown={(event) => handleTabListKeyDown(event, PRIMARY_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
+                className={`min-h-11 shrink-0 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                  active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                }`}
+              >
+                {row.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={labOpen}
+            aria-controls="atlas-lab-views"
+            onClick={toggleLab}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-dashed border-accent/70 px-4 text-sm font-medium text-annotation hover:bg-annotation-surface focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <FlaskConical className="size-4" aria-hidden="true" /> Explorer Lab
+            <span className="font-mono text-[11px]">{LAB_ATLAS_VIEWS.length}</span>
+          </button>
+          {labOpen && (
+            <div id="atlas-lab-views" role="tablist" aria-label="Explorer Lab views" className="flex flex-wrap gap-2">
+              {LAB_ATLAS_VIEWS.map((row, idx) => {
+                const active = row.id === view;
+                return (
+                  <button
+                    key={row.id}
+                    ref={(el) => { tabRefs.current.set(row.id, el); }}
+                    id={`atlas-tab-${row.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls="atlas-view-panel"
+                    tabIndex={active || (!labActive && idx === 0) ? 0 : -1}
+                    title={row.summary}
+                    onClick={() => chooseView(row.id)}
+                    onKeyDown={(event) => handleTabListKeyDown(event, LAB_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm focus-visible:outline-2 focus-visible:outline-primary ${
+                      active ? "border-annotation bg-annotation-surface text-foreground" : "border-border bg-card text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {row.label}
+                    <span className="rounded-sm border border-accent/60 px-1 font-mono text-[10px] text-annotation">Lab</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {definition.tier === "lab" ? "Explorer Lab · an experiment that may be promoted or retired. " : ""}
+          {definition.summary}
+        </p>
+      </nav>
+
+      <div className={fullWidth ? "grid gap-4" : "grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"}>
+        <div
+          id="atlas-view-panel"
+          role="tabpanel"
+          aria-labelledby={activeTabMounted ? `atlas-tab-${view}` : undefined}
+          aria-label={activeTabMounted ? undefined : definition.label}
+          className="min-w-0"
+        >
+          {renderView(view, { snapshot, focusId, selectedId, includeProposed, onSelect: setSelectedId, onFocus: focus })}
+        </div>
+        <div className={`${fullWidth ? "max-w-xl" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>
+          <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />
+        </div>
+      </div>
+      <p className="font-mono text-[11px] text-muted-foreground print:hidden">
+        Focus: {personName(index.people.get(focusId))} · read {new Date(snapshot.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC
+      </p>
+    </div>
+  );
+}

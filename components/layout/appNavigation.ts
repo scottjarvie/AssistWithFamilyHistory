@@ -2,6 +2,7 @@ import {
   BookOpen,
   Bot,
   ClipboardList,
+  Compass,
   Database,
   Clock,
   ExternalLink,
@@ -70,6 +71,11 @@ export const appNavigationSections = [
         icon: MapPinned,
       },
       {
+        href: "/app/atlas",
+        label: "Visual Atlas",
+        icon: Compass,
+      },
+      {
         href: "/app/imports",
         label: "Imports",
         icon: FileUp,
@@ -118,7 +124,6 @@ export const appNavigationSections = [
         href: "/app/timeline",
         label: "Timeline",
         icon: Clock,
-        comingSoon: true,
       },
     ],
   },

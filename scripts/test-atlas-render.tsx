@@ -1,0 +1,182 @@
+/**
+ * Render smoke test for every Visual Atlas view, the standalone Timeline and
+ * the honest empty state, over the invented fixture family.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { VisualAtlas } from "../components/atlas/VisualAtlas";
+import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
+import { ATLAS_VIEWS, LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, atlasHref, parseAtlasView } from "../components/atlas/atlasViews";
+import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
+import { emptySlices, fixture, person } from "./lib/atlasFixture";
+
+const HEADINGS: Record<string, string> = {
+  pedigree: "Pedigree",
+  fan: "Fan Chart",
+  descendancy: "Descendancy",
+  family: "Family Group Sheet",
+  timeline: "Comparative Timeline",
+  map: "Migration Map",
+  xray: "Evidence X-Ray",
+  fanclub: "FAN-Club Web",
+  detective: "Detective Board",
+  place: "Place Time-Machine",
+};
+
+test("the registry keeps six primary views and four Lab views with shareable links", () => {
+  assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map"]);
+  assert.deepEqual(LAB_ATLAS_VIEWS.map((view) => view.id), ["xray", "fanclub", "detective", "place"]);
+  assert.equal(parseAtlasView("fanclub"), "fanclub");
+  assert.equal(parseAtlasView("<script>"), "pedigree");
+  assert.equal(atlasHref("map", "abc"), "/app/atlas?view=map&person=abc");
+});
+
+for (const view of ATLAS_VIEWS) {
+  test(`${view.label} renders over the fixture family`, () => {
+    const markup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView={view.id} initialPersonId="ada" />);
+    assert.match(markup, new RegExp(`>${HEADINGS[view.id]}<`));
+    assert.match(markup, /Visual Atlas/);
+    assert.match(markup, /aria-selected="true"/);
+    if (view.tier === "lab") assert.match(markup, />Lab</, "Lab views are labelled");
+    assert.doesNotMatch(markup, /undefined|NaN/);
+  });
+}
+
+test("a FamilySearch ID in the URL resolves to its person", () => {
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="pedigree" initialPersonId="ABCD-123" />);
+  assert.match(markup, /Pedigree of Ada Reed/);
+});
+
+test("empty vaults get an honest empty state with real next steps", () => {
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={emptyAtlasSnapshot()} initialView="pedigree" initialPersonId={null} />);
+  assert.match(markup, /has no people yet/);
+  assert.match(markup, /href="\/app\/people\/new"/);
+  assert.match(markup, /href="\/app\/imports"/);
+});
+
+test("the standalone Timeline links to the full Atlas and exposes 44px dated-event buttons", () => {
+  const markup = renderToStaticMarkup(<TimelineWorkspace snapshot={fixture()} initialPersonId="ada" />);
+  assert.match(markup, />Comparative Timeline</);
+  assert.match(markup, /href="\/app\/atlas\?view=timeline&amp;person=ada"/);
+  assert.match(markup, /Dated events/);
+  assert.doesNotMatch(markup, /Coming soon/i);
+});
+
+test("Family Group Sheet renders a sole mother once with Father not recorded, and preserves livingStatusUnknown", () => {
+  const snap = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("child", "Child", "Solo", { living: true, livingStatusUnknown: true, birthYear: 1950 }),
+      person("mom", "Martha", "Solo", { sex: "female", birthYear: 1925, deathYear: 1995 }),
+    ],
+    relationships: [
+      { id: "r1", type: "ParentChild", person1: "mom", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+    ],
+  }, {}, 0);
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="family" initialPersonId="child" />);
+  // Martha Solo appears once in the Mother panel and once in the Dossier Parents list (never duplicated into Father).
+  const fatherBlock = markup.match(/<p[^>]*>Father<\/p>.*?<\/div>/)?.[0] ?? "";
+  assert.match(fatherBlock, /Not recorded/);
+  assert.doesNotMatch(fatherBlock, /Martha Solo/);
+  assert.match(markup, /Living status unknown/);
+});
+
+test("Detective Board scopes living-person exclusion to Missing records and Atlas cap notice distinguishes scan vs byte trim", () => {
+  const scanStopped = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { persons: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const detective = renderToStaticMarkup(<VisualAtlas snapshot={scanStopped} initialView="detective" initialPersonId="p1" />);
+  assert.match(detective, /excluded from the Missing records column/);
+  assert.match(detective, /Scanning stopped before every table finished/);
+  assert.match(detective, /Loaded <span><span class="font-mono">1<\/span> people<\/span>/);
+  assert.doesNotMatch(detective, /1,500<\/span> people/);
+
+  const byteTrimmed = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { sources: { capped: true, byteTrimmed: true } },
+    1,
+  );
+  const xray = renderToStaticMarkup(<VisualAtlas snapshot={byteTrimmed} initialView="xray" initialPersonId="p1" />);
+  assert.match(xray, /trimmed to fit/);
+  assert.doesNotMatch(xray, /Scanning stopped/);
+  assert.match(xray, /because the sources table hit the Atlas read or size cap/);
+
+  const peopleOnlyCapped = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { persons: true },
+    1,
+  );
+  const xrayPeopleCap = renderToStaticMarkup(<VisualAtlas snapshot={peopleOnlyCapped} initialView="xray" initialPersonId="p1" />);
+  assert.match(xrayPeopleCap, /No sources are recorded yet\. Other Atlas tables hit the read or size cap/);
+});
+
+test("fresh proposed-only harvest offers explicit proposed-links opt-in and renders labeled proposed tree", () => {
+  const harvest = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("scott", "Scott", "Harvest", { birthYear: 1980, birthPlaceName: "Provo, Utah" }),
+      person("dad", "Dad", "Harvest", { sex: "male", birthYear: 1950, birthPlaceName: "Salt Lake City, Utah" }),
+    ],
+    relationships: [
+      { id: "r1", type: "ParentChild", person1: "dad", person2: "scott", childRelationType: null, reviewStatus: "proposed", facts: [] },
+    ],
+  }, {}, 1);
+  const defaultRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} />);
+  assert.match(defaultRender, /Show proposed links in views/);
+  assert.match(defaultRender, /0<\/span> accepted relationships/);
+  assert.match(defaultRender, /1<\/span> proposed/);
+
+  const proposedRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} initialIncludeProposed />);
+  assert.match(proposedRender, /Showing proposed links/);
+  assert.match(proposedRender, /Dad Harvest/);
+  assert.match(proposedRender, /· proposed/);
+
+  const mapRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="map" initialPersonId="scott" initialIncludeProposed />);
+  assert.match(mapRender, /Provo, Utah/);
+  assert.doesNotMatch(mapRender, /No recorded places for these people yet/);
+});
+
+test("legacy unreviewed links never count as accepted, keep opt-in banner visible, and Migration Map opens ungeocoded places alongside geocoded stops", () => {
+  const mixed = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("p1", "Legacy", "Person", { birthYear: 1920, birthPlaceId: "pl-geo", birthPlaceName: "Boston, MA" }),
+      person("p2", "Parent", "Legacy", { sex: "male", birthYear: 1895 }),
+      person("p3", "Parent", "Proposed", { sex: "female", birthYear: 1898 }),
+    ],
+    places: [
+      { id: "pl-geo", name: "Boston", fullName: "Boston, Massachusetts", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
+    ],
+    relationships: [
+      { id: "r-leg", type: "ParentChild", person1: "p2", person2: "p1", childRelationType: null, reviewStatus: null, facts: [] },
+      { id: "r-prop", type: "ParentChild", person1: "p3", person2: "p1", childRelationType: null, reviewStatus: "proposed", facts: [] },
+    ],
+    events: [
+      { id: "e-b", type: "birth", label: "Birth", year: 1895, date: "1895", endYear: null, placeId: null, placeName: "Ogden, Utah", description: null },
+    ],
+    personEvents: [
+      { personId: "p2", eventId: "e-b", role: "primary" },
+    ],
+  }, {}, 1);
+
+  const atlasMarkup = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="pedigree" initialPersonId="p1" />);
+  assert.doesNotMatch(atlasMarkup, /1<\/span> accepted relationship/);
+  assert.match(atlasMarkup, /0<\/span> accepted, <span[^>]*>1<\/span> unreviewed relationship/);
+  assert.match(atlasMarkup, /Show proposed links in views/);
+
+  const timelineMarkup = renderToStaticMarkup(<TimelineWorkspace snapshot={mixed} initialPersonId="p1" />);
+  assert.match(timelineMarkup, /Show proposed family/);
+
+  // Both geocoded Boston AND text-only Ogden exist -> Places without coordinates starts open.
+  const mapMixed = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="map" initialPersonId="p1" />);
+  assert.match(mapMixed, /<details open=""[^>]*>[\s\S]*Places without coordinates[\s\S]*Ogden, Utah/);
+
+  // Person with ONLY a primary birth event text-only place shows it instead of empty-state copy.
+  const mapEventBirth = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="map" initialPersonId="p2" />);
+  assert.match(mapEventBirth, /Ogden, Utah/);
+  assert.doesNotMatch(mapEventBirth, /No recorded places for these people yet/);
+});
