@@ -22,9 +22,9 @@
 
 Rather than smuggling unreferenced sidecars inside a `.gdz` file (which breaks strict GEDZIP `FILE`-reference expectations) or misusing BagIt layout rules, an **OpenHeritage Vault (`.ohv.zip` or directory)** is a **strictly conforming RFC 8493 BagIt bag** containing:
 1. A pinned **RO-Crate 1.2** root dataset inside `data/` (`data/ro-crate-metadata.json`),
-2. The lossless **OHV-1** UTF-8 JSON / JSON Lines (`application/jsonl`) vault graph in `data/openheritage/`,
+2. The native **OHV-1** UTF-8 JSON / JSON Lines (`application/jsonl`) vault graph in `data/openheritage/` (designed for lossless OHV-1 ↔ OHV-1 round-trip fidelity once validated against our conformance fixture),
 3. Content-addressed raw media originals in `data/media/`, AND
-4. **Separately valid, standalone interchange exports** in `data/exports/`—including a strictly valid **GEDCOM 7.0 GEDZip** (`family-tree-gedcom7.gdz`) and a strictly valid **GEDCOM 5.5.1** file (`family-tree-gedcom551.ged`)—so legacy software receives an exact, unpolluted file while archivists and AI tools keep 100% lossless fidelity.
+4. **Separately valid, standalone interchange projections** in `data/exports/`—including a standalone **GEDCOM 7.0 GEDZip** (`family-tree-gedcom7.gdz`) and a standalone **GEDCOM 5.5.1** file (`family-tree-gedcom551.ged`)—so legacy software receives an exact, unpolluted tree projection while archivists and AI tools retain full OHV-1 richness.
 
 ---
 
@@ -86,6 +86,7 @@ family-vault-2026-12-08.ohv/           # Valid RFC 8493 BagIt bag (can be zipped
       "@id": "./",
       "@type": "Dataset",
       "name": "Example Family Heritage Vault",
+      "description": "Portable archival OpenHeritage Vault (OHV-1) dataset containing family records, evidence claims, provenance, and standalone GEDCOM exports.",
       "datePublished": "2026-12-08T00:00:00Z",
       "license": "https://creativecommons.org/licenses/by-nc/4.0/",
       "hasPart": [
@@ -98,6 +99,12 @@ family-vault-2026-12-08.ohv/           # Valid RFC 8493 BagIt bag (can be zipped
       "@type": "File",
       "encodingFormat": "application/json",
       "conformsTo": { "@id": "https://assistwithfamilyhistory.com/specs/ohv-1" }
+    },
+    {
+      "@id": "exports/family-tree-gedcom7.gdz",
+      "@type": "File",
+      "name": "GEDCOM 7.0 GEDZip projection",
+      "encodingFormat": "application/zip"
     }
   ]
 }
@@ -169,10 +176,10 @@ family-vault-2026-12-08.ohv/           # Valid RFC 8493 BagIt bag (can be zipped
 
 ### 3.2 OHV-1 Media & Normalized-Text Selectors (`anchors.jsonl`)
 
-Instead of relying on unstable PDF byte offsets or vague page citations, `OHV-1` defines two deterministic offline selectors plus a deterministic mapping to IIIF Presentation API 3.0 when served over HTTP:
+Instead of relying on unstable raw PDF byte offsets or vague page citations, `OHV-1` defines two deterministic offline selectors (with HTTP IIIF Presentation API 3.0 Manifest export planned as Phase 3 future work):
 
-- **Image Region Selector (`image_region@1`):** Binds to an immutable image file by `mediaSha256`, declares full pixel dimensions (`canvasWidth`, `canvasHeight`), optional `pageIndex` (for multi-page TIFFs/rasterized PDFs), and pixel bounding box `xywh: [x, y, w, h]` in top-left pixel coordinates. Maps 1:1 to an IIIF 3.0 `Canvas` (`width`/`height`) and `#xywh=x,y,w,h` spatial fragment.
-- **Normalized Text Passage Selector (`text_passage@1`):** Binds strictly to a stored, hashed, NFKC-normalized UTF-8 transcription or extract (`sourceContentId`, `normalizedTextSha256`, `byteStart`, `byteEnd`, `quoteSha256`, optional `pageLabel`)—never to raw binary PDF byte offsets!
+- **Image Region Selector (`image_region@1`):** Binds to an immutable image file by `mediaSha256` (or, for multi-page TIFF/PDF sources, binds explicitly to a stored per-page rasterized image `pageMediaSha256` with 0-based `pageIndex`), declares exact pixel dimensions (`canvasWidth`, `canvasHeight`), and gives a top-left pixel bounding box `xywh: [x, y, w, h]`. *(Phase 3 HTTP IIIF 3.0 export will map each immutable `(mediaSha256, pageIndex)` deterministically to a Canvas URI + `#xywh=x,y,w,h` target.)*
+- **Normalized Text Passage Selector (`text_passage@1`):** Binds strictly to a stored, hashed, NFKC-normalized UTF-8 transcription or extract (`sourceContentId`, `normalizedTextSha256`) using **0-based half-open UTF-8 byte offsets `[byteStart, byteEnd)`** and `quoteSha256` (plus optional human `pageLabel`)—never raw binary PDF byte offsets!
 
 ### 3.3 Search Outcomes vs. Negative Evidence (`search-log.jsonl`)
 
@@ -183,32 +190,40 @@ Instead of relying on unstable PDF byte offsets or vague page citations, `OHV-1`
 
 ### 3.4 Guaranteed `<= 2,048` UTF-8 Byte AI Gap Radars (`gap-radars/*.json`)
 
-Every Gap Radar (`family-history-gap-radar@1`) enforces a hard `2,048`-byte ceiling measured via UTF-8 byte length (`TextEncoder`):
-1. **Priority order kept first:** `schema`, `subject`, `proofLevel`, `facets`, `gaps[]`, `conflicts[]`, `spellingVariants[]`, `activeDeadEnds[]`.
-2. **Deterministic shedding:** If serialized UTF-8 bytes exceed `2,048`, optional arrays trim from lowest priority upward (`activeDeadEnds` → `spellingVariants` → `conflicts` → facet notes).
-3. **Explicit overflow contract:** Whenever any item is shed, the payload MUST set `overflow: { truncated: true, omitted: { ...counts }, hydrateHint: "Call family_history_get_context for full sections." }` so no AI mistakes a trimmed radar for an empty list.
+Every Gap Radar (`family-history-gap-radar@1`) enforces a hard `2,048`-byte ceiling measured via `TextEncoder` over the **final serialized JSON including any `overflow` metadata**:
+1. **Priority order kept first:** `schema`, `subject` (`id`, `name`), `proofLevel`, `facets`, `gaps[]`, `conflicts[]`, `spellingVariants[]`, `activeDeadEnds[]`.
+2. **Complete deterministic shedding fallback:** If final serialized UTF-8 bytes exceed `2,048`, items shed in strict reverse priority order until `<= 2,048` bytes:
+   - (a) drop `activeDeadEnds[]` entries from oldest/lowest priority,
+   - (b) drop `spellingVariants[]` entries,
+   - (c) drop `conflicts[]` detail strings then entries,
+   - (d) trim `gaps[]` to highest-severity items (down to top 3 if needed),
+   - (e) compact `facets` values to single-letter codes (`o | m | c | u`) without notes,
+   - (f) truncate `subject.name` to 64 UTF-8 bytes as a final hard-cap safety net.
+3. **Explicit overflow contract:** Whenever any field is shed, the serialized output includes `overflow: { truncated: true, omitted: { ...counts }, hydrateHint: "family_history_get_context" }` and re-verifies `byteLength <= 2048` before returning.
 
 ### 3.5 Privacy, Mixed-Record Redaction & Recipient-Scoped Exports
 
-Privacy enforcement is mandatory across **every** layer of an export—never only the JSONL layer:
+Privacy enforcement is mandatory across **every** file, count, reference, and byte of an export:
 - **Owner Archive (`exportScope: "owner_full"`):** Strictly owner-initiated, never grantable to an AI; contains the complete vault, notes, living people, and raw media.
 - **Recipient-Scoped Share/Export (`exportScope: "shared_lens"` — Target Phase 2):**
-  1. Recipient-specific authorization, review, and rights checks MUST execute **before** generating `gedcom7.gdz`, `gedcom551.ged`, `ro-crate-metadata.json`, `openheritage/*.jsonl`, `gap-radars/`, or copying any byte into `data/media/`.
-  2. **Mixed-record rule:** If a deceased ancestor's census scan, transcript, citation, relationship edge, or Gap Radar also identifies a hidden living person or an `"owner_only"` record, that artifact MUST be omitted or explicitly redacted—never leaked through an indirect link.
-  3. Recipient downloads require explicit owner preview and confirmation, with clear notice that delivered copies persist on the recipient's device after access is revoked. Full raw archival downloads remain owner-only by default.
+  1. Recipient-specific authorization, review, and rights checks MUST execute **before** generating any output layer—covering singleton JSON files (`openheritage/vault.json` including `homePersonId`, `openheritage/instructions.json`), every `openheritage/*.jsonl` collection, `gap-radars/*.json`, `exports/family-tree-gedcom7.gdz`, `exports/family-tree-gedcom551.ged`, `ro-crate-metadata.json`, `bag-info.txt`, all aggregate counts/references, and every byte copied into `data/media/`.
+  2. **Mixed-record rule:** If a deceased ancestor's census scan, transcript, citation, relationship edge, or Gap Radar also identifies a hidden living person or an `"owner_only"` record, that artifact MUST be omitted or redacted so no hidden identity can leak indirectly.
+  3. Full archival original downloads remain strictly owner-only. Any recipient download requires explicit owner preview and confirmation with clear notice that delivered copies persist on the recipient's device after access is revoked.
 
 ---
 
 ## 4. Conformance, Round-Trip Verification & Importer Compatibility Matrix
 
-Before `OHV-1` claims lossless round-trip or third-party importer support, each target MUST pass a checked-in synthetic conformance fixture (proving byte-identical BagIt fixity, JSONL schema validation, zero dropped records across `people`, `relationships`, `events`, `places`, `topics`, `sources`, `source-contents`, `personas`, `claims`, `anchors`, `connections`, `notes`, `lists`, `search-log`, `research`, `review-history`, `creations`, and `instructions`):
+- **Native `OHV-1` Lossless Round-Trip Conformance:** Reserved strictly for `OHV-1 → OHV-1` import/export against a checked-in synthetic conformance fixture verifying RFC 8493 BagIt fixity, RO-Crate 1.2 validation, UTF-8 JSONL schemas, and zero dropped records across all 19 `openheritage/` files (`vault.json`, `instructions.json`, `people`, `relationships`, `events`, `places`, `topics`, `sources`, `source-contents`, `personas`, `claims`, `anchors`, `connections`, `notes`, `lists`, `search-log`, `research`, `review-history`, `creations`, plus `gap-radars/`).
+- **Standalone GEDCOM Projections *(Intentionally Lossy Tree Views)*:** `family-tree-gedcom7.gdz` and `family-tree-gedcom551.ged` preserve canonical people, accepted relationships, events, normalized places, source/citation metadata, and eligible media references (`FILE` entries in `.gdz`), while OHV-only layers (multi-AI audit logs, 3-axis evidence analysis, search-outcome logs, Gap Radars, region anchors) stay inside `openheritage/`.
 
-| Destination / Tool | Target Projection | Supported Spec Version | Verification Status |
+| Destination / Validator | Target Projection | Target Format Version | Verification Status |
 | --- | --- | --- | --- |
-| **Assist With Family History** | Full `OHV-1` BagIt + RO-Crate 1.2 | `ohv@1` | Draft spec (Phase 2 exporter planned) |
-| **FamilySearch Genealogies** | `exports/family-tree-gedcom551.ged` | GEDCOM 5.5.1 *(FamilySearch documents support through 5.5.1)* | Planned — untested |
-| **Gramps / RootsMagic / GEDCOM 7 Tools** | `exports/family-tree-gedcom7.gdz` | GEDCOM 7.0 GEDZip | Planned — untested |
-| **RO-Crate / BagIt Validators** | Bag root + `data/ro-crate-metadata.json` | RFC 8493 + RO-Crate 1.2 | Planned — untested |
+| **Assist With Family History *(Native)*** | Full `OHV-1` BagIt + RO-Crate 1.2 | `ohv@1` | Draft spec — Phase 2 conformance fixture planned |
+| **FamilySearch Genealogies** | `exports/family-tree-gedcom551.ged` | GEDCOM 5.5.1 *(documented FamilySearch ceiling)* | Planned — untested |
+| **RootsMagic** | `exports/family-tree-gedcom7.gdz` | GEDCOM 7.0 GEDZip *(and 5.5.1 fallback)* | Planned — untested |
+| **Gramps** | `exports/family-tree-gedcom551.ged` *(or GEDCOM 7 plugin)* | GEDCOM 5.5.1 *(Gramps core importer)* | Planned — untested |
+| **BagIt + RO-Crate Validators** | Bag root + `data/ro-crate-metadata.json` | RFC 8493 + RO-Crate 1.2 | Planned — untested |
 
 ---
 

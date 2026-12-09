@@ -27,7 +27,7 @@ Traditional genealogy websites were designed around *one tree, one box, and one 
 
 - **Not a single-answer family tree website.** FamilySearch stays the shared global tree; this is the person's private research vault beside it.
 - **Not an autonomous genealogy service.** It does not promise complete genealogy, archive access, unattended research, automatic import, infallible conclusions, or automatic publishing.
-- **Not a folder of scans.** Every file knows who and what it is about, what it says, and which claims, places, and stories depend on it.
+- **Not a folder of scans.** Files connect to the people, places, events, claims, and stories they inform rather than sitting unlinked in a flat folder.
 - **Not an AI on its own—and complete without one.** Everything a connected AI can add, inspect, or organize, the person can also do directly by hand.
 
 ---
@@ -63,10 +63,12 @@ Aligned with the **Board for Certification of Genealogists (BCG)** and the 5-par
 
 Never bake `"AI"` into a proof rung name, and never collapse disposition, provenance, or source quality into one field:
 
-- **Disposition *(Live on claims/links; expanding across graph)*:** `Proposed · Accepted · Disputed · Rejected · Superseded`.
+- **Disposition:**
+  - *Live (`sourceFacts`):* four states (`candidate`, `accepted`, `conflict`, `rejected`), plus `confidence`, `originalText`, and a single `informationKind` field (`primary | secondary | family_lore | undetermined`).
+  - *Active build / Target:* adds `superseded`, the 4-rung **Proof Ladder** (`harvested | audited | accepted | proof_ready`), **3-axis Evidence Analysis** (`sourceType`, `informationQuality`, `evidenceRole`), `"whyLeading"`, and non-person claim subjects.
 - **Separate Provenance *(Live server provenance + Active build proof-transition log)*:** Server-derived origin (`user`, `chosen_ai`, `first_party_ai`, `system`) stays authoritative; beside it, proof transitions record `human` vs. `ai`, exact timestamp, method, and—as an explicit display hint—the client/model name (never trusted as an access-control decision).
 - **Three-Axis Evidence Analysis *(Active build, following Evidence Explained / BCG)*:**
-  1. **Source Type:** `original | derivative | authored`
+  1. **Source Type:** `original | derivative | authored | unknown`
   2. **Information Quality:** `primary | secondary | undetermined | family_lore`
   3. **Evidence Role:** `direct | indirect | negative`
 - **Reasoning ("The WHY") *(Active build)*:** Leading conclusions explain in plain English why one interpretation currently prevails over conflicting records.
@@ -113,7 +115,7 @@ A **building block** is a named kind of information the person and their AI can 
 ### Unambiguous Authorship & Supporting Records
 
 - **Note** *(human-authored)* · **Research** *(AI-authored findings, audits, and search logs)* · **Story / Creations** *(co-authored; every version records author and request)*.
-- **Claim** *(Live via `sourceFacts`; generalizing across non-person subjects is Target)* — one statement a source makes about a subject, carrying exact original text, normalized value, Proof Ladder rung, Disposition, Evidence Analysis axes, confidence, provenance, and *"why it leads."* The product and AI tools say **Claim**, never "Fact."
+- **Claim** *(Live via `sourceFacts`: person-scoped candidate/accepted/conflict/rejected claims with `originalText`, `confidence`, and `informationKind`; Active build / Target adds Proof Ladder rung, `superseded`, 3-axis Evidence Analysis, `"whyLeading"`, and non-person subjects)* — one statement a source makes about a subject. The product and AI tools say **Claim**, never "Fact."
 - **Record Persona** *(Live)* — a person exactly as one record writes them (`"Jno. Smyth, Head, 42, b. Ireland"`), never rewritten to fit a conclusion; its link to a canonical Person starts proposed.
 - **Relationship** *(Live)* — direct Person↔Person edges (`Couple`, `ParentChild` with lineage types, `Godparent`, `Guardian`, `Other`, plus social/FAN-club links via Connections) with dates, citations, and review state.
 - **Event** *(Live)* — dated, approximate, inferred, or range events with places and multi-person roles (`primary`, `witness`, `officiant`, `family`, `other`).
@@ -145,16 +147,16 @@ Different research questions call for different lenses over the same underlying 
 ## Multi-AI Continuity, `<2 KB` Gap Radars & The Library
 
 ### Bounded `<2 KB` Gap Radar *(Active build)*
-Any connected AI—whether newly connected or returning months after a different model—needs instant situational awareness without scanning an entire tree. A Gap Radar returns a deterministic **`<= 2,048` UTF-8 byte** structured JSON summary for a person or top vault priority slice:
-- **Deterministic priority order:** identity & proof rung → facet states (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources`) → top missing gaps & open conflicts → spelling variants → active (unexpired) search dead ends.
-- **Explicit overflow contract:** When details exceed 2,048 UTF-8 bytes, optional arrays shed deterministically in reverse priority order and the payload sets explicit overflow metadata (`truncated: true`, omitted counts, and pointers/cursors to hydrate full sections via `family_history_get_context`).
+Any connected AI—whether newly connected or returning months after a different model—needs instant situational awareness without scanning an entire tree. A Gap Radar returns a deterministic **`<= 2,048` UTF-8 byte** structured JSON summary (measured over the final serialized JSON including any overflow metadata) for a person or top vault priority slice:
+- **Deterministic priority order:** identity & proof rung → compact facet states (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources`) → top missing gaps & open conflicts → spelling variants → active (unexpired) search dead ends.
+- **Bounded overflow contract:** Optional arrays shed deterministically in reverse priority order (`activeDeadEnds` → `spellingVariants` → `conflicts` → `gaps` list truncation → compact facet codes → subject name truncation), always emitting explicit `overflow` metadata (`truncated: true`, omitted counts, and hydration hint) inside the 2,048-byte ceiling.
 
 ### Search Outcomes & Expiring Retry Dates *(Active build)*
 Record unsuccessful searches honestly beside proven results—distinguishing **negative evidence** (an expected, complete record set was thoroughly searched and the person was absent) from **unsuccessful/blocked lookups** (`not_found`, `paywalled`, `unavailable`) carrying an explicit `retryAfter` date so a 2026 paywall or undigitized collection is re-checked automatically when due without repeating wasted searches every session.
 
 ### The Library (`/app/library`)
 - **Live today:** Three shelves built over workspace records—**Research** (findings and tasks), **Prompts** (validated against the live tool catalog), and **Resources** (place-and-era research packs and topics).
-- **Active build expansion:** Upgrades `/app/library` with **Personal AI Instructions** (owner-editable rules surfaced in `family_history_get_brief`), structured **Genealogical Research Skills** (BCG Proof Audit, 1800s Handwriting & Spelling Detective, Place & Building Historian, Family Myth Checker, and the 4-Generation FamilySearch Harvest Playbook), and a **Curated Archive & Site Directory** organized by region and era.
+- **Target four-shelf model *(evolves `AWF-0075`)*:** **Research** (findings, tasks, search logs), **Sources** (pinned frequently used sources such as a family Bible or journal), **Instructions & Skills** (Active build: owner-editable Personal AI Instructions surfaced in `family_history_get_brief`, structured Genealogical Research Skills, and a Curated Archive & Site Directory by region and era), and **Stories** (pinned narratives/creations), while keeping Resources/Topics accessible beside Research.
 
 ### Manual + AI Intake & The 4-Generation Real-World Benchmark
 - **Live today:** Resumable MCP FamilySearch people-and-relationship batches (`family_history_import_tree_batch`), rich batched evidence saves (`family_history_save_records`), private media uploads, and user-mediated capture imports.
@@ -166,16 +168,18 @@ Record unsuccessful searches honestly beside proven results—distinguishing **n
 
 Privacy is a quiet, strict boundary: historical research mostly uses public records about people long dead, while living people and private family material require deliberate control.
 
-### Core Privacy Rules *(Live)*
-- **Private by default** covers living people, unknown living status, private notes, correspondence, recent addresses, contributor details, restricted media, sensitive relationships, oral histories, and unreviewed family claims. Private does not mean hidden from the owner's own workspace.
-- **Full living-person review gate:** Records about living people and private memories stay unreadable to connected AIs until the person has reviewed them. *(Implementation note: today's MCP context reads withhold living-person private notes, living-person stories, and all unreviewed/unallowed media and loose context; extending explicit per-record review gates across every remaining structured living-person field remains enforced policy as new surfaces are built.)*
-- **Never infer death from age.** Deceased status comes only from the person's explicit statement or supporting death evidence, with provenance visible.
-- **Private, AI-readable, and public are separate states.** Something may be visible to the owner but not to the AI, or readable by the AI but never public/shared. Public historical context never makes linked family details public. A deceased label never makes linked living relatives, private notes, or sensitive relationships shareable.
+### Core Privacy Rules *(Product standard + Live enforcement status)*
+- **Private by default *(Live)*:** Covers living people, unknown living status, private notes, correspondence, recent addresses, contributor details, restricted media, sensitive relationships, oral histories, and unreviewed family claims. Private does not mean hidden from the owner's own workspace.
+- **Living-person and private-memory review gate:**
+  - *Product rule:* Records about living people and private memories stay unreadable to connected AIs until the person has reviewed them.
+  - *Live MCP enforcement today:* Connected-AI context reads withhold living-person private notes, living-person stories, and all unreviewed or AI-disallowed media and loose context; however, `family_history_get_context` (`view: "full"`) can still return structured living-person record fields (such as dates, relationships, or events) within an approved grant boundary without a per-record review flag. Closing that gap with explicit per-record living-person review gates is required hardening for new surfaces.
+- **Never infer death from age *(Live)*:** Deceased status comes only from the person's explicit statement or supporting death evidence, with provenance visible.
+- **Private, AI-readable, and public are separate states *(Live)*:** Something may be visible to the owner but not to the AI, or readable by the AI but never public/shared. Public historical context never makes linked family details public. A deceased label never makes linked living relatives, private notes, or sensitive relationships shareable.
 - **Guarded public stories *(Live)*:** Public stories pass a living-person and privacy check plus a batch sensitive-info check, and can be unpublished by the person or their AI. Publishing one story never exposes the people, sources, notes, or tree around it.
-- **Admin sees counts and metadata only**—never the content of anyone's family records.
-- **Marketing and examples use synthetic, clearly labelled families only**—never private data, real credentials, or unresolved living-person material.
+- **Admin sees counts and metadata only *(Live)*:** Never the content of anyone's family records.
+- **Marketing and examples use synthetic, clearly labelled families only *(Live)*:** Never private data, real credentials, or unresolved living-person material.
 - **Identity is site-specific *(Live)*:** Signing in to or deleting a Family History account never signs a person into, deletes from, or moves data through another Assist site.
-- **Data ownership & deletion *(Live export; self-service account deletion pending AWF-0074)*:** The person owns their data, can inspect and correct it, export it, and request deletion. Deleting a record or account must remove its attachments, derived copies, and content-bearing history.
+- **Data ownership & deletion *(Live JSON export; self-service account deletion pending `AWF-0086`)*:** The person owns their data, can view and correct it, and can download their workspace JSON export today. Self-service account deletion is not built yet (`AWF-0086`); `/delete-account` currently provides `support@assistwithlife.com` for deletion questions. When built, deleting a record or account must purge its attachments, derived copies, and content-bearing history.
 
 ### Sharing & Shared-Ancestor Lenses *(Live: public stories only · Target Phase 2: Shared-Ancestor Lenses)*
 - **Live today:** The only sharing is guarded public-story publishing (Private, Unlisted, Public).
@@ -183,7 +187,7 @@ Privacy is a quiet, strict boundary: historical research mostly uses public reco
   - **Living-Person Shield:** Living relatives outside a viewer's explicitly authorized scope stay completely invisible.
   - **Shared-Ancestor Lens:** Connecting with a relative anchors on an owner-approved **shared deceased ancestor**, granting visibility to that ancestor and upstream deceased ancestors only—never to non-shared branches (such as a cousin seeing your living mother or her lineage).
   - **Per-Item Privacy Control:** Individual notes, journals, photos, and claims support explicit visibility controls (`Just for me`, `Immediate family`, `Shared bloodline`).
-  - **Strict Mixed-Record Gate:** Before sharing or generating *any* recipient view or export layer (including GEDCOM projections, metadata descriptors, indexes, Gap Radars, transcripts, or original file bytes), recipient-specific authorization, review, and rights checks run across *every* linked entity. Any mixed artifact (such as a census scan or transcript that also names a hidden living person) is omitted or explicitly redacted unless reviewed and approved—never leaked through a deceased ancestor's link. Full archival original downloads stay owner-only unless explicitly previewed and approved, with clear notice that delivered downloads persist after access is revoked.
+  - **Strict Mixed-Record & Full-Layer Gate:** Every recipient view, count, reference, singleton metadata file, JSONL/JSON layer, Gap Radar, GEDCOM projection, RO-Crate descriptor, transcript, and original file byte MUST be generated solely from the recipient-authorized, reviewed dataset. Any mixed artifact (such as a deceased ancestor's census scan, transcript, citation, or relationship edge that also identifies a hidden living or `Just for me` person) MUST be omitted or redacted so no hidden identity can leak indirectly. Full archival original downloads stay strictly owner-only; any explicitly approved recipient download requires owner preview and confirmation with clear notice that delivered copies persist on the recipient's device after access is revoked.
   - **View + Drop-In Proposals:** Connected relatives may browse shared lines and contribute their own photos, memories, or corrections strictly as **Proposals** awaiting vault-owner review.
 
 ---

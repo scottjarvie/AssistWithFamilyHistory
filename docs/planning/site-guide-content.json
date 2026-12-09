@@ -235,8 +235,8 @@
       "options": [
         {
           "id": "four-rung-orthogonal-provenance",
-          "label": "4-rung Proof Ladder + separate provenance",
-          "detail": "Harvested → Audited → Accepted → Proof-Ready, visible immediately with honest badges, while a separate provenance record logs human vs. AI, exact model, date, and evidence valuation."
+          "label": "4-rung Proof Ladder + orthogonal disposition, provenance, and 3-axis evidence analysis",
+          "detail": "Harvested → Audited → Accepted → Proof-Ready, visible immediately with honest badges, alongside separate Disposition, Provenance (human vs. AI, model display hint, date), and 3-axis Evidence Analysis (source type, information quality, evidence role)."
         },
         {
           "id": "strict-inbox",
@@ -269,7 +269,7 @@
         }
       ],
       "recommend": "openheritage-bagit",
-      "reason": "Zero lock-in with legacy genealogy apps (including FamilySearch 5.5.1 and GEDCOM 7 tools) while moving the whole industry forward for the AI era.",
+      "reason": "Designed for broad portability with legacy genealogy apps (verified against a per-importer compatibility matrix) while moving the industry forward for the AI era.",
       "answered": {
         "date": "2026-12-08",
         "choice": "openheritage-bagit",
