@@ -437,6 +437,42 @@ describe("family views", () => {
     assert.equal(sheet.families[0].marriage?.place, "Right Town");
     assert.equal(sheet.families[0].children[0].person.id, "child");
     assert.equal(sheet.families[0].children[0].proposed, true);
+
+    // Accepted unknown-sex parent must not displace a legacy recorded father/mother by sex.
+    const mixedEstablished = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("child", "Child", "One", { birthYear: 1925 }),
+        person("u", "Unknown", "Parent", { sex: "unknown", birthYear: 1895 }),
+        person("dad", "Legacy", "Dad", { sex: "male", birthYear: 1894 }),
+        person("mom", "Legacy", "Mom", { sex: "female", birthYear: 1897 }),
+      ],
+      relationships: [
+        { id: "r-u", type: "ParentChild", person1: "u", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r-dad", type: "ParentChild", person1: "dad", person2: "child", childRelationType: null, reviewStatus: null, facts: [] },
+      ],
+    }, {}, 0);
+    const pedMixed = buildPedigreeTree(mixedEstablished, "child", 2);
+    assert.equal(pedMixed.nodes.find((n) => n.ahnentafel === 2)?.person?.id, "dad");
+    assert.equal(pedMixed.nodes.find((n) => n.ahnentafel === 3)?.person?.id, "u");
+
+    const mixedWithMom = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("child", "Child", "One", { birthYear: 1925 }),
+        person("u", "Unknown", "Parent", { sex: "unknown", birthYear: 1895 }),
+        person("dad", "Legacy", "Dad", { sex: "male", birthYear: 1894 }),
+        person("mom", "Legacy", "Mom", { sex: "female", birthYear: 1897 }),
+      ],
+      relationships: [
+        { id: "r-u", type: "ParentChild", person1: "u", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r-dad", type: "ParentChild", person1: "dad", person2: "child", childRelationType: null, reviewStatus: null, facts: [] },
+        { id: "r-mom", type: "ParentChild", person1: "mom", person2: "child", childRelationType: null, reviewStatus: null, facts: [] },
+      ],
+    }, {}, 0);
+    const pedMixedMom = buildPedigreeTree(mixedWithMom, "child", 2);
+    assert.equal(pedMixedMom.nodes.find((n) => n.ahnentafel === 2)?.person?.id, "dad");
+    assert.equal(pedMixedMom.nodes.find((n) => n.ahnentafel === 3)?.person?.id, "mom");
   });
 
   test("descendancy groups children by spouse, excludes anchor from cycles, and expands shallower shared paths", () => {

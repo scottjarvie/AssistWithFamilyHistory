@@ -197,22 +197,24 @@ export function compareByBirth(a: AtlasPerson, b: AtlasPerson): number {
   return compareNullableYear(a.birthYear, b.birthYear) || personName(a).localeCompare(personName(b)) || a.id.localeCompare(b.id);
 }
 
-/** Father first, then mother, then parents of unrecorded sex; accepted edges outrank legacy and proposed edges. */
+/** Father first, then mother, then parents of unrecorded sex; established edges outrank proposed, and accepted outranks legacy. */
 export function orderedParents(index: AtlasIndex, personId: string): { father: AtlasPerson | null; mother: AtlasPerson | null; others: AtlasPerson[] } {
-  const accepted: AtlasPerson[] = [];
-  const legacy: AtlasPerson[] = [];
+  const established: AtlasPerson[] = [];
   const proposed: AtlasPerson[] = [];
   for (const id of index.parents.get(personId) ?? []) {
     const person = index.people.get(id);
     if (!person) continue;
     const key = `${id}>${personId}`;
     if (index.parentChildProposed.has(key)) proposed.push(person);
-    else if (index.parentChildAccepted.has(key)) accepted.push(person);
-    else legacy.push(person);
+    else established.push(person);
   }
   const byId = (a: AtlasPerson, b: AtlasPerson) => a.id.localeCompare(b.id);
-  accepted.sort(byId);
-  legacy.sort(byId);
+  established.sort(
+    (a, b) =>
+      (index.parentChildAccepted.has(`${a.id}>${personId}`) ? 0 : 1) -
+        (index.parentChildAccepted.has(`${b.id}>${personId}`) ? 0 : 1) ||
+      byId(a, b),
+  );
   proposed.sort(byId);
 
   const slots: { father: AtlasPerson | null; mother: AtlasPerson | null; others: AtlasPerson[] } = {
@@ -244,8 +246,7 @@ export function orderedParents(index: AtlasIndex, personId: string): { father: A
     }
     slots.others.push(...remaining);
   };
-  fillTier(accepted, null);
-  fillTier(legacy, null);
+  fillTier(established, null);
   fillTier(proposed, { fatherMale: slots.father?.sex === "male", motherFemale: slots.mother?.sex === "female" });
   return slots;
 }
