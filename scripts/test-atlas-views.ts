@@ -20,7 +20,7 @@ import {
   projectSource,
   type PersonInput,
 } from "../lib/atlas/snapshot";
-import { ATLAS_MAX_SNAPSHOT_BYTES } from "../lib/atlas/types";
+import { ATLAS_CAPS, ATLAS_MAX_ARRAY_LENGTH, ATLAS_MAX_SNAPSHOT_BYTES } from "../lib/atlas/types";
 import { defaultFocusPersonId, immediateFamilyIds, indexAtlas, lifespanLabel, searchPeople } from "../lib/atlas/graph";
 import {
   buildDescendancyTree,
@@ -64,14 +64,18 @@ describe("server-boundary projections", () => {
     assert.equal(projected.living, true, "unknown living status stays behind the living gate");
     assert.equal(projected.livingStatusUnknown, true, "unknown status is preserved for display");
     assert.equal(projected.proofLevel, "proof_ready");
-    // Unrecognized proofLevel strings (including "unproven") are rejected rather than regex-matched.
+    // Unrecognized or padded proofLevel strings (including "unproven" and " audited ") are rejected.
     assert.equal(projectPersonBase({ ...raw, proofLevel: "unproven" } as unknown as PersonInput).proofLevel, null);
     assert.equal(projectPersonBase({ ...raw, proofLevel: "Proven by GPS" } as unknown as PersonInput).proofLevel, null);
-    // Out-of-range numeric years are dropped at projection.
+    assert.equal(projectPersonBase({ ...raw, proofLevel: " audited " } as unknown as PersonInput).proofLevel, null);
+    // Out-of-range and fractional numeric years are dropped at projection.
     const badYear = projectPersonBase({ ...raw, birth: { date: { year: -1e20 } }, death: { date: { year: 1e30 } } } as unknown as PersonInput);
     assert.equal(badYear.birthYear, null);
     assert.equal(badYear.deathYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 2200.9 } }, death: { date: { year: -5000.9 } } } as unknown as PersonInput).birthYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 2200.9 } }, death: { date: { year: -5000.9 } } } as unknown as PersonInput).deathYear, null);
     assert.equal(projectContext({ _id: "ctx", title: "Bad", topic: "war", timePeriod: { startYear: -1e20, endYear: 1900 } }), null);
+    assert.equal(projectContext({ _id: "ctx2", title: "Frac", topic: "war", timePeriod: { startYear: 1850, endYear: 2200.9 } }), null);
   });
 
   test("event, source, citation, place and connection projections drop notes, URLs and free text", () => {
@@ -121,11 +125,15 @@ describe("server-boundary projections", () => {
     const base = { proofLevel: null, researchStatus: "basic", evidenceStatus: null, accepted: 0, candidate: 0, conflict: 0, linkedSources: 0 };
     assert.equal(deriveProofState(base), "unsourced");
     assert.equal(deriveProofState({ ...base, candidate: 2 }), "harvested");
+    assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "proof_ready" }), "harvested", "candidate-only never promotes above harvested");
+    assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "accepted" }), "harvested");
     assert.equal(deriveProofState({ ...base, linkedSources: 1 }), "harvested");
     assert.equal(deriveProofState({ ...base, accepted: 1, researchStatus: "complete" }), "accepted", "never fabricates audited or proof_ready");
     assert.equal(deriveProofState({ ...base, proofLevel: "audited" }), "audited");
-    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready" }), "proof_ready");
-    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready", conflict: 1 }), "conflicted", "open conflicts always stay visible");
+    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready", accepted: 1 }), "proof_ready");
+    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready" }), "unsourced", "proof_ready without evidence does not overstate");
+    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready", accepted: 1, conflict: 1 }), "conflicted", "open conflicts always stay visible");
+    assert.equal(deriveProofState({ ...base, proofLevel: "accepted", accepted: 1, knownConflict: true }), "conflicted", "pre-trim conflict stays visible");
   });
 
   test("assembly drops all dangling endpoints and enforces the Convex value byte ceiling", () => {
@@ -164,7 +172,13 @@ describe("server-boundary projections", () => {
     assert.equal(pruned.connections.length, 0);
     assert.deepEqual(pruned.citations[0].conflictsWith, []);
 
-    // Oversized synthetic vault trims cleanly under the Convex value byte limit with zero dangling edges.
+    // Every configured cap stays strictly below Convex's 8,192 array element limit.
+    for (const [table, cap] of Object.entries(ATLAS_CAPS)) {
+      assert.ok(cap <= ATLAS_MAX_ARRAY_LENGTH && cap < 8192, `${table} cap ${cap} must stay under 8192`);
+    }
+
+    // Oversized synthetic vault enforces BOTH array-length (< 8192) and Convex byte (< 10 MiB) ceilings,
+    // preserves known conflicts after trimming, and never marks dangling-only tables as byteTrimmed.
     const densePeople = Array.from({ length: 1500 }, (_, i) =>
       person(`p${i}`, `Given${i} ${"A".repeat(40)}`, `Surname${i} ${"B".repeat(40)}`, {
         birthYear: 1850 + (i % 100),
@@ -178,27 +192,52 @@ describe("server-boundary projections", () => {
     const denseCitations = Array.from({ length: 6000 }, (_, i) => ({
       id: `c${i}`, sourceId: `s${i % 4000}`, page: `Page ${i} ${"P".repeat(50)}`, confidence: "high" as const, isEvidence: true, conflictsWith: [],
     }));
-    const denseClaims = Array.from({ length: 9000 }, (_, i) => ({
-      id: `f${i}`, personId: `p${i % 1500}`, sourceId: `s${i % 4000}`, citationId: `c${i % 6000}`,
+    const denseClaims = Array.from({ length: 7500 }, (_, i) => ({
+      id: `f${i}`, personId: i === 7499 ? "p0" : `p${i % 1500}`, sourceId: `s${i % 4000}`, citationId: `c${i % 6000}`,
       factType: "residence", label: "Residence claim", value: `Value ${i} ${"V".repeat(150)}`,
-      date: "1880", year: 1880, place: `Town ${"N".repeat(100)}`, confidence: "high" as const, status: "accepted" as const,
+      date: "1880", year: 1880, place: `Town ${"N".repeat(100)}`, confidence: "high" as const,
+      status: i === 7499 ? ("conflict" as const) : ("accepted" as const),
     }));
     const denseEvents = Array.from({ length: 9000 }, (_, i) => ({
       id: `e${i}`, type: "residence", label: "Residence", year: 1880, date: "1880", endYear: null,
       placeId: null, placeName: `Place ${"P".repeat(100)}`, description: `Desc ${"D".repeat(180)}`,
     }));
+    const densePersonEvents = Array.from({ length: 12000 }, (_, i) => ({
+      personId: `p${i % 1500}`, eventId: `e${i % 9000}`, role: "primary" as const,
+    }));
+    const densePlaces = Array.from({ length: 4000 }, (_, i) => ({
+      id: `pl${i}`, name: `Place ${i} ${"L".repeat(80)}`, fullName: `Full Place ${i}, ${"Region ".repeat(24)}`,
+      type: "city", latitude: 40, longitude: -70, parentId: null,
+    }));
+    const denseCitationLinks = Array.from({ length: 8000 }, (_, i) => ({
+      citationId: `c${i % 6000}`, targetType: "person" as const, targetId: `p${i % 1500}`,
+    }));
     const denseSlices = {
       ...emptySlices(),
       persons: densePeople,
+      places: densePlaces,
       sources: denseSources,
       citations: denseCitations,
+      citationLinks: denseCitationLinks,
       sourceFacts: denseClaims,
       events: denseEvents,
+      personEvents: densePersonEvents,
+      // Dangling-only connection must not trigger byteTrimmed on connections.
+      connections: [{ id: "k-dangling", fromKind: "person" as const, fromId: "missing", toKind: "person" as const, toId: "p0", relation: "related", state: "accepted" as const }],
     };
     const bounded = assembleAtlasSnapshot(denseSlices, {}, 0);
     assert.ok(atlasSnapshotByteSize(bounded) <= ATLAS_MAX_SNAPSHOT_BYTES, "assembled snapshot stays under 10 MiB Convex value budget");
+    assert.ok(bounded.events.length <= ATLAS_MAX_ARRAY_LENGTH);
+    assert.ok(bounded.personEvents.length <= ATLAS_MAX_ARRAY_LENGTH);
     assert.equal(bounded.capped, true);
+    assert.equal(bounded.limits.connections.byteTrimmed, undefined, "dangling-only table is not falsely marked byteTrimmed");
+    assert.equal(bounded.people.find((p) => p.id === "p0")?.proofState, "conflicted", "trimming never downgrades a known open conflict");
     assert.ok(Object.values(bounded.limits).some((limit) => limit.byteTrimmed === true));
+    // Even if an aggressive byte budget drops every claim, p0 remains conflicted (never downgraded to accepted).
+    const tightlyTrimmed = assembleAtlasSnapshot(denseSlices, {}, 0, { maxBytes: 1_500_000 });
+    assert.ok(atlasSnapshotByteSize(tightlyTrimmed) <= 1_500_000);
+    assert.equal(tightlyTrimmed.claims.length, 0);
+    assert.equal(tightlyTrimmed.people.find((p) => p.id === "p0")?.proofState, "conflicted");
   });
 });
 
@@ -430,6 +469,8 @@ describe("explorer lab", () => {
     assert.ok(xray.selected?.people.some((row) => row.person.id === "ada"), "people linked through cited events appear");
     assert.equal(buildEvidenceXRay(fixture(), "s2").selected?.source.id, "s2");
     assert.equal(buildEvidenceXRay(emptyAtlasSnapshot()).selected, null);
+    const peopleCapped = assembleAtlasSnapshot({ ...emptySlices(), persons: [person("p1", "A", "B")] }, { persons: true }, 0);
+    assert.equal(buildEvidenceXRay(peopleCapped).evidenceIncomplete, true, "people or events cap marks X-Ray evidence incomplete");
   });
 
   test("FAN club finds family, friends, associates and neighbours", () => {

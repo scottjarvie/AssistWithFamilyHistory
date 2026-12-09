@@ -83,14 +83,25 @@ test("Family Group Sheet renders a sole mother once with Father not recorded, an
   assert.match(markup, /Living status unknown/);
 });
 
-test("Detective Board scopes living-person exclusion to Missing records and Atlas cap notice shows loaded count", () => {
-  const capped = assembleAtlasSnapshot(
+test("Detective Board scopes living-person exclusion to Missing records and Atlas cap notice distinguishes scan vs byte trim", () => {
+  const scanStopped = assembleAtlasSnapshot(
     { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
     { persons: { capped: true, scanIncomplete: true } },
     1,
   );
-  const detective = renderToStaticMarkup(<VisualAtlas snapshot={capped} initialView="detective" initialPersonId="p1" />);
+  const detective = renderToStaticMarkup(<VisualAtlas snapshot={scanStopped} initialView="detective" initialPersonId="p1" />);
   assert.match(detective, /excluded from the Missing records column/);
+  assert.match(detective, /Scanning stopped before every table finished/);
   assert.match(detective, /Loaded <span><span class="font-mono">1<\/span> people<\/span>/);
   assert.doesNotMatch(detective, /1,500<\/span> people/);
+
+  const byteTrimmed = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { sources: { capped: true, byteTrimmed: true } },
+    1,
+  );
+  const xray = renderToStaticMarkup(<VisualAtlas snapshot={byteTrimmed} initialView="xray" initialPersonId="p1" />);
+  assert.match(xray, /trimmed to fit/);
+  assert.doesNotMatch(xray, /Scanning stopped/);
+  assert.match(xray, /No sources are loaded in this snapshot because the vault hit the Atlas read or size cap/);
 });

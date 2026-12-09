@@ -219,17 +219,20 @@ export type AtlasSnapshot = {
   limits: Record<AtlasTable, AtlasTableLimit>;
 };
 
-/** Per-table Atlas caps. A 1,000+ person harvest loads whole. */
+/** Max elements allowed in any returned snapshot array (strictly under Convex's 8,192 array element limit). */
+export const ATLAS_MAX_ARRAY_LENGTH = 8000;
+
+/** Per-table Atlas caps. Every table stays safely under Convex's 8,192-element array limit. */
 export const ATLAS_CAPS: Record<AtlasTable, number> = {
   persons: 1500,
   relationships: 6000,
-  events: 9000,
-  personEvents: 12000,
+  events: 7500,
+  personEvents: 8000,
   places: 4000,
   sources: 4000,
   citations: 6000,
-  citationLinks: 12000,
-  sourceFacts: 9000,
+  citationLinks: 8000,
+  sourceFacts: 7500,
   connections: 4000,
   historicalContext: 600,
 };

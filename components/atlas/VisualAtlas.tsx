@@ -152,10 +152,12 @@ export function VisualAtlas({
 
   const definition = ATLAS_VIEWS.find((row) => row.id === view)!;
   const cappedTables = (Object.keys(snapshot.limits) as AtlasTable[]).filter((table) => snapshot.limits[table].capped);
-  const scanStoppedEarly = cappedTables.some((table) => snapshot.limits[table].scanIncomplete || snapshot.limits[table].byteTrimmed);
+  const scanStoppedEarly = cappedTables.some((table) => snapshot.limits[table].scanIncomplete);
+  const byteTrimmed = cappedTables.some((table) => snapshot.limits[table].byteTrimmed);
   const fullWidth = view === "detective" || view === "xray" || view === "map";
   const primaryActive = PRIMARY_ATLAS_VIEWS.some((row) => row.id === view);
   const labActive = LAB_ATLAS_VIEWS.some((row) => row.id === view);
+  const activeTabMounted = primaryActive || labOpen;
 
   return (
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
@@ -176,8 +178,10 @@ export function VisualAtlas({
       {cappedTables.length > 0 && (
         <p role="status" className="rounded-lg border border-accent/50 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
           {scanStoppedEarly
-            ? "This vault hit the Atlas read or size limit before every table finished scanning. Loaded "
-            : "This vault is larger than the Atlas reads at once. Loaded "}
+            ? "Scanning stopped before every table finished. Loaded "
+            : byteTrimmed
+              ? "This vault exceeded the Atlas snapshot size limit and was trimmed to fit. Loaded "
+              : "This vault is larger than the Atlas reads at once. Loaded "}
           {cappedTables.map((table, i) => (
             <span key={table}>
               {i > 0 && (i === cappedTables.length - 1 ? " and " : ", ")}
@@ -265,7 +269,13 @@ export function VisualAtlas({
       </nav>
 
       <div className={fullWidth ? "grid gap-4" : "grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"}>
-        <div id="atlas-view-panel" role="tabpanel" aria-labelledby={`atlas-tab-${view}`} className="min-w-0">
+        <div
+          id="atlas-view-panel"
+          role="tabpanel"
+          aria-labelledby={activeTabMounted ? `atlas-tab-${view}` : undefined}
+          aria-label={activeTabMounted ? undefined : definition.label}
+          className="min-w-0"
+        >
           {renderView(view, { snapshot, focusId, selectedId, onSelect: setSelectedId, onFocus: focus })}
         </div>
         <div className={`${fullWidth ? "max-w-xl" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>

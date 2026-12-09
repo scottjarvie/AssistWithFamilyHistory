@@ -89,6 +89,11 @@ export function buildEvidenceXRay(snapshot: AtlasSnapshot, sourceId?: string | n
     })
     .sort((a, b) => b.conflictCount - a.conflictCount || b.claimCount - a.claimCount || b.citationCount - a.citationCount || a.source.title.localeCompare(b.source.title));
   const evidenceIncomplete =
+    snapshot.limits.persons.capped ||
+    snapshot.limits.relationships.capped ||
+    snapshot.limits.events.capped ||
+    snapshot.limits.personEvents.capped ||
+    snapshot.limits.places.capped ||
     snapshot.limits.sources.capped ||
     snapshot.limits.citations.capped ||
     snapshot.limits.citationLinks.capped ||

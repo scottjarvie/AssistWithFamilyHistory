@@ -29,7 +29,17 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
   const selected = xray.selected;
 
   if (!xray.sources.length) {
-    return <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">No sources are recorded yet. Sources you attach to people or events appear here with every claim they support.</p>;
+    return (
+      <div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
+        {xray.evidenceIncomplete ? (
+          <p role="status">
+            No sources are loaded in this snapshot because the vault hit the Atlas read or size cap. Open Sources or People to inspect every record.
+          </p>
+        ) : (
+          <p>No sources are recorded yet. Sources you attach to people or events appear here with every claim they support.</p>
+        )}
+      </div>
+    );
   }
   return (
     <section aria-labelledby="xray-heading" className="grid gap-3">
