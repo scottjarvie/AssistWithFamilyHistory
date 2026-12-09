@@ -1,40 +1,34 @@
 import type { Metadata } from "next";
-import { ArrowRight, CheckCircle2, Clock3, FlaskConical } from "lucide-react";
+import { ArrowRight, CheckCircle2, FlaskConical } from "lucide-react";
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { createPageMetadata } from "@/lib/seo";
 
 const roadmap = [
   {
-    phase: "Current",
+    phase: "Live today",
     icon: CheckCircle2,
-    copy: "Use the private workspace to keep evidence together and share stories when they are ready.",
+    copy: "Everything here works in the private workspace now.",
     items: [
-      "Import a reviewed capture and browse the people, places, and records in your workspace.",
-      "Give your AI context for research and writing through a connection you manage.",
-      "Track research gaps and ask your AI to work on a specific question in the Queue.",
-      "Review drafts in Story Studio, publish by link, and choose separately whether to allow search indexing.",
+      "Bring a tree in: upload a GEDCOM 5.5.1 or 7.0 file on Imports, import a reviewed capture, or have your connected AI add FamilySearch people and relationships in resumable batches. New records stay private and imported links start as proposed for review.",
+      "Explore the tree in the Visual Atlas: Pedigree, Fan Chart, Descendancy, Family Group Sheet, Timeline, and Migration Map, plus Explorer Lab views for evidence, associates, open conflicts, and places over time.",
+      "Compare lives side by side on the Timeline, with dated events, historical eras, and gaps where sources run thin.",
+      "Keep research findings, AI instructions, prompts, Library skills (including reading reviewed scans and saving verbatim transcriptions), an archive directory, and place-and-era resources together in the Library.",
+      "Give your AI context for research and writing through a connection you manage, and ask it to work on a specific question in the Queue.",
+      "Review drafts in Story Studio, publish by link (stories default to noindex), and let your connected AI change search indexing when you want a story discoverable.",
     ],
   },
   {
-    phase: "Coming soon",
-    icon: Clock3,
-    copy: "Upcoming work makes it easier to bring a tree in and find the evidence you already saved.",
-    items: [
-      "Review a whole-tree import before it creates records or links.",
-      "Browse sources, stories, and memories from the Library.",
-      "Build timelines from dated events and their sources.",
-    ],
-  },
-  {
-    phase: "Later",
+    phase: "Long-term directions",
     icon: FlaskConical,
-    copy: "Longer-term directions for working with historical material and sharing it with family.",
+    copy: "What we are exploring next. None of this is built yet, and it will only appear in the workspace once it works.",
     items: [
-      "Photo, handwriting, and document transcription workflows",
-      "Locality, church, era, migration, newspaper, and historical context builders",
-      "Review stories with other family members",
-      "Book, exhibit, and family-sharing surfaces built from the same evidence graph",
+      "Dedicated in-browser scan transcription and side-by-side annotation tools",
+      "Claims tied to the exact page and region of a scan",
+      "Separate workspaces for different trees",
+      "Reviewing stories and shared ancestors with other family members",
+      "Audio episodes, illustrated books, and exhibits built from the same evidence",
+      "A full portable export in an open preservation format, original files included",
     ],
   },
 ];
@@ -42,7 +36,7 @@ const roadmap = [
 export const metadata: Metadata = createPageMetadata({
   title: "Roadmap",
   description:
-    "A transparent beta roadmap for Assist With Family History: what is current, coming soon, and later.",
+    "A transparent beta roadmap for Assist With Family History: what is live today and the long-term directions we are exploring.",
   path: "/roadmap",
 });
 

@@ -27,7 +27,6 @@ export type AppNavigationItem = Readonly<{
   label: string;
   icon: LucideIcon;
   exact?: boolean;
-  comingSoon?: boolean;
 }>;
 
 export type AppNavigationSection = Readonly<{

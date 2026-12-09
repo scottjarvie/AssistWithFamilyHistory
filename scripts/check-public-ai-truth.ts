@@ -176,7 +176,13 @@ for (const target of PUBLIC_SURFACE_ROOTS) {
   for (const file of walk(target)) {
     scanned += 1;
     const source = readFileSync(file, "utf8");
-    const relative = path.relative(root, file);
+    const relative = path.relative(root, file).split(path.sep).join("/");
+    if (/coming soon/i.test(source)) {
+      failures.push(
+        `${relative} says "coming soon" on a public surface. A capability is either live and ` +
+          "described as it works today, or absent; future work is framed as a long-term direction.",
+      );
+    }
     for (const name of CLIENT_NAMES) {
       if (relative === "app/ai/page.tsx" && name === "Claude") continue;
       // Word boundary so "codex-test:" run keys and the like do not trip this.
