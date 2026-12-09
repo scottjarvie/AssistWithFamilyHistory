@@ -1,160 +1,219 @@
 # OpenHeritage Vault Standard (OHV-1) — Draft Specification
 
-**Status:** Draft v0.1 (`2026-12-08`) · **Steward:** Assist With Family History  
-**Goal:** Give the genealogy and heritage community an open, lossless, AI-era archive standard that works with every existing genealogy tool *today* while unlocking multi-AI research, rigorous Genealogical Proof Standard (GPS) workflows, primary-scan anchoring, and generational preservation for the next 50 years.
+**Status:** Draft v0.2 (`2026-12-08`) · **Steward:** Assist With Family History  
+**Scope:** An open, archival-grade, AI-era packaging and data specification for personal family history vaults. Designed to pair **clean interoperability** with legacy genealogy software and **strict privacy/fixity guarantees** with the evidence, proof, provenance, anchoring, and bounded AI-handoff primitives that legacy formats cannot express.
+
+> **Honesty notice:** `OHV-1` is an active draft specification, not yet a shipped export button or ratified industry standard. Compatibility claims against third-party importers will only be advertised once proven against real round-trip test fixtures in our Compatibility Matrix below.
 
 ---
 
-## 1. Why a New Standard Is Needed (And What We Refuse to Reinvent)
+## 1. Standards Comparison: Keep What Works, Invent Only What Is Missing
 
-Every existing genealogy and archival standard solves a critical piece of the puzzle—and hits a hard ceiling in the AI era:
-
-| Standard | What It Nails (Keep & Interoperate With) | Where It Hits a Ceiling in the AI Era |
+| Standard | Strengths We Reuse Directly | Where It Stops Short in the AI Era |
 | --- | --- | --- |
-| **GEDCOM 7 + GEDZip (`.gdz`)** | Universal software interchange across FamilySearch, Ancestry, RootsMagic, Gramps, Legacy; clean UTF-8; standardized ZIP media container. | Tree-centric, not evidence-centric. Collapses claims onto person records; cannot cleanly express competing dates, *"why one claim leads,"* negative searches, spelling clusters, or multi-AI provenance. |
-| **GEDCOM X** | Clean JSON/XML separation of Evidence vs. Conclusions, Sources, Personas, and Agents; powers FamilySearch's platform. | Limited desktop adoption; no native multi-AI audit trail, no `<2 KB` AI handoff inventories, no expiring negative-search logs, no IIIF-grade pixel/page anchors, no place/building heritage dossiers. |
-| **Gramps Data Model** | Academically rigorous Source → Citation → Repository → Event relational model; strong witness/associate tracking. | Lossy when exported to GEDCOM; no AI-native provenance, no compact agent gap radars, no standardized multi-model cross-audit semantics. |
-| **BCG Genealogical Proof Standard (GPS) & *Evidence Explained*** | The gold-standard methodology for source classification (original/derivative/authored), information quality (primary/secondary/lore), conflict resolution, and reasoned written proof arguments. | Human methodology, not a machine-readable interchange file format—leaving AI tools to treat unsourced guesses identically to original parish registers. |
-| **IIIF (Presentation API 3.0)** | Archival gold standard for multi-page manuscripts, deep zoom, and exact image-region/canvas annotations. | Built for museums and libraries, rarely bundled inside personal family-history exports. |
-| **RO-Crate + BagIt** | FAIR scholarly research packaging (`ro-crate-metadata.json` JSON-LD) with cryptographic SHA-256 fixity manifests for decades-long preservation. | Domain-agnostic container; needs genealogy and evidence semantics inside. |
+| **GEDCOM 5.5.1 & GEDCOM 7 / GEDZip (`.gdz`)** | Broadest genealogy interchange ecosystem. GEDCOM 7 enforces UTF-8, clean URIs, and ZIP media bundling (`.gdz` with `gedcom.ged` + `FILE`-referenced media); GEDCOM 5.5.1 remains required by major importers such as FamilySearch Genealogies. | Tree-centric, not evidence-centric. Collapses claims onto person records; cannot cleanly carry competing dates, *"why one claim leads,"* 3-axis evidence analysis, search-outcome logs, spelling clusters, or multi-AI provenance. |
+| **GEDCOM X** | Clean JSON/XML separation of Evidence vs. Conclusions, Sources, Personas, and Agents. | Narrow desktop tool support; no multi-AI audit trail, no bounded `<2 KB` AI Gap Radars, no expiring search-outcome logs, no standardized region/passage selectors, no place/building heritage dossiers. |
+| **Gramps Data Model** | Rigorous relational Source → Citation → Repository → Event model and strong associate/witness support. | Export to GEDCOM loses structural nuance; no native multi-AI provenance or bounded agent-handoff inventories. |
+| **BCG Genealogical Proof Standard (GPS) & *Evidence Explained*** | Industry benchmark for source classification (original / derivative / authored), information quality (primary / secondary / undetermined / lore), evidence role (direct / indirect / negative), conflict resolution, and written proof arguments. | Methodology rather than a machine-readable interchange bundle—so AI tools routinely blur unsourced indexes with primary scans. |
+| **IIIF Presentation API 3.0** | Museum/library standard for multi-page canvases, deep zoom, and spatial image annotations. | Designed for institutional web servers; personal archives need offline-first content-addressed selectors that can also project cleanly to IIIF 3.0. |
+| **RO-Crate 1.2 + BagIt (RFC 8493)** | FAIR scholarly JSON-LD metadata (`ro-crate-metadata.json`) paired with standardized cryptographic fixity (`bagit.txt` + `data/` payload + `manifest-sha256.txt`). | Domain-agnostic archival shell; needs genealogy, evidence, and privacy semantics inside. |
 
-### The Core Design Thesis of `OHV-1`
+### The `OHV-1` Architecture Decision: Clean BagIt + RO-Crate Shell + Standalone GEDCOM Projections
 
-> **Do not force users to choose between compatibility and the future.**  
-> An **OpenHeritage Vault (`.ohv.zip` / `.gdz`)** is a **polyglot archive**: one single portable ZIP bundle that is **simultaneously** a valid **GEDCOM 7 GEDZip** (opens directly in legacy genealogy software), a valid **RO-Crate** with SHA-256 fixity (archival preservation), **and** a rich **AI-native OpenHeritage Vault** containing every raw scan, exact region/page anchor, competing claim, Proof Ladder record, multi-AI audit trail, negative search log, place/building dossier, and `<2 KB` Gap Radar.
+Rather than smuggling unreferenced sidecars inside a `.gdz` file (which breaks strict GEDZIP `FILE`-reference expectations) or misusing BagIt layout rules, an **OpenHeritage Vault (`.ohv.zip` or directory)** is a **strictly conforming RFC 8493 BagIt bag** containing:
+1. A pinned **RO-Crate 1.2** root dataset inside `data/` (`data/ro-crate-metadata.json`),
+2. The lossless **OHV-1** UTF-8 JSON / JSON Lines (`application/jsonl`) vault graph in `data/openheritage/`,
+3. Content-addressed raw media originals in `data/media/`, AND
+4. **Separately valid, standalone interchange exports** in `data/exports/`—including a strictly valid **GEDCOM 7.0 GEDZip** (`family-tree-gedcom7.gdz`) and a strictly valid **GEDCOM 5.5.1** file (`family-tree-gedcom551.ged`)—so legacy software receives an exact, unpolluted file while archivists and AI tools keep 100% lossless fidelity.
 
 ---
 
-## 2. The Polyglot Bundle Layout
-
-Every `OHV-1` export uses this deterministic directory layout:
+## 2. Conforming Package Layout (RFC 8493 BagIt + RO-Crate 1.2)
 
 ```text
-family-vault-2026-12-08.gdz  (valid GEDZIP + valid RO-Crate + valid OHV-1)
-├── gedcom.ged                       # Valid GEDCOM 7.0 projection (opens in FamilySearch/Ancestry/Gramps/RootsMagic)
-├── ro-crate-metadata.json           # JSON-LD scholarly provenance, rights & creator graph (RO-Crate 1.1+)
-├── manifest-sha256.txt              # BagIt-compatible cryptographic fixity for every raw file
-├── media/                           # Immutable raw originals (referenced by both gedcom.ged and openheritage/)
-│   ├── sha256-<hash>.jpg            # Census scans, heirloom photos, headstones, letters
-│   ├── sha256-<hash>.pdf            # County history books, scanned journals, probate packets
-│   └── sha256-<hash>.m4a            # Oral-history audio, AI-produced family episodes
-└── openheritage/                    # The AI-native lossless Heritage Vault layer (NDJSON + JSON)
-    ├── vault.json                   # Spec version ("ohv@1"), tree metadata, home person, export timestamp
-    ├── people.jsonl                 # Canonical persons, alternate names, spelling clusters, external IDs
-    ├── relationships.jsonl          # Typed Person↔Person edges + lineage + proof state
-    ├── events.jsonl                 # Multi-role dated/approximate/range events
-    ├── places.jsonl                 # Hierarchical, time-scoped places, buildings, ships, churches, cemeteries
-    ├── topics.jsonl                 # Reusable era/event/community/migration context
-    ├── sources.jsonl                # Sources, repositories, rightsClass, archival URIs, external IDs
-    ├── source-contents.jsonl        # Append-only verbatim indexed fields, transcriptions, translations, AI readings
-    ├── personas.jsonl               # Record personas exactly as written before identity resolution
-    ├── claims.jsonl                 # Generalized Claims + Proof Ladder + Separate Provenance + Evidence Valuation + "The WHY"
-    ├── anchors.iiif.json            # Exact page/byte/pixel-region anchors tying claims & personas to raw media
-    ├── connections.jsonl            # Typed graph links (depicts, lived_at, witness, contradicts, possibly_same_as)
-    ├── negative-searches.jsonl      # Expiring dead-end search logs (where searched, query, result, retryAfter)
-    ├── research.jsonl               # Projects, Questions, plans, research reports, written GPS proof summaries
-    ├── creations.jsonl              # Stories, podcasts, illustrated books, videos + frozen citation manifests
-    ├── instructions.json            # Owner preferences, custom AI instructions, active Library skill refs
-    └── gap-radars/                  # Pre-computed <=2,048-byte per-subject AI Gap Radars
-        ├── vault-index.json         # <=2 KB top-level vault map & priority gaps
-        └── <personKey>.json         # <=2 KB surgical gap radar for instant zero-waste AI handoff
+family-vault-2026-12-08.ohv/           # Valid RFC 8493 BagIt bag (can be zipped as .ohv.zip)
+├── bagit.txt                          # BagIt-Version: 1.0 / Tag-File-Character-Encoding: UTF-8
+├── bag-info.txt                       # Bagging-Date, Source-Organization, Payload-Oxum, OHV-Export-Scope
+├── manifest-sha256.txt                # SHA-256 of EVERY file under data/ and ONLY files under data/
+├── tagmanifest-sha256.txt             # SHA-256 of bagit.txt, bag-info.txt, manifest-sha256.txt
+└── data/                              # BagIt payload root & RO-Crate 1.2 root dataset
+    ├── ro-crate-metadata.json         # Valid RO-Crate 1.2 JSON-LD descriptor (pinned spec)
+    ├── media/                         # Immutable raw originals, content-addressed by SHA-256
+    │   ├── sha256-<hex>.jpg           # Census scans, photos, headstones, letters
+    │   ├── sha256-<hex>.pdf           # Scanned books, journals, probate packets
+    │   └── sha256-<hex>.m4a           # Oral-history audio, story recordings
+    ├── exports/                       # Standalone, strictly valid legacy interchange projections
+    │   ├── family-tree-gedcom7.gdz    # Standalone valid GEDCOM 7.0 GEDZip (gedcom.ged + FILE-linked media)
+    │   └── family-tree-gedcom551.ged  # Standalone valid GEDCOM 5.5.1 text export (UTF-8)
+    └── openheritage/                  # Lossless AI-native OHV-1 vault layers (UTF-8 JSON & JSONL)
+        ├── vault.json                 # Schema ("ohv@1"), exportScope, treeId, homePersonId, exportedAt
+        ├── people.jsonl               # Canonical persons, alternateNames, spellingVariants, externalIds
+        ├── relationships.jsonl        # Direct Person↔Person edges + lineage + disposition + proof
+        ├── events.jsonl               # Multi-role dated/approximate/range events
+        ├── places.jsonl               # Hierarchical time-scoped places, buildings, churches, ships, cemeteries
+        ├── topics.jsonl               # Reusable historical context topics
+        ├── sources.jsonl              # Sources, repositories, rightsClass, archival URIs, externalIds
+        ├── source-contents.jsonl      # Append-only verbatim indexed fields, transcriptions, translations, AI readings
+        ├── personas.jsonl             # Record personas exactly as written before identity resolution
+        ├── claims.jsonl               # Generalized claims: proofLevel, disposition, 3-axis evidence, whyLeading, provenance
+        ├── anchors.jsonl              # OHV-1 media & normalized-text selectors (with deterministic IIIF 3.0 mapping)
+        ├── connections.jsonl          # Typed graph links (depicts, witness, lived_at, contradicts, possibly_same_as)
+        ├── notes.jsonl                # Owner-authored Notes (stripped on restricted recipient exports)
+        ├── lists.jsonl                # Curated Lists (brick walls, graves to photograph, etc.)
+        ├── search-log.jsonl           # Search outcomes (negative evidence vs. not_found / paywalled / unavailable + retryAfter)
+        ├── research.jsonl             # Projects, Questions, plans, research findings, written GPS proof arguments
+        ├── review-history.jsonl       # Append-only record/claim/identity/rights review decisions
+        ├── creations.jsonl            # Stories & multimedia creations + frozen citation manifests
+        ├── instructions.json          # Owner preferences, custom AI instructions, active Library skill refs
+        └── gap-radars/                # Deterministic <=2,048 UTF-8 byte per-subject AI Gap Radars
+            ├── vault-index.json
+            └── <personId>.json
 ```
 
----
-
-## 3. The Six AI-Era Primitives Missing From Legacy Formats
-
-### 3.1 The 4-Rung Proof Ladder + Separate Orthogonal Provenance
-
-`OHV-1` cleanly decouples **how strongly something is established** from **who performed each step**:
+### Minimal Valid RO-Crate 1.2 Descriptor (`data/ro-crate-metadata.json`)
 
 ```json
 {
-  "claimId": "clm_01J...",
-  "subject": { "kind": "person", "id": "per_KWCJ-RN4" },
-  "predicate": "birth.date",
-  "value": { "original": "14 Mar 1842", "formal": "+1842-03-14", "approximate": false },
-  "originalText": "March 14, 1842 — baptized March 19, John son of Thomas & Agnes Jarvie",
-  "proofLevel": "audited",
-  "evidenceValuation": "primary_original",
-  "whyLeading": "1842 leads over the 1840 headstone and 1843 family lore because the parish baptism was recorded within five days of birth by the officiating minister.",
-  "conflictsWith": ["clm_01H_headstone_1840"],
-  "provenance": [
+  "@context": "https://w3id.org/ro/crate/1.2/context",
+  "@graph": [
     {
-      "rung": "harvested",
-      "actorKind": "ai",
-      "actorId": "grant_codex_01",
-      "model": "gpt-6.2-sol",
-      "recordedAt": "2026-12-08T18:10:00Z",
-      "method": "mcp_harvest"
+      "@id": "ro-crate-metadata.json",
+      "@type": "CreativeWork",
+      "conformsTo": { "@id": "https://w3id.org/ro/crate/1.2" },
+      "about": { "@id": "./" }
     },
     {
-      "rung": "audited",
-      "actorKind": "ai",
-      "actorId": "grant_claude_02",
-      "model": "claude-opus-5-5",
-      "recordedAt": "2026-12-08T19:04:00Z",
-      "method": "cross_model_image_audit",
-      "note": "Verified handwritten date on parish register folio 42 image against indexed transcript."
+      "@id": "./",
+      "@type": "Dataset",
+      "name": "Example Family Heritage Vault",
+      "datePublished": "2026-12-08T00:00:00Z",
+      "license": "https://creativecommons.org/licenses/by-nc/4.0/",
+      "hasPart": [
+        { "@id": "openheritage/vault.json" },
+        { "@id": "exports/family-tree-gedcom7.gdz" }
+      ]
+    },
+    {
+      "@id": "openheritage/vault.json",
+      "@type": "File",
+      "encodingFormat": "application/json",
+      "conformsTo": { "@id": "https://assistwithfamilyhistory.com/specs/ohv-1" }
     }
   ]
 }
 ```
 
-- **`proofLevel` enum:** `"harvested" | "audited" | "accepted" | "proof_ready"`.
-- **`evidenceValuation` enum (aligned with *Evidence Explained* / BCG GPS):**
-  - `"primary_original"` — original record created near the event by a first-hand witness/official.
-  - `"primary_derivative"` — index, transcript, or abstract derived from a primary record.
-  - `"secondary"` — record created later or by an informant without direct first-hand knowledge.
-  - `"authored"` — compiled genealogy, county history, or published biography.
-  - `"family_lore"` — oral history, family memory, or unsourced tradition.
-- **Orthogonal Provenance:** Every transition records `actorKind` (`"human" | "ai"`), verified `actorId`, optional client/model display hint (`model`), ISO timestamp (`recordedAt`), `method`, and short `note`.
+---
 
-### 3.2 Exact Media Anchors (Page, Byte & Image-Region Coordinates)
+## 3. Core AI-Era Data Contracts
 
-Instead of vaguely citing `"1900 US Census"` or `"History of Cache County (412 pages)"`, `OHV-1` adopts **IIIF-compatible region and passage anchors**:
-- **Image / Scan Region:** `{ mediaSha256, page: 1, xywh: [120, 840, 2100, 95] }` — highlights exact Line 14 on a census image or a specific face in a wedding photo.
-- **Book / Journal Text Anchor:** `{ mediaSha256, pageLabel: "147", byteStart: 184210, byteEnd: 184690, quoteSha256 }` — jumps directly to the exact passage inside a multi-hundred-page PDF or diary.
+### 3.1 Separate Proof Level, Disposition, 3-Axis Evidence Analysis & Provenance
 
-### 3.3 Spelling Clusters & Identity Disambiguation
+`OHV-1` keeps four orthogonal dimensions cleanly separated on every claim in `claims.jsonl`:
 
-Real historical records routinely spell one ancestor's name five ways (*Jarvie / Garvie / Jarvey / Jervie / Jarvis*). `OHV-1` models `spellingVariants[]` explicitly with phonetic/handwriting notes and record citations so every future AI automatically searches every proven variant without polluting the canonical display name.
+1. **`proofLevel`:** `"harvested" | "audited" | "accepted" | "proof_ready"`
+   - Promotion to `"accepted"` or `"proof_ready"` requires explicit vault-owner confirmation (`actorKind: "human"`).
+   - `"proof_ready"` requires a linked written proof argument (`proofArgumentId`) addressing all five BCG GPS elements (reasonably exhaustive research, complete citations, analysis & correlation, conflict resolution, reasoned written conclusion).
+2. **`disposition`:** `"proposed" | "accepted" | "disputed" | "rejected" | "superseded"`
+   - Allows an audited claim to be explicitly `"disputed"` or `"rejected"`, and an older accepted claim to be `"superseded"` without erasing history (`supersededByClaimId`).
+3. **Three-Axis Evidence Analysis *(Evidence Explained / BCG)*:**
+   - `sourceType`: `"original" | "derivative" | "authored" | "unknown"`
+   - `informationQuality`: `"primary" | "secondary" | "undetermined" | "family_lore"`
+   - `evidenceRole`: `"direct" | "indirect" | "negative"`
+4. **`provenance[]` *(Append-only transition log)*:**
+   - `{ rung, disposition, actorKind: "human" | "ai" | "system", actorId, model?: string, method, recordedAt, note? }`
+   - `model` is explicitly an unverified client display hint alongside verified `actorId`.
 
-### 3.4 Expiring Negative-Search Logs
+```json
+{
+  "schema": "ohv-claim@1",
+  "id": "clm_01J9X...",
+  "subject": { "kind": "person", "id": "per_KWCJ-RN4" },
+  "predicate": "birth.date",
+  "value": { "original": "14 Mar 1842", "formal": "+1842-03-14", "approximate": false },
+  "originalText": "March 14, 1842 — baptized March 19, John son of Thomas & Agnes Jarvie",
+  "sourceId": "src_01J9W...",
+  "anchorIds": ["anc_01J9W_line14"],
+  "proofLevel": "audited",
+  "disposition": "proposed",
+  "evidenceAnalysis": {
+    "sourceType": "original",
+    "informationQuality": "primary",
+    "evidenceRole": "direct"
+  },
+  "whyLeading": "Parish baptism was recorded within five days of birth by the officiating minister, outranking the 1840 headstone carved 61 years later.",
+  "conflictsWith": ["clm_01H_headstone_1840"],
+  "provenance": [
+    {
+      "rung": "harvested",
+      "disposition": "proposed",
+      "actorKind": "ai",
+      "actorId": "grant_codex_01",
+      "model": "gpt-6.2-sol",
+      "method": "mcp_harvest",
+      "recordedAt": "2026-12-08T18:10:00Z"
+    },
+    {
+      "rung": "audited",
+      "disposition": "proposed",
+      "actorKind": "ai",
+      "actorId": "grant_claude_02",
+      "model": "claude-opus-5-5",
+      "method": "cross_model_image_audit",
+      "recordedAt": "2026-12-08T19:04:00Z",
+      "note": "Verified handwritten entry on parish folio 42 image against transcription."
+    }
+  ]
+}
+```
 
-Under the BCG Genealogical Proof Standard, **negative evidence** ("we searched the 1880 Utah census under all 4 spelling variants and did not find the household") is essential research—and stops the next AI from burning tokens repeating dead ends. Every entry carries:
-- `searchedTarget` (repository/collection/URL)
-- `queryUsed` (names, date range, locality, variants tried)
-- `resultKind` (`"not_found" | "paywalled" | "unavailable"`)
-- `checkedAt` + **`retryAfter`** (e.g., 180–730 days, or an upstream digitization event) so a 2026 dead end automatically becomes re-searchable in 2028!
+### 3.2 OHV-1 Media & Normalized-Text Selectors (`anchors.jsonl`)
 
-### 3.5 Guaranteed `<= 2,048`-Byte AI Gap Radars
+Instead of relying on unstable PDF byte offsets or vague page citations, `OHV-1` defines two deterministic offline selectors plus a deterministic mapping to IIIF Presentation API 3.0 when served over HTTP:
 
-Borrowing directly from the Assist Research Vault v2 invariant: any subject (person, place, building, or research question) can emit a deterministic **`<= 2,048` UTF-8 byte** JSON Gap Radar (`family-history-gap-radar@1`) summarizing Proof Ladder status, facet states (`ok | missing | contested | unverified`), top gaps, open conflicts, spelling variants, and unexpired dead ends. Any newly connected AI reads one tiny JSON payload and immediately knows where to dig—never scanning 1,000 profiles blindly.
+- **Image Region Selector (`image_region@1`):** Binds to an immutable image file by `mediaSha256`, declares full pixel dimensions (`canvasWidth`, `canvasHeight`), optional `pageIndex` (for multi-page TIFFs/rasterized PDFs), and pixel bounding box `xywh: [x, y, w, h]` in top-left pixel coordinates. Maps 1:1 to an IIIF 3.0 `Canvas` (`width`/`height`) and `#xywh=x,y,w,h` spatial fragment.
+- **Normalized Text Passage Selector (`text_passage@1`):** Binds strictly to a stored, hashed, NFKC-normalized UTF-8 transcription or extract (`sourceContentId`, `normalizedTextSha256`, `byteStart`, `byteEnd`, `quoteSha256`, optional `pageLabel`)—never to raw binary PDF byte offsets!
 
-### 3.6 Living-Person Privacy & Shared-Ancestor Lens Metadata
+### 3.3 Search Outcomes vs. Negative Evidence (`search-log.jsonl`)
 
-Privacy boundaries travel cleanly in the vault model:
-- `living` + `livingStatusUnknown` never degrade to "deceased" by age heuristic.
-- Per-item `visibilityScope`: `"owner_only" | "immediate_family" | "shared_bloodline" | "public_story"`.
-- Exports strip `owner_only` and unauthorized living-person records deterministically when generating a relative's Shared-Ancestor Lens bundle, while giving the owner a 100% complete lossless export of their own vault.
+`OHV-1` never confuses a paywall or missing collection with negative genealogical evidence:
+- **`outcomeKind`:** `"found" | "not_found" | "paywalled" | "unavailable" | "partial"`
+- **`negativeEvidenceEligible` (boolean):** `true` *only* when a complete, expected record set was thoroughly searched under documented spelling variants and the person was absent where they should have appeared.
+- **`retryAfter` (ISO date):** Required on `"not_found"`, `"paywalled"`, and `"unavailable"` entries so agents skip redundant searches today and automatically revisit when new indexes or digitization land.
+
+### 3.4 Guaranteed `<= 2,048` UTF-8 Byte AI Gap Radars (`gap-radars/*.json`)
+
+Every Gap Radar (`family-history-gap-radar@1`) enforces a hard `2,048`-byte ceiling measured via UTF-8 byte length (`TextEncoder`):
+1. **Priority order kept first:** `schema`, `subject`, `proofLevel`, `facets`, `gaps[]`, `conflicts[]`, `spellingVariants[]`, `activeDeadEnds[]`.
+2. **Deterministic shedding:** If serialized UTF-8 bytes exceed `2,048`, optional arrays trim from lowest priority upward (`activeDeadEnds` → `spellingVariants` → `conflicts` → facet notes).
+3. **Explicit overflow contract:** Whenever any item is shed, the payload MUST set `overflow: { truncated: true, omitted: { ...counts }, hydrateHint: "Call family_history_get_context for full sections." }` so no AI mistakes a trimmed radar for an empty list.
+
+### 3.5 Privacy, Mixed-Record Redaction & Recipient-Scoped Exports
+
+Privacy enforcement is mandatory across **every** layer of an export—never only the JSONL layer:
+- **Owner Archive (`exportScope: "owner_full"`):** Strictly owner-initiated, never grantable to an AI; contains the complete vault, notes, living people, and raw media.
+- **Recipient-Scoped Share/Export (`exportScope: "shared_lens"` — Target Phase 2):**
+  1. Recipient-specific authorization, review, and rights checks MUST execute **before** generating `gedcom7.gdz`, `gedcom551.ged`, `ro-crate-metadata.json`, `openheritage/*.jsonl`, `gap-radars/`, or copying any byte into `data/media/`.
+  2. **Mixed-record rule:** If a deceased ancestor's census scan, transcript, citation, relationship edge, or Gap Radar also identifies a hidden living person or an `"owner_only"` record, that artifact MUST be omitted or explicitly redacted—never leaked through an indirect link.
+  3. Recipient downloads require explicit owner preview and confirmation, with clear notice that delivered copies persist on the recipient's device after access is revoked. Full raw archival downloads remain owner-only by default.
 
 ---
 
-## 4. Progressive Disclosure: AI-Scale Depth, Human-First UX
+## 4. Conformance, Round-Trip Verification & Importer Compatibility Matrix
 
-`OHV-1` is built for a fundamental truth of the AI era: **an AI can write and parse thousands of detailed records, citations, transcriptions, and cross-checks—while a human wants the most important truth immediately visible.**
+Before `OHV-1` claims lossless round-trip or third-party importer support, each target MUST pass a checked-in synthetic conformance fixture (proving byte-identical BagIt fixity, JSONL schema validation, zero dropped records across `people`, `relationships`, `events`, `places`, `topics`, `sources`, `source-contents`, `personas`, `claims`, `anchors`, `connections`, `notes`, `lists`, `search-log`, `research`, `review-history`, `creations`, and `instructions`):
 
-Applications implementing `OHV-1` should therefore project two coordinated views over the exact same data:
-1. **Human-First Surface:** Lead with the accepted/leading conclusion, Proof Ladder badge, top primary scan, open conflicts requiring judgment, and clean visual exploration (Pedigree, Fan Chart, Descendancy, Family Group Sheet, Timeline, Map).
-2. **Deep Research & AI Surface:** Full append-only transcriptions, competing claims, multi-AI audit history, pixel/page anchors, negative search logs, FAN-club associates, and `<2 KB` Gap Radars one click (or one tool call) away.
+| Destination / Tool | Target Projection | Supported Spec Version | Verification Status |
+| --- | --- | --- | --- |
+| **Assist With Family History** | Full `OHV-1` BagIt + RO-Crate 1.2 | `ohv@1` | Draft spec (Phase 2 exporter planned) |
+| **FamilySearch Genealogies** | `exports/family-tree-gedcom551.ged` | GEDCOM 5.5.1 *(FamilySearch documents support through 5.5.1)* | Planned — untested |
+| **Gramps / RootsMagic / GEDCOM 7 Tools** | `exports/family-tree-gedcom7.gdz` | GEDCOM 7.0 GEDZip | Planned — untested |
+| **RO-Crate / BagIt Validators** | Bag root + `data/ro-crate-metadata.json` | RFC 8493 + RO-Crate 1.2 | Planned — untested |
 
 ---
 
-## 5. Compatibility & Roadmap
+## 5. Rollout Sequence
 
-| Phase | Milestone |
-| --- | --- |
-| **Phase 1 *(Active Build)*** | Native Proof Ladder + orthogonal provenance, spelling clusters, `"the WHY"` reasoning, expiring negative searches, `<2 KB` Gap Radar MCP tool, rich resumable FamilySearch/GEDCOM intake, and live 4-generation benchmark telemetry. |
-| **Phase 2** | 1-click polyglot `OHV-1` + `GEDCOM 7 / GEDZip` lossless exporter (with raw B2 scans & SHA-256 fixity manifests) + Shared-Ancestor Lens export filtering. |
-| **Phase 3** | Open-source TypeScript + Python `ohv-1` validator/converter CLI (GEDCOM 7 ↔ GEDCOM X ↔ Gramps ↔ `OHV-1`), IIIF region annotation viewer, and community RFC with professional genealogists. |
+1. **Phase 1 *(Active Build)*:** Native Proof Ladder (`harvested | audited | accepted | proof_ready`), orthogonal Disposition & Provenance, 3-axis evidence analysis, spelling variants, `"whyLeading"`, expiring search-outcome logs, bounded `<= 2,048`-byte Gap Radar MCP tool, and rich resumable intake.
+2. **Phase 2:** 1-click owner `OHV-1` BagIt + RO-Crate 1.2 exporter generating standalone valid `gedcom7.gdz` and `gedcom551.ged` projections, backed by automated round-trip conformance tests and recipient-scoped redaction tests.
+3. **Phase 3:** Open-source TypeScript + Python `ohv-1` CLI validator and converter (`GEDCOM 5.5.1 / 7 ↔ GEDCOM X ↔ Gramps ↔ OHV-1`) + community RFC with certified genealogists and digital archivists.

@@ -1,6 +1,6 @@
 {
-  "about": "Questions waiting on Scott and the record of how each was answered, for the Family History Site Guide. Companion to docs/planning/site-guide.md, which states each ruling as a current rule. Proposal material only; nothing here is published site copy or a capability claim.",
-  "date": "2026-10-06",
+  "about": "Questions waiting on Scott and the record of how each was answered, for the Family History Site Guide. Companion to docs/planning/site-guide.md, which labels each live operating rule and approved roadmap direction clearly. Proposal and decision record only; nothing here is published site copy or a live capability claim.",
+  "date": "2026-12-08",
   "questions": [
     {
       "id": "adopt-guide",
@@ -258,22 +258,22 @@
       "why": "GEDCOM 7 / GEDZip is required for interoperability, but cannot capture competing claims, proof reasoning, multi-AI audit trails, region/page anchors, negative searches, or <2 KB Gap Radars.",
       "options": [
         {
-          "id": "openheritage-polyglot",
-          "label": "OpenHeritage Vault (OHV-1) polyglot superset",
-          "detail": "100% valid GEDCOM 7 / GEDZip + RO-Crate fixity + AI-native OpenHeritage Vault layers in one portable bundle."
+          "id": "openheritage-bagit",
+          "label": "OpenHeritage Vault (OHV-1) BagIt + RO-Crate + standalone GEDCOM exports",
+          "detail": "RFC 8493 BagIt + RO-Crate 1.2 archival shell carrying lossless AI-native JSONL layers, raw originals, and standalone valid GEDCOM 7 GEDZip + GEDCOM 5.5.1 projections."
         },
         {
           "id": "gedcom-only",
-          "label": "GEDCOM 7 only",
-          "detail": "Maximum simplicity, but loses AI-era evidence and audit richness on export."
+          "label": "GEDCOM only",
+          "detail": "Maximum simplicity, but loses AI-era evidence, proof, and audit richness on export."
         }
       ],
-      "recommend": "openheritage-polyglot",
-      "reason": "Zero lock-in with legacy genealogy apps while moving the whole industry forward for the AI era.",
+      "recommend": "openheritage-bagit",
+      "reason": "Zero lock-in with legacy genealogy apps (including FamilySearch 5.5.1 and GEDCOM 7 tools) while moving the whole industry forward for the AI era.",
       "answered": {
         "date": "2026-12-08",
-        "choice": "openheritage-polyglot",
-        "note": "Working name OpenHeritage Vault (OHV-1); continue refining for broad industry adoption."
+        "choice": "openheritage-bagit",
+        "note": "Working name OpenHeritage Vault (OHV-1); continue refining with conformance fixtures for broad industry adoption."
       }
     },
     {
@@ -321,13 +321,13 @@
     }
   ],
   "changes": [
-    "The Site Guide is canonical (edition 3 — Living Heritage Vault North Star), with the Project Philosophy kept as the historical trust-boundary reference.",
+    "The Site Guide is canonical (edition 3 — Living Heritage Vault North Star), clearly separating Live capabilities from Active build and Target roadmap items.",
     "Projects join the building blocks and hold Questions.",
-    "Claims replace Facts throughout, climbing the 4-rung Proof Ladder (Harvested → Audited → Accepted → Proof-Ready) with separate orthogonal provenance (Human vs. AI, exact model, date) and evidence valuation.",
-    "Several trees, each a separate workspace, with account-level Library Skills, Curated Archive Directory, Personal AI Instructions, Preferences, Topics, AI Connections and Queue.",
-    "Photos and raw documents stay inside Sources (byte-exact in per-user private B2 storage) and connect across people, places, buildings, events, Projects and Creations.",
-    "OpenHeritage Vault (OHV-1) polyglot specification pairs 100% GEDCOM 7 / GEDZip compatibility with AI-native evidence, region/page anchors, negative-search logs and <=2 KB Gap Radars.",
+    "Claims replace Facts throughout, pairing the 4-rung Proof Ladder (Harvested → Audited → Accepted → Proof-Ready) with orthogonal Disposition, Provenance (human vs. AI, model display hint, date), and 3-axis Evidence Analysis.",
+    "Multi-tree workspaces remain Target (with single owner vault Live today); Topics scope remains an open owner question.",
+    "Photos and raw documents stay inside Sources (with MCP B2 originals and website Convex upload converging onto one private B2 path).",
+    "OpenHeritage Vault (OHV-1) draft spec pairs RFC 8493 BagIt + RO-Crate 1.2 + lossless JSONL layers with standalone valid GEDCOM 7 GEDZip and GEDCOM 5.5.1 exports.",
     "Multi-View Visual Atlas establishes Primary core views plus an Explorer Lab tier where experimental views earn promotion or retirement.",
-    "Signing in approves the AI; Shared-Ancestor Lenses (View + Drop-In Proposals, living-person shield, per-item privacy) and Stories/Audio Creations Studio sequence after deep 4-generation research lands."
+    "Signing in approves the AI (AWL-0015 floor preserved); Shared-Ancestor Lenses (Phase 2 Target, with strict mixed-record redaction and owner preview) and Stories/Audio Creations Studio sequence after deep 4-generation research lands."
   ]
 }
