@@ -111,35 +111,34 @@ export default defineSchema({
     .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"])
     // Account deletion scrubs a deleted admin's id from the passes they gave.
     .index("by_grantedBy", ["grantedBy"]),
-  // Which account last proved, on its own website session, that it holds a
-  // verified email: a SHA-256 hash of the normalized email, never the email.
-  // Lets account deletion find that account's unclaimed passes (even ones
-  // given after its last visit) and skip an email that has since moved to an
-  // account that proved it later. Removed when the account is deleted.
+  // Which account holds a verified email, from signed Clerk account events: a
+  // SHA-256 hash of the normalized email, never the email. An email-only pass
+  // is bound only to the account that holds its address now. On deletion the
+  // account id becomes "deleted-account" and the proof is marked given up.
   proPassEmailOwners: defineTable({
     emailHash: v.string(),
     userId: v.string(),
+    // Clerk's time for the newest snapshot that listed the address.
     verifiedAt: v.number(),
-    // When a signed Clerk event showed the account no longer holds the address
-    // (only while later than verifiedAt): passes given after it are not theirs.
+    // Clerk's time for the first later snapshot that no longer listed it.
     removedAt: v.optional(v.number()),
   })
     .index("by_userId", ["userId"])
+    .index("by_userId_removedAt", ["userId", "removedAt"])
     .index("by_emailHash_userId", ["emailHash", "userId"])
     .index("by_emailHash_verifiedAt", ["emailHash", "verifiedAt"]),
-  // What stays of a deleted account's email proofs: the address hash, a hash of
-  // the account id, when it held the address from, and when it gave it up (if
-  // it did). No email and no account id. Keeps later erasures and late Clerk
-  // events ordered correctly after the proofs themselves are gone.
-  proPassEmailFences: defineTable({
-    emailHash: v.string(),
-    holderHash: v.string(),
-    heldFrom: v.number(),
-    removedAt: v.optional(v.number()),
-  })
-    .index("by_emailHash_heldFrom", ["emailHash", "heldFrom"])
-    .index("by_emailHash_holderHash", ["emailHash", "holderHash"])
-    .index("by_holderHash", ["holderHash"]),
+  // Clerk's time for the newest signed snapshot applied per account (a hash of
+  // the account id), so an older snapshot delivered later is never applied.
+  proPassClerkSnapshots: defineTable({
+    userIdHash: v.string(),
+    at: v.number(),
+  }).index("by_userIdHash", ["userIdHash"]),
+  // While a revoke is still ending an account's other live passes in batches:
+  // no pass that started at or before `revokedThrough` counts for that account.
+  proPassRevokeCutoffs: defineTable({
+    userIdHash: v.string(),
+    revokedThrough: v.number(),
+  }).index("by_userIdHash", ["userIdHash"]),
   // Clerk accounts that were deleted, as a SHA-256 hash of the account id (never
   // the id), so no pass is given again to, re-activated for, or claimed by an
   // account that no longer exists, even on a still-valid sign-in token.

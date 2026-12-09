@@ -3,10 +3,11 @@
 /**
  * Friend and tester Pro pass claim for the signed-in owner.
  *
- * A pass given by email before someone signed up turns on when they sign in with
- * that verified email. This asks the server to bind it to their account, so the
- * AI connection and background work see it too. Convex decides everything from
- * the person's own sign-in; the browser sends nothing but the request.
+ * A pass given by email before someone signed up turns on once Clerk's signed
+ * account events show their account holds that verified address (the webhook
+ * binds it then). This asks the server to bind any such pass that is still
+ * unbound, checked against those same Clerk events, so the AI connection and
+ * background work see it too. The browser sends nothing but the request.
  *
  * Tries on the first page, then again on in-app navigation and when the tab
  * comes back into view, at most once a minute per account (see

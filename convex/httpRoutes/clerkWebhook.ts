@@ -1,15 +1,15 @@
 /**
  * POST /webhooks/clerk — Clerk's signed account events (Svix).
  *
- * - `user.deleted` erases the deleted person's friend and tester Pro passes
- *   (internal.proPasses.redactProPassesForDeletedAccount), including unclaimed
- *   passes for any verified address listed in the event.
- * - `user.created` / `user.updated` note, as hashes only, which verified
- *   addresses the account holds, so a later deletion also finds unclaimed
- *   passes for an address never seen in a website session.
+ * - `user.deleted` erases the friend and tester Pro passes bound to the deleted
+ *   account (internal.proPasses.redactProPassesForDeletedAccount).
+ * - `user.created` / `user.updated` record (as hashes) which verified addresses
+ *   the account holds as of Clerk's event time, and bind the email-only passes
+ *   given to those addresses to the account. This is the only way an email-only
+ *   pass becomes Pro: a sign-in token's email claim alone never binds one.
  *
- * Every other event is acknowledged and ignored. Addresses are hashed here and
- * never stored or scheduled in the clear.
+ * Every other event is acknowledged and ignored. Addresses are never stored or
+ * scheduled in the clear (the mutation keeps only their hashes).
  *
  * Fails closed. With no CLERK_WEBHOOK_SIGNING_SECRET on the deployment the
  * route answers 503 and does nothing. A request without a valid Svix signature
@@ -20,7 +20,7 @@
 import type { HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
-import { verifiedClerkEmailHashes } from "../lib/proPassAccess";
+import { verifiedClerkEmails } from "../lib/proPassAccess";
 
 export const CLERK_WEBHOOK_PATH = "/webhooks/clerk";
 const TOLERANCE_SECONDS = 5 * 60;
@@ -94,16 +94,15 @@ export function registerClerkWebhookRoutes(http: HttpRouter) {
       if (type !== "user.deleted" && type !== "user.created" && type !== "user.updated") return reply(200, "Ignored");
       const userId = event.data?.id;
       if (typeof userId !== "string" || !userId.trim() || userId.length > 256) return reply(400, "Invalid user");
-      const emailHashes = await verifiedClerkEmailHashes(event.data);
       // Clerk's own event time orders everything, so late or out-of-order delivery never changes the outcome.
       const eventAt = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
         ? event.timestamp
         : Number(request.headers.get("svix-timestamp")) * 1000;
       if (type === "user.deleted") {
-        await ctx.runMutation(internal.proPasses.redactProPassesForDeletedAccount, { userId, emailHashes, deletedAt: eventAt });
+        await ctx.runMutation(internal.proPasses.redactProPassesForDeletedAccount, { userId, deletedAt: eventAt });
       } else {
         // Always sent, even with no verified address: missing addresses are recorded as given up.
-        await ctx.runMutation(internal.proPasses.recordProPassEmailOwnersFromClerk, { userId, emailHashes, eventAt });
+        await ctx.runMutation(internal.proPasses.recordProPassEmailOwnersFromClerk, { userId, emails: verifiedClerkEmails(event.data), eventAt });
       }
       return reply(200, "Done");
     }),

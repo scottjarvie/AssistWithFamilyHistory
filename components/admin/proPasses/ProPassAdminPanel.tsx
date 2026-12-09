@@ -1,4 +1,4 @@
-// assist-pro-pass-admin-panel v1.1.0 sha256:a16c2e7185af8bc1635552f6733ae8a58c70780692775f061763b74da4212341
+// assist-pro-pass-admin-panel v1.1.2 sha256:ee8079a8d27a3a6182e144b03851667c48d9c560f235767749722c2cc5fd8d3e
 // Synced from assistwithlife shared/usage-limits/ProPassAdminPanel.tsx. Do not edit here; change it upstream and re-sync.
 "use client";
 /**
@@ -30,6 +30,7 @@ import {
   filterProPassRows,
   formatProPassDate,
   initialProPassForm,
+  isLiveProPassStatus,
   newProPassOperationId,
   proPassActionNeedsConfirm,
   proPassConfirmCopy,
@@ -53,7 +54,7 @@ import {
   type ProPassRowAction,
 } from "./pro-pass-admin";
 
-export const PRO_PASS_ADMIN_PANEL_VERSION = "1.1.0";
+export const PRO_PASS_ADMIN_PANEL_VERSION = "1.1.2";
 
 /** What every row action sends: the pass, its idempotency key and the revision it was confirmed on. */
 export type ProPassRowRequest = { passId: string; operationId: string; expectedRevision: string };
@@ -165,7 +166,7 @@ export function ProPassRowView({ row, confirming = null, busy = false, error = n
         <div className="min-w-0">
           <p className="font-medium [overflow-wrap:anywhere]" title={who}>{who}</p>
           {row.email && row.userId ? <p className="text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">Account {row.userId}</p> : null}
-          {row.email && !row.userId ? <p className="text-xs text-zinc-600 dark:text-zinc-400">Not signed up yet</p> : null}
+          {row.email && !row.userId && isLiveProPassStatus(row.status) ? <p className="text-xs text-zinc-600 dark:text-zinc-400">Waiting for sign-in with this email</p> : null}
         </div>
         <div><ProPassStatusPill status={row.status} /></div>
         <div className="text-sm">

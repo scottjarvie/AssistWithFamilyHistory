@@ -92,7 +92,7 @@ export async function limitsFor(ctx: Ctx, ownerId: string, proPass?: OwnerProPas
 /**
  * Each displayed owner's live bound pass, for the admin overview: one indexed
  * read of unrevoked, unended passes per owner, so no number of other passes can
- * hide one. Email-only passes bind on the person's first verified sign-in.
+ * hide one. Email-only passes count once bound (see convex/lib/proPassAccess.ts).
  */
 async function livePassesByOwner(ctx: Ctx, ownerIds: readonly string[], now: number) {
   const found = await Promise.all(ownerIds.map(async (ownerId) => [ownerId, await activeBoundProPassFor(ctx, ownerId, now)] as const));
