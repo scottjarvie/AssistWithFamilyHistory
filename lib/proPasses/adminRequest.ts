@@ -41,11 +41,14 @@ export type ProPassListQuery = {
   kind: "list";
   status: ProPassListFilter;
   search: string;
-  paginationOpts: { numItems: number; cursor: string | null; endCursor?: string };
+  paginationOpts: { numItems: number; cursor: string | null };
 };
 export type ProPassCountQuery = { kind: "count"; status: ProPassListFilter; search: string };
 
-/** GET search params: a list page (cursor, optional endCursor to re-read the same range) or the counts. */
+/**
+ * GET search params: a list page (from `cursor`) or the counts. An `endCursor`
+ * (a range read that could pass the server's row and byte budgets) is refused.
+ */
 export function parseProPassQuery(params: URLSearchParams): ProPassListQuery | ProPassCountQuery | null {
   const statusText = params.get("status") ?? "all";
   if (!(FILTERS as readonly string[]).includes(statusText)) return null;
@@ -56,17 +59,10 @@ export function parseProPassQuery(params: URLSearchParams): ProPassListQuery | P
   const numText = params.get("numItems");
   const numItems = numText === null ? PRO_PASS_PAGE_DEFAULT : Number(numText);
   if (!Number.isInteger(numItems) || numItems < 1 || numItems > PRO_PASS_PAGE_MAX) return null;
+  if (params.has("endCursor")) return null;
   const cursor = params.get("cursor");
-  const endCursor = params.get("endCursor");
-  if ((cursor !== null && (cursor === "" || cursor.length > MAX_CURSOR)) || (endCursor !== null && (endCursor === "" || endCursor.length > MAX_CURSOR))) {
-    return null;
-  }
-  return {
-    kind: "list",
-    status,
-    search,
-    paginationOpts: { numItems, cursor, ...(endCursor !== null ? { endCursor } : {}) },
-  };
+  if (cursor !== null && (cursor === "" || cursor.length > MAX_CURSOR)) return null;
+  return { kind: "list", status, search, paginationOpts: { numItems, cursor } };
 }
 
 /** The plain refusal a Convex error carries (`{ code, message }`), or a generic one. Never a stack. */

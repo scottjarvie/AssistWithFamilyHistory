@@ -262,10 +262,13 @@ test("paging reaches every pass once with stable cursors, and search and counts 
     cursor = result.continueCursor;
   }
   expect(seen).toEqual([...ids].reverse());
-  // Re-reading a loaded range with its endCursor returns exactly that range.
+  // Re-reading from the newest grant, chaining continueCursor, gives the same pages and cursors.
+  let again: string | null = null;
   for (const range of ranges) {
-    const again = await reader.query(api.proPasses.listProPasses, { paginationOpts: { numItems: 3, cursor: range.cursor, endCursor: range.end } });
-    expect(again.page.map((row) => row.id)).toEqual(range.rows);
+    expect(again).toBe(range.cursor);
+    const result = await reader.query(api.proPasses.listProPasses, { paginationOpts: { numItems: 3, cursor: again } });
+    expect(result.page.map((row) => row.id)).toEqual(range.rows);
+    again = result.continueCursor;
   }
   const odd = await reader.query(api.proPasses.listProPasses, { paginationOpts: page, search: "odd tester" });
   expect(odd.page).toHaveLength(3);
@@ -301,4 +304,110 @@ test("the admin overview labels pass audit rows without an email", async () => {
   await grant(t, { userId: friend });
   const view = await as(t, admin).action(api.usageLimits.adminOverview, {}) as { audit: { target: string; field: string }[] };
   expect(view.audit.find((row) => row.field === "proPass")?.target).toBe("Pro pass");
+});
+
+test("the list refuses an endCursor range or any paging option past numItems and cursor", async () => {
+  const t = setup();
+  for (let index = 0; index < 3; index += 1) await grant(t, { userId: `user_synthetic_range_${index}` });
+  const reader = as(t, admin);
+  const first = await reader.query(api.proPasses.listProPasses, { paginationOpts: { numItems: 1, cursor: null } });
+  for (const extra of [{ endCursor: first.continueCursor }, { maximumRowsRead: 100000 }, { maximumBytesRead: 100000000 }]) {
+    await expect(reader.query(api.proPasses.listProPasses, {
+      paginationOpts: { numItems: 1, cursor: null, ...extra } as never,
+    })).rejects.toThrow();
+  }
+  // A non-admin is still refused as not_admin first.
+  await expect(as(t, friend).query(api.proPasses.listProPasses, { paginationOpts: { numItems: 1, cursor: null } }))
+    .rejects.toMatchObject({ data: { code: "not_admin" } });
+});
+
+test("deletion finds an email-only pass given after the person's last visit, and owner rows hold no email", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  // The friend signs in with a verified email while no pass names it yet.
+  expect(await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {})).toEqual({ claimed: false });
+  const owners = await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect());
+  expect(owners).toHaveLength(1);
+  expect(owners[0].userId).toBe(friend);
+  expect(JSON.stringify(owners).toLowerCase()).not.toContain("friend.synthetic");
+  expect(JSON.stringify(owners)).not.toContain("@");
+  // Later, a pass is given by email and the account is deleted before it is claimed.
+  vi.setSystemTime(T0 + DAY_MS);
+  const later = await grant(t, { email: friendEmail, note: "Given after their last visit" });
+  await signedDelete(t, friend);
+  expect((await passRows(t)).find((row) => String(row._id) === later.pass.id)).toMatchObject({
+    email: null, note: null, revokedAt: T0 + DAY_MS, revokedReason: "Account deleted",
+  });
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+});
+
+test("deletion replaces an earlier free-text revocation reason and keeps when it was revoked", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  const given = await grant(t, { userId: friend });
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, {
+    passId: given.pass.id, operationId: opId(), expectedRevision: given.pass.revision, reason: "Jane Doe asked by phone, call 555-0100",
+  });
+  vi.setSystemTime(T0 + DAY_MS);
+  await signedDelete(t, friend);
+  const [row] = await passRows(t);
+  expect(row).toMatchObject({ email: null, note: null, revokedAt: T0, revokedReason: "Account deleted" });
+  expect(JSON.stringify(row)).not.toContain("Jane");
+});
+
+test("after account deletion no grant or Give Pro again can make that account Pro", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  const bound = await grant(t, { userId: friend });
+  // A second address of theirs, proved on their own session before any pass names it.
+  const third = "third.synthetic@example.test";
+  await verified(t, friend, third).mutation(api.proPasses.claimEmailProPass, {});
+  const emailOnly = await grant(t, { email: friendEmail });
+  await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
+  // Never claimed: given after their last visit with that address.
+  const unbound = await grant(t, { email: third });
+  await signedDelete(t, friend);
+  expect(await planOf(t, friend)).toBe("free");
+  for (const given of [bound, emailOnly, unbound]) {
+    const row = (await passRows(t)).find((r) => String(r._id) === given.pass.id)!;
+    const current = await as(t, admin).query(api.proPasses.listProPasses, { paginationOpts: page });
+    const revision = current.page.find((r) => r.id === given.pass.id)!.revision;
+    expect(row.email).toBeNull();
+    await expect(as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: revision }))
+      .rejects.toMatchObject({ data: { code: "account_deleted" } });
+    await expect(as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: revision }))
+      .rejects.toMatchObject({ data: { code: "revoked" } });
+  }
+  await expect(grant(t, { userId: friend })).rejects.toMatchObject({ data: { code: "account_deleted" } });
+  await expect(grant(t, { userId: friend, email: friendEmail })).rejects.toMatchObject({ data: { code: "account_deleted" } });
+  expect(await planOf(t, friend)).toBe("free");
+  // A non-admin learns nothing: still not_admin before any account check.
+  await expect(as(t, stranger).mutation(api.proPasses.grantFriendProPass, { userId: friend, operationId: opId() }))
+    .rejects.toMatchObject({ data: { code: "not_admin" } });
+  // The email itself can still be given a fresh pass for whoever holds it next.
+  expect(await grant(t, { email: friendEmail })).toMatchObject({ action: "create", pass: { userId: null } });
+});
+
+test("claiming next to an account-id grant leaves one live pass, so one revoke ends Pro", async () => {
+  const t = setup();
+  const byAccount = await grant(t, { userId: friend });
+  const byEmail = await grant(t, { email: friendEmail, durationDays: 30 });
+  expect(await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {})).toEqual({ claimed: true });
+  const rows = await passRows(t);
+  const live = rows.filter((row) => row.userId === friend && row.revokedAt === null);
+  expect(live.map((row) => String(row._id))).toEqual([byAccount.pass.id]);
+  expect(rows.find((row) => String(row._id) === byEmail.pass.id)).toMatchObject({
+    userId: friend, revokedAt: T0, revokedReason: "Replaced by this person's other pass",
+  });
+  const current = await as(t, admin).query(api.proPasses.listProPasses, { paginationOpts: page });
+  const revision = current.page.find((row) => row.id === byAccount.pass.id)!.revision;
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: byAccount.pass.id, operationId: opId(), expectedRevision: revision });
+  expect(await planOf(t, friend)).toBe("free");
+  expect((await verified(t, friend).run((ctx) => limitsFor(ctx, friend))).plan).toBe("free");
+  const audit = await t.run((ctx) => ctx.db.query("usageLimitAudit").collect());
+  expect(audit.map((row) => row.after)).toContain("replace");
+  expect(JSON.stringify(audit)).not.toContain("@");
 });

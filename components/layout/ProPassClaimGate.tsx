@@ -1,28 +1,57 @@
 "use client";
 
 /**
- * Friend and tester Pro pass claim, once per page load for the signed-in owner.
+ * Friend and tester Pro pass claim for the signed-in owner.
  *
  * A pass given by email before someone signed up turns on when they sign in with
  * that verified email. This asks the server to bind it to their account, so the
  * AI connection and background work see it too. Convex decides everything from
  * the person's own sign-in; the browser sends nothing but the request.
  *
- * Silent: nothing to show on the common "no pass" path, and a failure simply
- * tries again on the next page load. A module-level account key keeps a
- * strict-mode double mount from sending twice. No timers.
+ * Tries on the first page, then again on in-app navigation and when the tab
+ * comes back into view, at most once a minute per account (see
+ * lib/proPasses/claimGate.ts), so a pass given while the person is already on
+ * the site is picked up without a reload. Module-level state keeps a
+ * strict-mode double mount from sending twice. Silent, and no timers.
  */
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import { shouldClaimProPass, type ProPassClaimAttempt } from "@/lib/proPasses/claimGate";
 
-let claimedFor: string | null = null;
+let lastAttempt: ProPassClaimAttempt | null = null;
+let inFlight = false;
+
+function tryClaim(accountId: string) {
+  const now = Date.now();
+  if (!shouldClaimProPass({ accountId, last: lastAttempt, inFlight, now })) return;
+  lastAttempt = { accountId, at: now };
+  inFlight = true;
+  void fetch("/api/usage-limits/claim-pro-pass", { method: "POST", cache: "no-store" })
+    .catch(() => undefined) // The next navigation or return to the tab tries again.
+    .finally(() => {
+      inFlight = false;
+    });
+}
 
 export function ProPassClaimGate({ accountId }: { accountId: string }) {
+  const pathname = usePathname();
+
   useEffect(() => {
-    if (!accountId || claimedFor === accountId) return;
-    claimedFor = accountId;
-    void fetch("/api/usage-limits/claim-pro-pass", { method: "POST", cache: "no-store" }).catch(() => {
-      claimedFor = null;
-    });
+    if (accountId) tryClaim(accountId);
+  }, [accountId, pathname]);
+
+  useEffect(() => {
+    if (!accountId) return;
+    const onReturn = () => {
+      if (document.visibilityState === "visible") tryClaim(accountId);
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
   }, [accountId]);
+
   return null;
 }

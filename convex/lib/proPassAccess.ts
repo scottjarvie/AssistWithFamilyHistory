@@ -125,17 +125,32 @@ export async function claimableProPass(ctx: Ctx, now: number) {
   return pass ? { pass, identity } : null;
 }
 
+/** One-way key for an email in `proPassEmailOwners`: that table never holds an email. */
+export async function proPassEmailHash(email: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`awfh-pro-pass-owner:v1:${email}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * Remember that `userId` holds verified `email`, but only when some pass names
- * that email (no new email is ever collected). Refreshed at most once a day.
+ * Remember that `userId` proved verified `email` on its own website session,
+ * as a hash only. Recorded on every verified visit (not only when a pass names
+ * the email yet), so a pass given later is still found if the account is
+ * deleted before claiming it. Refreshed at most once a day.
  */
 export async function recordProPassEmailOwner(ctx: Pick<MutationCtx, "db">, person: { userId: string; email: string }, now: number) {
-  const named = await ctx.db.query("proPasses").withIndex("by_email", (q) => q.eq("email", person.email)).first();
-  if (!named) return;
+  const emailHash = await proPassEmailHash(person.email);
   const existing = await ctx.db
     .query("proPassEmailOwners")
-    .withIndex("by_email_userId", (q) => q.eq("email", person.email).eq("userId", person.userId))
+    .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", emailHash).eq("userId", person.userId))
     .first();
-  if (!existing) await ctx.db.insert("proPassEmailOwners", { email: person.email, userId: person.userId, verifiedAt: now });
+  if (!existing) await ctx.db.insert("proPassEmailOwners", { emailHash, userId: person.userId, verifiedAt: now });
   else if (now - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS) await ctx.db.patch(existing._id, { verifiedAt: now });
+}
+
+/** Whether this Clerk account was deleted (no pass is ever given to it or re-activated for it again). */
+export async function isDeletedProPassAccount(ctx: Pick<Ctx, "db">, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const row = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+  return row !== null;
 }

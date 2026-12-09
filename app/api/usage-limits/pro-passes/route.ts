@@ -2,7 +2,7 @@
  * /api/usage-limits/pro-passes — the operator's friend and tester Pro pass card.
  *
  *   GET  ?kind=count&status&search                  → per-status counts
- *   GET  ?status&search&numItems&cursor[&endCursor]  → one page, newest grant first
+ *   GET  ?status&search&numItems[&cursor]            → one page, newest grant first
  *   POST { action, args }                            → grant, extend, revoke or regrant
  *
  * No billing: a pass is complimentary Pro storage for a set time. Two gates, both

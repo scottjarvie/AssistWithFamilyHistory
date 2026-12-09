@@ -3,10 +3,11 @@
  * The operator's "Give 1-Year Friend & Tester Pro Pass" card, driven through
  * /api/usage-limits/pro-passes (Family History has no browser Convex client).
  *
- * Paging keeps every loaded page's own cursor range. After any change the card
- * re-reads exactly those ranges (cursor to endCursor), so nothing is skipped or
- * shown twice when a pass moves, and a page the server asks to split is read in
- * two halves. Filter and search run on the server.
+ * Paging follows the server's cursors only (never an endCursor range, which
+ * could read past the server's row and byte budgets). After any change the
+ * card re-reads from the newest grant, chaining each page's continueCursor, for
+ * as many pages as were loaded, so "Show more" always continues from the
+ * cursor the last re-read page returned. Filter and search run on the server.
  *
  * Every request is bound to the view (generation, filter, search) it was made
  * for, and the reducer in proPassPages.ts drops a reply for any other view, so
@@ -21,14 +22,13 @@ import {
   flattenProPassPages,
   initialProPassPages,
   proPassPagesReducer,
-  type ProPassLoadedPage,
+  rereadFromStart,
   type ProPassPagesState,
   type ProPassServerPage,
 } from "./proPassPages";
 
 const ENDPOINT = "/api/usage-limits/pro-passes";
 export const PRO_PASS_CARD_PAGE_SIZE = 50;
-const MAX_SPLIT_DEPTH = 4;
 
 /** A refusal shaped like a ConvexError, so the panel reads `data.message`. */
 class ProPassRequestError extends Error {
@@ -55,10 +55,9 @@ async function readJson<T>(response: Response): Promise<T> {
 
 type View = Pick<ProPassPagesState, "filter" | "search">;
 
-async function fetchPage(view: View, cursor: string | null, endCursor?: string): Promise<ProPassServerPage> {
+async function fetchPage(view: View, cursor: string | null): Promise<ProPassServerPage> {
   const params = new URLSearchParams({ status: view.filter, search: view.search, numItems: String(PRO_PASS_CARD_PAGE_SIZE) });
   if (cursor !== null) params.set("cursor", cursor);
-  if (endCursor !== undefined) params.set("endCursor", endCursor);
   return readJson<ProPassServerPage>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
 }
 
@@ -66,19 +65,6 @@ async function fetchCounts(view: View): Promise<ProPassCounts> {
   const params = new URLSearchParams({ kind: "count", status: view.filter, search: view.search });
   const result = await readJson<ProPassCounts>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
   return { counts: result.counts, exact: result.exact };
-}
-
-/** Re-read one loaded range exactly, splitting it when the server says it is too big to read at once. */
-async function rereadRange(view: View, page: ProPassLoadedPage, last: boolean, depth = 0): Promise<ProPassLoadedPage[]> {
-  const result = await fetchPage(view, page.cursor, page.endCursor);
-  if (result.pageStatus === "SplitRequired" && result.splitCursor && depth < MAX_SPLIT_DEPTH) {
-    const split = result.splitCursor;
-    return [
-      ...(await rereadRange(view, { ...page, endCursor: split, isDone: false }, false, depth + 1)),
-      ...(await rereadRange(view, { ...page, cursor: split }, last, depth + 1)),
-    ];
-  }
-  return [{ cursor: page.cursor, endCursor: page.endCursor, rows: result.page, isDone: last ? result.isDone : false }];
 }
 
 export function FriendProPasses() {
@@ -127,7 +113,7 @@ export function FriendProPasses() {
     );
   }, []);
 
-  /** After a change: re-read exactly the loaded ranges of the view shown now, and its counts. */
+  /** After a change: re-read as many pages as are shown, from the newest grant, and the counts. */
   const refresh = useCallback(async () => {
     const current = stateRef.current;
     const { gen } = current;
@@ -137,10 +123,7 @@ export function FriendProPasses() {
     const seq = (seqRef.current += 1);
     dispatch({ type: "refresh_start", gen, seq });
     try {
-      const pages: ProPassLoadedPage[] = [];
-      for (let index = 0; index < snapshot.length; index += 1) {
-        pages.push(...(await rereadRange(current, snapshot[index], index === snapshot.length - 1)));
-      }
+      const pages = await rereadFromStart((cursor) => fetchPage(current, cursor), snapshot.length);
       dispatch({ type: "refresh_done", gen, seq, snapshotLength: snapshot.length, pages });
     } catch {
       // Keep the rows already shown; the next change or reload reads again.

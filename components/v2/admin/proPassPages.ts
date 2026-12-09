@@ -6,7 +6,7 @@
  * errors, so a reply for an older view is dropped instead of mixing its rows
  * in or leaving "Show more" stuck. Refreshes and counts also carry a sequence
  * number: only the newest one applies, and a page appended while a refresh was
- * in flight is kept.
+ * in flight is kept only when it starts exactly where the refreshed pages end.
  */
 import type { ProPassAdminRow, ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
 
@@ -17,7 +17,7 @@ export type ProPassServerPage = {
   splitCursor?: string | null;
   pageStatus?: "SplitRecommended" | "SplitRequired" | null;
 };
-/** One loaded range: from `cursor` (null = the newest grant) up to `endCursor`. */
+/** One loaded page: read from `cursor` (null = the newest grant); `endCursor` is the continueCursor it returned. */
 export type ProPassLoadedPage = { cursor: string | null; endCursor: string; rows: ProPassAdminRow[]; isDone: boolean };
 
 export type ProPassPagesState = {
@@ -78,15 +78,13 @@ export function proPassPagesReducer(state: ProPassPagesState, action: ProPassPag
       return action.seq > state.refreshSeq ? { ...state, refreshSeq: action.seq } : state;
     case "refresh_done": {
       if (action.seq !== state.refreshSeq || !state.pages) return state;
-      // Keep any page "Show more" appended after the refresh took its snapshot.
+      // Keep a page "Show more" appended after the refresh took its snapshot, but
+      // only when it continues from the cursor the refreshed pages end on; else
+      // drop it (nothing is lost: "Show more" reads on from the refreshed end).
       const appended = state.pages.slice(action.snapshotLength);
-      const pages = [...action.pages, ...appended];
-      if (appended.length && pages.length > appended.length) {
-        // The re-read last range is no longer the last one.
-        const index = action.pages.length - 1;
-        pages[index] = { ...pages[index], isDone: false };
-      }
-      return { ...state, pages };
+      const end = action.pages.at(-1);
+      const lined = appended.length > 0 && end !== undefined && !end.isDone && appended[0].cursor === end.endCursor;
+      return { ...state, pages: lined ? [...action.pages, ...appended] : action.pages };
     }
     case "counts":
       return action.seq >= state.countSeq ? { ...state, counts: action.counts, countSeq: action.seq } : state;
@@ -101,4 +99,19 @@ export function flattenProPassPages(pages: readonly ProPassLoadedPage[]): ProPas
   const rows: ProPassAdminRow[] = [];
   for (const page of pages) for (const row of page.rows) if (!seen.has(row.id)) { seen.add(row.id); rows.push(row); }
   return rows;
+}
+
+/** Re-read `pageCount` pages from the newest grant, each from the cursor the one before returned. */
+export async function rereadFromStart(
+  read: (cursor: string | null) => Promise<ProPassServerPage>, pageCount: number,
+): Promise<ProPassLoadedPage[]> {
+  const pages: ProPassLoadedPage[] = [];
+  let cursor: string | null = null;
+  for (let index = 0; index < pageCount; index += 1) {
+    const result = await read(cursor);
+    pages.push({ cursor, endCursor: result.continueCursor, rows: result.page, isDone: result.isDone });
+    if (result.isDone) break;
+    cursor = result.continueCursor;
+  }
+  return pages;
 }

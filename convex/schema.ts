@@ -110,17 +110,24 @@ export default defineSchema({
     .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
     .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"]),
   // Which account last proved, on its own website session, that it holds a
-  // verified email some Pro pass names. Written only for emails already on a
-  // pass; lets account deletion find that account's unclaimed passes and skip
-  // an email that has since moved to another account. Removed on deletion.
+  // verified email: a SHA-256 hash of the normalized email, never the email.
+  // Lets account deletion find that account's unclaimed passes (even ones
+  // given after its last visit) and skip an email that has since moved to an
+  // account that proved it later. Removed when the account is deleted.
   proPassEmailOwners: defineTable({
-    email: v.string(),
+    emailHash: v.string(),
     userId: v.string(),
     verifiedAt: v.number(),
   })
     .index("by_userId", ["userId"])
-    .index("by_email_userId", ["email", "userId"])
-    .index("by_email_verifiedAt", ["email", "verifiedAt"]),
+    .index("by_emailHash_userId", ["emailHash", "userId"])
+    .index("by_emailHash_verifiedAt", ["emailHash", "verifiedAt"]),
+  // Clerk accounts that were deleted (opaque ids only), so no pass is ever
+  // given again to, or re-activated for, an account that no longer exists.
+  proPassDeletedAccounts: defineTable({
+    userId: v.string(),
+    deletedAt: v.number(),
+  }).index("by_userId", ["userId"]),
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({
