@@ -86,6 +86,7 @@ export async function liveUnboundEmailProPasses(ctx: Pick<Ctx, "db">, email: str
 
 /** The bound pass that applies to `userId` now, for code with no website session (MCP, jobs, admin views). */
 export async function activeBoundProPassFor(ctx: Pick<Ctx, "db">, userId: string, now: number): Promise<StoredProPass | null> {
+  if (await isDeletedProPassAccount(ctx, userId)) return null;
   return findActiveProPass(await liveBoundProPasses(ctx, userId, now), { userId }, now) ?? null;
 }
 
@@ -97,6 +98,8 @@ export async function activeBoundProPassFor(ctx: Pick<Ctx, "db">, userId: string
 export async function activeProPassFor(ctx: Ctx, ownerId: string, now: number): Promise<StoredProPass | null> {
   const userId = normalizeProPassUserId(ownerId);
   if (!userId) return null;
+  // A deleted account never has Pro, even on a sign-in token that is still valid.
+  if (await isDeletedProPassAccount(ctx, userId)) return null;
   const bound = await liveBoundProPasses(ctx, userId, now);
   const email = await verifiedSessionEmailFor(ctx, userId);
   const unbound = email ? await liveUnboundEmailProPasses(ctx, email, now) : [];
@@ -125,32 +128,78 @@ export async function claimableProPass(ctx: Ctx, now: number) {
   return pass ? { pass, identity } : null;
 }
 
-/** One-way key for an email in `proPassEmailOwners`: that table never holds an email. */
-export async function proPassEmailHash(email: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`awfh-pro-pass-owner:v1:${email}`);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+async function sha256Hex(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** One-way key for an email in `proPassEmailOwners`: that table never holds an email. */
+export const proPassEmailHash = (email: string) => sha256Hex(`awfh-pro-pass-owner:v1:${email}`);
+/** One-way key for a deleted account in `proPassDeletedAccounts`: never the Clerk id itself. */
+export const proPassAccountHash = (userId: string) => sha256Hex(`awfh-pro-pass-deleted-account:v1:${userId}`);
+/** One-way key for an erased pass's admin operation id in `proPassRetiredOperations`. */
+export const proPassOperationHash = (operationId: string) => sha256Hex(`awfh-pro-pass-operation:v1:${operationId}`);
+
+/** Remember (as hashes) that `userId` proved the email behind `emailHash`. Refreshed at most once a day. */
+export async function recordProPassEmailOwnerHash(ctx: Pick<MutationCtx, "db">, userId: string, emailHash: string, now: number) {
+  const existing = await ctx.db
+    .query("proPassEmailOwners")
+    .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", emailHash).eq("userId", userId))
+    .first();
+  if (!existing) await ctx.db.insert("proPassEmailOwners", { emailHash, userId, verifiedAt: now });
+  else if (now - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS) await ctx.db.patch(existing._id, { verifiedAt: now });
 }
 
 /**
  * Remember that `userId` proved verified `email` on its own website session,
  * as a hash only. Recorded on every verified visit (not only when a pass names
  * the email yet), so a pass given later is still found if the account is
- * deleted before claiming it. Refreshed at most once a day.
+ * deleted before claiming it. Signed Clerk account events add the same proof
+ * for addresses never seen in a website session.
  */
 export async function recordProPassEmailOwner(ctx: Pick<MutationCtx, "db">, person: { userId: string; email: string }, now: number) {
-  const emailHash = await proPassEmailHash(person.email);
-  const existing = await ctx.db
-    .query("proPassEmailOwners")
-    .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", emailHash).eq("userId", person.userId))
-    .first();
-  if (!existing) await ctx.db.insert("proPassEmailOwners", { emailHash, userId: person.userId, verifiedAt: now });
-  else if (now - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS) await ctx.db.patch(existing._id, { verifiedAt: now });
+  await recordProPassEmailOwnerHash(ctx, person.userId, await proPassEmailHash(person.email), now);
 }
 
-/** Whether this Clerk account was deleted (no pass is ever given to it or re-activated for it again). */
+/** The account that most recently proved the email behind `emailHash`, if any. */
+export async function latestProPassEmailOwner(ctx: Pick<Ctx, "db">, emailHash: string): Promise<string | null> {
+  const latest = await ctx.db
+    .query("proPassEmailOwners")
+    .withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash))
+    .order("desc")
+    .first();
+  return latest?.userId ?? null;
+}
+
+/** Whether this Clerk account was deleted (no pass is ever given to it, claimed by it, or counted for it again). */
 export async function isDeletedProPassAccount(ctx: Pick<Ctx, "db">, userId: string | null): Promise<boolean> {
   if (!userId) return false;
-  const row = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+  const userIdHash = await proPassAccountHash(userId);
+  const row = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
   return row !== null;
+}
+
+/** Whether `operationId` belonged to a pass that was erased (so replaying it must not recreate the pass). */
+export async function isRetiredProPassOperation(ctx: Pick<Ctx, "db">, operationId: string): Promise<boolean> {
+  const operationHash = await proPassOperationHash(operationId);
+  const row = await ctx.db.query("proPassRetiredOperations").withIndex("by_operationHash", (q) => q.eq("operationHash", operationHash)).first();
+  return row !== null;
+}
+
+/** Most verified addresses taken from one Clerk event. */
+export const PRO_PASS_CLERK_EMAIL_LIMIT = 20;
+
+/** Hash the verified addresses in a Clerk user payload (`email_addresses[].verification.status`). */
+export async function verifiedClerkEmailHashes(data: unknown): Promise<string[]> {
+  const list = data && typeof data === "object" ? (data as { email_addresses?: unknown }).email_addresses : undefined;
+  if (!Array.isArray(list)) return [];
+  const hashes: string[] = [];
+  for (const entry of list.slice(0, PRO_PASS_CLERK_EMAIL_LIMIT)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { email_address: address, verification } = entry as { email_address?: unknown; verification?: { status?: unknown } | null };
+    if (verification?.status !== "verified") continue;
+    const email = normalizeProPassEmail(address);
+    if (email) hashes.push(await proPassEmailHash(email));
+  }
+  return [...new Set(hashes)];
 }

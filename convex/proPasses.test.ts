@@ -4,6 +4,7 @@ import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import { limitsFor } from "./usageLimits";
 import { DAY_MS } from "./lib/usageLimits/proPasses";
+import { proPassEmailHash, proPassOperationHash } from "./lib/proPassAccess";
 
 const modules = import.meta.glob("./**/*.ts");
 const issuer = "https://identity.example.test";
@@ -150,8 +151,11 @@ test("audit rows never hold the recipient's email or note", async () => {
 
 const WEBHOOK_SECRET_BYTES = new TextEncoder().encode("synthetic-webhook-signing-key-32b");
 const WEBHOOK_SECRET = `whsec_${btoa(String.fromCharCode(...WEBHOOK_SECRET_BYTES))}`;
-async function signedDelete(t: T, userId: string, opts: { id?: string; at?: number; secretBytes?: Uint8Array; type?: string } = {}) {
-  const body = JSON.stringify({ type: opts.type ?? "user.deleted", object: "event", data: { id: userId, deleted: true, object: "user" } });
+async function signedDelete(
+  t: T, userId: string,
+  opts: { id?: string; at?: number; secretBytes?: Uint8Array; type?: string; data?: Record<string, unknown> } = {},
+) {
+  const body = JSON.stringify({ type: opts.type ?? "user.deleted", object: "event", data: { id: userId, deleted: true, object: "user", ...opts.data } });
   const id = opts.id ?? "msg_synthetic_1";
   const timestamp = String(Math.floor((opts.at ?? Date.now()) / 1000));
   const key = await crypto.subtle.importKey("raw", opts.secretBytes ?? WEBHOOK_SECRET_BYTES, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -272,7 +276,12 @@ test("paging reaches every pass once with stable cursors, and search and counts 
   }
   const odd = await reader.query(api.proPasses.listProPasses, { paginationOpts: page, search: "odd tester" });
   expect(odd.page).toHaveLength(3);
-  expect(await reader.query(api.proPasses.countProPasses, { search: "ODD" })).toMatchObject({ total: 3, exact: true, truncated: false, counts: { all: 7, live: 7 } });
+  // With a search, every chip counts only matching passes, so chips never contradict the results.
+  expect(await reader.query(api.proPasses.countProPasses, { search: "ODD" })).toMatchObject({ total: 3, exact: true, truncated: false, counts: { all: 3, live: 3 } });
+  expect(await reader.query(api.proPasses.countProPasses, { search: "no such pass" })).toMatchObject({
+    total: 0, counts: { all: 0, live: 0, active: 0, expiring_soon: 0, expired: 0, revoked: 0 },
+  });
+  expect(await reader.query(api.proPasses.countProPasses, {})).toMatchObject({ total: 7, counts: { all: 7, live: 7 } });
 });
 
 test("a live pass is found however many revoked, ended or other passes exist", async () => {
@@ -410,4 +419,114 @@ test("claiming next to an account-id grant leaves one live pass, so one revoke e
   const audit = await t.run((ctx) => ctx.db.query("usageLimitAudit").collect());
   expect(audit.map((row) => row.after)).toContain("replace");
   expect(JSON.stringify(audit)).not.toContain("@");
+});
+
+const verifiedAddress = (email: string, status = "verified") => ({ email_address: email, verification: { status } });
+
+test("a deleted account's still-valid sign-in can never claim, count or re-record an email-only pass", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await signedDelete(t, friend);
+  // A fresh pass for that address, given after the deletion (for whoever holds it next).
+  const fresh = await grant(t, { email: friendEmail });
+  // The deleted account's token is still valid for a while.
+  expect((await verified(t, friend).run((ctx) => limitsFor(ctx, friend))).plan).toBe("free");
+  expect(await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {})).toEqual({ claimed: false });
+  expect(await planOf(t, friend)).toBe("free");
+  expect((await passRows(t)).find((row) => String(row._id) === fresh.pass.id)).toMatchObject({ userId: null, email: friendEmail });
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+  // A Clerk update for the deleted account records nothing either.
+  await signedDelete(t, friend, { type: "user.updated", data: { email_addresses: [verifiedAddress(friendEmail)] } });
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+  // The deletion marker holds no raw account id.
+  expect(JSON.stringify(await t.run((ctx) => ctx.db.query("proPassDeletedAccounts").collect()))).not.toContain(friend);
+});
+
+test("replaying an erased email-only grant's operation id never recreates its email or note", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
+  const operationId = "test-op-erased-grant";
+  const given = await as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, note: "Private note", operationId });
+  await signedDelete(t, friend);
+  await expect(as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, note: "Private note", operationId }))
+    .rejects.toMatchObject({ data: { code: "operation_retired" } });
+  const rows = await passRows(t);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ email: null, note: null, userId: null, appliedOperationIds: [] });
+  expect(String(rows[0]._id)).toBe(given.pass.id);
+  const retired = await t.run((ctx) => ctx.db.query("proPassRetiredOperations").collect());
+  expect(retired.map((row) => row.operationHash)).toEqual([await proPassOperationHash(operationId)]);
+  expect(JSON.stringify(retired)).not.toContain(operationId);
+});
+
+test("deletion reads every email proof and the addresses in the Clerk event, before removing any proof", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  // 120 proofs on the account (more than two erasure pages); the pass is for the 110th address.
+  await t.run(async (ctx) => {
+    for (let index = 0; index < 120; index += 1) {
+      await ctx.db.insert("proPassEmailOwners", { emailHash: await proPassEmailHash(`proof${index}.synthetic@example.test`), userId: friend, verifiedAt: T0 });
+    }
+  });
+  const deep = await grant(t, { email: "proof110.synthetic@example.test", note: "Deep proof" });
+  // Seen only by Clerk: recorded from a signed user.updated (verified addresses only).
+  await signedDelete(t, friend, {
+    type: "user.updated",
+    data: { email_addresses: [verifiedAddress("clerk.only@example.test"), verifiedAddress("unverified@example.test", "unverified")] },
+  });
+  const clerkOnly = await grant(t, { email: "clerk.only@example.test", note: "From Clerk" });
+  const unverified = await grant(t, { email: "unverified@example.test", note: "Not proven" });
+  // Never seen anywhere before: listed in the deletion event itself.
+  const inEvent = await grant(t, { email: "in.event@example.test", note: "From the deletion event" });
+  await signedDelete(t, friend, { data: { email_addresses: [verifiedAddress("in.event@example.test")] } });
+  const byId = new Map((await passRows(t)).map((row) => [String(row._id), row]));
+  for (const erased of [deep, clerkOnly, inEvent]) expect(byId.get(erased.pass.id)).toMatchObject({ email: null, note: null, revokedReason: "Account deleted" });
+  expect(byId.get(unverified.pass.id)).toMatchObject({ email: "unverified@example.test", note: "Not proven", revokedAt: null });
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+});
+
+test("erased passes and claim audit rows keep no recipient Clerk id or raw operation ids", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await grant(t, { userId: friend, note: "By account" });
+  await grant(t, { email: friendEmail, durationDays: 30 });
+  await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
+  const claimAudit = (await t.run((ctx) => ctx.db.query("usageLimitAudit").collect())).filter((row) => row.after === "claim" || row.after === "replace");
+  expect(claimAudit.length).toBe(2);
+  expect(claimAudit.every((row) => row.actor === "system:email-claim")).toBe(true);
+  await signedDelete(t, friend);
+  const rows = await passRows(t);
+  expect(rows.every((row) => row.userId === null && row.email === null && (row.appliedOperationIds ?? []).length === 0)).toBe(true);
+  const list = await as(t, admin).query(api.proPasses.listProPasses, { paginationOpts: page });
+  const audit = await t.run((ctx) => ctx.db.query("usageLimitAudit").collect());
+  expect(JSON.stringify({ list, audit, rows })).not.toContain(friend);
+});
+
+test("Give Pro again is refused while the same person has another live pass", async () => {
+  const t = setup();
+  const byAccount = await grant(t, { userId: friend });
+  const byEmail = await grant(t, { email: friendEmail, durationDays: 30 });
+  await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
+  const revisionOf = async (id: string) =>
+    (await as(t, admin).query(api.proPasses.listProPasses, { paginationOpts: page })).page.find((row) => row.id === id)!.revision;
+  // The replaced pass cannot come back while the account pass is live.
+  await expect(as(t, admin).mutation(api.proPasses.regrantFriendProPass, {
+    passId: byEmail.pass.id, operationId: opId(), expectedRevision: await revisionOf(byEmail.pass.id),
+  })).rejects.toMatchObject({ data: { code: "already_live" } });
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, {
+    passId: byAccount.pass.id, operationId: opId(), expectedRevision: await revisionOf(byAccount.pass.id),
+  });
+  expect(await planOf(t, friend)).toBe("free");
+  // With nothing else live, giving it again works, and there is still exactly one live pass.
+  await as(t, admin).mutation(api.proPasses.regrantFriendProPass, {
+    passId: byEmail.pass.id, operationId: opId(), expectedRevision: await revisionOf(byEmail.pass.id),
+  });
+  const live = (await passRows(t)).filter((row) => row.revokedAt === null);
+  expect(live.map((row) => String(row._id))).toEqual([byEmail.pass.id]);
+  expect(await planOf(t, friend)).toBe("pro");
 });

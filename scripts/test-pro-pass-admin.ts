@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { parseProPassQuery, proPassRefusal, ProPassActionSchema, PRO_PASS_PAGE_MAX } from "../lib/proPasses/adminRequest";
 import {
-  flattenProPassPages, initialProPassPages, proPassPagesReducer, rereadFromStart, type ProPassPagesAction, type ProPassPagesState,
+  flattenProPassPages, initialProPassPages, nextProPassStatusChangeDelay, PRO_PASS_REFRESH_MIN_MS, proPassPagesReducer, proPassSearchSummary,
+  rereadFromStart, type ProPassPagesAction, type ProPassPagesState,
 } from "../components/v2/admin/proPassPages";
 import { PRO_PASS_CLAIM_RETRY_MS, shouldClaimProPass } from "../lib/proPasses/claimGate";
 
@@ -61,14 +62,51 @@ test("the admin card copies match their synced hash headers", () => {
 });
 
 test("no billing, checkout or paid-plan code in the Pro pass wiring", () => {
+  const billing = /from\s+["'][^"']*(?:stripe|billing|checkout|payment)[^"']*["']|\bstripe\.|["']\/[^"']*checkout/i;
+  const timers = /setTimeout\(|setInterval\(/;
   for (const file of [
     "convex/proPasses.ts", "convex/lib/proPassAccess.ts", "lib/proPasses/adminRequest.ts",
     "app/api/usage-limits/pro-passes/route.ts", "app/api/usage-limits/claim-pro-pass/route.ts",
     "components/v2/admin/FriendProPasses.tsx", "components/v2/admin/proPassPages.ts", "components/layout/ProPassClaimGate.tsx",
     "app/app/api/admin/pro-passes/page.tsx", "convex/httpRoutes/clerkWebhook.ts", "lib/proPasses/claimGate.ts",
   ]) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /from\s+["'][^"']*(?:stripe|billing|checkout|payment)[^"']*["']|\bstripe\.|["']\/[^"']*checkout|setTimeout\(|setInterval\(/i, file);
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, billing, file);
+    // The card's single expiry timer is the only timer, checked on its own below.
+    if (file !== "components/v2/admin/FriendProPasses.tsx") assert.doesNotMatch(source, timers, file);
   }
+});
+
+test("the card's one expiry timer is cleared, never interval-based, and driven by the boundary helper", () => {
+  const source = readFileSync("components/v2/admin/FriendProPasses.tsx", "utf8");
+  assert.equal(source.match(/setTimeout\(/g)?.length, 1);
+  assert.doesNotMatch(source, /setInterval\(|requestAnimationFrame\(/);
+  assert.match(source, /nextProPassStatusChangeDelay\(rows, Date\.now\(\)\)/);
+  assert.match(source, /clearTimeout\(timer\)/);
+});
+
+test("the expiry refresh waits for the next status change and can never fire instantly", () => {
+  const now = Date.UTC(2026, 11, 9);
+  const day = 86_400_000;
+  const live = (expiresAt: number, status = "active") => ({ status, expiresAt }) as never;
+  // Turns "expiring soon" 30 days before its end: that is the next boundary.
+  assert.equal(nextProPassStatusChangeDelay([live(now + 40 * day)], now), 10 * day + 1_000);
+  // Already expiring soon: the next boundary is the end itself.
+  assert.equal(nextProPassStatusChangeDelay([live(now + 5_000, "expiring_soon")], now), 6_000);
+  // Revoked, expired or nothing shown: no timer at all.
+  assert.equal(nextProPassStatusChangeDelay([live(now + day, "revoked"), live(now - 1, "expired")], now), null);
+  assert.equal(nextProPassStatusChangeDelay([], now), null);
+  // A boundary already passed (clock skew) is ignored instead of looping; one a moment away still waits the floor.
+  assert.equal(nextProPassStatusChangeDelay([live(now - 10, "expiring_soon")], now), null);
+  assert.ok((nextProPassStatusChangeDelay([live(now + 1, "expiring_soon")], now) ?? 0) >= PRO_PASS_REFRESH_MIN_MS);
+  // Far-off ends stay within what a browser timer accepts.
+  assert.ok((nextProPassStatusChangeDelay([live(now + 3650 * day)], now) ?? 0) <= 2_147_483_647);
+});
+
+test("an active search says how many passes match and that the chips are for that search", () => {
+  const counts = { counts: { all: 0, live: 0, active: 0, expiring_soon: 0, expired: 0, revoked: 0 }, exact: true };
+  assert.equal(proPassSearchSummary(counts, "all", "zed"), "0 passes match “zed”. The counts on each filter are for this search.");
+  assert.equal(proPassSearchSummary({ ...counts, counts: { ...counts.counts, live: 1 } }, "live", "jo"), "1 pass matches “jo”. The counts on each filter are for this search.");
 });
 
 const row = (id: string) => ({ id }) as never;

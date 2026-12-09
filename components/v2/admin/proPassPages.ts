@@ -8,7 +8,8 @@
  * number: only the newest one applies, and a page appended while a refresh was
  * in flight is kept only when it starts exactly where the refreshed pages end.
  */
-import type { ProPassAdminRow, ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
+import { proPassChipCount, type ProPassAdminRow, type ProPassCounts, type ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
+import { DAY_MS, PRO_PASS_EXPIRING_SOON_DAYS } from "@/components/admin/proPasses/pro-passes";
 
 export type ProPassServerPage = {
   page: ProPassAdminRow[];
@@ -114,4 +115,40 @@ export async function rereadFromStart(
     cursor = result.continueCursor;
   }
   return pages;
+}
+
+/** Never re-check sooner than this, so the expiry refresh can never spin. */
+export const PRO_PASS_REFRESH_MIN_MS = 1_000;
+/** Read a moment after the boundary, so the server already sees the new status. */
+const PRO_PASS_REFRESH_SLACK_MS = 1_000;
+/** The largest delay a browser timer accepts. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * Milliseconds until a shown live pass changes status (turns "expiring soon"
+ * or ends), so an open card can re-read itself then; null when none will.
+ * Boundaries already passed are ignored, and the delay is at least
+ * PRO_PASS_REFRESH_MIN_MS, so one boundary can never fire back to back.
+ */
+export function nextProPassStatusChangeDelay(rows: readonly Pick<ProPassAdminRow, "status" | "expiresAt">[], now: number): number | null {
+  let next = Infinity;
+  for (const row of rows) {
+    if (row.status !== "active" && row.status !== "expiring_soon") continue;
+    for (const boundary of [row.expiresAt - PRO_PASS_EXPIRING_SOON_DAYS * DAY_MS, row.expiresAt]) {
+      if (boundary > now && boundary < next) next = boundary;
+    }
+  }
+  if (!Number.isFinite(next)) return null;
+  return Math.min(MAX_TIMER_MS, Math.max(PRO_PASS_REFRESH_MIN_MS, next - now + PRO_PASS_REFRESH_SLACK_MS));
+}
+
+/**
+ * The line shown while a search is active: how many passes match it in the
+ * chosen filter, and that the chips count only matching passes (the server
+ * scopes every chip to the search).
+ */
+export function proPassSearchSummary(counts: ProPassCounts, filter: ProPassFilter, search: string): string {
+  const shown = proPassChipCount(counts, filter);
+  const noun = shown === "1" ? "pass matches" : "passes match";
+  return `${shown} ${noun} “${search}”. The counts on each filter are for this search.`;
 }

@@ -122,12 +122,19 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_emailHash_userId", ["emailHash", "userId"])
     .index("by_emailHash_verifiedAt", ["emailHash", "verifiedAt"]),
-  // Clerk accounts that were deleted (opaque ids only), so no pass is ever
-  // given again to, or re-activated for, an account that no longer exists.
+  // Clerk accounts that were deleted, as a SHA-256 hash of the account id (never
+  // the id), so no pass is given again to, re-activated for, or claimed by an
+  // account that no longer exists, even on a still-valid sign-in token.
   proPassDeletedAccounts: defineTable({
-    userId: v.string(),
+    userIdHash: v.string(),
     deletedAt: v.number(),
-  }).index("by_userId", ["userId"]),
+  }).index("by_userIdHash", ["userIdHash"]),
+  // Admin operation ids from erased passes, as SHA-256 hashes, so replaying an
+  // erased grant can never recreate its email and note.
+  proPassRetiredOperations: defineTable({
+    operationHash: v.string(),
+    retiredAt: v.number(),
+  }).index("by_operationHash", ["operationHash"]),
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({

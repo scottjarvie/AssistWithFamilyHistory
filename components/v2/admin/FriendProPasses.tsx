@@ -12,15 +12,19 @@
  * Every request is bound to the view (generation, filter, search) it was made
  * for, and the reducer in proPassPages.ts drops a reply for any other view, so
  * changing the filter mid-request can neither mix old rows in nor leave "Show
- * more" stuck. No timers anywhere: requests start from user actions and state
- * changes only.
+ * more" stuck. One timer only: while the card is open it re-reads itself just
+ * after the next moment a shown pass turns "expiring soon" or ends, so statuses
+ * and counts never go stale. It is at least a second away, re-armed only when
+ * the rows change, and cleared on unmount, so it never spins.
  */
-import { useCallback, useDeferredValue, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ProPassAdminPanel } from "@/components/admin/proPasses/ProPassAdminPanel";
 import type { ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
 import {
   flattenProPassPages,
   initialProPassPages,
+  nextProPassStatusChangeDelay,
+  proPassSearchSummary,
   proPassPagesReducer,
   rereadFromStart,
   type ProPassPagesState,
@@ -140,13 +144,29 @@ export function FriendProPasses() {
     return result;
   }, [refresh]);
 
+  const rows = useMemo(() => (state.pages ? flattenProPassPages(state.pages) : undefined), [state.pages]);
+
+  // Re-read when the next shown pass changes status, so an open card never goes stale at expiry.
+  useEffect(() => {
+    if (!rows) return;
+    const delay = nextProPassStatusChangeDelay(rows, Date.now());
+    if (delay === null) return;
+    const timer = window.setTimeout(() => void refresh(), delay);
+    return () => window.clearTimeout(timer);
+  }, [rows, refresh]);
+
   const last = state.pages?.at(-1);
   return (
     <>
       {state.error ? <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">{state.error}</p> : null}
+      {state.search.trim() && state.counts ? (
+        <p aria-live="polite" className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+          {proPassSearchSummary(state.counts, filter, state.search.trim())}
+        </p>
+      ) : null}
       <ProPassAdminPanel
         title="Give 1-Year Friend & Tester Pro Pass"
-        passes={state.pages ? flattenProPassPages(state.pages) : undefined}
+        passes={rows}
         hasMore={Boolean(last && !last.isDone)}
         loadingMore={state.loadingFrom !== null}
         onLoadMore={loadMore}
