@@ -13,9 +13,9 @@ const roadmap = [
       "Bring a tree in: upload a GEDCOM 5.5.1 or 7.0 file on Imports, import a reviewed capture, or have your connected AI add FamilySearch people and relationships in resumable batches. New records stay private and imported links start as proposed for review.",
       "Explore the tree in the Visual Atlas: Pedigree, Fan Chart, Descendancy, Family Group Sheet, Timeline, and Migration Map, plus Explorer Lab views for evidence, associates, open conflicts, and places over time.",
       "Compare lives side by side on the Timeline, with dated events, historical eras, and gaps where sources run thin.",
-      "Keep research findings, AI instructions, prompts, skills, an archive directory, and place-and-era resources together in the Library.",
+      "Keep research findings, AI instructions, prompts, Library skills (including reading reviewed scans and saving verbatim transcriptions), an archive directory, and place-and-era resources together in the Library.",
       "Give your AI context for research and writing through a connection you manage, and ask it to work on a specific question in the Queue.",
-      "Review drafts in Story Studio, publish by link, and choose separately whether to allow search indexing.",
+      "Review drafts in Story Studio, publish by link (stories default to noindex), and let your connected AI change search indexing when you want a story discoverable.",
     ],
   },
   {
@@ -23,7 +23,7 @@ const roadmap = [
     icon: FlaskConical,
     copy: "What we are exploring next. None of this is built yet, and it will only appear in the workspace once it works.",
     items: [
-      "Photo, handwriting, and document transcription workflows",
+      "Dedicated in-browser scan transcription and side-by-side annotation tools",
       "Claims tied to the exact page and region of a scan",
       "Separate workspaces for different trees",
       "Reviewing stories and shared ancestors with other family members",
