@@ -19,7 +19,7 @@
  */
 import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ProPassAdminPanel } from "@/components/admin/proPasses/ProPassAdminPanel";
-import type { ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
+import type { ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
 import {
   flattenProPassPages,
   initialProPassPages,
@@ -27,6 +27,7 @@ import {
   proPassSearchSummary,
   proPassPagesReducer,
   rereadFromStart,
+  type ProPassCardCounts,
   type ProPassPagesState,
   type ProPassServerPage,
 } from "./proPassPages";
@@ -65,10 +66,11 @@ async function fetchPage(view: View, cursor: string | null): Promise<ProPassServ
   return readJson<ProPassServerPage>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
 }
 
-async function fetchCounts(view: View): Promise<ProPassCounts> {
+async function fetchCounts(view: View): Promise<ProPassCardCounts> {
   const params = new URLSearchParams({ kind: "count", status: view.filter, search: view.search });
-  const result = await readJson<ProPassCounts>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
-  return { counts: result.counts, exact: result.exact };
+  const result = await readJson<ProPassCardCounts>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
+  const next = result.nextStatusChangeAt;
+  return { counts: result.counts, exact: result.exact, nextStatusChangeAt: typeof next === "number" && Number.isFinite(next) ? next : null };
 }
 
 export function FriendProPasses() {
@@ -146,14 +148,16 @@ export function FriendProPasses() {
 
   const rows = useMemo(() => (state.pages ? flattenProPassPages(state.pages) : undefined), [state.pages]);
 
-  // Re-read when the next shown pass changes status, so an open card never goes stale at expiry.
+  // Re-read when the next live pass (shown or only counted) changes status, so
+  // statuses, the Expired view and the chips never go stale while the card is open.
+  const nextStatusChangeAt = state.counts?.nextStatusChangeAt ?? null;
   useEffect(() => {
     if (!rows) return;
-    const delay = nextProPassStatusChangeDelay(rows, Date.now());
+    const delay = nextProPassStatusChangeDelay(rows, Date.now(), nextStatusChangeAt);
     if (delay === null) return;
     const timer = window.setTimeout(() => void refresh(), delay);
     return () => window.clearTimeout(timer);
-  }, [rows, refresh]);
+  }, [rows, nextStatusChangeAt, refresh]);
 
   const last = state.pages?.at(-1);
   return (

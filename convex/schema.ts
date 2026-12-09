@@ -108,7 +108,9 @@ export default defineSchema({
   // live (unrevoked, not yet ended) passes for an account or unbound email.
   proPasses: proPassesTable
     .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
-    .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"]),
+    .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"])
+    // Account deletion scrubs a deleted admin's id from the passes they gave.
+    .index("by_grantedBy", ["grantedBy"]),
   // Which account last proved, on its own website session, that it holds a
   // verified email: a SHA-256 hash of the normalized email, never the email.
   // Lets account deletion find that account's unclaimed passes (even ones
@@ -135,6 +137,15 @@ export default defineSchema({
     operationHash: v.string(),
     retiredAt: v.number(),
   }).index("by_operationHash", ["operationHash"]),
+  // Every grant's operation id (as a SHA-256 hash) and the pass it made, so a
+  // replay is recognised however old it is, and is retired when the pass is erased.
+  proPassGrantOperations: defineTable({
+    operationHash: v.string(),
+    passId: v.string(),
+    at: v.number(),
+  })
+    .index("by_operationHash", ["operationHash"])
+    .index("by_passId", ["passId"]),
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({

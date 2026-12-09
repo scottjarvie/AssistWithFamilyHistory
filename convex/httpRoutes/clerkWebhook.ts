@@ -84,7 +84,7 @@ export function registerClerkWebhookRoutes(http: HttpRouter) {
         nowSeconds: Math.floor(Date.now() / 1000),
       });
       if (!valid) return reply(401, "Invalid signature");
-      let event: { type?: unknown; data?: { id?: unknown } };
+      let event: { type?: unknown; timestamp?: unknown; data?: { id?: unknown } };
       try {
         event = JSON.parse(body);
       } catch {
@@ -98,7 +98,11 @@ export function registerClerkWebhookRoutes(http: HttpRouter) {
       if (type === "user.deleted") {
         await ctx.runMutation(internal.proPasses.redactProPassesForDeletedAccount, { userId, emailHashes });
       } else if (emailHashes.length) {
-        await ctx.runMutation(internal.proPasses.recordProPassEmailOwnersFromClerk, { userId, emailHashes });
+        // Clerk's own event time orders proofs, so a late event never outranks a newer holder.
+        const eventAt = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
+          ? event.timestamp
+          : Number(request.headers.get("svix-timestamp")) * 1000;
+        await ctx.runMutation(internal.proPasses.recordProPassEmailOwnersFromClerk, { userId, emailHashes, eventAt });
       }
       return reply(200, "Done");
     }),

@@ -81,7 +81,7 @@ test("the card's one expiry timer is cleared, never interval-based, and driven b
   const source = readFileSync("components/v2/admin/FriendProPasses.tsx", "utf8");
   assert.equal(source.match(/setTimeout\(/g)?.length, 1);
   assert.doesNotMatch(source, /setInterval\(|requestAnimationFrame\(/);
-  assert.match(source, /nextProPassStatusChangeDelay\(rows, Date\.now\(\)\)/);
+  assert.match(source, /nextProPassStatusChangeDelay\(rows, Date\.now\(\), nextStatusChangeAt\)/);
   assert.match(source, /clearTimeout\(timer\)/);
 });
 
@@ -205,4 +205,27 @@ test("the claim gate listens for navigation and returning to the tab, with no ti
   assert.match(source, /\[accountId, pathname\]/);
   assert.match(source, /visibilitychange/);
   assert.doesNotMatch(source, /setTimeout\(|setInterval\(|requestAnimationFrame\(/);
+});
+
+test("the expiry refresh also follows the server's next change, so an Expired view with no live rows updates", () => {
+  const now = Date.UTC(2026, 11, 9);
+  // Nothing live is shown (say the Expired filter), but a counted pass ends in an hour.
+  assert.equal(nextProPassStatusChangeDelay([], now, now + 3_600_000), 3_601_000);
+  // The sooner of the shown rows and the server's boundary wins.
+  assert.equal(nextProPassStatusChangeDelay([{ status: "expiring_soon", expiresAt: now + 5_000 } as never], now, now + 3_600_000), 6_000);
+  // A past server boundary is ignored rather than looping.
+  assert.equal(nextProPassStatusChangeDelay([], now, now - 1), null);
+});
+
+test("/admin and /admin/pro-passes lead to the operator-gated admin pages", async () => {
+  const config = (await import("../next.config")).default;
+  const redirects = (await config.redirects?.()) ?? [];
+  assert.deepEqual(redirects.find((entry) => entry.source === "/admin"), { source: "/admin", destination: "/app/api/admin", permanent: false });
+  assert.deepEqual(redirects.find((entry) => entry.source === "/admin/pro-passes"), {
+    source: "/admin/pro-passes", destination: "/app/api/admin/pro-passes", permanent: false,
+  });
+  // The destinations keep their own operator check.
+  for (const file of ["app/app/api/admin/page.tsx", "app/app/api/admin/pro-passes/page.tsx"]) {
+    assert.match(readFileSync(file, "utf8"), /isAdminUser\(/, file);
+  }
 });

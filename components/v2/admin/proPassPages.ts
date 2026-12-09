@@ -18,6 +18,9 @@ export type ProPassServerPage = {
   splitCursor?: string | null;
   pageStatus?: "SplitRecommended" | "SplitRequired" | null;
 };
+/** The chip counts plus the next moment any counted live pass changes status (from the server). */
+export type ProPassCardCounts = ProPassCounts & { nextStatusChangeAt: number | null };
+
 /** One loaded page: read from `cursor` (null = the newest grant); `endCursor` is the continueCursor it returned. */
 export type ProPassLoadedPage = { cursor: string | null; endCursor: string; rows: ProPassAdminRow[]; isDone: boolean };
 
@@ -26,7 +29,7 @@ export type ProPassPagesState = {
   filter: ProPassFilter;
   search: string;
   pages: ProPassLoadedPage[] | undefined;
-  counts: ProPassCounts | undefined;
+  counts: ProPassCardCounts | undefined;
   /** The cursor "Show more" is loading from, or null when idle. */
   loadingFrom: string | null;
   error: string | null;
@@ -43,7 +46,7 @@ export type ProPassPagesAction =
   | { type: "failed"; gen: number; message: string }
   | { type: "refresh_start"; gen: number; seq: number }
   | { type: "refresh_done"; gen: number; seq: number; snapshotLength: number; pages: ProPassLoadedPage[] }
-  | { type: "counts"; gen: number; seq: number; counts: ProPassCounts };
+  | { type: "counts"; gen: number; seq: number; counts: ProPassCardCounts };
 
 export function initialProPassPages(gen = 0, filter: ProPassFilter = "all", search = ""): ProPassPagesState {
   return { gen, filter, search, pages: undefined, counts: undefined, loadingFrom: null, error: null, refreshSeq: 0, countSeq: 0 };
@@ -125,13 +128,16 @@ const PRO_PASS_REFRESH_SLACK_MS = 1_000;
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * Milliseconds until a shown live pass changes status (turns "expiring soon"
- * or ends), so an open card can re-read itself then; null when none will.
- * Boundaries already passed are ignored, and the delay is at least
- * PRO_PASS_REFRESH_MIN_MS, so one boundary can never fire back to back.
+ * Milliseconds until the card should re-read itself: the next moment a shown
+ * live pass, or any live pass the server counted (`nextStatusChangeAt`, so an
+ * Expired view or a chip updates too), turns "expiring soon" or ends. Null
+ * when nothing will change. Boundaries already passed are ignored, and the
+ * delay is at least PRO_PASS_REFRESH_MIN_MS, so it can never fire back to back.
  */
-export function nextProPassStatusChangeDelay(rows: readonly Pick<ProPassAdminRow, "status" | "expiresAt">[], now: number): number | null {
-  let next = Infinity;
+export function nextProPassStatusChangeDelay(
+  rows: readonly Pick<ProPassAdminRow, "status" | "expiresAt">[], now: number, nextStatusChangeAt: number | null = null,
+): number | null {
+  let next = nextStatusChangeAt !== null && nextStatusChangeAt > now ? nextStatusChangeAt : Infinity;
   for (const row of rows) {
     if (row.status !== "active" && row.status !== "expiring_soon") continue;
     for (const boundary of [row.expiresAt - PRO_PASS_EXPIRING_SOON_DAYS * DAY_MS, row.expiresAt]) {

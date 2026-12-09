@@ -140,14 +140,30 @@ export const proPassAccountHash = (userId: string) => sha256Hex(`awfh-pro-pass-d
 /** One-way key for an erased pass's admin operation id in `proPassRetiredOperations`. */
 export const proPassOperationHash = (operationId: string) => sha256Hex(`awfh-pro-pass-operation:v1:${operationId}`);
 
-/** Remember (as hashes) that `userId` proved the email behind `emailHash`. Refreshed at most once a day. */
-export async function recordProPassEmailOwnerHash(ctx: Pick<MutationCtx, "db">, userId: string, emailHash: string, now: number) {
+/**
+ * Remember (as hashes) that `userId` proved the email behind `emailHash` at
+ * `at`. A proof only ever moves forward in time, so a late, out-of-order event
+ * can never make an older holder look newer than the account that proved the
+ * address since. Website visits (`visit`) refresh at most once a day, unless a
+ * different account is currently the latest holder; Clerk events (`clerk`)
+ * carry Clerk's own event time and apply only when newer.
+ */
+export async function recordProPassEmailOwnerHash(
+  ctx: Pick<MutationCtx, "db">, userId: string, emailHash: string, at: number, source: "visit" | "clerk" = "visit",
+) {
   const existing = await ctx.db
     .query("proPassEmailOwners")
     .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", emailHash).eq("userId", userId))
     .first();
-  if (!existing) await ctx.db.insert("proPassEmailOwners", { emailHash, userId, verifiedAt: now });
-  else if (now - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS) await ctx.db.patch(existing._id, { verifiedAt: now });
+  if (!existing) {
+    await ctx.db.insert("proPassEmailOwners", { emailHash, userId, verifiedAt: at });
+    return;
+  }
+  if (at <= existing.verifiedAt) return;
+  const due = source === "clerk"
+    || at - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS
+    || (await latestProPassEmailOwner(ctx, emailHash)) !== userId;
+  if (due) await ctx.db.patch(existing._id, { verifiedAt: at });
 }
 
 /**
