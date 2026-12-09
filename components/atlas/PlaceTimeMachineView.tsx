@@ -1,0 +1,137 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { buildPlaceTimeMachine, placeOptions } from "@/lib/atlas/research";
+import { indexAtlas, lifespanLabel, personName } from "@/lib/atlas/graph";
+import { SafeLink } from "@/components/layout/SafeLink";
+import { Segmented, type AtlasViewProps } from "./AtlasParts";
+
+const WIDTHS = [
+  { value: 1, label: "1 decade" },
+  { value: 2, label: "20 years" },
+  { value: 5, label: "50 years" },
+];
+
+export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }: AtlasViewProps) {
+  const options = useMemo(() => placeOptions(snapshot), [snapshot]);
+  const index = indexAtlas(snapshot);
+  const { preferred, focusBirthYear } = useMemo(() => {
+    const person = snapshot.people.find((row) => row.id === focusId);
+    const birthPlace = person?.birthPlaceId && options.some((row) => row.placeId === person.birthPlaceId) ? person.birthPlaceId : null;
+    return { preferred: birthPlace ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
+  }, [snapshot, focusId, options]);
+  const [placeChoice, setPlaceChoice] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const placeId = placeChoice ?? preferred;
+  const option = options.find((row) => row.placeId === placeId);
+  const defaultDecade = Math.floor((focusBirthYear ?? option?.firstYear ?? 1900) / 10) * 10;
+  const [decadeChoice, setDecadeChoice] = useState<{ placeId: string | null; decade: number } | null>(null);
+  const [width, setWidth] = useState(1);
+  const machineRange = useMemo(() => buildPlaceTimeMachine(snapshot, placeId, 0, 0), [snapshot, placeId]);
+  const minDecade = Math.floor((machineRange.range?.minYear ?? defaultDecade) / 10) * 10;
+  const maxDecade = Math.floor((machineRange.range?.maxYear ?? defaultDecade) / 10) * 10;
+  const decade = decadeChoice?.placeId === placeId ? decadeChoice.decade : Math.min(maxDecade, Math.max(minDecade, defaultDecade));
+  const machine = useMemo(() => buildPlaceTimeMachine(snapshot, placeId, decade, decade + (width - 1) * 10), [snapshot, placeId, decade, width]);
+  const peak = machine.decades.reduce((max, row) => Math.max(max, row.count), 1);
+  const filtered = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return (needle ? options.filter((row) => row.name.toLowerCase().includes(needle)) : options).slice(0, 300);
+  }, [options, filter]);
+
+  if (!options.length) {
+    return <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">No catalogued places carry dated events yet. Link births, deaths or events to a place to travel through it here.</p>;
+  }
+  return (
+    <section aria-labelledby="place-heading" className="grid gap-3">
+      <header>
+        <h2 id="place-heading" className="font-display text-2xl font-semibold text-foreground">Place Time-Machine</h2>
+        <p className="text-sm text-muted-foreground">Pick a place, then scrub through the decades: everyone, every event and every local history note active in that window, including places within it.</p>
+      </header>
+      <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+        <div className="grid content-start gap-2">
+          <label htmlFor="place-filter" className="text-sm text-muted-foreground">Place</label>
+          <input id="place-filter" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={`Filter ${options.length} places`} className="min-h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary" />
+          <select
+            aria-label="Choose a place"
+            value={placeId ?? ""}
+            onChange={(event) => setPlaceChoice(event.target.value)}
+            className="min-h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {placeId && !filtered.some((row) => row.placeId === placeId) && option && <option value={option.placeId}>{option.name}</option>}
+            {filtered.map((row) => (
+              <option key={row.placeId} value={row.placeId}>{row.name} ({row.activity})</option>
+            ))}
+          </select>
+        </div>
+        <div className="grid content-start gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-display text-3xl font-semibold tabular-nums text-foreground">{machine.window.start}–{machine.window.end}</p>
+            <Segmented label="Window" value={width} options={WIDTHS} onChange={setWidth} />
+          </div>
+          <div className="flex h-12 items-end gap-px rounded-md border border-border bg-card px-1 pt-1" aria-hidden="true">
+            {Array.from({ length: Math.max(1, (maxDecade - minDecade) / 10 + 1) }, (_, i) => minDecade + i * 10).map((year) => {
+              const count = machine.decades.find((row) => row.decade === year)?.count ?? 0;
+              const inside = year >= machine.window.start && year <= machine.window.end;
+              return <span key={year} className={`flex-1 rounded-t-sm ${inside ? "bg-primary" : "bg-muted-foreground/30"}`} style={{ height: `${Math.max(count ? 10 : 2, (count / peak) * 100)}%` }} title={`${year}s: ${count}`} />;
+            })}
+          </div>
+          <label htmlFor="decade-slider" className="sr-only">Decade</label>
+          <input
+            id="decade-slider"
+            type="range"
+            min={minDecade}
+            max={maxDecade}
+            step={10}
+            value={decade}
+            onChange={(event) => setDecadeChoice({ placeId, decade: Number(event.target.value) })}
+            className="h-11 w-full accent-[var(--primary)]"
+            aria-valuetext={`${decade}s`}
+          />
+          <p className="flex justify-between font-mono text-[11px] text-muted-foreground"><span>{minDecade}s</span><span>{maxDecade}s</span></p>
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="folio-tray p-3">
+          <p className="font-mono text-[11px] text-muted-foreground">People here · {machine.people.length}</p>
+          {machine.people.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">No one is recorded here in this window.</p> : (
+            <ul className="mt-1 grid gap-1">
+              {machine.people.map(({ person, touches }) => (
+                <li key={person.id}>
+                  <button type="button" onClick={() => onSelect(person.id)} className={`min-h-9 text-left text-sm hover:underline ${person.id === selectedId ? "font-semibold text-foreground" : "text-foreground"}`}>{personName(person)} <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(person)}</span></button>
+                  <p className="text-xs text-muted-foreground">{touches.join(" · ")}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="folio-tray p-3">
+          <p className="font-mono text-[11px] text-muted-foreground">Events · {machine.events.length}</p>
+          {machine.events.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">No dated events here in this window.</p> : (
+            <ul className="mt-1 grid gap-1.5 text-sm">
+              {machine.events.map(({ event, people }) => (
+                <li key={event.id} className="grid grid-cols-[3rem_1fr] gap-2">
+                  <span className="font-mono text-xs text-muted-foreground">{event.year}</span>
+                  <span className="text-foreground">{event.label}{people.length ? ` · ${people.map((person) => personName(person)).join(", ")}` : ""}<span className="block text-xs text-muted-foreground">{event.placeId ? index.places.get(event.placeId)?.name : event.placeName}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="folio-tray p-3">
+          <p className="font-mono text-[11px] text-muted-foreground">Local history · {machine.contexts.length}</p>
+          {machine.contexts.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">No history notes cover this place and window.</p> : (
+            <ul className="mt-1 grid gap-1.5 text-sm">
+              {machine.contexts.map((context) => (
+                <li key={context.id}>
+                  <span className="text-foreground">{context.title}</span>
+                  <span className="block font-mono text-[11px] text-muted-foreground">{context.startYear}–{context.endYear} · {context.topic.replaceAll("_", " ")}{context.reviewStatus ? ` · ${context.reviewStatus}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {placeId && <SafeLink href={`/app/places/${encodeURIComponent(placeId)}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Open place →</SafeLink>}
+        </div>
+      </div>
+    </section>
+  );
+}

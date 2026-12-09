@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as apiKeys from "../apiKeys.js";
+import type * as atlasReads from "../atlasReads.js";
 import type * as auditMaintenance from "../auditMaintenance.js";
 import type * as auditPages from "../auditPages.js";
 import type * as citations from "../citations.js";
@@ -87,6 +88,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   apiKeys: typeof apiKeys;
+  atlasReads: typeof atlasReads;
   auditMaintenance: typeof auditMaintenance;
   auditPages: typeof auditPages;
   citations: typeof citations;

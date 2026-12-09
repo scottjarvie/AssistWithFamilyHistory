@@ -1,0 +1,234 @@
+/**
+ * Visual Atlas snapshot: the minimal, read-only, server-projected shape every
+ * Atlas view is built from. Each field is on an explicit allowlist. Raw Convex
+ * documents, private notes, storage ids, provider URLs and free-text research
+ * notes never enter this shape; see `lib/atlas/snapshot.ts` for the projections.
+ */
+
+export type AtlasSex = "male" | "female" | "unknown";
+
+/**
+ * How well a person's identity is supported, derived only from stored facts:
+ * an explicitly recorded proof level, review state of citation-backed claims,
+ * linked citations, and the research status the owner set.
+ */
+export type AtlasProofState =
+  | "proven"
+  | "well_sourced"
+  | "sourced"
+  | "candidate"
+  | "conflicted"
+  | "unsourced";
+
+export type AtlasPerson = {
+  id: string;
+  fsId: string | null;
+  given: string;
+  surname: string;
+  alternateNames: string[];
+  sex: AtlasSex;
+  /** True for living people and for people whose living status is unknown. */
+  living: boolean;
+  birthYear: number | null;
+  birthDate: string | null;
+  birthPlaceName: string | null;
+  birthPlaceId: string | null;
+  deathYear: number | null;
+  deathDate: string | null;
+  deathPlaceName: string | null;
+  deathPlaceId: string | null;
+  researchStatus: string;
+  sourceCount: number;
+  claimCount: number;
+  conflictCount: number;
+  proofState: AtlasProofState;
+  /** An explicitly recorded proof level, when the vault stores one. */
+  proofLevel: string | null;
+};
+
+export type AtlasRelationshipFact = {
+  type: string;
+  year: number | null;
+  date: string | null;
+  placeId: string | null;
+  placeName: string | null;
+};
+
+export type AtlasRelationship = {
+  id: string;
+  type: "Couple" | "ParentChild" | "Godparent" | "Guardian" | "Other";
+  /** Parent or first spouse. */
+  person1: string;
+  /** Child or second spouse. */
+  person2: string;
+  childRelationType: string | null;
+  reviewStatus: "proposed" | "accepted" | null;
+  facts: AtlasRelationshipFact[];
+};
+
+export type AtlasEvent = {
+  id: string;
+  type: string;
+  label: string;
+  year: number | null;
+  date: string | null;
+  endYear: number | null;
+  placeId: string | null;
+  placeName: string | null;
+  description: string | null;
+};
+
+export type AtlasPersonEvent = {
+  personId: string;
+  eventId: string;
+  role: "primary" | "witness" | "officiant" | "family" | "other";
+};
+
+export type AtlasPlace = {
+  id: string;
+  name: string;
+  fullName: string;
+  type: string;
+  latitude: number | null;
+  longitude: number | null;
+  parentId: string | null;
+};
+
+export type AtlasSource = {
+  id: string;
+  title: string;
+  type: string;
+  repository: string | null;
+  recordDate: string | null;
+  recordYear: number | null;
+  startYear: number | null;
+  endYear: number | null;
+  recordPlaceId: string | null;
+};
+
+export type AtlasCitation = {
+  id: string;
+  sourceId: string;
+  page: string | null;
+  confidence: "very_high" | "high" | "medium" | "low" | "very_low";
+  isEvidence: boolean;
+  conflictsWith: string[];
+};
+
+export type AtlasCitationLink = {
+  citationId: string;
+  targetType: "person" | "relationship" | "event" | "place";
+  targetId: string;
+};
+
+export type AtlasClaimStatus = "candidate" | "accepted" | "conflict" | "rejected";
+
+export type AtlasClaim = {
+  id: string;
+  personId: string;
+  sourceId: string;
+  citationId: string;
+  factType: string;
+  label: string;
+  value: string;
+  date: string | null;
+  year: number | null;
+  place: string | null;
+  confidence: "high" | "medium" | "low";
+  status: AtlasClaimStatus;
+};
+
+export type AtlasRecordKind =
+  | "person"
+  | "relationship"
+  | "event"
+  | "place"
+  | "source"
+  | "citation"
+  | "claim";
+
+export type AtlasConnection = {
+  id: string;
+  fromKind: AtlasRecordKind;
+  fromId: string;
+  toKind: AtlasRecordKind;
+  toId: string;
+  relation: string;
+  state: "proposed" | "accepted";
+};
+
+export type AtlasContext = {
+  id: string;
+  title: string;
+  topic: string;
+  startYear: number;
+  endYear: number;
+  placeId: string | null;
+  reviewStatus: string | null;
+};
+
+export const ATLAS_TABLES = [
+  "persons",
+  "relationships",
+  "events",
+  "personEvents",
+  "places",
+  "sources",
+  "citations",
+  "citationLinks",
+  "sourceFacts",
+  "connections",
+  "historicalContext",
+] as const;
+
+export type AtlasTable = (typeof ATLAS_TABLES)[number];
+
+export type AtlasTableLimit = { loaded: number; cap: number; capped: boolean };
+
+export type AtlasSnapshot = {
+  generatedAt: number;
+  people: AtlasPerson[];
+  relationships: AtlasRelationship[];
+  events: AtlasEvent[];
+  personEvents: AtlasPersonEvent[];
+  places: AtlasPlace[];
+  sources: AtlasSource[];
+  citations: AtlasCitation[];
+  citationLinks: AtlasCitationLink[];
+  claims: AtlasClaim[];
+  connections: AtlasConnection[];
+  contexts: AtlasContext[];
+  /** True when any table reached the Atlas cap; views say so honestly. */
+  capped: boolean;
+  limits: Record<AtlasTable, AtlasTableLimit>;
+};
+
+/** Per-table Atlas caps. A 1,000+ person harvest loads whole. */
+export const ATLAS_CAPS: Record<AtlasTable, number> = {
+  persons: 1500,
+  relationships: 6000,
+  events: 9000,
+  personEvents: 12000,
+  places: 4000,
+  sources: 4000,
+  citations: 6000,
+  citationLinks: 12000,
+  sourceFacts: 9000,
+  connections: 4000,
+  historicalContext: 600,
+};
+
+/** Rows requested per bounded internal query page. */
+export const ATLAS_PAGE_SIZES: Record<AtlasTable, number> = {
+  persons: 300,
+  relationships: 1000,
+  events: 500,
+  personEvents: 1000,
+  places: 500,
+  sources: 400,
+  citations: 800,
+  citationLinks: 1000,
+  sourceFacts: 500,
+  connections: 800,
+  historicalContext: 200,
+};
