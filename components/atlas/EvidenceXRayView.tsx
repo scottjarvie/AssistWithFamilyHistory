@@ -31,9 +31,13 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
   if (!xray.sources.length) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
-        {xray.evidenceIncomplete ? (
+        {snapshot.limits.sources.capped ? (
           <p role="status">
-            No sources are loaded in this snapshot because the vault hit the Atlas read or size cap. Open Sources or People to inspect every record.
+            No sources are loaded in this snapshot because the sources table hit the Atlas read or size cap. Open Sources or People to inspect every record.
+          </p>
+        ) : xray.evidenceIncomplete ? (
+          <p role="status">
+            No sources are recorded yet. Other Atlas tables hit the read or size cap, so some linked people, events or claims may be omitted from this snapshot.
           </p>
         ) : (
           <p>No sources are recorded yet. Sources you attach to people or events appear here with every claim they support.</p>

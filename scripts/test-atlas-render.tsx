@@ -103,5 +103,13 @@ test("Detective Board scopes living-person exclusion to Missing records and Atla
   const xray = renderToStaticMarkup(<VisualAtlas snapshot={byteTrimmed} initialView="xray" initialPersonId="p1" />);
   assert.match(xray, /trimmed to fit/);
   assert.doesNotMatch(xray, /Scanning stopped/);
-  assert.match(xray, /No sources are loaded in this snapshot because the vault hit the Atlas read or size cap/);
+  assert.match(xray, /because the sources table hit the Atlas read or size cap/);
+
+  const peopleOnlyCapped = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { persons: true },
+    1,
+  );
+  const xrayPeopleCap = renderToStaticMarkup(<VisualAtlas snapshot={peopleOnlyCapped} initialView="xray" initialPersonId="p1" />);
+  assert.match(xrayPeopleCap, /No sources are recorded yet\. Other Atlas tables hit the read or size cap/);
 });

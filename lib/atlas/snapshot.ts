@@ -67,13 +67,20 @@ const yearOf = (value: number | undefined | null): number | null => {
   return value >= MIN_ATLAS_YEAR && value <= MAX_ATLAS_YEAR ? value : null;
 };
 
-/** Read a four-digit year out of free text such as "abt 1843" or "1843-02-01". */
+/** Read a four-digit integer year out of free text such as "abt 1843" or "1843-02-01"; rejects decimals like "1843.5". */
 export function yearFromText(value: string | null | undefined): number | null {
   if (!value) return null;
-  const match = value.match(/(?:^|[^\d])(\d{4})(?!\d)/);
+  const match = value.match(/(?:^|[^\d.])(\d{4})(?!\d|\.\d)/);
   if (!match) return null;
   const year = Number(match[1]);
   return year >= 1000 && year <= MAX_ATLAS_YEAR ? year : null;
+}
+
+/** Resolve a structured date's year; an invalid explicit numeric year never falls back to free text. */
+function resolveDateYear(date: DateLike): number | null {
+  if (!date) return null;
+  if (date.year !== undefined) return yearOf(date.year);
+  return yearFromText(date.original);
 }
 
 const PROOF_LEVEL_SET = new Set<string>(ATLAS_PROOF_LEVELS);
@@ -87,8 +94,8 @@ function readProofLevel(row: unknown): AtlasProofLevel | null {
 }
 
 export function projectPersonBase(person: PersonInput): AtlasPersonBase {
-  const birthYear = yearOf(person.birth?.date?.year) ?? yearFromText(person.birth?.date?.original);
-  const deathYear = yearOf(person.death?.date?.year) ?? yearFromText(person.death?.date?.original);
+  const birthYear = resolveDateYear(person.birth?.date);
+  const deathYear = resolveDateYear(person.death?.date);
   return {
     id: String(person._id),
     fsId: clip(person.fsId, 24),
@@ -138,7 +145,7 @@ export function projectRelationship(row: RelationshipInput): AtlasRelationship |
     reviewStatus: row.reviewStatus ?? null,
     facts: (row.facts ?? []).slice(0, 6).map((fact) => ({
       type: clip(fact.type, 40) ?? "Fact",
-      year: yearOf(fact.date?.year) ?? yearFromText(fact.date?.original),
+      year: resolveDateYear(fact.date),
       date: clip(fact.date?.original, 60),
       placeId: fact.place?.placeId ? String(fact.place.placeId) : null,
       placeName: clip(fact.place?.original, 160),
@@ -174,9 +181,9 @@ export function projectEvent(row: EventInput): AtlasEvent | null {
     id: String(row._id),
     type: row.type,
     label: eventTypeLabel(row.type, row.customType),
-    year: yearOf(row.date?.year) ?? yearFromText(row.date?.original),
+    year: resolveDateYear(row.date),
     date: clip(row.date?.original, 60),
-    endYear: yearOf(row.endDate?.year) ?? yearFromText(row.endDate?.original),
+    endYear: resolveDateYear(row.endDate),
     placeId: row.place?.placeId ? String(row.place.placeId) : null,
     placeName: clip(row.place?.original, 160),
     description: clip(row.description, 200),
@@ -366,12 +373,13 @@ export function deriveProofState(input: {
   candidate: number;
   conflict: number;
   knownConflict?: boolean;
+  knownCandidateOnly?: boolean;
   linkedSources: number;
 }): AtlasProofState {
   // Open conflicts (including conflicts seen before byte-trimming) always stay visible.
   if (input.conflict > 0 || input.knownConflict) return "conflicted";
-  // Candidate-only claims never promote above harvested even if a higher rung was supplied.
-  if (input.candidate > 0 && input.accepted === 0) return "harvested";
+  // Candidate-only claims (including before byte-trimming) never promote above harvested.
+  if ((input.candidate > 0 || input.knownCandidateOnly) && input.accepted === 0) return "harvested";
   const hasEvidence = input.accepted > 0 || input.linkedSources > 0 || input.evidenceStatus === "source_linked";
   if (input.proofLevel === "proof_ready" || input.proofLevel === "accepted") {
     return hasEvidence ? input.proofLevel : "unsourced";
@@ -461,6 +469,7 @@ function assembleCore(
   meta: Record<AtlasTable, AtlasTableMeta>,
   generatedAt: number,
   knownConflicts: ReadonlySet<string> = new Set(),
+  knownCandidateOnly: ReadonlySet<string> = new Set(),
 ): AtlasSnapshot {
   const personIds = new Set(slices.persons.map((person) => person.id));
   const placeIds = new Set(slices.places.map((place) => place.id));
@@ -482,7 +491,7 @@ function assembleCore(
     .filter((row) => personIds.has(row.person1) && personIds.has(row.person2) && row.person1 !== row.person2)
     .map((row) => ({
       ...row,
-      facts: row.facts.map((fact) => ({
+      facts: row.facts.slice(0, 6).map((fact) => ({
         ...fact,
         placeId: fact.placeId && placeIds.has(fact.placeId) ? fact.placeId : null,
       })),
@@ -493,7 +502,7 @@ function assembleCore(
   const citationIds = new Set(rawCitations.map((row) => row.id));
   const citations: AtlasCitation[] = rawCitations.map((row) => ({
     ...row,
-    conflictsWith: row.conflictsWith.filter((id) => citationIds.has(id)),
+    conflictsWith: row.conflictsWith.filter((id) => citationIds.has(id)).slice(0, 20),
   }));
   const citationById = new Map(citations.map((row) => [row.id, row]));
 
@@ -572,6 +581,7 @@ function assembleCore(
     const sourceCount = sourcesByPerson.get(person.id)?.size ?? 0;
     return {
       ...person,
+      alternateNames: person.alternateNames.slice(0, 6),
       birthPlaceId: person.birthPlaceId && placeIds.has(person.birthPlaceId) ? person.birthPlaceId : null,
       deathPlaceId: person.deathPlaceId && placeIds.has(person.deathPlaceId) ? person.deathPlaceId : null,
       sourceCount,
@@ -585,6 +595,7 @@ function assembleCore(
         candidate: stats.candidate,
         conflict: stats.conflict,
         knownConflict: knownConflicts.has(person.id),
+        knownCandidateOnly: knownCandidateOnly.has(person.id),
         linkedSources: sourceCount,
       }),
     };
@@ -666,16 +677,24 @@ export function assembleAtlasSnapshot(
   generatedAt: number,
   options: { maxBytes?: number; maxArrayLength?: number } = {},
 ): AtlasSnapshot {
-  const maxBytes = options.maxBytes ?? ATLAS_MAX_SNAPSHOT_BYTES;
-  const maxArrayLength = Math.min(ATLAS_MAX_ARRAY_LENGTH, options.maxArrayLength ?? ATLAS_MAX_ARRAY_LENGTH);
+  const maxBytes = Math.min(ATLAS_MAX_SNAPSHOT_BYTES, Math.max(1, options.maxBytes ?? ATLAS_MAX_SNAPSHOT_BYTES));
+  const maxArrayLength = Math.min(ATLAS_MAX_ARRAY_LENGTH, Math.max(1, options.maxArrayLength ?? ATLAS_MAX_ARRAY_LENGTH));
   const meta = normalizeMeta(cappedTables);
   const working: AtlasSlices = { ...slices };
 
-  // Snapshot open conflicts before any array or byte trimming so trimming never
-  // downgrades a known conflicted person to Accepted or Proof ready.
+  // Snapshot open conflicts and candidate-only people before any array or byte trimming so
+  // trimming never promotes a conflicted or candidate-only person to Accepted or Proof ready.
   const preTrim = assembleCore(working, meta, generatedAt);
-  const knownConflicts = new Set<string>(
-    preTrim.claims.filter((claim) => claim.status === "conflict").map((claim) => claim.personId),
+  const knownConflicts = new Set<string>();
+  const preAccepted = new Set<string>();
+  const preCandidates = new Set<string>();
+  for (const claim of preTrim.claims) {
+    if (claim.status === "conflict") knownConflicts.add(claim.personId);
+    else if (claim.status === "accepted") preAccepted.add(claim.personId);
+    else if (claim.status === "candidate") preCandidates.add(claim.personId);
+  }
+  const knownCandidateOnly = new Set<string>(
+    [...preCandidates].filter((id) => !preAccepted.has(id)),
   );
 
   // Enforce Convex's per-array element cap on every table (even for direct callers).
@@ -696,7 +715,7 @@ export function assembleAtlasSnapshot(
     }
   }
 
-  let snapshot = arrayCapped ? assembleCore(working, meta, generatedAt, knownConflicts) : preTrim;
+  let snapshot = arrayCapped ? assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly) : preTrim;
   let size = atlasSnapshotByteSize(snapshot);
   if (size <= maxBytes) return snapshot;
 
@@ -733,7 +752,7 @@ export function assembleAtlasSnapshot(
         const mid = Math.floor((low + high) / 2);
         const candidateSlices = { ...working, [table]: rows.slice(0, mid) } as AtlasSlices;
         const candidateMeta = { ...meta, [table]: { ...meta[table], capped: true, byteTrimmed: true } };
-        const candidate = assembleCore(candidateSlices, candidateMeta, generatedAt, knownConflicts);
+        const candidate = assembleCore(candidateSlices, candidateMeta, generatedAt, knownConflicts, knownCandidateOnly);
         if (atlasSnapshotByteSize(candidate) <= maxBytes) {
           best = mid;
           low = mid + 1;
@@ -743,7 +762,7 @@ export function assembleAtlasSnapshot(
       }
       working[table] = rows.slice(0, best) as never;
     }
-    const trial = assembleCore(working, meta, generatedAt, knownConflicts);
+    const trial = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
     if (trial.limits[table].loaded < beforeVisible) {
       meta[table] = { ...meta[table], capped: true, byteTrimmed: true };
     }
@@ -752,7 +771,7 @@ export function assembleAtlasSnapshot(
         meta[dep] = { ...meta[dep], capped: true, byteTrimmed: true };
       }
     }
-    snapshot = assembleCore(working, meta, generatedAt, knownConflicts);
+    snapshot = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
     size = atlasSnapshotByteSize(snapshot);
   }
   return snapshot;

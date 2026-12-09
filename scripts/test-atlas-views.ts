@@ -72,8 +72,10 @@ describe("server-boundary projections", () => {
     const badYear = projectPersonBase({ ...raw, birth: { date: { year: -1e20 } }, death: { date: { year: 1e30 } } } as unknown as PersonInput);
     assert.equal(badYear.birthYear, null);
     assert.equal(badYear.deathYear, null);
-    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 2200.9 } }, death: { date: { year: -5000.9 } } } as unknown as PersonInput).birthYear, null);
-    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 2200.9 } }, death: { date: { year: -5000.9 } } } as unknown as PersonInput).deathYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 2200.9, original: "2200.9" } }, death: { date: { year: -5000.9, original: "-5000.9" } } } as unknown as PersonInput).birthYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { year: 1843.5, original: "1843.5" } } } as unknown as PersonInput).birthYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { original: "2200.9" } } } as unknown as PersonInput).birthYear, null);
+    assert.equal(projectPersonBase({ ...raw, birth: { date: { original: "Born in 1843." } } } as unknown as PersonInput).birthYear, 1843);
     assert.equal(projectContext({ _id: "ctx", title: "Bad", topic: "war", timePeriod: { startYear: -1e20, endYear: 1900 } }), null);
     assert.equal(projectContext({ _id: "ctx2", title: "Frac", topic: "war", timePeriod: { startYear: 1850, endYear: 2200.9 } }), null);
   });
@@ -233,11 +235,29 @@ describe("server-boundary projections", () => {
     assert.equal(bounded.limits.connections.byteTrimmed, undefined, "dangling-only table is not falsely marked byteTrimmed");
     assert.equal(bounded.people.find((p) => p.id === "p0")?.proofState, "conflicted", "trimming never downgrades a known open conflict");
     assert.ok(Object.values(bounded.limits).some((limit) => limit.byteTrimmed === true));
-    // Even if an aggressive byte budget drops every claim, p0 remains conflicted (never downgraded to accepted).
-    const tightlyTrimmed = assembleAtlasSnapshot(denseSlices, {}, 0, { maxBytes: 1_500_000 });
+    // Even if an aggressive byte budget drops every claim, p0 remains conflicted and a candidate-only
+    // person with a linked source + recorded proof_ready stays harvested (never rises to proof_ready).
+    const candSlices = {
+      ...denseSlices,
+      persons: [
+        person("cand1", "Cand", "Only", { proofLevel: "proof_ready", alternateNames: Array.from({ length: 8300 }, (_, i) => `Alt ${i}`) }),
+        ...densePeople.slice(0, 1499),
+      ],
+      citationLinks: [{ citationId: "c0", targetType: "person" as const, targetId: "cand1" }, ...denseCitationLinks.slice(1)],
+      sourceFacts: [
+        { id: "f-cand1", personId: "cand1", sourceId: "s0", citationId: "c0", factType: "birth", label: "Birth", value: "1880", date: "1880", year: 1880, place: null, confidence: "medium" as const, status: "candidate" as const },
+        ...denseClaims.slice(1),
+      ],
+    };
+    const clampedDirect = assembleAtlasSnapshot(candSlices, {}, 0, { maxBytes: 50_000_000, maxArrayLength: 10000 });
+    assert.ok(atlasSnapshotByteSize(clampedDirect) <= ATLAS_MAX_SNAPSHOT_BYTES, "maxBytes option cannot exceed 10 MiB hard ceiling");
+    assert.equal(clampedDirect.people.find((p) => p.id === "cand1")?.alternateNames.length, 6, "nested alternateNames stay bounded");
+
+    const tightlyTrimmed = assembleAtlasSnapshot(candSlices, {}, 0, { maxBytes: 1_500_000 });
     assert.ok(atlasSnapshotByteSize(tightlyTrimmed) <= 1_500_000);
     assert.equal(tightlyTrimmed.claims.length, 0);
     assert.equal(tightlyTrimmed.people.find((p) => p.id === "p0")?.proofState, "conflicted");
+    assert.equal(tightlyTrimmed.people.find((p) => p.id === "cand1")?.proofState, "harvested", "candidate-only stays harvested even after claims are trimmed");
   });
 });
 
