@@ -21,7 +21,7 @@ export const treePersonSchema = z.object({
   name,
   sex: z.enum(["male", "female", "unknown"]).optional(),
   living: z.boolean().optional(),
-  deceasedEvidenceNote: note.optional(),
+  deceasedEvidenceNote: z.string().trim().min(12).max(4_000).optional(),
   birth: vital.optional(),
   death: vital.optional(),
   alternateNames: z.array(name.extend({

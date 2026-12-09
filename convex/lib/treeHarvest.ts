@@ -18,8 +18,10 @@ const failed = (code: string): HarvestOutcome => ({ status: "failed", code });
 export function importDate(original?: string) {
   if (!original) return undefined;
   // A range or a named calendar must keep its verbatim form without an inferred year.
-  const year = /^(?:(?:ABT|CAL|EST|BEF|AFT) )?(?:\d{1,2} )?(?:[A-Z]{3} )?(\d{3,4})(?:-\d{2}(?:-\d{2})?)?$/i.exec(original)?.[1];
-  return { original, ...(year ? { year: Number(year) } : {}) };
+  const match = /^((?:ABT|CAL|EST|BEF|AFT) )?(?:\d{1,2} )?(?:[A-Z]{3} )?(\d{3,4})(?:-\d{2}(?:-\d{2})?)?$/i.exec(original);
+  const approximate = Boolean(match?.[1]);
+  const year = match?.[2];
+  return { original, ...(year ? { year: Number(year) } : {}), ...(approximate ? { approximate: true } : {}) };
 }
 
 export const importPlace = (original?: string) => original ? { original } : undefined;
@@ -157,7 +159,9 @@ export function treeEvidenceWriter(ctx: QueryCtx, owner: string, findPerson: Per
       importKey: input.importKey, repository: input.repository, author: input.author, url: input.url,
       publicationDate: input.publicationDate, recordDate: input.recordDate, recordPlace: importPlace(input.recordPlace),
       citationText: input.citationText, notes: input.notes, proofLevel: "harvested",
-      proofProvenance: harvestProvenance(write, now), createdAt: now, updatedAt: now,
+      proofProvenance: harvestProvenance(write, now),
+      creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
+      createdAt: now, updatedAt: now,
     });
     if (existing && newIdentity) {
       await db.patch(sourceId, { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey, updatedAt: now });

@@ -18,6 +18,7 @@ import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
 import type * as documents from "../documents.js";
 import type * as events from "../events.js";
+import type * as gedcomImport from "../gedcomImport.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
 import type * as httpRoutes_evidenceDelivery from "../httpRoutes/evidenceDelivery.js";
@@ -96,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   dashboard: typeof dashboard;
   documents: typeof documents;
   events: typeof events;
+  gedcomImport: typeof gedcomImport;
   helpers: typeof helpers;
   http: typeof http;
   "httpRoutes/evidenceDelivery": typeof httpRoutes_evidenceDelivery;

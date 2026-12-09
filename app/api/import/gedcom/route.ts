@@ -3,6 +3,8 @@ import { getAuthedConvexClient, getConvexRuntimeIssue } from "@/lib/convex/serve
 import { decodeGedcom, GEDCOM_MAX_BYTES, GedcomError } from "@/lib/import/gedcom";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   // The upload is a browser action using the current website session.
   if (request.headers.get("origin") !== new URL(request.url).origin) {
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    const result = await client.action(api.treeImport.importGedcom, { vaultOwnerId, text: decodeGedcom(bytes) });
+    const result = await client.action(api.gedcomImport.importGedcom, { vaultOwnerId, text: decodeGedcom(bytes) });
     return Response.json(result, { status: "error" in result ? 400 : 200, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof GedcomError) return Response.json({ error: error.message }, { status: 400 });

@@ -29,15 +29,33 @@ test("manual upload keeps imported IDs separate, is replay-safe, and never infer
   vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
   const t = convexTest({ schema, modules, transactionLimits: true });
   const person = t.withIdentity({ subject: owner });
-  await expect(t.withIdentity({ subject: "other" }).action(api.treeImport.importGedcom, { vaultOwnerId: owner, text: file }))
+  await expect(t.withIdentity({ subject: "other" }).action(api.gedcomImport.importGedcom, { vaultOwnerId: owner, text: file }))
     .rejects.toThrow(/Trust boundary denied|vault owner/);
-  const imports = () => person.action(api.treeImport.importGedcom, { vaultOwnerId: owner, text: file });
+  const imports = () => person.action(api.gedcomImport.importGedcom, { vaultOwnerId: owner, text: file });
   await expect(imports()).resolves.toMatchObject({ added: { person: 2, relationship: 1, event: 2, source: 1 }, skipped: 0 });
   await expect(imports()).resolves.toMatchObject({ added: { person: 0, relationship: 0, event: 0, source: 0 }, existing: 6 });
   const rows = await t.run(ctx => ctx.db.query("persons").collect());
   expect(rows.map(row => row.fsId)).toEqual([undefined, undefined]);
   expect(rows[0]).toMatchObject({ living: false, proofLevel: "harvested", proofProvenance: { actorKind: "human" } });
   expect(rows[1]).toMatchObject({ living: true, livingStatusUnknown: true, birth: { date: { year: 1780 } } });
-  await expect(person.action(api.treeImport.importGedcom, { vaultOwnerId: owner, text: file.replace("Synthetic source", "Other file source") }))
+  await expect(person.action(api.gedcomImport.importGedcom, { vaultOwnerId: owner, text: file.replace("Synthetic source", "Other file source") }))
     .resolves.toMatchObject({ added: { person: 2, relationship: 1, event: 2, source: 1 }, skipped: 0 });
+});
+
+test("GEDCOM import enforces configured batch limits when enforcement is on", async () => {
+  vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://convex.test");
+  vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  await t.run(async ctx => {
+    await ctx.db.insert("usageLimitSettings", {
+      key: "site",
+      enforcement: "on",
+      mcpBatchMaxItems: 1,
+      updatedAt: Date.now(),
+      updatedBy: "test",
+    });
+  });
+  const person = t.withIdentity({ subject: owner });
+  await expect(person.action(api.gedcomImport.importGedcom, { vaultOwnerId: owner, text: file }))
+    .rejects.toThrow(/REQUEST_TOO_LARGE/);
 });

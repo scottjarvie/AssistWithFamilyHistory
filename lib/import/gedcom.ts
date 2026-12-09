@@ -4,7 +4,18 @@ import {
   type TreeImportBatch,
 } from "../mcp/treeImport";
 
-export { GEDCOM_MAX_BYTES } from "./gedcomLimits";
+import {
+  GEDCOM_MAX_FAMILY_CHILDREN,
+  GEDCOM_MAX_FAMILY_SPOUSES,
+  GEDCOM_MAX_ROWS,
+} from "./gedcomLimits";
+export {
+  GEDCOM_MAX_BYTES,
+  GEDCOM_MAX_FAMILY_CHILDREN,
+  GEDCOM_MAX_FAMILY_SPOUSES,
+  GEDCOM_MAX_ROWS,
+  GEDCOM_MAX_UTF8_BYTES,
+} from "./gedcomLimits";
 const MAX_LEVEL = 99;
 const pointer = /^@[^@\s]+@$/;
 type Node = { tag: string; value: string; pointer?: string; xref?: string; children: Node[]; line: number };
@@ -33,10 +44,11 @@ export function parseGedcom(input: string) {
   const lines = input.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/);
   for (const [index, raw] of lines.entries()) {
     if (!raw.trim()) continue;
-    const match = /^(\d{1,2}) +(?:(@[^@\s]+@) +)?([A-Z_][A-Z_0-9]*)(?: (.*))?$/.exec(raw);
+    const match = /^[ \t]*(\d{1,2}) +(?:(@[^@\s]+@) +)?([A-Za-z_][A-Za-z_0-9]*)(?: (.*))?$/.exec(raw);
     const line = index + 1;
     if (!match) throw new GedcomError(`Invalid GEDCOM structure on line ${line}.`);
-    const [, levelText, xref, tag, value = ""] = match;
+    const [, levelText, xref, rawTag, value = ""] = match;
+    const tag = rawTag.toUpperCase();
     const level = Number(levelText);
     if (level > MAX_LEVEL || level > stack.length || (xref && level !== 0)) {
       throw new GedcomError(`Invalid GEDCOM level on line ${line}.`);
@@ -239,26 +251,55 @@ export function planGedcomImport(text: string, fileKey: string) {
   }
 
   const pairs = new Set<string>();
+  let plannedRows = 0;
+  function countRows(added: number) {
+    plannedRows += added;
+    if (plannedRows > GEDCOM_MAX_ROWS) {
+      throw new GedcomError(`This GEDCOM exceeds the ${GEDCOM_MAX_ROWS.toLocaleString("en-US")}-row import limit. Split it into smaller branches.`);
+    }
+  }
+  countRows(people.length + events.length);
   function relationship(type: Relationship["type"], first: string, second: string, childRelationType?: Relationship["childRelationType"]) {
     if (first === second) { ignoredReferences++; return; }
     const key = JSON.stringify([type, ...(type === "Couple" ? [first, second].sort() : [first, second])]);
     if (pairs.has(key)) return;
     pairs.add(key);
+    countRows(1);
     relationships.push(treeRelationshipSchema.parse({
       fsId: `R${relationships.length + 1}`, type, person1FsId: first, person2FsId: second, childRelationType,
     }));
   }
   for (const family of families) {
     const linked = memberLinks.get(family.xref!);
-    const memberIds = (tags: string[], other: string[]) => [...new Set([
-      ...family.children.filter(item => tags.includes(item.tag)).flatMap(item => item.pointer ? [item.pointer] : []), ...other,
-    ])].filter(key => {
+    const validPeople = (ids: string[]) => [...new Set(ids)].filter(key => {
       if (peopleKeys.has(key)) return true;
       ignoredReferences++;
       return false;
     });
-    const spouses = memberIds(["HUSB", "WIFE", "_PARTNER"], linked?.spouse ?? []);
-    const kids = memberIds(["CHIL"], linked?.child ?? []);
+    // GEDCOM 5.5.1 and 7.0 allow at most one HUSB and one WIFE per FAM; cap total spouses at 2.
+    const husbs = validPeople(family.children.filter(item => item.tag === "HUSB" && item.pointer).map(item => item.pointer!));
+    const wives = validPeople(family.children.filter(item => item.tag === "WIFE" && item.pointer).map(item => item.pointer!));
+    const others = validPeople([
+      ...family.children.filter(item => item.tag === "_PARTNER" && item.pointer).map(item => item.pointer!),
+      ...(linked?.spouse ?? []),
+    ]);
+    if (husbs.length > 1) ignoredReferences += husbs.length - 1;
+    if (wives.length > 1) ignoredReferences += wives.length - 1;
+    const rawSpouses = [...new Set([
+      ...(husbs[0] ? [husbs[0]] : []),
+      ...(wives[0] ? [wives[0]] : []),
+      ...others,
+    ])];
+    const spouses = rawSpouses.slice(0, GEDCOM_MAX_FAMILY_SPOUSES);
+    if (rawSpouses.length > spouses.length) ignoredReferences += rawSpouses.length - spouses.length;
+
+    const rawKids = validPeople([
+      ...family.children.filter(item => item.tag === "CHIL" && item.pointer).map(item => item.pointer!),
+      ...(linked?.child ?? []),
+    ]);
+    const kids = rawKids.slice(0, GEDCOM_MAX_FAMILY_CHILDREN);
+    if (rawKids.length > kids.length) ignoredReferences += rawKids.length - kids.length;
+
     for (const [i, spouse] of spouses.entries()) {
       const spouseId = peopleKeys.get(spouse)!;
       for (const partner of spouses.slice(i + 1)) relationship("Couple", spouseId, peopleKeys.get(partner)!);
@@ -277,8 +318,24 @@ export function planGedcomImport(text: string, fileKey: string) {
       }
     }
     const participants = spouses.map(key => peopleKeys.get(key)!);
+    const prevEvents = events.length;
     addEvents(family, participants);
+    countRows(events.length - prevEvents);
     for (const id of [...participants, ...kids.map(key => peopleKeys.get(key)!)]) citationsFor(family, id);
+  }
+
+  for (const source of sources.values()) {
+    countRows(1 + (source.citations?.length ?? 0) + (source.sourceContents?.length ?? 0) + (source.sourceFacts?.length ?? 0));
+    const { citations = [], sourceContents = [], ...base } = source;
+    if (!sourceContents.length && citations.length <= 12) {
+      treeSourceSchema.parse({ ...base, citations });
+    } else {
+      for (let i = 0; i < Math.max(1, citations.length, sourceContents.length); i += 6) {
+        treeSourceSchema.parse({
+          ...base, citations: citations.slice(i, i + 6), sourceContents: sourceContents.slice(i, i + 6),
+        });
+      }
+    }
   }
 
   if (!people.length && !sources.size) throw new GedcomError("The GEDCOM contains no people or sources to import.");
@@ -297,7 +354,7 @@ export function planGedcomImport(text: string, fileKey: string) {
           smallSources = [];
           citationCount = 0;
         }
-        smallSources.push(treeSourceSchema.parse({ ...base, citations }));
+        smallSources.push({ ...base, citations });
         citationCount += citations.length;
         continue;
       }
@@ -306,14 +363,14 @@ export function planGedcomImport(text: string, fileKey: string) {
         smallSources = [];
         citationCount = 0;
       }
-      for (let i = 0; i < Math.max(citations.length, sourceContents.length); i += 6) {
-        yield { sources: [treeSourceSchema.parse({
+      for (let i = 0; i < Math.max(1, citations.length, sourceContents.length); i += 6) {
+        yield { sources: [{
           ...base, citations: citations.slice(i, i + 6), sourceContents: sourceContents.slice(i, i + 6),
-        })] };
+        }] };
       }
     }
     if (smallSources.length) yield { sources: smallSources };
   }
 
-  return { version, batches, ignoredReferences, shortenedFields };
+  return { version, batches, ignoredReferences, shortenedFields, plannedRows };
 }

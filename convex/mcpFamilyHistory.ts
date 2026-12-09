@@ -2672,7 +2672,7 @@ async function personGapRadar(
     proofLevel: person.proofLevel ?? null,
     provenance: provenance ? {
       actorKind: provenance.actorKind, recordedAt: provenance.recordedAt,
-      model: selected ? undefined : provenance.model, clientName: selected ? undefined : provenance.clientName,
+      model: selected ? undefined : provenance.model,
     } : null,
     facets,
     gaps: GAP_FACETS.filter(facet => facets[facet] === "missing" || facets[facet] === "unverified"),

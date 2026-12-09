@@ -19,7 +19,7 @@ export const LIBRARY_PROMPTS: readonly LibraryPrompt[] = [
   {
     id: "import-whole-tree",
     title: "Harvest 4 Generations + All Descendants from FamilySearch",
-    useWhen: "Give Codex or Grokbot a starting FamilySearch person and save an evidence-rich private tree.",
+    useWhen: "Give your AI a starting FamilySearch person and save an evidence-rich private tree.",
     tools: [
       "family_history_get_brief", "family_history_import_tree_batch", "family_history_get_tree_import",
       "family_history_save_records", "family_history_begin_evidence_upload", "family_history_finish_evidence_upload",

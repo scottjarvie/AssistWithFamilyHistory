@@ -22,7 +22,7 @@ export const ARCHIVE_DIRECTORY = [
   {
     region: "England and Wales",
     entries: [
-      { name: "The National Archives census guide", era: "1841–1921", href: "https://www.nationalarchives.gov.uk/help-with-your-research/research-guides/census-%20records/", focus: "Households, enumeration districts, street indexes, and coverage by census year." },
+      { name: "The National Archives census guide", era: "1841–1921", href: "https://www.nationalarchives.gov.uk/help-with-your-research/research-guides/census-records/", focus: "Households, enumeration districts, street indexes, and coverage by census year." },
     ],
   },
   {
