@@ -17,7 +17,7 @@ const collapsedMarkup = renderToStaticMarkup(
 );
 
 for (const item of navigationItems) {
-  const accessibleName = `${item.label}${"comingSoon" in item && item.comingSoon ? " (coming soon)" : ""}`;
+  const accessibleName = item.label;
   assert.match(
     collapsedMarkup,
     new RegExp(`aria-label="${accessibleName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`),

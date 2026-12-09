@@ -19,7 +19,7 @@ function contrastOnDark(hex: string) {
 }
 function Entry({ space, roster = false, close }: { space: FamilySpace; roster?: boolean; close?: () => void }) {
   const current = space.slug === "family-history";
-  const content = <><Dot space={space} current={current} /><span>{space.subject}{roster ? <small>{current ? "you are here" : space.status === "In design" ? "in the works" : space.status === "Soft launch" ? "soft launch" : "live"}</small> : space.status === "In design" ? <small>soon</small> : null}</span>{current && !roster ? <small className="family-here">HERE</small> : null}</>;
+  const content = <><Dot space={space} current={current} /><span>{space.subject}{roster ? <small>{current ? "you are here" : space.status === "In design" ? "in design" : space.status === "Soft launch" ? "soft launch" : "live"}</small> : space.status === "In design" ? <small>in design</small> : null}</span>{current && !roster ? <small className="family-here">HERE</small> : null}</>;
   return current || space.status === "In design" || !space.href
     ? <span className={current ? "family-entry family-current" : "family-entry"} aria-current={current ? "page" : undefined}>{content}</span>
     : <SafeAnchor className="family-entry" href={space.href} onClick={close}>{content}</SafeAnchor>;
