@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as apiKeys from "../apiKeys.js";
+import type * as atlasReads from "../atlasReads.js";
 import type * as auditMaintenance from "../auditMaintenance.js";
 import type * as auditPages from "../auditPages.js";
 import type * as citations from "../citations.js";
@@ -18,6 +19,7 @@ import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
 import type * as documents from "../documents.js";
 import type * as events from "../events.js";
+import type * as gedcomImport from "../gedcomImport.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
 import type * as httpRoutes_evidenceDelivery from "../httpRoutes/evidenceDelivery.js";
@@ -31,6 +33,7 @@ import type * as lib_media_audio from "../lib/media/audio.js";
 import type * as lib_media_orphanSweeper from "../lib/media/orphanSweeper.js";
 import type * as lib_media_renditions from "../lib/media/renditions.js";
 import type * as lib_media_uploadContract from "../lib/media/uploadContract.js";
+import type * as lib_treeHarvest from "../lib/treeHarvest.js";
 import type * as lib_usageLimits_core from "../lib/usageLimits/core.js";
 import type * as lib_usageLimits_index from "../lib/usageLimits/index.js";
 import type * as lib_usageLimits_proGates from "../lib/usageLimits/proGates.js";
@@ -89,6 +92,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   apiKeys: typeof apiKeys;
+  atlasReads: typeof atlasReads;
   auditMaintenance: typeof auditMaintenance;
   auditPages: typeof auditPages;
   citations: typeof citations;
@@ -97,6 +101,7 @@ declare const fullApi: ApiFromModules<{
   dashboard: typeof dashboard;
   documents: typeof documents;
   events: typeof events;
+  gedcomImport: typeof gedcomImport;
   helpers: typeof helpers;
   http: typeof http;
   "httpRoutes/evidenceDelivery": typeof httpRoutes_evidenceDelivery;
@@ -110,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   "lib/media/orphanSweeper": typeof lib_media_orphanSweeper;
   "lib/media/renditions": typeof lib_media_renditions;
   "lib/media/uploadContract": typeof lib_media_uploadContract;
+  "lib/treeHarvest": typeof lib_treeHarvest;
   "lib/usageLimits/core": typeof lib_usageLimits_core;
   "lib/usageLimits/index": typeof lib_usageLimits_index;
   "lib/usageLimits/proGates": typeof lib_usageLimits_proGates;

@@ -16,6 +16,7 @@ const body = [
   "",
   "## Remote connection",
   `- The catalog has ${FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} canonical tools.`,
+  "- family_history_get_gap_radar returns a compact overview of gaps or contested facets within the connection’s approved reach.",
   "- Writes are owner-scoped.",
   `- Support: ${SUPPORT_EMAIL}`,
   "",

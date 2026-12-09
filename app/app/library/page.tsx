@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SafeLink as Link } from "@/components/layout/SafeLink";
+import { SafeAnchor, SafeLink as Link } from "@/components/layout/SafeLink";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
 import { createPageMetadata } from "@/lib/seo";
 import {
@@ -10,6 +10,10 @@ import {
 } from "@/lib/convex/server";
 import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
+import { CopyPrompt } from "./CopyPrompt";
+import { InstructionsEditor } from "./InstructionsEditor";
+import { ARCHIVE_DIRECTORY } from "@/lib/library/archiveDirectory";
+import { GENEALOGY_SKILLS } from "@/lib/library/skills";
 import { availableLibraryPrompts } from "@/lib/library/prompts";
 
 export const metadata: Metadata = createPageMetadata({
@@ -27,12 +31,6 @@ const STATUS_LABELS: Record<string, string> = {
   done: "Done",
 };
 
-/**
- * The Library (Core §4b): three shelves built on records the workspace already
- * keeps. Research is research findings and tasks; Prompts are the prompts this
- * product ships; Resources are place-and-era research packs and topics. No
- * parallel store.
- */
 export default async function LibraryPage() {
   if (!isConvexConfigured()) {
     const issue = getConvexUnavailableState("Library", "The Library reads your research findings and resources.");
@@ -43,10 +41,9 @@ export default async function LibraryPage() {
     );
   }
 
-  const client = await getAuthedConvexClient();
-  const { vaultOwnerId } = await getVaultAccessContext();
   let shelves;
   try {
+    const [client, { vaultOwnerId }] = await Promise.all([getAuthedConvexClient(), getVaultAccessContext()]);
     shelves = await client.action(api.yourData.getLibraryShelves, { vaultOwnerId });
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
@@ -63,18 +60,19 @@ export default async function LibraryPage() {
         <p className="text-sm font-medium text-stone-600">Library</p>
         <h1 className="text-3xl font-semibold text-stone-900">Your Library</h1>
         <p className="max-w-2xl text-stone-600">
-          Three shelves: the research you and your AI have done, prompts that work well, and the
-          background you have gathered about places and times.
+          Keep your AI instructions alongside research, playbooks, skills, and archives.
         </p>
         <Link href="/app/archive" className="inline-flex min-h-11 items-center text-primary underline">Open Archive and restore records</Link>
         <nav aria-label="Shelves" className="flex flex-wrap gap-2 pt-2 text-sm">
-          {[["#research", "Research"], ["#prompts", "Prompts"], ["#resources", "Resources"]].map(([href, label]) => (
-            <a key={href} href={href} className="inline-flex min-h-[44px] items-center rounded-full border border-stone-300 bg-white px-4 hover:border-stone-500">
+          {[["#instructions", "AI instructions"], ["#prompts", "Playbooks"], ["#skills", "Skills"], ["#archives", "Archive directory"], ["#research", "Research"], ["#resources", "Resources"]].map(([href, label]) => (
+            <SafeAnchor key={href} href={href} className="inline-flex min-h-[44px] items-center rounded-full border border-stone-300 bg-white px-4 hover:border-stone-500">
               {label}
-            </a>
+            </SafeAnchor>
           ))}
         </nav>
       </header>
+
+      <InstructionsEditor saved={shelves.instructions} />
 
       <section id="research" aria-labelledby="research-heading" className="space-y-3">
         <h2 id="research-heading" className="text-xl font-semibold text-stone-900">Research</h2>
@@ -102,7 +100,7 @@ export default async function LibraryPage() {
       </section>
 
       <section id="prompts" aria-labelledby="prompts-heading" className="space-y-3">
-        <h2 id="prompts-heading" className="text-xl font-semibold text-stone-900">Prompts</h2>
+        <h2 id="prompts-heading" className="text-xl font-semibold text-stone-900">AI playbooks</h2>
         <p className="text-stone-600">Copy one into your AI. Each one works with the tools on <Link className="underline" href="/ai">Your AI</Link>.</p>
         <ul className="space-y-3">
           {availableLibraryPrompts().map((prompt) => (
@@ -112,11 +110,51 @@ export default async function LibraryPage() {
                   {prompt.title}
                   <span className="block text-sm font-normal text-stone-600">{prompt.useWhen}</span>
                 </summary>
-                <pre className="mt-3 whitespace-pre-wrap break-words rounded bg-stone-100 p-3 text-sm text-stone-800">{prompt.text}</pre>
+                <CopyPrompt text={prompt.text} />
               </details>
             </li>
           ))}
         </ul>
+      </section>
+
+      <section id="skills" aria-labelledby="skills-heading" className="space-y-3">
+        <h2 id="skills-heading" className="text-xl font-semibold text-stone-900">Genealogical research skills</h2>
+        <ul className="grid gap-3 md:grid-cols-2">
+          {GENEALOGY_SKILLS.map(skill => (
+            <li key={skill.id} className="rounded-lg border border-stone-200 bg-white p-4">
+              <details>
+                <summary className="min-h-11 cursor-pointer font-medium text-stone-900">
+                  {skill.title}
+                  <span className="block text-sm font-normal text-stone-600">{skill.useWhen}</span>
+                </summary>
+                <CopyPrompt text={skill.text} />
+                {skill.id === "gps-auditor" && (
+                  <SafeAnchor className="mt-3 inline-block text-sm underline" href="https://bcgcertification.org/ethics-standards">BCG ethics and standards</SafeAnchor>
+                )}
+              </details>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="archives" aria-labelledby="archives-heading" className="space-y-3">
+        <h2 id="archives-heading" className="text-xl font-semibold text-stone-900">Archive directory</h2>
+        <div className="grid gap-3 md:grid-cols-2">
+          {ARCHIVE_DIRECTORY.map(group => (
+            <div key={group.region} className="rounded-lg border border-stone-200 bg-white p-4">
+              <h3 className="font-semibold text-stone-900">{group.region}</h3>
+              <ul className="mt-2 divide-y divide-stone-200 text-sm">
+                {group.entries.map(entry => (
+                  <li key={entry.href} className="space-y-1 py-3">
+                    <SafeAnchor href={entry.href} className="font-medium text-primary underline">{entry.name}</SafeAnchor>
+                    <p className="font-medium text-stone-600">{entry.era}</p>
+                    <p className="text-stone-700">{entry.focus}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section id="resources" aria-labelledby="resources-heading" className="space-y-3">

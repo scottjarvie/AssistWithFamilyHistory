@@ -1,3 +1,4 @@
+import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
 import { treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
@@ -17,6 +18,8 @@ import {
   FAMILY_HISTORY_MCP_LIMITS,
   EVIDENCE_ORIGINAL_PATH,
   GRANT_USE_TOUCH_DEBOUNCE_MS,
+  GAP_RADAR_LIMIT,
+  GAP_RADAR_TOOL,
   hashMcpInput,
 } from "../../lib/mcp/contract";
 import { FAMILY_HISTORY_SCOPES, findTool } from "../../lib/mcp/catalog";
@@ -415,6 +418,12 @@ const findingFields = {
   activityType: z.enum(["tier1_bulk_import", "tier2_sources", "tier2_memories", "tier2_notes", "tier2_relationships", "tier2_places", "tier3_deep_research", "tier3_narrative", "tier3_browser_extras", "context_research", "location_deep_research", "building_research", "photos_collected", "other"]).optional(),
   status: z.enum(["todo", "in_progress", "done", "blocked"]).optional(), summary: z.string().min(1).max(1_000).optional(), details: optionalNotes,
   outputRefs: z.array(z.string().max(500)).max(30).optional(), model: z.string().max(160).optional(),
+  negativeSearch: z.object({
+    searchedTarget: z.string().trim().min(1).max(500),
+    queryUsed: z.string().trim().max(500).optional(),
+    resultKind: z.enum(NEGATIVE_SEARCH_RESULTS),
+    retryAfter: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional(),
+  }).strict().optional(),
 };
 const findingSave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("create"), createKey, ...findingFields, entityType: findingFields.entityType.unwrap(), summary: findingFields.summary.unwrap() }).strict(),
@@ -757,7 +766,7 @@ export function createFamilyHistoryServer(
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
-      // The three largest write tools publish an outline so the whole list stays
+      // The largest write tools publish an outline so the whole list stays
       // small; the full schema is one family_history_describe_tools call away.
       inputSchema: config.outline
         ? outlineInputSchema(config.inputSchema, OUTLINE_NOTE)
@@ -974,6 +983,13 @@ export function createFamilyHistoryServer(
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
     queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
   })));
+
+  registerTool("family_history_get_gap_radar", {
+    inputSchema: z.object({ personId: id.optional(), limit: z.number().int().min(1).max(GAP_RADAR_LIMIT).optional() }).strict(),
+    annotations: readOnly,
+  }, input => read(GAP_RADAR_TOOL, () => actionCtx.runQuery(mcp.getGapRadar, {
+    principal, grantId, ...input,
+  }), { touchGrant: false }));
 
   registerTool("family_history_search", {
     inputSchema: z.object({
@@ -1196,7 +1212,7 @@ export function createFamilyHistoryServer(
 
   registerTool("family_history_import_tree_batch", {
     inputSchema: treeImportBatchSchema,
-    annotations: writeSafe,
+    annotations: writeSafe, outline: true,
   }, (input) => read("family_history_import_tree_batch", () =>
     actionCtx.runAction(internal.treeImport.importBatch, { principal, grantId, input }),
   { touchGrant: !input.dryRun, retry: "Retry with the same import key, batch index and payload." }));

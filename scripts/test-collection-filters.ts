@@ -83,14 +83,14 @@ test("older hard-coded light pages keep the light tokens inside the dark workspa
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /:root,\s*\.dark \.light-island \{/);
   assert.match(css, /\.light-island \{[^}]*background-color: var\(--background\);[^}]*color: var\(--foreground\);/);
-  for (const page of ["library", "me", "settings/data", "imports", "experiments", "timeline"]) {
+  for (const page of ["library", "me", "settings/data", "imports", "experiments"]) {
     assert.match(readFileSync(`app/app/${page}/page.tsx`, "utf8"), /className="light-island /, page);
   }
 });
 
 const LIGHT_ISLAND_FILES = [
   "app/app/library/page.tsx", "app/app/me/page.tsx", "app/app/settings/data/page.tsx", "app/app/imports/page.tsx",
-  "app/app/experiments/page.tsx", "app/app/timeline/page.tsx", "app/app/people/[personId]/ai/page.tsx",
+  "app/app/experiments/page.tsx", "app/app/people/[personId]/ai/page.tsx",
   "app/app/people/[personId]/contextualized/page.tsx", "app/app/people/[personId]/raw/page.tsx",
   "app/app/people/[personId]/story-writer/page.tsx", "components/vault/StoryWriterStudio.tsx",
 ];
@@ -107,6 +107,10 @@ test("dark: utilities switch off inside light islands; dark-ready pages are not 
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /@custom-variant dark \(&:is\(\.dark \*\):not\(\.light-island, \.light-island \*\)\);/);
   assert.doesNotMatch(readFileSync("app/app/people/new/page.tsx", "utf8"), /light-island/);
+  // The live Timeline and Visual Atlas use theme tokens throughout.
+  for (const file of ["app/app/timeline/page.tsx", "app/app/atlas/page.tsx", "components/atlas/VisualAtlas.tsx", "components/atlas/TimelineWorkspace.tsx"]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /light-island|text-stone-|bg-stone-/, file);
+  }
 });
 
 test("light-island labels clear 4.5:1 on parchment, white and stone-50", () => {

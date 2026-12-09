@@ -37,6 +37,7 @@ Find the old setup guides with
 | Background material | `contextItems`, `historicalContext`, `topics` | `topic` | Context and Research tabs |
 | Stories | `stories`, `storyReviewEvents` | `family_history_save_story_work` | Story Studio, Story Writer |
 | AI usage and API access | `agentActivity`, `apiKeys`, `usageLimits.ts` | Connection activity and storage counters | API Center, `/app/api` |
+| Drawn family views | `atlasReads.getAtlasSnapshot`: one owner-checked, projected and capped read | | Visual Atlas, `/app/atlas`; Timeline, `/app/timeline` |
 
 `buildPersonOperations` assembles a person's research rows. `getOperationsQueue`
 loads the Research Queue. `mcpOperations` stores retry receipts.

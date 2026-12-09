@@ -1,3 +1,7 @@
+import {
+  evidenceValuationValidator, negativeSearchValidator, proofAuditEntryValidator, proofFields,
+  spellingVariantValidator,
+} from "../lib/vault/proofLadder";
 import { personHistoryFields } from "../lib/vault/personHistory";
 import { scoreRowFields } from "./personScoreModel";
 import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
@@ -193,6 +197,7 @@ export default defineSchema({
     .index("by_person_sequence", ["personId", "sequence"]),
 
   persons: defineTable({
+    ...proofFields,
     nameGivenKey: v.optional(v.string()),
     searchText: v.optional(v.string()),
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
@@ -230,6 +235,9 @@ export default defineSchema({
     // Keep unknown people behind the existing living-person privacy gates.
     livingStatusUnknown: v.optional(v.literal(true)),
     treeImportNameHash: v.optional(v.string()),
+    gedcomImportKey: v.optional(v.string()),
+    deceasedEvidenceNote: v.optional(v.string()),
+    spellingVariants: v.optional(v.array(spellingVariantValidator)),
     
     // Embedded common facts for fast reads (GEDCOM X: Facts)
     // These are duplicated in the events table for complex queries
@@ -276,9 +284,11 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_active_browse", ["vaultOwnerId", "archivedAt", "browseOrderTime"])
     .index("by_owner_active_priority", ["vaultOwnerId", "archivedAt", "researchPriority"])
+    .index("by_owner_living_priority", ["vaultOwnerId", "archivedAt", "living", "researchPriority"])
     .index("by_owner_updated", ["vaultOwnerId", "archivedAt", "updatedAt"])
     .index("by_owner_status_updated", ["vaultOwnerId", "archivedAt", "researchStatus", "updatedAt"])
     .index("by_owner_name", ["vaultOwnerId", "name.surname", "nameGivenKey", "birth.date.year"])
+    .index("by_owner_gedcom_key", ["vaultOwnerId", "gedcomImportKey"])
     .index("by_owner_fsId", ["vaultOwnerId", "fsId"])
     .index("by_owner_creation_operation", ["vaultOwnerId", "creationProvenance.operationId"])
     .index("by_fsId", ["fsId"])
@@ -300,6 +310,7 @@ export default defineSchema({
    * - Unknown parents (can have one-sided relationships)
    */
   relationships: defineTable({
+    ...proofFields,
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
     vaultOwnerId: v.optional(v.string()),
     type: v.union(
@@ -366,6 +377,7 @@ export default defineSchema({
     .index("by_type", ["type"])
     .index("by_type_person1", ["type", "person1"])     // Find all relationships of a type for person1
     .index("by_type_person2", ["type", "person2"])    // Find all relationships of a type for person2
+    .index("by_owner_import_key", ["vaultOwnerId", "importKey"])
     .index("by_import_key", ["importKey"])
     .index("by_familySearchId", ["familySearchId"])
     .index("by_owner_fs_id", ["vaultOwnerId", "familySearchId"])
@@ -380,6 +392,7 @@ export default defineSchema({
    * - Events that might not have a person yet
    */
   events: defineTable({
+    ...proofFields,
     searchText: v.optional(v.string()),
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
     vaultOwnerId: v.optional(v.string()),
@@ -434,6 +447,7 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_type", ["type"])
     .index("by_place", ["place.placeId"])
+    .index("by_owner_import_key", ["vaultOwnerId", "importKey"])
     .index("by_import_key", ["importKey"]),
 
   /**
@@ -560,6 +574,7 @@ export default defineSchema({
    * Citation is the specific reference (page 42, line 3).
    */
   sources: defineTable({
+    ...proofFields,
     searchText: v.optional(v.string()),
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
     vaultOwnerId: v.optional(v.string()),
@@ -733,8 +748,12 @@ export default defineSchema({
    * overwrite canonical person fields.
    */
   sourceFacts: defineTable({
+    ...proofFields,
     vaultOwnerId: v.optional(v.string()),
     ...sourceFactFields,
+    evidenceValuation: v.optional(evidenceValuationValidator),
+    whyLeading: v.optional(v.string()),
+    auditTrail: v.optional(v.array(proofAuditEntryValidator)),
     // Claim detail: the exact words in the source this claim rests on, whether
     // the informant likely had first-hand knowledge, and which person in the
     // record (persona) it was read from.
@@ -750,6 +769,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_person", ["vaultOwnerId", "personId"])
     .index("by_person", ["personId"])
     .index("by_source", ["sourceId"])
     .index("by_citation", ["citationId"])
@@ -806,6 +826,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_owner", ["vaultOwnerId"])
+    .index("by_source_import_key", ["sourceId", "importKey"])
     .index("by_source", ["sourceId"]),
 
   /**
@@ -1378,6 +1399,7 @@ export default defineSchema({
    * Tracks research activities across entity types
    */
   researchLog: defineTable({
+    negativeSearch: v.optional(negativeSearchValidator),
     researchCursorKey:v.optional(v.string()),
     researchOrderTime: v.optional(v.number()),
     searchText: v.optional(v.string()),
@@ -1467,6 +1489,7 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["vaultOwnerId", "archivedAt"] })
+    .index("by_owner_negative_target", ["vaultOwnerId", "archivedAt", "entityType", "entityId", "negativeSearch.resultKind"])
     .index("by_owner_entity_order", ["vaultOwnerId", "archivedAt", "entityType", "entityId", "researchOrderTime"])
     .index("by_owner_active_cursor",["vaultOwnerId","archivedAt","researchCursorKey"])
     .index("by_owner", ["vaultOwnerId"])
@@ -2184,6 +2207,15 @@ export default defineSchema({
     .index("by_clientId", ["clientId"])
     .index("by_provenance_validated", ["provenance", "validatedAt"]),
 
+  vaultInstructions: defineTable({
+    vaultOwnerId: v.string(),
+    instructionsMarkdown: v.string(),
+    citationStyle: v.string(),
+    priorityLines: v.array(v.string()),
+    storyVoice: v.string(),
+    updatedAt: v.number(),
+  }).index("by_owner", ["vaultOwnerId"]),
+
   treeImports: defineTable({
     vaultOwnerId: v.string(),
     grantId: v.id("mcpGrants"),
@@ -2205,6 +2237,7 @@ export default defineSchema({
       status: v.union(v.literal("created"), v.literal("updated"), v.literal("linked"), v.literal("unchanged"), v.literal("kept"), v.literal("failed")),
       code: v.optional(v.string()),
       suggestions: v.optional(v.number()),
+      recordId: v.optional(v.string()),
     })),
   })
     .index("by_owner", ["vaultOwnerId"])

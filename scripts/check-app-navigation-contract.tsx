@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bot,
   ClipboardList,
+  Compass,
   Database,
   ExternalLink,
   FileUp,
@@ -43,6 +44,7 @@ const expectedSections = [
     items: [
       { href: "/app/people", label: "People", icon: Users },
       { href: "/app/places", label: "Places", icon: MapPinned },
+      { href: "/app/atlas", label: "Visual Atlas", icon: Compass },
       { href: "/app/imports", label: "Imports", icon: FileUp },
     ],
   },
@@ -64,12 +66,8 @@ const expectedSections = [
         label: "Published Stories",
         icon: ExternalLink,
       },
-      {
-        href: "/app/timeline",
-        label: "Timeline",
-        icon: Clock,
-        comingSoon: true,
-      },
+      // The Timeline is live (comparative multi-person view over the Atlas snapshot).
+      { href: "/app/timeline", label: "Timeline", icon: Clock },
     ],
   },
   {
@@ -126,8 +124,29 @@ const mobileMarkup = renderToStaticMarkup(
 assert.match(mobileMarkup, /<a aria-current="page"[^>]*href="\/app\/people"/);
 assert.equal([...mobileMarkup.matchAll(/aria-current="page"/g)].length, 1, "Only the current destination is marked active");
 assert.match(mobileMarkup, /text-stone-300 hover:bg-stone-800/);
-assert.match(mobileMarkup, />Timeline<\/span><span class="text-xs bg-stone-700/);
+// No live destination is a placeholder: Timeline and Visual Atlas are real pages.
+assert.equal(
+  appNavigationSections.flatMap((section) => section.items).some((item) => "comingSoon" in item && item.comingSoon),
+  false,
+);
+assert.match(mobileMarkup, /href="\/app\/timeline"/);
+assert.match(mobileMarkup, /href="\/app\/atlas"/);
 assert.doesNotMatch(mobileMarkup, /href="#"/);
+
+// The coming-soon treatment still renders correctly for any future placeholder.
+const comingSoonSections = [
+  { label: "Preview", items: [{ href: "/app/future", label: "Future tool", icon: Clock, comingSoon: true }] },
+] as const;
+const comingSoonMobile = renderToStaticMarkup(
+  <AppNavigationList pathname="/app/people" sections={comingSoonSections} variant="mobile" />
+);
+assert.match(comingSoonMobile, />Future tool<\/span><span class="text-xs bg-stone-700/);
+assert.doesNotMatch(comingSoonMobile, /href="#"/);
+const comingSoonDesktop = renderToStaticMarkup(
+  <AppNavigationList pathname="/app/people" sections={comingSoonSections} variant="desktop" />
+);
+assert.match(comingSoonDesktop, /href="#"/);
+assert.match(comingSoonDesktop, /cursor-not-allowed/);
 
 const wrappedMobileMarkup = renderToStaticMarkup(
   <AppNavigationList
@@ -161,8 +180,8 @@ const desktopMarkup = renderToStaticMarkup(
   />
 );
 assert.match(desktopMarkup, /text-stone-400 hover:text-white hover:bg-stone-800/);
-assert.match(desktopMarkup, /href="#"/);
-assert.match(desktopMarkup, /cursor-not-allowed/);
+assert.doesNotMatch(desktopMarkup, /href="#"/);
+assert.doesNotMatch(desktopMarkup, /cursor-not-allowed/);
 
 const collapsedMarkup = renderToStaticMarkup(
   <AppNavigationList
