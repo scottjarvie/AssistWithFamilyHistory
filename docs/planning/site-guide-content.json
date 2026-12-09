@@ -269,7 +269,7 @@
         }
       ],
       "recommend": "openheritage-bagit",
-      "reason": "Designed for broad portability with legacy genealogy apps (verified against a per-importer compatibility matrix) while moving the industry forward for the AI era.",
+      "reason": "Designed for broad portability with legacy genealogy apps (to be verified against a per-importer compatibility matrix before claiming importer support) while moving the industry forward for the AI era.",
       "answered": {
         "date": "2026-12-08",
         "choice": "openheritage-bagit",

@@ -196,9 +196,9 @@ Every Gap Radar (`family-history-gap-radar@1`) enforces a hard `2,048`-byte ceil
    - (a) drop `activeDeadEnds[]` entries from oldest/lowest priority,
    - (b) drop `spellingVariants[]` entries,
    - (c) drop `conflicts[]` detail strings then entries,
-   - (d) trim `gaps[]` to highest-severity items (down to top 3 if needed),
-   - (e) compact `facets` values to single-letter codes (`o | m | c | u`) without notes,
-   - (f) truncate `subject.name` to 64 UTF-8 bytes as a final hard-cap safety net.
+   - (d) enforce fixed-token `gaps[]` entries (`<= 48` UTF-8 bytes each) and pop `gaps[]` entries from lowest priority all the way down to `[]` if needed,
+   - (e) compact `facets` values to single-letter codes (`o | m | c | u`) without notes (and drop optional `facets` entries if still needed),
+   - (f) truncate `subject.name` to 64 UTF-8 bytes as a final hard-cap safety net so the minimal `{ schema, subject, proofLevel, overflow }` shell is mathematically guaranteed `<= 2,048` UTF-8 bytes.
 3. **Explicit overflow contract:** Whenever any field is shed, the serialized output includes `overflow: { truncated: true, omitted: { ...counts }, hydrateHint: "family_history_get_context" }` and re-verifies `byteLength <= 2048` before returning.
 
 ### 3.5 Privacy, Mixed-Record Redaction & Recipient-Scoped Exports
