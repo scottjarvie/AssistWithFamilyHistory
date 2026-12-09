@@ -40,7 +40,8 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "placeMediaConnectionEdges 1c0ec28abe70caa39d598983d3d6bdb8601bbe227c3c895ea4ffa23449d7ddff",
     "placeMediaMembers 4d583cbefed44dc14343e1f473bd260dd35e5d04ee7a4b8a1d11e0b024e0b807",
     "places 8cae618015bfa631c0e95fcfc81ea2354a52af337fa5fc3f44ec5481c1b99aa6",
-    "proPasses 63db78871f26c3d8a3ace753c7b3864a9173040e64f97dea955691a45a4bb8d0",
+    "proPassEmailOwners fcbfc063377b6e866b3201adf199d186f314e9745a86f5a01893c4770c89f014",
+    "proPasses f9ef731a1fe7da574e4e8be9f9da08c891b1d7c6756c46d189db9a78e6934005",
     "provisionalRelatives 85167bcdbf0e0573cb4ef09c56ca89523e57b4e0d2aa0c5aeaa76ad644170408",
     "queueActivity 1a2d05b4d0641d384765851fb4309c7c1f848a6114783bf3308ac8dffac6350f",
     "queueCommandReceipts 5d045a852006acb71be84a5ea2d7ab52135186dd0224ace3bbc3ad5876ab52f6",
@@ -542,6 +543,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 2`]
   "OPTIONS /.well-known/oauth-protected-resource/mcp",
   "OPTIONS /mcp",
   "POST /mcp",
+  "POST /webhooks/clerk",
   "GET /api/mcp-evidence-original/*",
   "PUT /evidence-upload/*",
 ]

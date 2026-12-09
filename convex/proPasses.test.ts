@@ -148,22 +148,99 @@ test("audit rows never hold the recipient's email or note", async () => {
   expect(audit.every((row) => row.target === given.pass.id && row.actor === admin)).toBe(true);
 });
 
-test("deleting the recipient's account removes their email and note from their passes and ends them", async () => {
+const WEBHOOK_SECRET_BYTES = new TextEncoder().encode("synthetic-webhook-signing-key-32b");
+const WEBHOOK_SECRET = `whsec_${btoa(String.fromCharCode(...WEBHOOK_SECRET_BYTES))}`;
+async function signedDelete(t: T, userId: string, opts: { id?: string; at?: number; secretBytes?: Uint8Array; type?: string } = {}) {
+  const body = JSON.stringify({ type: opts.type ?? "user.deleted", object: "event", data: { id: userId, deleted: true, object: "user" } });
+  const id = opts.id ?? "msg_synthetic_1";
+  const timestamp = String(Math.floor((opts.at ?? Date.now()) / 1000));
+  const key = await crypto.subtle.importKey("raw", opts.secretBytes ?? WEBHOOK_SECRET_BYTES, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${timestamp}.${body}`)));
+  const response = await t.fetch("/webhooks/clerk", {
+    method: "POST",
+    headers: { "content-type": "application/json", "svix-id": id, "svix-timestamp": timestamp, "svix-signature": `v1,${btoa(String.fromCharCode(...signature))}` },
+    body,
+  });
+  await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  return response;
+}
+const passRows = (t: T) => t.run((ctx) => ctx.db.query("proPasses").collect());
+
+test("a signed Clerk user.deleted removes the email and note from that person's passes, bound and unclaimed", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
   const t = setup();
   const bound = await grant(t, { email: friendEmail, note: "First pass" });
   await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
-  await grant(t, { email: "second.synthetic@example.test", note: "Unclaimed" });
+  // An unclaimed pass for a second verified email of theirs, already revoked so it can never be claimed.
+  const second = "second.synthetic@example.test";
+  const unclaimed = await grant(t, { email: second, note: "Unclaimed" });
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: unclaimed.pass.id, operationId: opId(), expectedRevision: unclaimed.pass.revision });
+  await verified(t, friend, second).mutation(api.proPasses.claimEmailProPass, {});
   const other = await grant(t, { email: "someone.else@example.test", note: "Not theirs" });
 
-  const result = await t.mutation(internal.proPasses.redactProPassesForDeletedAccount, { userId: friend, email: "second.synthetic@example.test" });
-  expect(result).toEqual({ redacted: 2 });
-  const rows = await t.run((ctx) => ctx.db.query("proPasses").collect());
+  expect((await signedDelete(t, friend)).status).toBe(200);
+  const rows = await passRows(t);
   const mine = rows.filter((row) => String(row._id) !== other.pass.id);
-  expect(mine.every((row) => row.email === null && row.note === null && row.revokedAt === T0)).toBe(true);
-  expect(rows.find((row) => String(row._id) === bound.pass.id)?.revokedReason).toBe("Account deleted");
+  expect(mine).toHaveLength(2);
+  expect(mine.every((row) => row.email === null && row.note === null && row.revokedAt !== null)).toBe(true);
+  expect(rows.find((row) => String(row._id) === bound.pass.id)).toMatchObject({ revokedAt: T0, revokedReason: "Account deleted" });
   expect(rows.find((row) => String(row._id) === other.pass.id)).toMatchObject({ email: "someone.else@example.test", revokedAt: null });
   expect(await planOf(t, friend)).toBe("free");
-  expect(JSON.stringify(await t.run((ctx) => ctx.db.query("usageLimitAudit").collect()))).not.toContain("@");
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+  const audit = await t.run((ctx) => ctx.db.query("usageLimitAudit").collect());
+  expect(JSON.stringify(audit)).not.toContain("@");
+  // Svix retries the same event: nothing changes and no second audit row is written.
+  expect((await signedDelete(t, friend)).status).toBe(200);
+  expect(await t.run((ctx) => ctx.db.query("usageLimitAudit").collect())).toHaveLength(audit.length);
+});
+
+test("an email that moved to a newer account keeps its unclaimed pass when the old account is deleted", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  const given = await grant(t, { email: friendEmail, note: "For whoever holds this email" });
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: given.pass.revision });
+  await verified(t, friend).mutation(api.proPasses.claimEmailProPass, {});
+  vi.setSystemTime(T0 + DAY_MS);
+  // The email now belongs to the stranger, who proved it later.
+  await verified(t, stranger).mutation(api.proPasses.claimEmailProPass, {});
+  await signedDelete(t, friend);
+  expect((await passRows(t))[0]).toMatchObject({ email: friendEmail, note: "For whoever holds this email" });
+  const owners = await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect());
+  expect(owners.map((row) => row.userId)).toEqual([stranger]);
+});
+
+test("redaction works through any number of passes in bounded scheduled steps", async () => {
+  vi.useFakeTimers({ now: T0 });
+  const t = setup();
+  await t.run(async (ctx) => {
+    for (let index = 0; index < 120; index += 1) {
+      await ctx.db.insert("proPasses", {
+        email: `bulk${index}.synthetic@example.test`, userId: friend, grantedAt: T0 - index, expiresAt: T0 + DAY_MS, durationDays: 1,
+        note: "bulk", grantedBy: admin, revokedAt: null, revokedReason: null, lastExtendedAt: null, appliedOperationIds: [],
+      });
+    }
+  });
+  const first = await t.mutation(internal.proPasses.redactProPassesForDeletedAccount, { userId: friend });
+  expect(first).toEqual({ redacted: 50, done: false });
+  await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  const rows = await passRows(t);
+  expect(rows.every((row) => row.email === null && row.note === null && row.revokedAt === T0)).toBe(true);
+});
+
+test("the Clerk webhook fails closed without a secret and refuses unsigned, forged or stale events", async () => {
+  vi.useFakeTimers({ now: T0 });
+  const t = setup();
+  await grant(t, { userId: friend, note: "Keep me" });
+  expect((await signedDelete(t, friend)).status).toBe(503);
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  expect((await signedDelete(t, friend, { secretBytes: new TextEncoder().encode("a-different-key-entirely-000000") })).status).toBe(401);
+  expect((await signedDelete(t, friend, { at: T0 - 10 * 60 * 1000 })).status).toBe(401);
+  const unsigned = await t.fetch("/webhooks/clerk", { method: "POST", body: JSON.stringify({ type: "user.deleted", data: { id: friend } }) });
+  expect(unsigned.status).toBe(401);
+  expect((await signedDelete(t, friend, { type: "user.updated" })).status).toBe(200);
+  expect((await passRows(t))[0]).toMatchObject({ note: "Keep me", revokedAt: null });
 });
 
 test("paging reaches every pass once with stable cursors, and search and counts run on the server", async () => {
@@ -193,6 +270,30 @@ test("paging reaches every pass once with stable cursors, and search and counts 
   const odd = await reader.query(api.proPasses.listProPasses, { paginationOpts: page, search: "odd tester" });
   expect(odd.page).toHaveLength(3);
   expect(await reader.query(api.proPasses.countProPasses, { search: "ODD" })).toMatchObject({ total: 3, exact: true, truncated: false, counts: { all: 7, live: 7 } });
+});
+
+test("a live pass is found however many revoked, ended or other passes exist", async () => {
+  const t = setup();
+  await t.run(async (ctx) => {
+    const base = { email: null, durationDays: 1, note: null, grantedBy: admin, revokedReason: null, lastExtendedAt: null, appliedOperationIds: [] };
+    // 60 revoked passes on the same account that would end later than the live one.
+    for (let index = 0; index < 60; index += 1) {
+      await ctx.db.insert("proPasses", { ...base, userId: friend, grantedAt: T0, expiresAt: T0 + 400 * DAY_MS + index, revokedAt: T0 });
+    }
+    // 2,001 passes for other accounts that end sooner than the friend's pass.
+    for (let index = 0; index < 2001; index += 1) {
+      await ctx.db.insert("proPasses", { ...base, userId: `user_synthetic_other_${index}`, grantedAt: T0, expiresAt: T0 + DAY_MS + index, revokedAt: index % 2 ? T0 : null });
+    }
+    await ctx.db.insert("proPasses", { ...base, userId: friend, grantedAt: T0, expiresAt: T0 + 300 * DAY_MS, revokedAt: null });
+    await ctx.db.insert("usageCounters", {
+      ownerId: friend, storedBytes: 0, reservedBytes: 0, inFlight: 0, hourKey: "h", hourUploads: 0, dayKey: "d", dayUploads: 0,
+      dayUploadBytes: 0, dayDownloadBytes: 0, ready: true, revision: 0, updatedAt: T0,
+    });
+    await ctx.db.insert("usageLimitSettings", { key: "site", enforcement: "on", backfillCompletedAt: 1, planStoredBytes: { free: 20, pro: 30 }, updatedAt: 0, updatedBy: admin });
+  });
+  expect(await planOf(t, friend)).toBe("pro");
+  const view = await as(t, admin).action(api.usageLimits.adminOverview, {}) as { people: { label: string; limits: { storedBytesPerUser: number } }[] };
+  expect(view.people.find((row) => row.label.endsWith(friend.slice(-8)))?.limits.storedBytesPerUser).toBe(30);
 });
 
 test("the admin overview labels pass audit rows without an email", async () => {

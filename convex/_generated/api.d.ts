@@ -22,6 +22,7 @@ import type * as events from "../events.js";
 import type * as gedcomImport from "../gedcomImport.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
+import type * as httpRoutes_clerkWebhook from "../httpRoutes/clerkWebhook.js";
 import type * as httpRoutes_evidenceDelivery from "../httpRoutes/evidenceDelivery.js";
 import type * as httpRoutes_evidenceOriginal from "../httpRoutes/evidenceOriginal.js";
 import type * as httpRoutes_evidenceUpload from "../httpRoutes/evidenceUpload.js";
@@ -108,6 +109,7 @@ declare const fullApi: ApiFromModules<{
   gedcomImport: typeof gedcomImport;
   helpers: typeof helpers;
   http: typeof http;
+  "httpRoutes/clerkWebhook": typeof httpRoutes_clerkWebhook;
   "httpRoutes/evidenceDelivery": typeof httpRoutes_evidenceDelivery;
   "httpRoutes/evidenceOriginal": typeof httpRoutes_evidenceOriginal;
   "httpRoutes/evidenceUpload": typeof httpRoutes_evidenceUpload;

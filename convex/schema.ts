@@ -104,8 +104,23 @@ const mediaMetadataProposalValidator = v.object({
 export default defineSchema({
   ...usageLimitTables,
   // Complimentary friend and tester Pro passes (no billing). Additive table from
-  // the shared kit; see convex/proPasses.ts.
-  proPasses: proPassesTable,
+  // the shared kit; see convex/proPasses.ts. The two site indexes read only
+  // live (unrevoked, not yet ended) passes for an account or unbound email.
+  proPasses: proPassesTable
+    .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
+    .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"]),
+  // Which account last proved, on its own website session, that it holds a
+  // verified email some Pro pass names. Written only for emails already on a
+  // pass; lets account deletion find that account's unclaimed passes and skip
+  // an email that has since moved to another account. Removed on deletion.
+  proPassEmailOwners: defineTable({
+    email: v.string(),
+    userId: v.string(),
+    verifiedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_email_userId", ["email", "userId"])
+    .index("by_email_verifiedAt", ["email", "verifiedAt"]),
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({

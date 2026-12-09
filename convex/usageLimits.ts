@@ -32,8 +32,7 @@ import {
 } from "./lib/usageLimits/core";
 import { defineProPlanConfig, planKey, storageLimitInputs, type Access } from "./lib/usageLimits";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
-import { findActiveProPass } from "./lib/usageLimits/proPasses";
-import { activeProPassFor } from "./lib/proPassAccess";
+import { activeBoundProPassFor, activeProPassFor } from "./lib/proPassAccess";
 
 /**
  * Per-owner upload and usage limits.
@@ -64,7 +63,6 @@ function normalizedUploadSettings<T extends { maxFileBytes?: Record<string, numb
 }
 const RECOMPUTE_PAGE = 100;
 const ADMIN_ROW_LIMIT = 500;
-const ADMIN_PASS_SCAN_LIMIT = 2000;
 const EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PRO_PLAN_DEFAULTS = defineProPlanConfig();
 
@@ -91,15 +89,15 @@ export async function limitsFor(ctx: Ctx, ownerId: string, proPass?: OwnerProPas
   return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, resolved);
 }
 
-/** Live passes bound to an account, by owner, for the admin overview. Email-only passes bind on sign-in. */
-async function livePassesByOwner(ctx: Ctx, now: number) {
-  const rows = await ctx.db.query("proPasses").withIndex("by_expiresAt", (q) => q.gt("expiresAt", now)).take(ADMIN_PASS_SCAN_LIMIT);
+/**
+ * Each displayed owner's live bound pass, for the admin overview: one indexed
+ * read of unrevoked, unended passes per owner, so no number of other passes can
+ * hide one. Email-only passes bind on the person's first verified sign-in.
+ */
+async function livePassesByOwner(ctx: Ctx, ownerIds: readonly string[], now: number) {
+  const found = await Promise.all(ownerIds.map(async (ownerId) => [ownerId, await activeBoundProPassFor(ctx, ownerId, now)] as const));
   const byOwner = new Map<string, OwnerProPass>();
-  for (const row of rows) {
-    if (row.userId === null) continue;
-    const pass = findActiveProPass([{ ...row, id: String(row._id) }], { userId: row.userId }, now);
-    if (pass) byOwner.set(row.userId, { proPass: pass });
-  }
+  for (const [ownerId, pass] of found) if (pass) byOwner.set(ownerId, { proPass: pass });
   return byOwner;
 }
 
@@ -358,8 +356,9 @@ export const adminOverviewInternal = internalQuery({
     const overrideBy = new Map(overrides.map((row) => [row.ownerId, normalizedUploadSettings(row)]));
     const labels = new Map(rows.map((row) => [row.ownerId, labelOf(row.ownerId)]));
     const byCounter = new Map(rows.map((row) => [String(row._id), labelOf(row.ownerId)]));
-    const passBy = await livePassesByOwner(ctx, now);
-    const people = rows.slice(0, ADMIN_ROW_LIMIT).map((row) => {
+    const shown = rows.slice(0, ADMIN_ROW_LIMIT);
+    const passBy = await livePassesByOwner(ctx, shown.map((row) => row.ownerId), now);
+    const people = shown.map((row) => {
       const override = overrideBy.get(row.ownerId) ?? null;
       const effective = ownerLimits(settings, override, row.ownerId, passBy.get(row.ownerId));
       const counters = rollBuckets(countersOf(row), now);

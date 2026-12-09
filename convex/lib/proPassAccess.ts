@@ -17,6 +17,10 @@
  *   never from an AI/OAuth identity, never for a different owner. A pass bound
  *   to another account never matches here, so an email that moves to a new
  *   account cannot take over someone else's pass.
+ *
+ * Live lookups read only unrevoked passes that have not ended yet, through the
+ * site's compound indexes, so old, revoked or expired rows can never crowd a
+ * live pass out of a bounded read.
  */
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
@@ -33,10 +37,12 @@ type Ctx = Pick<QueryCtx | MutationCtx, "db" | "auth">;
 type PassDoc = Doc<"proPasses">;
 export type StoredProPass = ProPassRecord & { id: string; _id: PassDoc["_id"] };
 
-/** Most passes read per account or email. More than this is an admin mistake, not a real account. */
+/** Most live passes read per account or email. More than this is an admin mistake, not a real account. */
 export const PRO_PASS_ACCOUNT_LOOKUP_LIMIT = 50;
+/** How often a known email owner's proof is refreshed (writes at most once a day per person). */
+export const PRO_PASS_OWNER_REFRESH_MS = 24 * 60 * 60 * 1000;
 
-const toRecord = (row: PassDoc): StoredProPass => ({ ...row, id: String(row._id) });
+export const toStoredProPass = (row: PassDoc): StoredProPass => ({ ...row, id: String(row._id) });
 
 /**
  * The verified email on the caller's own website session, only when that
@@ -57,22 +63,30 @@ export async function verifiedSessionEmailFor(ctx: Pick<Ctx, "auth">, ownerId: s
   return normalizeProPassEmail(identity.email);
 }
 
-/** Passes bound to this account. */
-export async function boundProPasses(ctx: Pick<Ctx, "db">, userId: string): Promise<StoredProPass[]> {
+/** Live (unrevoked, not yet ended) passes bound to this account, latest end first. */
+export async function liveBoundProPasses(ctx: Pick<Ctx, "db">, userId: string, now: number): Promise<StoredProPass[]> {
   const rows = await ctx.db
     .query("proPasses")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .withIndex("by_userId_revokedAt_expiresAt", (q) => q.eq("userId", userId).eq("revokedAt", null).gt("expiresAt", now))
+    .order("desc")
     .take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT);
-  return rows.map(toRecord);
+  return rows.map(toStoredProPass);
 }
 
-/** Unbound (email-only) passes for this normalized email. Bound ones are left out on purpose. */
-export async function unboundEmailProPasses(ctx: Pick<Ctx, "db">, email: string): Promise<StoredProPass[]> {
+/** Live unbound (email-only) passes for this normalized email, latest end first. */
+export async function liveUnboundEmailProPasses(ctx: Pick<Ctx, "db">, email: string, now: number): Promise<StoredProPass[]> {
   const rows = await ctx.db
     .query("proPasses")
-    .withIndex("by_email", (q) => q.eq("email", email))
+    .withIndex("by_email_userId_revokedAt_expiresAt", (q) =>
+      q.eq("email", email).eq("userId", null).eq("revokedAt", null).gt("expiresAt", now))
+    .order("desc")
     .take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT);
-  return rows.filter((row) => row.userId === null).map(toRecord);
+  return rows.map(toStoredProPass);
+}
+
+/** The bound pass that applies to `userId` now, for code with no website session (MCP, jobs, admin views). */
+export async function activeBoundProPassFor(ctx: Pick<Ctx, "db">, userId: string, now: number): Promise<StoredProPass | null> {
+  return findActiveProPass(await liveBoundProPasses(ctx, userId, now), { userId }, now) ?? null;
 }
 
 /**
@@ -83,17 +97,14 @@ export async function unboundEmailProPasses(ctx: Pick<Ctx, "db">, email: string)
 export async function activeProPassFor(ctx: Ctx, ownerId: string, now: number): Promise<StoredProPass | null> {
   const userId = normalizeProPassUserId(ownerId);
   if (!userId) return null;
-  const bound = await boundProPasses(ctx, userId);
+  const bound = await liveBoundProPasses(ctx, userId, now);
   const email = await verifiedSessionEmailFor(ctx, userId);
-  const unbound = email ? await unboundEmailProPasses(ctx, email) : [];
+  const unbound = email ? await liveUnboundEmailProPasses(ctx, email, now) : [];
   return findActiveProPass([...bound, ...unbound], { userId, email, emailVerified: email !== null }, now) ?? null;
 }
 
-/**
- * The email-only pass this signed-in person may bind to their account now:
- * their own website session, a verified email, an active unbound pass for it.
- */
-export async function claimableProPass(ctx: Ctx, now: number) {
+/** The signed-in website person and their verified email, or null. */
+export async function verifiedWebsitePerson(ctx: Ctx): Promise<{ userId: string; email: string } | null> {
   let subject: string | null;
   try {
     subject = normalizeProPassUserId((await requireWebsitePerson(ctx)).subject);
@@ -102,8 +113,29 @@ export async function claimableProPass(ctx: Ctx, now: number) {
   }
   if (!subject) return null;
   const email = await verifiedSessionEmailFor(ctx, subject);
-  if (!email) return null;
-  const identity = { userId: subject, email, emailVerified: true };
-  const pass = findActiveProPass(await unboundEmailProPasses(ctx, email), identity, now);
+  return email ? { userId: subject, email } : null;
+}
+
+/** The email-only pass this signed-in person may bind to their account now. */
+export async function claimableProPass(ctx: Ctx, now: number) {
+  const person = await verifiedWebsitePerson(ctx);
+  if (!person) return null;
+  const identity = { userId: person.userId, email: person.email, emailVerified: true };
+  const pass = findActiveProPass(await liveUnboundEmailProPasses(ctx, person.email, now), identity, now);
   return pass ? { pass, identity } : null;
+}
+
+/**
+ * Remember that `userId` holds verified `email`, but only when some pass names
+ * that email (no new email is ever collected). Refreshed at most once a day.
+ */
+export async function recordProPassEmailOwner(ctx: Pick<MutationCtx, "db">, person: { userId: string; email: string }, now: number) {
+  const named = await ctx.db.query("proPasses").withIndex("by_email", (q) => q.eq("email", person.email)).first();
+  if (!named) return;
+  const existing = await ctx.db
+    .query("proPassEmailOwners")
+    .withIndex("by_email_userId", (q) => q.eq("email", person.email).eq("userId", person.userId))
+    .first();
+  if (!existing) await ctx.db.insert("proPassEmailOwners", { email: person.email, userId: person.userId, verifiedAt: now });
+  else if (now - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS) await ctx.db.patch(existing._id, { verifiedAt: now });
 }

@@ -6,27 +6,29 @@
  * Paging keeps every loaded page's own cursor range. After any change the card
  * re-reads exactly those ranges (cursor to endCursor), so nothing is skipped or
  * shown twice when a pass moves, and a page the server asks to split is read in
- * two halves. Filter and search run on the server. No timers anywhere: requests
- * start from user actions and state changes only, and a stale reply (an older
- * filter, say) is dropped by its generation number.
+ * two halves. Filter and search run on the server.
+ *
+ * Every request is bound to the view (generation, filter, search) it was made
+ * for, and the reducer in proPassPages.ts drops a reply for any other view, so
+ * changing the filter mid-request can neither mix old rows in nor leave "Show
+ * more" stuck. No timers anywhere: requests start from user actions and state
+ * changes only.
  */
-import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useReducer, useRef, useState } from "react";
 import { ProPassAdminPanel } from "@/components/admin/proPasses/ProPassAdminPanel";
-import type { ProPassAdminRow, ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
+import type { ProPassCounts, ProPassFilter } from "@/components/admin/proPasses/pro-pass-admin";
+import {
+  flattenProPassPages,
+  initialProPassPages,
+  proPassPagesReducer,
+  type ProPassLoadedPage,
+  type ProPassPagesState,
+  type ProPassServerPage,
+} from "./proPassPages";
 
 const ENDPOINT = "/api/usage-limits/pro-passes";
 export const PRO_PASS_CARD_PAGE_SIZE = 50;
 const MAX_SPLIT_DEPTH = 4;
-
-type ServerPage = {
-  page: ProPassAdminRow[];
-  isDone: boolean;
-  continueCursor: string;
-  splitCursor?: string | null;
-  pageStatus?: "SplitRecommended" | "SplitRequired" | null;
-};
-/** One loaded range: from `cursor` (null = the newest grant) up to `endCursor`. */
-type LoadedPage = { cursor: string | null; endCursor: string; rows: ProPassAdminRow[]; isDone: boolean };
 
 /** A refusal shaped like a ConvexError, so the panel reads `data.message`. */
 class ProPassRequestError extends Error {
@@ -36,6 +38,8 @@ class ProPassRequestError extends Error {
     this.data = data;
   }
 }
+
+const messageOf = (error: unknown, fallback: string) => (error instanceof ProPassRequestError ? error.data.message : fallback);
 
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
@@ -49,117 +53,99 @@ async function readJson<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-function listUrl(status: ProPassFilter, search: string, cursor: string | null, endCursor?: string) {
-  const params = new URLSearchParams({ status, search, numItems: String(PRO_PASS_CARD_PAGE_SIZE) });
+type View = Pick<ProPassPagesState, "filter" | "search">;
+
+async function fetchPage(view: View, cursor: string | null, endCursor?: string): Promise<ProPassServerPage> {
+  const params = new URLSearchParams({ status: view.filter, search: view.search, numItems: String(PRO_PASS_CARD_PAGE_SIZE) });
   if (cursor !== null) params.set("cursor", cursor);
   if (endCursor !== undefined) params.set("endCursor", endCursor);
-  return `${ENDPOINT}?${params}`;
+  return readJson<ProPassServerPage>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
 }
 
-async function fetchPage(status: ProPassFilter, search: string, cursor: string | null, endCursor?: string): Promise<ServerPage> {
-  return readJson<ServerPage>(await fetch(listUrl(status, search, cursor, endCursor), { cache: "no-store" }));
+async function fetchCounts(view: View): Promise<ProPassCounts> {
+  const params = new URLSearchParams({ kind: "count", status: view.filter, search: view.search });
+  const result = await readJson<ProPassCounts>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
+  return { counts: result.counts, exact: result.exact };
 }
 
 /** Re-read one loaded range exactly, splitting it when the server says it is too big to read at once. */
-async function rereadRange(status: ProPassFilter, search: string, page: LoadedPage, last: boolean, depth = 0): Promise<LoadedPage[]> {
-  const result = await fetchPage(status, search, page.cursor, page.endCursor);
+async function rereadRange(view: View, page: ProPassLoadedPage, last: boolean, depth = 0): Promise<ProPassLoadedPage[]> {
+  const result = await fetchPage(view, page.cursor, page.endCursor);
   if (result.pageStatus === "SplitRequired" && result.splitCursor && depth < MAX_SPLIT_DEPTH) {
     const split = result.splitCursor;
     return [
-      ...(await rereadRange(status, search, { ...page, endCursor: split, isDone: false }, false, depth + 1)),
-      ...(await rereadRange(status, search, { ...page, cursor: split }, last, depth + 1)),
+      ...(await rereadRange(view, { ...page, endCursor: split, isDone: false }, false, depth + 1)),
+      ...(await rereadRange(view, { ...page, cursor: split }, last, depth + 1)),
     ];
   }
   return [{ cursor: page.cursor, endCursor: page.endCursor, rows: result.page, isDone: last ? result.isDone : false }];
-}
-
-/** Every loaded row once, in server order (a pass that moved between ranges keeps its first place). */
-export function flattenProPassPages(pages: readonly LoadedPage[]): ProPassAdminRow[] {
-  const seen = new Set<string>();
-  const rows: ProPassAdminRow[] = [];
-  for (const page of pages) for (const row of page.rows) if (!seen.has(row.id)) { seen.add(row.id); rows.push(row); }
-  return rows;
 }
 
 export function FriendProPasses() {
   const [filter, setFilter] = useState<ProPassFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const search = useDeferredValue(searchInput);
-  const [pages, setPages] = useState<LoadedPage[] | undefined>(undefined);
-  const [counts, setCounts] = useState<ProPassCounts | undefined>(undefined);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const generation = useRef(0);
-  const pagesRef = useRef<LoadedPage[] | undefined>(undefined);
+  const [state, dispatch] = useReducer(proPassPagesReducer, undefined, () => initialProPassPages());
+  // The latest view, for callbacks that start a request; replies are still checked by the reducer.
+  const stateRef = useRef(state);
   useEffect(() => {
-    pagesRef.current = pages;
-  }, [pages]);
+    stateRef.current = state;
+  }, [state]);
+  const genRef = useRef(0);
+  const seqRef = useRef(0);
 
-  const loadCounts = useCallback(async (gen: number, status: ProPassFilter, text: string) => {
-    try {
-      const params = new URLSearchParams({ kind: "count", status, search: text });
-      const result = await readJson<ProPassCounts>(await fetch(`${ENDPOINT}?${params}`, { cache: "no-store" }));
-      if (gen === generation.current) setCounts({ counts: result.counts, exact: result.exact });
-    } catch {
-      // Chips keep showing "–"; the list still works.
-    }
+  const loadCounts = useCallback((gen: number, view: View) => {
+    const seq = (seqRef.current += 1);
+    void fetchCounts(view).then(
+      (counts) => dispatch({ type: "counts", gen, seq, counts }),
+      () => undefined, // Chips keep showing "–"; the list still works.
+    );
   }, []);
 
-  // A new filter or search starts from the newest grant again.
+  // A new filter or search starts a new view from the newest grant.
   useEffect(() => {
-    const gen = ++generation.current;
-    setPages(undefined);
-    setCounts(undefined);
-    setLoadError(null);
-    void (async () => {
-      try {
-        const first = await fetchPage(filter, search, null);
-        if (gen === generation.current) {
-          setPages([{ cursor: null, endCursor: first.continueCursor, rows: first.page, isDone: first.isDone }]);
-        }
-      } catch (error) {
-        if (gen === generation.current) setLoadError(error instanceof ProPassRequestError ? error.data.message : "Pro passes could not load.");
-      }
-    })();
-    void loadCounts(gen, filter, search);
+    const gen = (genRef.current += 1);
+    const view = { filter, search };
+    dispatch({ type: "reset", gen, filter, search });
+    void fetchPage(view, null).then(
+      (page) => dispatch({ type: "first", gen, page }),
+      (error) => dispatch({ type: "failed", gen, message: messageOf(error, "Pro passes could not load.") }),
+    );
+    loadCounts(gen, view);
   }, [filter, search, loadCounts]);
 
   const loadMore = useCallback(() => {
-    const current = pagesRef.current;
-    const last = current?.at(-1);
-    if (!current || !last || last.isDone || loadingMore) return;
-    const gen = generation.current;
-    setLoadingMore(true);
-    void (async () => {
-      try {
-        const next = await fetchPage(filter, search, last.endCursor);
-        if (gen === generation.current) {
-          setPages((existing) => existing && [...existing, { cursor: last.endCursor, endCursor: next.continueCursor, rows: next.page, isDone: next.isDone }]);
-        }
-      } catch (error) {
-        if (gen === generation.current) setLoadError(error instanceof ProPassRequestError ? error.data.message : "More passes could not load.");
-      } finally {
-        if (gen === generation.current) setLoadingMore(false);
-      }
-    })();
-  }, [filter, search, loadingMore]);
+    const current = stateRef.current;
+    const last = current.pages?.at(-1);
+    if (!last || last.isDone || current.loadingFrom !== null) return;
+    const { gen } = current;
+    const from = last.endCursor;
+    dispatch({ type: "more_start", gen, from });
+    void fetchPage(current, from).then(
+      (page) => dispatch({ type: "more_done", gen, from, page }),
+      (error) => dispatch({ type: "more_failed", gen, from, message: messageOf(error, "More passes could not load.") }),
+    );
+  }, []);
 
-  /** After a change: re-read exactly the loaded ranges, and the counts. */
+  /** After a change: re-read exactly the loaded ranges of the view shown now, and its counts. */
   const refresh = useCallback(async () => {
-    const gen = generation.current;
-    const current = pagesRef.current;
-    void loadCounts(gen, filter, search);
-    if (!current?.length) return;
+    const current = stateRef.current;
+    const { gen } = current;
+    loadCounts(gen, current);
+    const snapshot = current.pages;
+    if (!snapshot?.length) return;
+    const seq = (seqRef.current += 1);
+    dispatch({ type: "refresh_start", gen, seq });
     try {
-      const reread: LoadedPage[] = [];
-      for (let index = 0; index < current.length; index += 1) {
-        reread.push(...(await rereadRange(filter, search, current[index], index === current.length - 1)));
+      const pages: ProPassLoadedPage[] = [];
+      for (let index = 0; index < snapshot.length; index += 1) {
+        pages.push(...(await rereadRange(current, snapshot[index], index === snapshot.length - 1)));
       }
-      if (gen === generation.current) setPages(reread);
+      dispatch({ type: "refresh_done", gen, seq, snapshotLength: snapshot.length, pages });
     } catch {
       // Keep the rows already shown; the next change or reload reads again.
     }
-  }, [filter, search, loadCounts]);
+  }, [loadCounts]);
 
   const act = useCallback((action: "grant" | "extend" | "revoke" | "regrant") => async (args: unknown) => {
     const result = await readJson<unknown>(await fetch(ENDPOINT, {
@@ -171,21 +157,21 @@ export function FriendProPasses() {
     return result;
   }, [refresh]);
 
-  const last = pages?.at(-1);
+  const last = state.pages?.at(-1);
   return (
     <>
-      {loadError ? <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">{loadError}</p> : null}
+      {state.error ? <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">{state.error}</p> : null}
       <ProPassAdminPanel
         title="Give 1-Year Friend & Tester Pro Pass"
-        passes={pages ? flattenProPassPages(pages) : undefined}
+        passes={state.pages ? flattenProPassPages(state.pages) : undefined}
         hasMore={Boolean(last && !last.isDone)}
-        loadingMore={loadingMore}
+        loadingMore={state.loadingFrom !== null}
         onLoadMore={loadMore}
         filter={filter}
         onFilterChange={setFilter}
         search={searchInput}
         onSearchChange={setSearchInput}
-        counts={counts}
+        counts={state.counts}
         onGrant={act("grant")}
         onExtend={act("extend")}
         onRevoke={act("revoke")}
