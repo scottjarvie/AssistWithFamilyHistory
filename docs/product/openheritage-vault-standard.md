@@ -198,7 +198,7 @@ Every Gap Radar (`family-history-gap-radar@1`) enforces a hard `2,048`-byte ceil
    - (c) drop `conflicts[]` detail strings then entries,
    - (d) enforce fixed-token `gaps[]` entries (`<= 48` UTF-8 bytes each) and pop `gaps[]` entries from lowest priority all the way down to `[]` if needed,
    - (e) compact `facets` values to single-letter codes (`o | m | c | u`) without notes (and drop optional `facets` entries if still needed),
-   - (f) enforce fixed-size required shell fields (`subject.id` `<= 128` ASCII bytes—invalid oversized IDs are rejected or hashed to `sha256:<16-hex>`; `subject.name` truncated to `<= 64` UTF-8 bytes; `overflow` restricted to fixed numeric count keys `{ deadEnds, variants, conflicts, gaps, facets }` + static `hydrateHint`), guaranteeing the minimal `{ schema, subject, proofLevel, overflow }` shell is `<= 512` UTF-8 bytes (well under the `2,048`-byte ceiling).
+   - (f) enforce serialized shell bounds (`subject.id` restricted to `^[A-Za-z0-9:_-]{1,128}$`, hashing/rejecting anything else; `subject.name` stripped of control characters and truncated so `JSON.stringify(subject.name)` is `<= 128` UTF-8 bytes; `overflow` restricted to fixed non-negative safe-integer keys `{ deadEnds, variants, conflicts, gaps, facets }` + static `hydrateHint`), mathematically guaranteeing the minimal `{ schema, subject, proofLevel, overflow }` shell fits inside `<= 768` UTF-8 bytes (well under the `2,048`-byte ceiling).
 3. **Explicit overflow contract:** Whenever any field is shed, the serialized output includes `overflow: { truncated: true, omitted: { ...counts }, hydrateHint: "family_history_get_context" }` and re-verifies `byteLength <= 2048` before returning.
 
 ### 3.5 Privacy, Mixed-Record Redaction & Recipient-Scoped Exports
