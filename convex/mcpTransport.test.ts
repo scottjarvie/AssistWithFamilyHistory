@@ -164,6 +164,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_archive_record", false],
       ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
+      ["family_history_get_gap_radar", true],
       ["family_history_search", true],
       ["family_history_get_context", true],
       ["family_history_get_contexts", true],
@@ -214,7 +215,7 @@ describe("stateless Family History MCP transport", () => {
     // The largest write tools publish an outline; pin their full schemas from
     // family_history_describe_tools so every constraint stays fingerprinted.
     const outlined = tools.filter(tool => typeof tool.inputSchema.description === "string" && tool.inputSchema.description.startsWith("Outline:")).map(tool => tool.name);
-    expect(outlined.sort()).toEqual(["family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
+    expect(outlined.sort()).toEqual(["family_history_import_tree_batch", "family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
     const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined } }, "family_history_describe_tools"));
     for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
       const { $defs, ...root } = full.inputSchema;
@@ -227,7 +228,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("ecb71f48b85a7464967db26cf647950b13925960a5f7244c8be80263adc1224a");
+      .toBe("f64462a48c0a602c4cd9397b3e3b3dfd976b0c3fad9749a0a97a7223f109bc78");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -605,6 +606,54 @@ describe("stateless Family History MCP transport", () => {
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({ person: { created: true } });
     await client.close();
+  });
+
+  test("gap radar transport caps UTF-8 output, withholds living data, and honors selected people", async () => {
+    const t = convexTest(schema, modules);
+    const [deceased, living, hidden] = await t.run(async ctx => {
+      const person = (name: string, living: boolean) => ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT, name: { given: name, surname: "Synthetic" },
+        sex: "unknown", living, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+        proofLevel: "harvested", spellingVariants: Array.from({ length: 12 }, () => ({ variant: "É𠮷".repeat(250) })),
+      });
+      const deceased = await person("Allowed person", false);
+      const living = await person("Living name withheld", true);
+      const hidden = await person("Outside selection", false);
+      for (const [searchedTarget, retryAfter] of [["Expired research", "2000-01-01"], ["Pending archive visit", undefined]]) {
+        await ctx.db.insert("researchLog", {
+          vaultOwnerId: SUBJECT, entityType: "person", entityId: deceased, activityType: "other", status: "done",
+          summary: "Synthetic negative search",
+          negativeSearch: { searchedTarget: searchedTarget!, resultKind: "not_found", retryAfter },
+          createdAt: 1, updatedAt: 1,
+        });
+      }
+      return [deceased, living, hidden];
+    });
+    await approvedConnection(t);
+    const restrictedClientId = "radar-restricted";
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: restrictedClientId, issuer: ISSUER,
+      boundary: { kind: "selected_people", personIds: [String(deceased), String(living)] } });
+    const whole = await connectOfficialClient(t, await accessToken());
+    const selected = await connectOfficialClient(t, await accessToken(restrictedClientId));
+    try {
+      const name = "family_history_get_gap_radar";
+      const radar = await whole.callTool({ name, arguments: { personId: deceased, limit: 10 } });
+      expect(radar.structuredContent).toMatchObject({
+        schema: "family-history-gap-radar@1", subject: { id: deceased, living: false },
+        facets: { birth: "missing" }, activeDeadEnds: [{ searchedTarget: "Pending archive visit" }],
+      });
+      expect(new TextEncoder().encode(JSON.stringify(radar.structuredContent)).byteLength).toBeLessThanOrEqual(2_048);
+      const privateRadar = await selected.callTool({ name, arguments: { personId: living } });
+      expect(privateRadar.structuredContent).toMatchObject({ subject: { id: living, redacted: true }, spellingVariants: [], activeDeadEnds: [] });
+      expect(JSON.stringify(privateRadar.structuredContent)).not.toContain("Living name withheld");
+      const outside = await selected.callTool({ name, arguments: { personId: hidden } });
+      expect(outside.structuredContent).toMatchObject({ error: { code: "OUTSIDE_GRANT_BOUNDARY" } });
+      const overview = await selected.callTool({ name, arguments: {} });
+      expect(overview.structuredContent).toMatchObject({ subject: { kind: "selected_people" }, priorities: [{ id: deceased }] });
+      expect(JSON.stringify(overview.structuredContent)).not.toContain("Outside selection");
+    } finally {
+      await Promise.all([whole.close(), selected.close()]);
+    }
   });
 
   test("tree import discovery, dry run, combined limit and resume work through the official client", async () => {

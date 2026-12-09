@@ -18,18 +18,22 @@ export type LibraryPrompt = {
 export const LIBRARY_PROMPTS: readonly LibraryPrompt[] = [
   {
     id: "import-whole-tree",
-    title: "Bring my whole FamilySearch tree in",
-    useWhen: "Your AI can see FamilySearch in your browser and you want every person here.",
-    tools: ["family_history_begin_tree_import", "family_history_import_tree_batch", "family_history_get_tree_import"],
-    text: `I'm signed in to FamilySearch. Please bring my family tree into Assist With Family History.
+    title: "Harvest 4 Generations + All Descendants from FamilySearch",
+    useWhen: "Give your AI a starting FamilySearch person and save an evidence-rich private tree.",
+    tools: [
+      "family_history_get_brief", "family_history_import_tree_batch", "family_history_get_tree_import",
+      "family_history_save_records", "family_history_begin_evidence_upload", "family_history_finish_evidence_upload",
+      "family_history_get_gap_radar", "family_history_search",
+    ],
+    text: `I'm signed in to FamilySearch and will provide a starting person or PID. Work in my signed-in browser with my direction, or use my approved FamilySearch API access. Pause if you hit an access restriction, cannot confirm an identity, or need my help opening a record. Leave the shared FamilySearch tree untouched.
 
-Start with me (or the person I name) and walk outward: my direct ancestors, their children and descendants, and cousins. Work at a normal reading pace.
-
-1. Call family_history_begin_tree_import with system "familysearch" and an importKey based on the starting person's PID.
-2. For each batch of up to 500 records, send sources first, then people (every name with its type, every fact with its date and place, and each person's PID as the key), then couples and one parent-child row per parent with the lineage, then citations, notes and photo references.
-3. Send batchIndex = nextBatchIndex and a cursor that says where you are, so you can resume.
-4. Resend any row that failed once the thing it points at exists. Mark the last batch final.
-5. Tell me how many people arrived and how many possible duplicates are waiting for me to review. Do not merge anyone.`,
+1. Read family_history_get_brief for my research instructions and upload limits. Choose one stable importKey for this walk. Call family_history_get_tree_import with that key. Start at batchIndex 0 if no session exists.
+2. Starting at generation zero, walk four generations up (parents through great-great-grandparents). Then follow all descendant branches of the starting person and every ancestor encountered, including collateral lines. Keep a visited PID set and a frontier of unvisited branches. Record partners, one ParentChild link per parent, and explicitly named biological, adoptive, step, foster, or guardian lineage. Leave uncertain matches and relationships for review.
+3. For each reachable person, capture every name and spelling variant, sex if stated, vital dates and places as written, other dated events and places, notes relevant to the research, and source references. Preserve partial dates, ranges, and historical place names. Declare living: false only with explicit death evidence. Leave living status unset when unknown, whatever the birth year.
+4. Open every attached source you can access. Capture the record ID and URL, collection, repository, citation, page or image locator, and original indexed fields and transcriptions verbatim, including conflicting readings. Save original wording separately from candidate claims and explain why any reading leads. Keep uncertainty, records you could not access, and work left to do in your report. Use family_history_save_records for additional record personas, original content, and linked evidence, using previously returned IDs when adding to saved records.
+5. Send people before dependent links in family_history_import_tree_batch. In a batch, events are saved before sources. Use personFsId on event and citation links and stable keys for events and source children. Send at most 500 combined rows including citations, sourceContents, and sourceFacts, and split before the request byte limit. Use harvested as the initial proof level. Keep the exact current payload and store the walk frontier in your local checkpoint. Send a compact cursor that identifies that checkpoint. After interruption, check family_history_get_tree_import and resend the identical pending payload. Put corrected or newly resolvable rows in the next batchIndex.
+6. When you can lawfully save a scan, photo, or page image, download the actual original. Use family_history_search with the FamilySearch PID to find the exact person’s vault ID. Use that ID, the returned source recordId, file byte length, MIME type, and SHA-256 with family_history_begin_evidence_upload. PUT the file to the supplied relay or upload the parts it returns. Call family_history_finish_evidence_upload with the same operation ID and uploadRef. Track unavailable scans and originals awaiting private review.
+7. Use family_history_get_gap_radar for a compact overview and for any people you need to revisit. Report the four-generation coverage, descendant branches completed, saved records and scans, failures, and the next stopping point. Leave all merges, acceptance, and publishing decisions to me.`,
   },
   {
     id: "census-household",

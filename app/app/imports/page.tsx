@@ -1,5 +1,6 @@
 "use client";
 
+import { GedcomImportCard } from "./GedcomImportCard";
 import { useEffect, useState } from "react";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, FileUp, FolderSync, Images, ScrollText } from "lucide-react";
@@ -258,6 +259,8 @@ export default function ImportsPage() {
           </Card>
         </section>
       ) : null}
+
+      <GedcomImportCard />
 
       <section className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
         <Card className="border-stone-200 bg-white">

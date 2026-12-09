@@ -10,6 +10,8 @@ import {
   getConvexUnavailableState,
   isConvexConfigured,
 } from "@/lib/convex/server";
+import { formatBytes } from "@/convex/lib/usageLimits/core";
+import { ADMIN_UNBOUNDED_BYTES } from "@/convex/lib/usageLimits/proGates";
 import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
@@ -37,10 +39,9 @@ export default async function YourStatsPage() {
     );
   }
 
-  const client = await getAuthedConvexClient();
-  const { vaultOwnerId } = await getVaultAccessContext();
   let stats;
   try {
+    const [client, { vaultOwnerId }] = await Promise.all([getAuthedConvexClient(), getVaultAccessContext()]);
     stats = await client.action(api.yourData.getYourStats, { vaultOwnerId });
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
@@ -57,6 +58,19 @@ export default async function YourStatsPage() {
     { label: "Sources", value: formatCount(stats.sources.count, stats.sources.more), href: "/app/source-docs", note: `${formatCount(stats.citations.count, stats.citations.more)} citations` },
     { label: "Stories", value: formatCount(stats.stories.count, stats.stories.more), href: "/app/stories", note: `${formatCount(stats.stories.byStatus.published ?? 0, stats.stories.more)} published` },
     { label: "Queue records", value: formatCount(stats.queue.count, stats.queue.more), href: "/app/queue", note: `${formatCount(stats.queue.needsInput, stats.queue.more)} need your input` },
+  ];
+
+  const { storage } = stats;
+  const estimate = storage?.estimatedMonthlyB2Usd ?? null;
+  const average = storage?.averageBytesPerPerson ?? null;
+  const cap = !storage ? "Unavailable" : storage.capBytes === ADMIN_UNBOUNDED_BYTES ? "No limit" : formatBytes(storage.capBytes);
+  const monthlyCost = estimate === null ? "Counting…" : estimate > 0 && estimate < 0.001
+    ? "Under $0.001" : `$${estimate.toFixed(3)}`;
+  const footprint = [
+    { label: "Media records", value: storage?.mediaCount?.toLocaleString("en-US") ?? "Counting…" },
+    { label: "Stored files", value: storage?.storedBytes == null ? "Counting…" : formatBytes(storage.storedBytes) },
+    { label: "Storage cap", value: cap },
+    { label: "Estimated B2 storage / month", value: monthlyCost },
   ];
 
   return (
@@ -86,6 +100,34 @@ export default async function YourStatsPage() {
           ))}
         </ul>
       </section>
+
+      <Card className="border-stone-200 bg-white">
+        <CardHeader>
+          <CardTitle>Vault footprint</CardTitle>
+          <CardDescription>Stored file bytes include originals and any saved renditions. The B2 estimate uses $0.006 per GB per month.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+            {footprint.map(item => (
+              <div key={item.label} className="space-y-1">
+                <dt className="text-sm text-stone-600">{item.label}</dt>
+                <dd className="text-lg font-semibold tabular-nums text-stone-900">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <section className="space-y-1 border-t border-stone-200 pt-4" aria-labelledby="benchmark-heading">
+            <h2 id="benchmark-heading" className="font-semibold text-stone-900">1,000-ancestor benchmark</h2>
+            {average === null ? (
+              <p className="text-sm text-stone-600">The projection appears once people and stored bytes are counted.</p>
+            ) : (
+              <p className="text-sm text-stone-700">
+                <strong>{formatBytes(Math.round(average * 1_000))}</strong> at your current average of {formatBytes(Math.round(average))} per person.
+                {storage?.averageUsesCappedCount ? " This projection uses the displayed minimum people count." : ""}
+              </p>
+            )}
+          </section>
+        </CardContent>
+      </Card>
 
       <section aria-labelledby="ai-heading" className="grid gap-4 md:grid-cols-2">
         <Card>

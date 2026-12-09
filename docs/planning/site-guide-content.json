@@ -1,6 +1,6 @@
 {
-  "about": "Questions waiting on Scott and the record of how each was answered, for the Family History Site Guide. Companion to docs/planning/site-guide.md, which states each ruling as a current rule. Proposal material only; nothing here is published site copy or a capability claim.",
-  "date": "2026-10-06",
+  "about": "Questions waiting on Scott and the record of how each was answered, for the Family History Site Guide. Companion to docs/planning/site-guide.md, which labels each live operating rule and approved roadmap direction clearly. Proposal and decision record only; nothing here is published site copy or a live capability claim.",
+  "date": "2026-12-08",
   "questions": [
     {
       "id": "adopt-guide",
@@ -225,7 +225,79 @@
       "answered": {
         "date": "2026-10-06",
         "choice": "not-yet",
-        "note": "Existing guarded public-story publishing stays. Future sharing is per tree."
+        "note": "Existing guarded public-story publishing stays. Future sharing is per tree. Superseded in Phase 2 direction on 2026-12-08: Shared-Ancestor Lenses (living-person shield, shared deceased ancestor upstream visibility, per-item Just-for-me / Immediate-family / Shared-bloodline control, and View + Drop-In Proposals)."
+      }
+    },
+    {
+      "id": "proof-ladder",
+      "title": "How should AI-harvested research balance speed with professional genealogical rigor?",
+      "why": "A 1,000-person FamilySearch harvest stalls if every single fact waits in a manual inbox, yet silently presenting unverified AI extractions as proven truth violates the BCG Genealogical Proof Standard.",
+      "options": [
+        {
+          "id": "four-rung-orthogonal-provenance",
+          "label": "4-rung Proof Ladder + orthogonal disposition, provenance, and 3-axis evidence analysis",
+          "detail": "Harvested → Audited → Accepted → Proof-Ready, visible immediately with honest badges, alongside separate Disposition, Provenance (human vs. AI, model display hint, date), and 3-axis Evidence Analysis (source type, information quality, evidence role)."
+        },
+        {
+          "id": "strict-inbox",
+          "label": "Strict manual inbox",
+          "detail": "Hide all AI extractions until manually approved one by one."
+        }
+      ],
+      "recommend": "four-rung-orthogonal-provenance",
+      "reason": "Eliminates approval paralysis on large harvests while honoring BCG GPS standards and multi-AI cross-auditing.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "four-rung-orthogonal-provenance",
+        "note": "Keep AI out of the proof rung names (Harvested, Audited, Accepted, Proof-Ready); record human vs. AI, exact model, and date cleanly in separate provenance."
+      }
+    },
+    {
+      "id": "interchange-standard",
+      "title": "Stick strictly to legacy GEDCOM, or pioneer a bolder AI-native open format on top of it?",
+      "why": "GEDCOM 7 / GEDZip is required for interoperability, but cannot capture competing claims, proof reasoning, multi-AI audit trails, region/page anchors, negative searches, or <2 KB Gap Radars.",
+      "options": [
+        {
+          "id": "openheritage-bagit",
+          "label": "OpenHeritage Vault (OHV-1) BagIt + RO-Crate + standalone GEDCOM exports",
+          "detail": "RFC 8493 BagIt + RO-Crate 1.2 archival shell carrying lossless AI-native JSONL layers, raw originals, and standalone valid GEDCOM 7 GEDZip + GEDCOM 5.5.1 projections."
+        },
+        {
+          "id": "gedcom-only",
+          "label": "GEDCOM only",
+          "detail": "Maximum simplicity, but loses AI-era evidence, proof, and audit richness on export."
+        }
+      ],
+      "recommend": "openheritage-bagit",
+      "reason": "Designed for broad portability with legacy genealogy apps (to be verified against a per-importer compatibility matrix before claiming importer support) while moving the industry forward for the AI era.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "openheritage-bagit",
+        "note": "Working name OpenHeritage Vault (OHV-1); continue refining with conformance fixtures for broad industry adoption."
+      }
+    },
+    {
+      "id": "visual-atlas-hierarchy",
+      "title": "Offer one fixed tree view, or a multi-view Visual Atlas with clear hierarchy?",
+      "why": "Genealogists expect classic views (Pedigree, Fan Chart, Descendancy, Family Group Sheet, Timeline, Map) while AI-rich vaults unlock bold new views (Census X-Ray, FAN-Club Web, Detective Board, Place Time-Machine).",
+      "options": [
+        {
+          "id": "tiered-atlas",
+          "label": "Tiered Visual Atlas (Primary + Explorer Lab)",
+          "detail": "Strong visual hierarchy putting classic core views front-and-center, with an Explorer Lab tier where bold experimental views can thrive, earn promotion, or be retired."
+        },
+        {
+          "id": "single-view",
+          "label": "Single fixed view",
+          "detail": "Less UI surface, but misses core genealogy workflows."
+        }
+      ],
+      "recommend": "tiered-atlas",
+      "reason": "Delivers familiar power immediately while letting experimental views compete on real usefulness.",
+      "answered": {
+        "date": "2026-12-08",
+        "choice": "tiered-atlas",
+        "note": "Primary hierarchy first; let experimental views earn promotion or be cleanly removed."
       }
     },
     {
@@ -249,11 +321,13 @@
     }
   ],
   "changes": [
-    "The Site Guide is canonical (edition 2), with the Project Philosophy kept as the trust-boundary and evidence reference.",
+    "The Site Guide is canonical (edition 3 — Living Heritage Vault North Star), clearly separating Live capabilities from Active build and Target roadmap items.",
     "Projects join the building blocks and hold Questions.",
-    "Claims replace Facts throughout.",
-    "Several trees, each a separate workspace, with account-level Resources, Preferences, Instructions, AI connection and Queue.",
-    "Photos stay inside Sources and connect to everything they matter to.",
-    "Signing in approves the AI; no new sharing in the first builds."
+    "Claims replace Facts throughout, pairing the 4-rung Proof Ladder (Harvested → Audited → Accepted → Proof-Ready) with orthogonal Disposition, Provenance (human vs. AI, model display hint, date), and 3-axis Evidence Analysis.",
+    "Multi-tree workspaces remain Target (with single owner vault Live today); Topics scope remains an open owner question.",
+    "Photos and raw documents stay inside Sources (with MCP B2 originals and website Convex upload converging onto one private B2 path).",
+    "OpenHeritage Vault (OHV-1) draft spec pairs RFC 8493 BagIt + RO-Crate 1.2 + lossless JSONL layers with standalone valid GEDCOM 7 GEDZip and GEDCOM 5.5.1 exports.",
+    "Multi-View Visual Atlas establishes Primary core views plus an Explorer Lab tier where experimental views earn promotion or retirement.",
+    "Signing in approves the AI (AWL-0015 floor preserved); Shared-Ancestor Lenses (Phase 2 Target, with strict mixed-record redaction and owner preview) and Stories/Audio Creations Studio sequence after deep 4-generation research lands."
   ]
 }

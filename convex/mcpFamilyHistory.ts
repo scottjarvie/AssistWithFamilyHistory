@@ -1,3 +1,4 @@
+import { activeDeadEnd, GAP_FACETS, packGapRadar, unverifiedFacets, type Facets, type FacetStatus } from "../lib/mcp/gapRadar";
 import { searchText, type SearchTable } from "./searchWrites";
 import { searchRows, type SearchRowCoverage } from "./searchRows";
 import { summaryFor, limitsFor, assertWriteBatch, fileCapsFor } from "./usageLimits";
@@ -13,7 +14,7 @@ import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./searchServer";
 import { mutation, internalMutation, internalQuery } from "./searchServer";
 import { anyApi } from "convex/server";
-import { canonicalJson, FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
+import { canonicalJson, FAMILY_HISTORY_MCP_LIMITS, GAP_RADAR_LIMIT, GAP_RADAR_TOOL } from "../lib/mcp/contract";
 import { findPersonByIdentifier, matchesVaultOwner } from "./vaultCore";
 import { countsReady, ownerTableCounter, type CountTable } from "./vaultCounts";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
@@ -956,6 +957,7 @@ async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, p
           summary: finding.summary,
           details: cleanText(finding.details, "research finding details", FAMILY_HISTORY_MCP_LIMITS.notes),
           outputRefs: finding.outputRefs,
+          negativeSearch: finding.negativeSearch,
           // Self-reported and untrusted: a client can name any model it likes,
           // or none. It is kept because a person may find it useful to see, and
           // bounded so it cannot be used as a smuggling channel. It is NOT the
@@ -979,7 +981,7 @@ async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, p
         finding.entityType ?? row.entityType,
         finding.entityId ?? (row.entityId ? String(row.entityId) : undefined),
       );
-      const patch = pickDefined(finding, ["entityType", "entityId", "activityType", "status", "summary", "details", "outputRefs", "model"]);
+      const patch = pickDefined(finding, ["entityType", "entityId", "activityType", "status", "summary", "details", "outputRefs", "model", "negativeSearch"]);
       // Still self-reported on a correction, and still bounded. A correction can
       // never rewrite `creationProvenance`: who first wrote a record is not a
       // field a later caller gets to edit.
@@ -1518,7 +1520,7 @@ export const getBrief = internalQuery({
     const owner = ownerFromPrincipal(principal);
     const limit = FAMILY_HISTORY_MCP_LIMITS.briefRows;
     const researchScan = FAMILY_HISTORY_MCP_LIMITS.searchScanPerType;
-    const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits] = await Promise.all([
+    const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits, instructions] = await Promise.all([
       ctx.db.query("persons").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("stories").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("researchTasks").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(researchScan + 1),
@@ -1542,6 +1544,7 @@ export const getBrief = internalQuery({
       summaryFor(ctx,owner),
       fileCapsFor(ctx,owner),
       limitsFor(ctx,owner).then(({limits})=>({maxItems:limits.mcpBatchMaxItems,maxBytes:limits.mcpBatchMaxBytes})),
+      ctx.db.query("vaultInstructions").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).unique(),
     ]);
     const personSummary = (person: Doc<"persons">) => ({
       id: person._id,
@@ -1555,6 +1558,10 @@ export const getBrief = internalQuery({
       storage,
       uploadFileCaps,
       batchLimits,
+      ...(instructions ? { vaultInstructions: {
+        instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
+        priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
+      } } : {}),
       workspace: "Assist With Family History",
       privacy: "Private owner vault. Living-person notes and unreviewed private context are not returned in broad discovery.",
       recentPeople: people.slice(0, limit).map(personSummary),
@@ -2396,7 +2403,7 @@ const RELATIONSHIP_SCAN = 500;
  * both directions), so hidden links are never read at all. `capped` says a
  * relative range filled, so more rows may exist past it.
  */
-async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personIds?: string[]) {
+async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personIds?: string[], cap = RELATIONSHIP_SCAN, includeRejected = true) {
   const read = async (ranges: Promise<Doc<"relationships">[]>[], take: number) => {
     const rows = await Promise.all(ranges);
     return { rows: rows.flat(), full: rows.some(range => range.length >= take) };
@@ -2413,7 +2420,7 @@ async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personId
         : q.eq("person1", p1).eq("person2", p2).lt("reviewStatus", "rejected"))
       .take(PAIR_SCAN);
     const bucket = (rejected: boolean) => read(others.flatMap(other => [pair(personId, other, rejected), pair(other, personId, rejected)]), PAIR_SCAN);
-    const [active, rejected] = await Promise.all([bucket(false), bucket(true)]);
+    const [active, rejected] = await Promise.all([bucket(false), includeRejected ? bucket(true) : { rows: [], full: false }]);
     return { active: active.rows, rejected: rejected.rows, capped: allowed.length > SELECTED_PEOPLE_SCAN || active.full, rejectedCapped: rejected.full };
   }
   // A whole workspace reads every review state on its own range, so a crowd of
@@ -2422,9 +2429,9 @@ async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personId
   const end = (side: "person1" | "person2", status: Status) => (side === "person1"
     ? ctx.db.query("relationships").withIndex("by_person1_review", (q) => q.eq("person1", personId).eq("reviewStatus", status))
     : ctx.db.query("relationships").withIndex("by_person2_review", (q) => q.eq("person2", personId).eq("reviewStatus", status))
-  ).take(RELATIONSHIP_SCAN);
-  const bucket = (statuses: Status[]) => read(statuses.flatMap(status => [end("person1", status), end("person2", status)]), RELATIONSHIP_SCAN);
-  const [active, rejected] = await Promise.all([bucket(["accepted", undefined, "proposed"]), bucket(["rejected"])]);
+  ).take(cap);
+  const bucket = (statuses: Status[]) => read(statuses.flatMap(status => [end("person1", status), end("person2", status)]), cap);
+  const [active, rejected] = await Promise.all([bucket(["accepted", undefined, "proposed"]), includeRejected ? bucket(["rejected"]) : { rows: [], full: false }]);
   return { active: active.rows, rejected: rejected.rows, capped: active.full, rejectedCapped: rejected.full };
 }
 
@@ -2585,5 +2592,134 @@ export const restoreArchivedRecord = mutation({
         eventType: "status_change", toStatus: args.restoreAsPrivate ? "draft" : "published", actorRole: "first_party_owner", actorName: "You", createdAt: Date.now(), updatedAt: Date.now() });
     }
     return { restored: true, publicationWarnings: warnings };
+  },
+});
+
+const RADAR_RECORD_SCAN = 24;
+const RADAR_CANDIDATE_SCAN = 20;
+
+async function personGapRadar(
+  ctx: QueryCtx, owner: string, person: Doc<"persons">, limit: number, selected?: string[], overview = false,
+) {
+  const subject = { kind: "person" as const, id: String(person._id), living: person.living !== false || !!person.livingStatusUnknown };
+  if (subject.living) {
+    return {
+      subject: { ...subject, redacted: true as const }, proofLevel: null, provenance: null,
+      facets: unverifiedFacets(), gaps: [], conflicts: [], spellingVariants: [], activeDeadEnds: [],
+    };
+  }
+
+  const cap = overview ? 6 : RADAR_RECORD_SCAN;
+  const [rels, eventLinks, claims, citations, findings] = await Promise.all([
+    relationshipRows(ctx, person._id, selected?.slice(0, RADAR_CANDIDATE_SCAN + 1), cap, false),
+    ctx.db.query("personEvents").withIndex("by_person", q => q.eq("personId", person._id))
+      .filter(q => q.eq(q.field("vaultOwnerId"), owner)).take(cap + 1),
+    ctx.db.query("sourceFacts").withIndex("by_owner_person", q => q.eq("vaultOwnerId", owner).eq("personId", person._id))
+      .take(cap + 1),
+    ctx.db.query("citationLinks").withIndex("by_owner_target", q => q.eq("vaultOwnerId", owner)
+      .eq("targetType", "person").eq("targetId", String(person._id))).take(cap + 1),
+    overview || selected ? [] : ctx.db.query("researchLog").withIndex("by_owner_negative_target",
+      q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("entityType", "person").eq("entityId", person._id)
+        .gt("negativeSearch.resultKind", undefined)).order("desc").take(cap + 1),
+  ]);
+  const ownActive = <T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null): row is T =>
+    row?.vaultOwnerId === owner && row.archivedAt === undefined;
+  const related = rels.active.filter(row => ownActive(row) && (row.type === "Couple" || (row.type === "ParentChild" && row.person2 === person._id)));
+  const relatedIds = [...new Set(related.map(row => row.person1 === person._id ? row.person2 : row.person1))].slice(0, cap);
+  const [relatives, events, linkedCitations] = await Promise.all([
+    Promise.all(relatedIds.map(id => ctx.db.get(id))),
+    Promise.all([...new Set(eventLinks.slice(0, cap).map(row => row.eventId))].map(id => ctx.db.get(id))),
+    Promise.all([...new Set([...citations.slice(0, cap), ...claims.slice(0, cap)].map(row => row.citationId))].map(id => ctx.db.get(id))),
+  ]);
+  const visibleRelatives = new Set(relatives.filter(row => ownActive(row) && row.living === false && !row.livingStatusUnknown).map(row => row!._id));
+  const visibleRels = related.filter(row => visibleRelatives.has(row.person1 === person._id ? row.person2 : row.person1));
+  const activeEvents = events.filter(ownActive);
+  const ownedCitations = linkedCitations.filter(ownActive);
+  const sourceIds = [...new Set(ownedCitations.map(row => row.sourceId))];
+  const activeSources = new Set((await Promise.all(sourceIds.map(id => ctx.db.get(id)))).filter(ownActive).map(row => row._id));
+  const evidenceIds = new Set(ownedCitations.filter(row => activeSources.has(row.sourceId)).map(row => row._id));
+  const facts = claims.filter(row => evidenceIds.has(row.citationId) && activeSources.has(row.sourceId) && row.status !== "rejected");
+  const relationshipCapped = rels.capped || related.length > cap || (selected?.length ?? 0) > RADAR_CANDIDATE_SCAN + 1;
+
+  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): FacetStatus {
+    const relevant = facts.filter(row => row.factType === type ||
+      (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
+    if (relevant.some(row => row.status === "conflict")) return "contested";
+    if (relevant.some(row => row.status === "accepted")) return "ok";
+    return recorded || relevant.length > 0 || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing";
+  }
+  function relativeFacet(type: "Couple" | "ParentChild", needed: number): FacetStatus {
+    const relevant = visibleRels.filter(row => row.type === type);
+    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return "ok";
+    return relevant.length > 0 || relationshipCapped || !!selected ? "unverified" : "missing";
+  }
+  const hasEvent = (type: Doc<"events">["type"]) => activeEvents.some(row => row.type === type);
+  const facets: Facets = {
+    birth: evidenceFacet("birth", !!person.birth || hasEvent("birth")),
+    death: evidenceFacet("death", !!person.death || hasEvent("death") || !!person.deceasedEvidenceNote),
+    parents: relativeFacet("ParentChild", 2),
+    spouses: relativeFacet("Couple", 1),
+    census: evidenceFacet("census_residence", hasEvent("census")),
+    burial: evidenceFacet("burial", hasEvent("burial")),
+    places: person.birth?.place?.placeId || person.death?.place?.placeId || activeEvents.some(row => row.place?.placeId)
+      ? "ok" : person.birth?.place || person.death?.place || activeEvents.some(row => row.place) || eventLinks.length > cap ? "unverified" : "missing",
+    sources: activeSources.size ? "ok" : citations.length > cap || claims.length > cap ? "unverified" : "missing",
+  };
+  const provenance = person.proofProvenance;
+  const now = Date.now();
+  return {
+    subject: { ...subject, name: [person.name.given, person.name.surname].filter(Boolean).join(" ") },
+    proofLevel: person.proofLevel ?? null,
+    provenance: provenance ? {
+      actorKind: provenance.actorKind, recordedAt: provenance.recordedAt,
+      model: selected ? undefined : provenance.model,
+    } : null,
+    facets,
+    gaps: GAP_FACETS.filter(facet => facets[facet] === "missing" || facets[facet] === "unverified"),
+    conflicts: GAP_FACETS.filter(facet => facets[facet] === "contested"),
+    spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row =>
+      selected ? { variant: row.variant } : { variant: row.variant, note: row.note }),
+    activeDeadEnds: findings.flatMap(row => row.negativeSearch && activeDeadEnd(row.negativeSearch, now) ? [row.negativeSearch] : []).slice(0, limit),
+    ...(relationshipCapped || [eventLinks, claims, citations, findings].some(rows => rows.length > cap) ? { evidenceScanCapped: true as const } : {}),
+  };
+}
+
+export const getGapRadar = internalQuery({
+  args: { principal: principalValidator, grantId: v.optional(v.string()), personId: v.optional(v.string()), limit: v.optional(v.number()) },
+  handler: async (ctx, { principal, grantId, personId, limit = 5 }) => {
+    const owner = ownerFromPrincipal(principal);
+    const grant = await assertGrantPermits(ctx, { owner, principal, grantId, toolName: GAP_RADAR_TOOL, input: { personId } });
+    const selected = grant?.boundary.kind === "selected_people" ? [...new Set(grant.boundary.personIds ?? [])].sort() : undefined;
+    const size = Math.max(1, Math.min(GAP_RADAR_LIMIT, Math.floor(limit)));
+    if (personId) {
+      const id = ctx.db.normalizeId("persons", personId);
+      const person = id ? await ctx.db.get(id) : null;
+      if (!person || person.vaultOwnerId !== owner || person.archivedAt !== undefined) {
+        machineError("NOT_FOUND", "Person is unavailable.", "Use a person ID returned by Family History search.");
+      }
+      return packGapRadar(await personGapRadar(ctx, owner, person, size, selected));
+    }
+
+    const found = selected
+      ? await Promise.all(selected.slice(0, SELECTED_PEOPLE_SCAN).map(id => {
+        const normalized = ctx.db.normalizeId("persons", id);
+        return normalized ? ctx.db.get(normalized) : null;
+      }))
+      : await ctx.db.query("persons").withIndex("by_owner_living_priority",
+        q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("living", false)).order("desc").take(RADAR_CANDIDATE_SCAN + 1);
+    const candidates = found.filter((person): person is Doc<"persons"> => !!person &&
+      person.vaultOwnerId === owner && person.archivedAt === undefined && person.living === false && !person.livingStatusUnknown)
+      .sort((a, b) => (b.researchPriority ?? 0) - (a.researchPriority ?? 0) || b._creationTime - a._creationTime || String(a._id).localeCompare(String(b._id)));
+    const radars = await Promise.all(candidates.slice(0, RADAR_CANDIDATE_SCAN).map(person =>
+      personGapRadar(ctx, owner, person, size, selected, true)));
+    const priorities = radars.flatMap((result, index) => result.gaps.length || result.conflicts.length ? [{
+      rank: candidates[index].researchPriority ?? 0, id: result.subject.id, name: "name" in result.subject ? result.subject.name : "",
+      proofLevel: result.proofLevel, gaps: result.gaps, conflicts: result.conflicts,
+    }] : []).sort((a, b) => b.rank - a.rank || b.conflicts.length - a.conflicts.length || b.gaps.length - a.gaps.length);
+    return packGapRadar({
+      subject: { kind: selected ? "selected_people" : "vault" },
+      priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, conflicts }) => ({ id, name, proofLevel, gaps, conflicts })),
+      ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
+    });
   },
 });
