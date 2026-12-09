@@ -31,6 +31,7 @@ import type * as lib_media_audio from "../lib/media/audio.js";
 import type * as lib_media_orphanSweeper from "../lib/media/orphanSweeper.js";
 import type * as lib_media_renditions from "../lib/media/renditions.js";
 import type * as lib_media_uploadContract from "../lib/media/uploadContract.js";
+import type * as lib_treeHarvest from "../lib/treeHarvest.js";
 import type * as lib_usageLimits_core from "../lib/usageLimits/core.js";
 import type * as lib_usageLimits_proGates from "../lib/usageLimits/proGates.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -108,6 +109,7 @@ declare const fullApi: ApiFromModules<{
   "lib/media/orphanSweeper": typeof lib_media_orphanSweeper;
   "lib/media/renditions": typeof lib_media_renditions;
   "lib/media/uploadContract": typeof lib_media_uploadContract;
+  "lib/treeHarvest": typeof lib_treeHarvest;
   "lib/usageLimits/core": typeof lib_usageLimits_core;
   "lib/usageLimits/proGates": typeof lib_usageLimits_proGates;
   "lib/validators": typeof lib_validators;

@@ -8,7 +8,7 @@ import type { TableNames } from "../../convex/_generated/dataModel";
 export const EXPORT_TABLES = [
   "persons", "personHistory", "relationships", "events", "personEvents", "places", "sources", "citations", "citationLinks",
   "sourceFacts", "sourceContents", "recordPersonas", "topics", "connections", "media", "contextItems",
-  "treeImports", "treeImportBatches",
+  "treeImports", "treeImportBatches", "vaultInstructions",
   "importRuns", "familySearchSync", "researchTasks", "researchLog",
   "queueItems", "queueActivity", "documents", "stories", "storyReviewEvents", "provisionalRelatives",
   "researchChecks", "historicalContext", "agentActivity", "mcpGrants", "mcpGrantHistory", "mcpCarriedRestrictions",

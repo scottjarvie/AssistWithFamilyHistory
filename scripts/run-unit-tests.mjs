@@ -7,6 +7,8 @@ const tests = [
   "test-context-coverage-parity.ts",
   "test-context-gates.ts",
   "test-family-tree.ts",
+  "test-gedcom.ts",
+  "test-gap-radar.ts",
   "test-task-lifecycle.ts",
   "test-queue-contract.ts",
   "test-agent-auth.ts",

@@ -470,10 +470,16 @@ export function mediaBytes(row: Doc<"media">): number {
   const manifests = (x: {original: {sizeBytes:number}; renditions?: {tiny:{sizeBytes:number};medium:{sizeBytes:number};large:{sizeBytes:number}}}) => x.original.sizeBytes + Object.values(x.renditions ?? {}).reduce((n,r)=>n+r.sizeBytes,0);
   return (row.storageId ? row.sizeBytes ?? 0 : 0) + (row.b2Original ? manifests({original:row.b2Original,renditions:row.b2Renditions}) : 0) + (row.replacedB2Files ?? []).reduce((n,x)=>n+manifests(x),0);
 }
+async function ownerStorageSummary(ctx: Ctx, ownerId: string) {
+  const [row, limits, settings] = await Promise.all([counterRow(ctx, ownerId), limitsFor(ctx, ownerId), siteSettings(ctx)]);
+  return storageSummary(row ?? emptyCounters(Date.now()), limits, { ready: ownerReady(row, settings) });
+}
+export async function storageTotalsFor(ctx: Ctx, ownerId: string) {
+  const summary = await ownerStorageSummary(ctx, ownerId);
+  return { storedBytes: summary.ready ? summary.storedBytes : null, capBytes: summary.capBytes };
+}
 export async function summaryFor(ctx: Ctx, ownerId: string) {
-  const row = await counterRow(ctx,ownerId);
-  const summary = storageSummary(row ?? emptyCounters(Date.now()), await limitsFor(ctx,ownerId), {ready:ownerReady(row,await siteSettings(ctx))});
-  return aiStorage(summary);
+  return aiStorage(await ownerStorageSummary(ctx, ownerId));
 }
 export const ownerStorageInternal = internalQuery({args:{},handler:async(ctx)=>{
   const vaultOwnerId=(await requireWebsitePerson(ctx)).subject;

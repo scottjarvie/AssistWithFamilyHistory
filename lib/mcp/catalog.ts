@@ -1,3 +1,4 @@
+import { GAP_RADAR_MAX_BYTES } from "./contract";
 import { siteDefaults } from "../media/siteDefaults";
 import { EVIDENCE_RELAY_BODY_BYTES } from "../media/evidenceStandard";
 import { AI_STORAGE_NOTE, formatBytes } from "../../convex/lib/usageLimits/core";
@@ -204,9 +205,17 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get Family History brief",
     description:
-      "Start here on a whole-workspace connection with context read permission. Returns a bounded map of recent people, stories, open research, findings, and any Queue work this connection can read.",
+      "Start here on a whole-workspace connection with context read permission. Returns a bounded map of recent people, stories, open research, findings, personal AI instructions if saved, and any Queue work this connection can read.",
     implementedBy: "convex/mcpFamilyHistory.getBrief",
     sunsetNote: ALIAS_SUNSET,
+  },
+  {
+    name: "family_history_get_gap_radar",
+    requiredScope: "family_history:context:read",
+    writes: false,
+    title: "Get the research gap radar",
+    description: `Get up to ${GAP_RADAR_MAX_BYTES} UTF-8 bytes of research gaps and contested facets. Use personId for a person, or omit it for a priority overview within the grant. Living details are withheld. limit caps the overview or each optional detail list.`,
+    implementedBy: "convex/mcpFamilyHistory.getGapRadar",
   },
   {
     name: "family_history_search",
@@ -363,7 +372,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     wholeWorkspaceOnly: true,
     writes: true,
     title: "Import a FamilySearch tree batch",
-    description: "Save up to 500 people and relationships combined in the active private tree, using FamilySearch IDs. Send people before their links. New people have unknown living status; relationships and possible matches are proposals. Start at batchIndex 0 with a stable importKey. Keep each payload until acknowledged; retry the identical batch after interruption. The cursor records where to continue after this batch. dryRun previews the rows without saving or advancing.",
+    description: "Save up to 500 rows combined in the active private tree, including people, relationships, events, sources, citations, original text and candidate claims. Send people before linked records. Unknown living status stays private; declaring deceased requires explicit death evidence. Relationships and possible matches are proposals. Start at batchIndex 0 with a stable importKey. Keep each payload until acknowledged; retry the identical batch after interruption. The cursor records where to continue after this batch. dryRun previews the rows without saving or advancing.",
     implementedBy: "convex/treeImport.importBatch",
   },
   {

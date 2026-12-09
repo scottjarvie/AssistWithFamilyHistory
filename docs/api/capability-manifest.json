@@ -15,6 +15,7 @@
       "family_history_archive_record",
       "family_history_archive_records_batch",
       "family_history_get_brief",
+      "family_history_get_gap_radar",
       "family_history_search",
       "family_history_get_context",
       "family_history_get_contexts",
@@ -305,6 +306,17 @@
       "risk": "medium",
       "scopes": [],
       "notes": "Internal human first-start route. It derives the owner server-side, writes only to a genuinely empty workspace, uses an idempotent operation ID, records unsourced provenance, and does not create an AI handoff."
+    },
+    {
+      "route": "/api/import/gedcom",
+      "methods": ["POST"],
+      "capability": "Import people, relationships, events and sources from a person-selected GEDCOM 5.5.1 or 7.0 file",
+      "environment": "Signed-in website",
+      "agentSupport": "not-supported",
+      "reviewLevel": "Explicit upload by the vault owner",
+      "risk": "medium",
+      "scopes": [],
+      "notes": "Origin-checked and owner-authorized in Convex. File-scoped identifiers allow a safe retry."
     },
     {
       "route": "/api/local-session",

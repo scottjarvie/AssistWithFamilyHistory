@@ -1,0 +1,215 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../searchServer";
+import { hashMcpInput } from "../../lib/mcp/contract";
+import type { TreeImportBatch } from "../../lib/mcp/treeImport";
+import { appendProofAudit, type ProofProvenance } from "../../lib/vault/proofLadder";
+
+export type HarvestSource = NonNullable<TreeImportBatch["sources"]>[number];
+export type HarvestEvent = NonNullable<TreeImportBatch["events"]>[number];
+export type HarvestOutcome = Doc<"treeImportBatches">["outcomes"][number];
+export type HarvestWriter = {
+  ctx: MutationCtx;
+  grant?: Doc<"mcpGrants">;
+  provenance: NonNullable<Doc<"persons">["creationProvenance"]>;
+};
+type PersonLookup = (key: string) => Promise<{ id?: Id<"persons"> } | null>;
+const failed = (code: string): HarvestOutcome => ({ status: "failed", code });
+
+export function importDate(original?: string) {
+  if (!original) return undefined;
+  // A range or a named calendar must keep its verbatim form without an inferred year.
+  const year = /^(?:(?:ABT|CAL|EST|BEF|AFT) )?(?:\d{1,2} )?(?:[A-Z]{3} )?(\d{3,4})(?:-\d{2}(?:-\d{2})?)?$/i.exec(original)?.[1];
+  return { original, ...(year ? { year: Number(year) } : {}) };
+}
+
+export const importPlace = (original?: string) => original ? { original } : undefined;
+export const importVital = (vital?: { date?: string; place?: string }) =>
+  vital ? { date: importDate(vital.date), place: importPlace(vital.place) } : undefined;
+
+export function harvestProvenance(write: HarvestWriter, now: number, model?: string): ProofProvenance {
+  return {
+    actorKind: write.grant ? "ai" : "human",
+    model,
+    clientName: write.grant?.label,
+    recordedAt: now,
+  };
+}
+
+export function treeEvidenceWriter(ctx: QueryCtx, owner: string, findPerson: PersonLookup, write?: HarvestWriter) {
+  const events = new Map<string, { id?: Id<"events">; type: HarvestEvent["type"] }>();
+  const previewRoles = new Set<string>();
+  const now = Date.now();
+
+  const dbEvent = (key: string) => ctx.db.query("events").withIndex("by_owner_import_key",
+    q => q.eq("vaultOwnerId", owner).eq("importKey", key)).take(2);
+
+  async function saveEvent(input: HarvestEvent): Promise<HarvestOutcome> {
+    const person = await findPerson(input.personFsId);
+    if (!person) return failed("UNRESOLVED_PERSON");
+    const found = await dbEvent(input.importKey);
+    if (found.length > 1) return failed("AMBIGUOUS_EVENT_KEY");
+    const stored = found[0];
+    if (stored?.archivedAt !== undefined) return failed("ARCHIVED_EVENT");
+    const existing = events.get(input.importKey) ?? (stored && { id: stored._id, type: stored.type });
+    if (existing && existing.type !== input.type) return failed("EVENT_KEY_CONFLICT");
+    const role = input.role ?? "primary";
+    const roleKey = JSON.stringify([input.importKey, input.personFsId, role]);
+    const id = existing?.id;
+    const linked = previewRoles.has(roleKey) || (id && person.id && await ctx.db.query("personEvents")
+      .withIndex("by_owner_event_person", q => q.eq("vaultOwnerId", owner).eq("eventId", id).eq("personId", person.id!))
+      .filter(q => q.eq(q.field("role"), role)).first());
+    if (linked) return { status: "unchanged", ...(write && id ? { recordId: id } : {}) };
+    const eventId = id ?? (write && await write.ctx.db.insert("events", {
+      vaultOwnerId: owner, importKey: input.importKey, type: input.type,
+      customType: input.customType, date: importDate(input.date), place: importPlace(input.place),
+      description: input.description, notes: input.notes, proofLevel: "harvested",
+      proofProvenance: harvestProvenance(write, now), createdAt: now, updatedAt: now,
+    }));
+    if (write && eventId) await write.ctx.db.insert("personEvents", {
+      vaultOwnerId: owner, eventId, personId: person.id!, role, createdAt: now,
+    });
+    previewRoles.add(roleKey);
+    events.set(input.importKey, { id: eventId, type: input.type });
+    return { status: existing ? "linked" : "created", ...(write && eventId ? { recordId: eventId } : {}) };
+  }
+
+  async function saveSource(input: HarvestSource): Promise<HarvestOutcome> {
+    const [byFs, byKey] = await Promise.all([
+      input.fsId ? ctx.db.query("sources").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", input.fsId)).take(2) : [],
+      input.importKey ? ctx.db.query("sources").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", input.importKey)).take(2) : [],
+    ]);
+    if (byFs.length > 1 || byKey.length > 1) return failed("AMBIGUOUS_SOURCE_KEY");
+    if (byFs[0] && byKey[0] && byFs[0]._id !== byKey[0]._id) return failed("SOURCE_KEY_CONFLICT");
+    const existing = byFs[0] ?? byKey[0];
+    if (existing?.archivedAt !== undefined) return failed("ARCHIVED_SOURCE");
+    if ((existing?.fsId && input.fsId && existing.fsId !== input.fsId) ||
+        (existing?.importKey && input.importKey && existing.importKey !== input.importKey)) return failed("SOURCE_KEY_CONFLICT");
+
+    const citations = input.citations ?? [];
+    const facts = input.sourceFacts ?? [];
+    const contents = input.sourceContents ?? [];
+    if ([citations, facts, contents].some(rows => new Set(rows.map(row => row.importKey)).size !== rows.length)) {
+      return failed("DUPLICATE_SOURCE_CHILD_KEY");
+    }
+    const people = new Map<string, Awaited<ReturnType<PersonLookup>>>();
+    const peopleKeys = new Set([...citations.flatMap(row => row.personFsId ? [row.personFsId] : []), ...facts.map(row => row.personFsId)]);
+    await Promise.all([...peopleKeys].map(async key => { people.set(key, await findPerson(key)); }));
+    if ([...people.values()].some(person => !person)) return failed("UNRESOLVED_PERSON");
+
+    const eventTargets = new Map<string, Id<"events"> | undefined>();
+    for (const key of new Set(citations.flatMap(row => row.eventImportKey ? [row.eventImportKey] : []))) {
+      const virtual = events.get(key);
+      const matches = virtual ? [] : await dbEvent(key);
+      if (!virtual && (matches.length !== 1 || matches[0].archivedAt !== undefined)) return failed("UNRESOLVED_EVENT");
+      eventTargets.set(key, virtual?.id ?? matches[0]?._id);
+    }
+
+    const childKey = (sourceId: Id<"sources">, kind: string, key: string) =>
+      hashMcpInput(["tree-harvest", sourceId, kind, key]);
+    async function loadCitation(sourceId: Id<"sources">, key: string) {
+      const hash = await childKey(sourceId, "citation", key);
+      const previous = await ctx.db.query("citations").withIndex("by_import_key", q => q.eq("importKey", hash)).unique();
+      return previous?.vaultOwnerId === owner && previous.sourceId === sourceId ? previous : null;
+    }
+    const knownCitations = new Map<string, Id<"citations">>();
+    const suppliedCitationKeys = new Set(citations.map(row => row.importKey));
+    for (const key of new Set(facts.map(row => row.citationImportKey))) {
+      if (suppliedCitationKeys.has(key)) continue;
+      const known = existing && await loadCitation(existing._id, key);
+      if (!known) return failed("UNRESOLVED_CITATION");
+      knownCitations.set(key, known._id);
+    }
+    const newIdentity = existing && ((!existing.fsId && input.fsId) || (!existing.importKey && input.importKey));
+    async function linked(citationId: Id<"citations">, targetType: "person" | "event", targetId: string, field?: string) {
+      return ctx.db.query("citationLinks").withIndex("by_citation_and_target",
+        q => q.eq("citationId", citationId).eq("targetType", targetType).eq("targetId", targetId))
+        .filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("field"), field))).first();
+    }
+    const loadContent = (sourceId: Id<"sources">, importKey: string) => ctx.db.query("sourceContents")
+      .withIndex("by_source_import_key", q => q.eq("sourceId", sourceId).eq("importKey", importKey)).first();
+    const loadFact = (importKey: string) => ctx.db.query("sourceFacts")
+      .withIndex("by_import_key", q => q.eq("importKey", importKey)).first();
+
+    if (!write) {
+      if (!existing) return { status: "created" };
+      if (newIdentity) return { status: "updated" };
+      for (const row of citations) {
+        const prior = await loadCitation(existing._id, row.importKey);
+        if (!prior) return { status: "updated" };
+        const personId = row.personFsId ? people.get(row.personFsId)?.id : undefined;
+        const eventId = row.eventImportKey ? eventTargets.get(row.eventImportKey) : undefined;
+        if (row.personFsId && (!personId || !await linked(prior._id, "person", personId, row.field))) return { status: "updated" };
+        if (row.eventImportKey && (!eventId || !await linked(prior._id, "event", eventId, row.field))) return { status: "updated" };
+      }
+      for (const row of contents) {
+        if (!await loadContent(existing._id, await childKey(existing._id, "content", row.importKey))) return { status: "updated" };
+      }
+      for (const row of facts) {
+        if (!await loadFact(await childKey(existing._id, "fact", row.importKey))) return { status: "updated" };
+      }
+      return { status: "unchanged" };
+    }
+
+    const db = write.ctx.db;
+    let changed = false;
+    const sourceId = existing?._id ?? await db.insert("sources", {
+      vaultOwnerId: owner, title: input.title, type: input.type ?? "other", fsId: input.fsId,
+      importKey: input.importKey, repository: input.repository, author: input.author, url: input.url,
+      publicationDate: input.publicationDate, recordDate: input.recordDate, recordPlace: importPlace(input.recordPlace),
+      citationText: input.citationText, notes: input.notes, proofLevel: "harvested",
+      proofProvenance: harvestProvenance(write, now), createdAt: now, updatedAt: now,
+    });
+    if (existing && newIdentity) {
+      await db.patch(sourceId, { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey, updatedAt: now });
+      changed = true;
+    }
+    for (const row of citations) {
+      const found = await loadCitation(sourceId, row.importKey);
+      const citationId = found?._id ?? await db.insert("citations", {
+        vaultOwnerId: owner, sourceId, importKey: await childKey(sourceId, "citation", row.importKey),
+        isEvidence: true, confidence: "medium", page: row.page, extractedText: row.extractedText,
+        url: row.url, createdAt: now, updatedAt: now,
+      });
+      changed ||= !found;
+      knownCitations.set(row.importKey, citationId);
+      const personId = row.personFsId && people.get(row.personFsId)?.id;
+      const eventId = row.eventImportKey && eventTargets.get(row.eventImportKey);
+      for (const [targetType, targetId] of [["person", personId], ["event", eventId]] as const) {
+        if (!targetId) continue;
+        if (await linked(citationId, targetType, targetId, row.field)) continue;
+        await db.insert("citationLinks", { vaultOwnerId: owner, citationId, targetType, targetId, field: row.field, createdAt: now });
+        changed = true;
+      }
+    }
+    for (const row of contents) {
+      const importKey = await childKey(sourceId, "content", row.importKey);
+      if (await loadContent(sourceId, importKey)) continue;
+      const { kind, fields, text, language, location } = row;
+      await db.insert("sourceContents", {
+        vaultOwnerId: owner, sourceId, importKey, kind, fields, text, language, location,
+        madeBy: { kind: row.madeBy ?? "other" }, creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
+        createdAt: now,
+      });
+      changed = true;
+    }
+    for (const row of facts) {
+      const importKey = await childKey(sourceId, "fact", row.importKey);
+      if (await loadFact(importKey)) continue;
+      const { factType, label, value, date, place, originalText, evidenceValuation, whyLeading } = row;
+      const proofLevel = row.proofLevel ?? "harvested";
+      const proofProvenance = harvestProvenance(write, now, row.model);
+      await db.insert("sourceFacts", {
+        vaultOwnerId: owner, personId: people.get(row.personFsId)!.id!, sourceId,
+        citationId: knownCitations.get(row.citationImportKey)!, importKey,
+        factType, label, value, date, place, originalText, status: "candidate", confidence: row.confidence ?? "medium",
+        proofLevel, proofProvenance: { ...proofProvenance, evidenceValuation, whyLeading }, evidenceValuation, whyLeading,
+        auditTrail: appendProofAudit([], { level: proofLevel, actorKind: proofProvenance.actorKind, model: row.model, recordedAt: now }),
+        createdAt: now, updatedAt: now,
+      });
+      changed = true;
+    }
+    return { status: existing ? (changed ? "updated" : "unchanged") : "created", recordId: sourceId };
+  }
+
+  return { saveEvent, saveSource };
+}
