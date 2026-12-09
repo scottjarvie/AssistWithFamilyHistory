@@ -252,6 +252,9 @@ describe("server-boundary projections", () => {
     const clampedDirect = assembleAtlasSnapshot(candSlices, {}, 0, { maxBytes: 50_000_000, maxArrayLength: 10000 });
     assert.ok(atlasSnapshotByteSize(clampedDirect) <= ATLAS_MAX_SNAPSHOT_BYTES, "maxBytes option cannot exceed 10 MiB hard ceiling");
     assert.equal(clampedDirect.people.find((p) => p.id === "cand1")?.alternateNames.length, 6, "nested alternateNames stay bounded");
+    const nanClamped = assembleAtlasSnapshot(candSlices, {}, 0, { maxBytes: Number.NaN, maxArrayLength: Number.NaN });
+    assert.ok(atlasSnapshotByteSize(nanClamped) <= ATLAS_MAX_SNAPSHOT_BYTES, "NaN maxBytes falls back to hard ceiling");
+    assert.ok(nanClamped.events.length <= ATLAS_MAX_ARRAY_LENGTH && nanClamped.personEvents.length <= ATLAS_MAX_ARRAY_LENGTH, "NaN maxArrayLength falls back to hard array cap");
 
     const tightlyTrimmed = assembleAtlasSnapshot(candSlices, {}, 0, { maxBytes: 1_500_000 });
     assert.ok(atlasSnapshotByteSize(tightlyTrimmed) <= 1_500_000);

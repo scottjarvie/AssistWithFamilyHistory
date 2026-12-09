@@ -671,14 +671,17 @@ const ASSEMBLED_FIELD: Record<AtlasTable, keyof AtlasSnapshot> = {
  * Convex's 8,192 array-element limit and a hard Convex value byte ceiling so
  * oversized vaults degrade gracefully instead of failing at the return boundary.
  */
+const clampHardLimit = (value: number | undefined, hardMax: number): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(hardMax, Math.max(1, Math.trunc(value))) : hardMax;
+
 export function assembleAtlasSnapshot(
   slices: AtlasSlices,
   cappedTables: Partial<Record<AtlasTable, boolean | AtlasTableMeta>>,
   generatedAt: number,
   options: { maxBytes?: number; maxArrayLength?: number } = {},
 ): AtlasSnapshot {
-  const maxBytes = Math.min(ATLAS_MAX_SNAPSHOT_BYTES, Math.max(1, options.maxBytes ?? ATLAS_MAX_SNAPSHOT_BYTES));
-  const maxArrayLength = Math.min(ATLAS_MAX_ARRAY_LENGTH, Math.max(1, options.maxArrayLength ?? ATLAS_MAX_ARRAY_LENGTH));
+  const maxBytes = clampHardLimit(options.maxBytes, ATLAS_MAX_SNAPSHOT_BYTES);
+  const maxArrayLength = clampHardLimit(options.maxArrayLength, ATLAS_MAX_ARRAY_LENGTH);
   const meta = normalizeMeta(cappedTables);
   const working: AtlasSlices = { ...slices };
 
