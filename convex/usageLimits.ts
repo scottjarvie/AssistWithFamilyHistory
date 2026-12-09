@@ -32,7 +32,7 @@ import {
 } from "./lib/usageLimits/core";
 import { defineProPlanConfig, planKey, storageLimitInputs, type Access } from "./lib/usageLimits";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
-import { activeBoundProPassFor, activeProPassFor } from "./lib/proPassAccess";
+import { activeBoundProPassFor, activeProPassFor, isDeletedProPassAccount } from "./lib/proPassAccess";
 
 /**
  * Per-owner upload and usage limits.
@@ -336,7 +336,9 @@ const labelOf = (ownerId: string) => `Account …${ownerId.slice(-8)}`;
  */
 async function adminSubject(ctx: QueryCtx): Promise<string | null> {
   const subject = (await requireWebsitePerson(ctx)).subject;
-  return isConvexAdmin(subject) ? subject! : null;
+  if (!isConvexAdmin(subject)) return null;
+  // A deleted admin account is refused even while its sign-in token is still valid.
+  return (await isDeletedProPassAccount(ctx, subject ?? null)) ? null : subject!;
 }
 async function requireAdmin(ctx: QueryCtx): Promise<string> {
   const subject = await adminSubject(ctx);

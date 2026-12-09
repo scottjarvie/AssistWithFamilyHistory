@@ -110,7 +110,26 @@ export default defineSchema({
     .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
     .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"])
     // Account deletion scrubs a deleted admin's id from the passes they gave.
-    .index("by_grantedBy", ["grantedBy"]),
+    .index("by_grantedBy", ["grantedBy"])
+    // While a revoke cut-off is active: only passes given or renewed after it count.
+    .index("by_userId_revokedAt_grantedAt", ["userId", "revokedAt", "grantedAt"])
+    .index("by_userId_revokedAt_lastExtendedAt", ["userId", "revokedAt", "lastExtendedAt"]),
+  // Each email-only pass bound to an account because Clerk showed that account
+  // held its address (never an admin's explicit account id): which account,
+  // which address (hash), when, and which of the account's passes the binding
+  // replaced. A later signed Clerk event showing the account had already given
+  // the address up, or that another account held it, undoes the binding.
+  proPassEmailBindings: defineTable({
+    passId: v.string(),
+    userId: v.string(),
+    emailHash: v.string(),
+    boundAt: v.number(),
+    replaced: v.array(v.string()),
+  })
+    .index("by_passId", ["passId"])
+    .index("by_userId", ["userId"])
+    .index("by_userId_emailHash", ["userId", "emailHash"])
+    .index("by_emailHash_boundAt", ["emailHash", "boundAt"]),
   // Which account holds a verified email, from signed Clerk account events: a
   // SHA-256 hash of the normalized email, never the email. An email-only pass
   // is bound only to the account that holds its address now. On deletion the
@@ -158,6 +177,11 @@ export default defineSchema({
     operationHash: v.string(),
     passId: v.string(),
     at: v.number(),
+    // SHA-256 of the request (recipient, length, note), so a reused operation
+    // id with a different request is refused instead of reported as done.
+    requestHash: v.optional(v.string()),
+    // What the grant did (create, extend or regrant), returned on a retry.
+    action: v.optional(v.string()),
   })
     .index("by_operationHash", ["operationHash"])
     .index("by_passId", ["passId"]),

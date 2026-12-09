@@ -63,7 +63,9 @@ export const usageLimitTables = {
     reason: v.string(),
     updatedAt: v.number(),
     updatedBy: v.string(),
-  }).index("by_owner", ["ownerId"]),
+  }).index("by_owner", ["ownerId"])
+    // Account deletion scrubs a deleted admin's id.
+    .index("by_updatedBy", ["updatedBy"]),
 
   /** Append-only record of every limit change. */
   usageLimitAudit: defineTable({

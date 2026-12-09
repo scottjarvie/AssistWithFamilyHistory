@@ -50,6 +50,8 @@ async function sha256Hex(text: string): Promise<string> {
 export const proPassEmailHash = (email: string) => sha256Hex(`awfh-pro-pass-owner:v1:${email}`);
 /** One-way key for an account in the deletion, snapshot and revoke tables: never the Clerk id itself. */
 export const proPassAccountHash = (userId: string) => sha256Hex(`awfh-pro-pass-deleted-account:v1:${userId}`);
+/** One-way fingerprint of a grant request, so a reused operation id with a different request is recognised. */
+export const proPassRequestHash = (request: string) => sha256Hex(`awfh-pro-pass-request:v1:${request}`);
 /** One-way key for an erased pass's admin operation id in `proPassRetiredOperations`. */
 export const proPassOperationHash = (operationId: string) => sha256Hex(`awfh-pro-pass-operation:v1:${operationId}`);
 
@@ -97,6 +99,30 @@ export async function proPassRevokeCutoff(ctx: Pick<Ctx, "db">, userIdHash: stri
 }
 
 /**
+ * The account's live bound passes that started (granted, or last renewed)
+ * after a revoke cut-off, latest end first: the only ones that may count or
+ * be kept while that revoke is still ending the older passes in batches.
+ * Read through two indexes from the cut-off on, so the older passes still
+ * waiting for their batch are never read.
+ */
+export async function liveBoundProPassesAfter(ctx: Pick<Ctx, "db">, userId: string, now: number, cutoff: number): Promise<PassDoc[]> {
+  const found = new Map<string, PassDoc>();
+  const keep = (row: PassDoc) => {
+    if (row.revokedAt === null && row.expiresAt > now && proPassStartedAt(row) > cutoff) found.set(String(row._id), row);
+  };
+  for await (const row of ctx.db.query("proPasses").withIndex("by_userId_revokedAt_grantedAt", (q) => q.eq("userId", userId).eq("revokedAt", null).gt("grantedAt", cutoff))) keep(row);
+  for await (const row of ctx.db.query("proPasses").withIndex("by_userId_revokedAt_lastExtendedAt", (q) => q.eq("userId", userId).eq("revokedAt", null).gt("lastExtendedAt", cutoff))) keep(row);
+  return [...found.values()].sort((a, b) => b.expiresAt - a.expiresAt);
+}
+
+/** The live bound pass that counts for this account now: the one that ends last, among those a revoke cut-off leaves. */
+export async function countedLiveBoundProPass(ctx: Pick<Ctx, "db">, userId: string, now: number, cutoff: number | null): Promise<StoredProPass | null> {
+  if (cutoff === null) return latestLiveBoundProPass(ctx, userId, now);
+  const [first] = await liveBoundProPassesAfter(ctx, userId, now, cutoff);
+  return first ? toStoredProPass(first) : null;
+}
+
+/**
  * The pass that applies to `ownerId` now, or null. Only a bound pass, never a
  * deleted account, and never a pass a revoke in progress has cut off. The
  * same answer for the website, the AI connector, background work and admin views.
@@ -107,11 +133,8 @@ export async function activeProPassFor(ctx: Pick<Ctx, "db">, ownerId: string, no
   const userIdHash = await proPassAccountHash(userId);
   const deleted = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
   if (deleted) return null;
-  const pass = await latestLiveBoundProPass(ctx, userId, now);
-  if (!pass) return null;
-  const cutoff = await proPassRevokeCutoff(ctx, userIdHash);
-  if (cutoff !== null && proPassStartedAt(pass) <= cutoff) return null;
-  return findActiveProPass([pass], { userId }, now) ?? null;
+  const pass = await countedLiveBoundProPass(ctx, userId, now, await proPassRevokeCutoff(ctx, userIdHash));
+  return pass ? findActiveProPass([pass], { userId }, now) ?? null : null;
 }
 
 /** The same lookup, kept under its earlier name for the admin overview. */
@@ -186,18 +209,21 @@ export function verifiedClerkEmails(data: unknown): string[] {
 
 /**
  * Apply one signed Clerk snapshot of `userId`'s verified addresses at Clerk's
- * event time `at`. Returns false (and changes nothing) for a deleted account,
+ * event time `at`. Returns null (and changes nothing) for a deleted account,
  * or for a snapshot no newer than the last one applied for the account, so the
  * newest signed snapshot always wins whatever order Clerk delivers them in,
  * even when the older one would have added an address that has no proof yet.
  * Otherwise every listed address is proved as of `at`, and every address the
- * account held that is not listed is marked given up at `at`.
+ * account held that is not listed is marked given up at `at`; the hashes
+ * held and given up are returned so stale bindings can be reconciled.
  */
-export async function applyProPassClerkSnapshot(ctx: Pick<MutationCtx, "db">, userId: string, emails: readonly string[], at: number): Promise<boolean> {
+export async function applyProPassClerkSnapshot(
+  ctx: Pick<MutationCtx, "db">, userId: string, emails: readonly string[], at: number,
+): Promise<{ held: string[]; removed: string[] } | null> {
   const userIdHash = await proPassAccountHash(userId);
-  if (await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first()) return false;
+  if (await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first()) return null;
   const snapshot = await ctx.db.query("proPassClerkSnapshots").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
-  if (snapshot && at <= snapshot.at) return false;
+  if (snapshot && at <= snapshot.at) return null;
   if (snapshot) await ctx.db.patch(snapshot._id, { at });
   else await ctx.db.insert("proPassClerkSnapshots", { userIdHash, at });
   const held = new Set<string>();
@@ -207,7 +233,12 @@ export async function applyProPassClerkSnapshot(ctx: Pick<MutationCtx, "db">, us
     .query("proPassEmailOwners")
     .withIndex("by_userId_removedAt", (q) => q.eq("userId", userId).eq("removedAt", undefined))
     .collect();
-  for (const proof of current) if (!held.has(proof.emailHash)) await ctx.db.patch(proof._id, { removedAt: at });
+  const removed: string[] = [];
+  for (const proof of current) {
+    if (held.has(proof.emailHash)) continue;
+    await ctx.db.patch(proof._id, { removedAt: at });
+    removed.push(proof.emailHash);
+  }
   for (const emailHash of held) {
     const proof = await ctx.db
       .query("proPassEmailOwners")
@@ -216,31 +247,47 @@ export async function applyProPassClerkSnapshot(ctx: Pick<MutationCtx, "db">, us
     if (proof) await ctx.db.patch(proof._id, { verifiedAt: at, removedAt: undefined });
     else await ctx.db.insert("proPassEmailOwners", { emailHash, userId, verifiedAt: at });
   }
-  return true;
+  return { held: [...held], removed };
+}
+
+/**
+ * Bind every live email-only pass for `email` to `userId` in this
+ * transaction, with no ownership check: for an admin's explicit account id,
+ * or after `bindHeldProPasses` has checked ownership. Returns the ids bound.
+ * An address has at most one live email-only pass (a grant to the same
+ * address renews it).
+ */
+export async function attachEmailInvitations(ctx: Pick<MutationCtx, "db">, userId: string, email: string, now: number): Promise<string[]> {
+  const pending = await ctx.db
+    .query("proPasses")
+    .withIndex("by_email_userId_revokedAt_expiresAt", (q) => q.eq("email", email).eq("userId", null).eq("revokedAt", null).gt("expiresAt", now))
+    .collect();
+  const bound: string[] = [];
+  for (const row of pending) {
+    const attached = attachProPassUser(toStoredProPass(row), { userId, email, emailVerified: true }, now);
+    await ctx.db.patch(row._id, { userId: attached.userId });
+    bound.push(String(row._id));
+  }
+  return bound;
 }
 
 /**
  * Bind the live email-only passes for `emails` to `userId`, in this
  * transaction, for each address signed Clerk events show `userId` holds right
  * now (checked here, against the recorded removals and newer holders), never
- * for a deleted account. Returns the ids bound. Each address has at most one
- * live email-only pass (a grant to the same address renews it), and at most
- * PRO_PASS_CLERK_EMAIL_LIMIT addresses are bound at once.
+ * for a deleted account. At most PRO_PASS_CLERK_EMAIL_LIMIT addresses at once.
+ * Returns each pass bound with its address hash, so the caller records the
+ * binding and can undo it if later Clerk events show it was stale.
  */
-export async function bindHeldProPasses(ctx: Pick<MutationCtx, "db">, userId: string, emails: readonly string[], now: number): Promise<string[]> {
+export async function bindHeldProPasses(
+  ctx: Pick<MutationCtx, "db">, userId: string, emails: readonly string[], now: number,
+): Promise<{ passId: string; emailHash: string }[]> {
   if (await isDeletedProPassAccount(ctx, userId)) return [];
-  const bound: string[] = [];
+  const bound: { passId: string; emailHash: string }[] = [];
   for (const email of [...new Set(emails)].slice(0, PRO_PASS_CLERK_EMAIL_LIMIT)) {
-    if ((await currentProPassEmailHolder(ctx, await proPassEmailHash(email))) !== userId) continue;
-    const pending = await ctx.db
-      .query("proPasses")
-      .withIndex("by_email_userId_revokedAt_expiresAt", (q) => q.eq("email", email).eq("userId", null).eq("revokedAt", null).gt("expiresAt", now))
-      .collect();
-    for (const row of pending) {
-      const attached = attachProPassUser(toStoredProPass(row), { userId, email, emailVerified: true }, now);
-      await ctx.db.patch(row._id, { userId: attached.userId });
-      bound.push(String(row._id));
-    }
+    const emailHash = await proPassEmailHash(email);
+    if ((await currentProPassEmailHolder(ctx, emailHash)) !== userId) continue;
+    for (const passId of await attachEmailInvitations(ctx, userId, email, now)) bound.push({ passId, emailHash });
   }
   return bound;
 }
