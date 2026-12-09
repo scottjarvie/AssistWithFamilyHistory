@@ -378,13 +378,15 @@ export function deriveProofState(input: {
 }): AtlasProofState {
   // Open conflicts (including conflicts seen before byte-trimming) always stay visible.
   if (input.conflict > 0 || input.knownConflict) return "conflicted";
-  // Candidate-only claims (including before byte-trimming) never promote above harvested.
+  // Audited (Rung 2) explicitly sits before acceptance on the four-rung ladder and matches Gap Radar.
+  if (input.proofLevel === "audited") return "audited";
+  // Candidate-only claims (including before byte-trimming) never promote to accepted or proof_ready.
   if ((input.candidate > 0 || input.knownCandidateOnly) && input.accepted === 0) return "harvested";
   const hasEvidence = input.accepted > 0 || input.linkedSources > 0 || input.evidenceStatus === "source_linked";
   if (input.proofLevel === "proof_ready" || input.proofLevel === "accepted") {
     return hasEvidence ? input.proofLevel : "unsourced";
   }
-  if (input.proofLevel === "audited" || input.proofLevel === "harvested") return input.proofLevel;
+  if (input.proofLevel === "harvested") return "harvested";
   if (input.accepted > 0) return "accepted";
   if (input.linkedSources > 0 || input.evidenceStatus === "source_linked") return "harvested";
   return "unsourced";

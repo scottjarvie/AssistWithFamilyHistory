@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function AtlasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string | string[]; person?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; person?: string | string[]; proposed?: string | string[] }>;
 }) {
   const params = await searchParams;
   if (!isConvexConfigured()) {
@@ -45,6 +45,7 @@ export default async function AtlasPage({
       snapshot={loaded.snapshot}
       initialView={parseAtlasView(params.view)}
       initialPersonId={firstParam(params.person)}
+      initialIncludeProposed={firstParam(params.proposed) === "1"}
     />
   );
 }

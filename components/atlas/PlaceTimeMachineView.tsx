@@ -17,8 +17,13 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }
   const index = indexAtlas(snapshot);
   const { preferred, focusBirthYear } = useMemo(() => {
     const person = snapshot.people.find((row) => row.id === focusId);
-    const birthPlace = person?.birthPlaceId && options.some((row) => row.placeId === person.birthPlaceId) ? person.birthPlaceId : null;
-    return { preferred: birthPlace ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
+    const birthPlaceKey =
+      person?.birthPlaceId && options.some((row) => row.placeId === person.birthPlaceId)
+        ? person.birthPlaceId
+        : person?.birthPlaceName
+          ? options.find((row) => row.placeId === `text:${person.birthPlaceName!.trim().toLowerCase()}`)?.placeId ?? null
+          : null;
+    return { preferred: birthPlaceKey ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
   }, [snapshot, focusId, options]);
   const [placeChoice, setPlaceChoice] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -136,7 +141,7 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }
               ))}
             </ul>
           )}
-          {placeId && <SafeLink href={`/app/places/${encodeURIComponent(placeId)}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Open place →</SafeLink>}
+          {machine.place?.catalogued && placeId && <SafeLink href={`/app/places/${encodeURIComponent(placeId)}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Open place →</SafeLink>}
         </div>
       </div>
     </section>

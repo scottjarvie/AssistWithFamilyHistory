@@ -44,17 +44,17 @@ const GRATICULE = (() => {
   return lines.join("");
 })();
 
-export function MigrationMapView({ snapshot, focusId, selectedId, onSelect }: AtlasViewProps) {
+export function MigrationMapView({ snapshot, focusId, selectedId, includeProposed = false, onSelect }: AtlasViewProps) {
   const [scope, setScope] = useState<Scope>("family");
   const [preset, setPreset] = useState<MapPreset>("world");
   const [activePlace, setActivePlace] = useState<string | null>(null);
-  const index = indexAtlas(snapshot);
+  const index = indexAtlas(snapshot, includeProposed);
   const personIds = useMemo(() => {
     if (scope === "everyone") return null;
     if (scope === "focus") return [focusId];
     if (scope === "family") return immediateFamilyIds(index, focusId);
-    return buildPedigreeTree(snapshot, focusId, 5).nodes.flatMap((node) => (node.person ? [node.person.id] : []));
-  }, [scope, focusId, index, snapshot]);
+    return buildPedigreeTree(snapshot, focusId, 5, { includeProposed }).nodes.flatMap((node) => (node.person ? [node.person.id] : []));
+  }, [scope, focusId, index, snapshot, includeProposed]);
   const map = useMemo(() => buildMigrationMap(snapshot, { personIds }), [snapshot, personIds]);
   const colorByPerson = useMemo(() => {
     const ids = [...new Set(map.arcs.map((arc) => arc.personId))].sort();
@@ -172,7 +172,7 @@ export function MigrationMapView({ snapshot, focusId, selectedId, onSelect }: At
               </ul>
             </div>
           )}
-          <details className="folio-tray p-3">
+          <details open={map.points.length === 0 && map.ungeocoded.length > 0} className="folio-tray p-3">
             <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium text-foreground">
               Places without coordinates
               <span className="font-mono text-xs text-muted-foreground">{map.ungeocoded.length}</span>
@@ -193,9 +193,9 @@ export function MigrationMapView({ snapshot, focusId, selectedId, onSelect }: At
                 ))}
               </ul>
             )}
-            <p className="mt-2 text-xs text-muted-foreground">Add latitude and longitude on a place to put it on the map.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Imported text places appear here until coordinates are linked on a catalogued place record.</p>
           </details>
-          {map.peopleWithStops === 0 && (
+          {map.peopleWithStops === 0 && map.ungeocoded.length === 0 && (
             <p className="text-sm text-muted-foreground">No recorded places for these people yet. <SafeLink href={personHref(focusId)} className="text-primary hover:underline">Add events with places</SafeLink>.</p>
           )}
         </div>

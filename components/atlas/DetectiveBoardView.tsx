@@ -21,8 +21,8 @@ function Column({ title, count, shown, empty, children }: { title: string; count
   );
 }
 
-export function DetectiveBoardView({ snapshot, selectedId, onSelect, onFocus }: AtlasViewProps) {
-  const board = useMemo(() => buildDetectiveBoard(snapshot), [snapshot]);
+export function DetectiveBoardView({ snapshot, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
+  const board = useMemo(() => buildDetectiveBoard(snapshot, { includeProposed }), [snapshot, includeProposed]);
   const card = (id: string) => `rounded-md border bg-card p-3 ${id === selectedId ? "border-primary" : "border-border"}`;
   return (
     <section aria-labelledby="detective-heading" className="grid gap-1">

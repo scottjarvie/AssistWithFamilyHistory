@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { GEDCOM_MAX_BYTES } from "@/lib/import/gedcomLimits";
@@ -37,7 +38,7 @@ export function GedcomImportCard() {
     <Card className="mb-8 border-stone-200 bg-white">
       <CardHeader>
         <CardTitle>Import GEDCOM (.ged)</CardTitle>
-        <CardDescription>Bring in people, relationships, events, and sources from a GEDCOM 5.5.1 or 7.0 file. New records are private and marked harvested.</CardDescription>
+        <CardDescription>Bring in people, relationships, events, and sources from a GEDCOM 5.5.1 or 7.0 file. New records are private and marked harvested, and imported links start as proposed for review.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <form onSubmit={submit} aria-busy={busy} className="flex flex-wrap items-end gap-3">
@@ -58,6 +59,11 @@ export function GedcomImportCard() {
             {result.skipped > 0 && <p>{result.skipped} records or links could not be imported.</p>}
             {result.ignoredReferences > 0 && <p>{result.ignoredReferences} references could not be resolved within the file.</p>}
             {result.shortenedFields > 0 && <p>{result.shortenedFields} long fields or name lists were shortened to fit the vault.</p>}
+            <p className="mt-2">
+              <SafeLink href="/app/atlas?proposed=1" className="font-medium text-primary underline underline-offset-4">
+                Explore imported tree in Visual Atlas (showing proposed links) →
+              </SafeLink>
+            </p>
           </div>
         )}
       </CardContent>

@@ -36,6 +36,8 @@ export type PedigreeNode = {
   repeated: boolean;
   /** True when the person is their own recorded ancestor; the line stops here. */
   cyclic: boolean;
+  /** True when the parent link leading to this slot is a proposed relationship. */
+  edgeProposed: boolean;
 };
 
 export type PedigreeTree = {
@@ -49,15 +51,21 @@ export type PedigreeTree = {
 };
 
 /** The ancestor tree as Ahnentafel slots, empty slots included so gaps are visible. */
-export function buildPedigreeTree(snapshot: AtlasSnapshot, rootPersonId: string | null, maxGenerations = 4): PedigreeTree {
+export function buildPedigreeTree(
+  snapshot: AtlasSnapshot,
+  rootPersonId: string | null,
+  maxGenerations = 4,
+  options: { includeProposed?: boolean } = {},
+): PedigreeTree {
   const generations = clampGenerations(maxGenerations, MAX_PEDIGREE_GENERATIONS);
-  const index = indexAtlas(snapshot);
+  const index = indexAtlas(snapshot, options.includeProposed === true);
   const root = rootPersonId ? index.people.get(rootPersonId) ?? null : null;
   const nodes: PedigreeNode[] = [];
   const knownByGeneration = Array.from({ length: generations }, () => 0);
   if (!root) return { rootId: null, generations, nodes, knownByGeneration, deepestGeneration: -1 };
   const seen = new Set<string>();
   const people = new Map<number, AtlasPerson | null>([[1, root]]);
+  const proposedSlots = new Set<number>();
   let deepestGeneration = 0;
   for (let generation = 0; generation < generations; generation++) {
     const first = 2 ** generation;
@@ -74,12 +82,14 @@ export function buildPedigreeTree(snapshot: AtlasSnapshot, rootPersonId: string 
         knownByGeneration[generation] += 1;
         deepestGeneration = Math.max(deepestGeneration, generation);
       }
-      nodes.push({ ahnentafel, generation, slot, person, repeated, cyclic });
+      nodes.push({ ahnentafel, generation, slot, person, repeated, cyclic, edgeProposed: proposedSlots.has(ahnentafel) });
       // Pedigree collapse repeats the shared line in each slot; only a true cycle stops.
       if (person && !cyclic && generation + 1 < generations) {
         const { father, mother } = orderedParents(index, person.id);
         people.set(ahnentafel * 2, father);
         people.set(ahnentafel * 2 + 1, mother);
+        if (father && index.parentChildProposed.has(`${father.id}>${person.id}`)) proposedSlots.add(ahnentafel * 2);
+        if (mother && index.parentChildProposed.has(`${mother.id}>${person.id}`)) proposedSlots.add(ahnentafel * 2 + 1);
       }
     }
   }
@@ -182,13 +192,14 @@ export function classifyFanLens(
   person: AtlasPerson | null,
   lens: FanLens,
   generation: number,
+  includeProposed = false,
 ): LensClass {
   if (!person) return { key: "empty", label: "Unknown ancestor", order: 99 };
   switch (lens) {
     case "generation":
       return { key: `gen-${generation}`, label: generation === 0 ? "Focus person" : `Generation ${generation + 1}`, order: generation };
     case "birthRegion": {
-      const index = indexAtlas(snapshot);
+      const index = indexAtlas(snapshot, includeProposed);
       const name = placeLabel(index, person.birthPlaceId, person.birthPlaceName);
       const region = regionOfPlaceName(name);
       return region ? { key: `region-${region.toLowerCase()}`, label: region, order: 10 } : { key: "region-unknown", label: "Birth place unknown", order: 98 };
@@ -203,7 +214,7 @@ export function classifyFanLens(
     case "proofStatus":
       return { key: `proof-${person.proofState}`, label: PROOF_STATE_LABELS[person.proofState], order: PROOF_ORDER.indexOf(person.proofState) };
     case "gapHeatmap": {
-      const gaps = personGaps(indexAtlas(snapshot), person).length;
+      const gaps = personGaps(indexAtlas(snapshot, includeProposed), person).length;
       if (gaps === 0) return { key: "gaps-0", label: "No open gaps", order: 0 };
       if (gaps === 1) return { key: "gaps-1", label: "1 gap", order: 1 };
       if (gaps === 2) return { key: "gaps-2", label: "2 gaps", order: 2 };
@@ -217,6 +228,7 @@ export type FanArc = {
   generation: number;
   slot: number;
   person: AtlasPerson | null;
+  edgeProposed: boolean;
   startAngle: number;
   endAngle: number;
   innerRadius: number;
@@ -242,14 +254,15 @@ export function buildFanChartArcs(
   snapshot: AtlasSnapshot,
   rootPersonId: string | null,
   maxGenerations = 5,
-  options: { lens?: FanLens; span?: 180 | 360; centerRadius?: number; ringWidth?: number } = {},
+  options: { lens?: FanLens; span?: 180 | 360; centerRadius?: number; ringWidth?: number; includeProposed?: boolean } = {},
 ): FanChart {
   const generations = clampGenerations(maxGenerations, MAX_FAN_GENERATIONS);
   const lens = options.lens ?? "generation";
   const span = options.span ?? 180;
   const centerRadius = options.centerRadius ?? 70;
   const ringWidth = options.ringWidth ?? 62;
-  const tree = buildPedigreeTree(snapshot, rootPersonId, generations);
+  const includeProposed = options.includeProposed === true;
+  const tree = buildPedigreeTree(snapshot, rootPersonId, generations, { includeProposed });
   const start = -span / 2;
   const arcs: FanArc[] = tree.nodes.map((node) => {
     const slots = 2 ** node.generation;
@@ -260,11 +273,12 @@ export function buildFanChartArcs(
       generation: node.generation,
       slot: node.slot,
       person: node.person,
+      edgeProposed: node.edgeProposed,
       startAngle: node.generation === 0 ? start : start + node.slot * width,
       endAngle: node.generation === 0 ? start + span : start + (node.slot + 1) * width,
       innerRadius,
       outerRadius: node.generation === 0 ? centerRadius : innerRadius + ringWidth,
-      lens: classifyFanLens(snapshot, node.person, lens, node.generation),
+      lens: classifyFanLens(snapshot, node.person, lens, node.generation, includeProposed),
     };
   });
   const legendMap = new Map<string, LensClass & { count: number }>();
@@ -287,6 +301,7 @@ export function buildFanChartArcs(
 export type DescendancyFamily = {
   spouse: AtlasPerson | null;
   relationshipId: string | null;
+  spouseProposed: boolean;
   marriageYear: number | null;
   children: DescendancyNode[];
 };
@@ -301,6 +316,8 @@ export type DescendancyNode = {
   repeated: boolean;
   /** True when this person is an ancestor on the active path (cycle). */
   cyclic: boolean;
+  /** True when the parent-child link leading to this node is proposed. */
+  edgeProposed: boolean;
 };
 
 export type DescendancyTree = {
@@ -318,9 +335,14 @@ export type DescendancyTree = {
  * expand when reached via a shallower path; tracks cycles strictly per path
  * and counts unique descendants excluding the anchor.
  */
-export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: string | null, maxGenerations = 4): DescendancyTree {
+export function buildDescendancyTree(
+  snapshot: AtlasSnapshot,
+  anchorPersonId: string | null,
+  maxGenerations = 4,
+  options: { includeProposed?: boolean } = {},
+): DescendancyTree {
   const generations = clampGenerations(maxGenerations, MAX_DESCENDANCY_GENERATIONS);
-  const index = indexAtlas(snapshot);
+  const index = indexAtlas(snapshot, options.includeProposed === true);
   const anchor = anchorPersonId ? index.people.get(anchorPersonId) ?? null : null;
   if (!anchor) return { root: null, generations, totalDescendants: 0, deepestGeneration: -1 };
 
@@ -341,10 +363,10 @@ export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: st
   const uniqueDescendants = new Set<string>();
   let deepest = 0;
 
-  const visit = (person: AtlasPerson, generation: number, ancestorsOnPath: Set<string>): DescendancyNode => {
+  const visit = (person: AtlasPerson, generation: number, ancestorsOnPath: Set<string>, edgeProposed: boolean): DescendancyNode => {
     const cyclic = ancestorsOnPath.has(person.id);
     if (cyclic) {
-      return { person, generation, families: [], truncated: false, repeated: true, cyclic: true };
+      return { person, generation, families: [], truncated: false, repeated: true, cyclic: true, edgeProposed };
     }
     if (generation > 0 && person.id !== anchor.id) uniqueDescendants.add(person.id);
     deepest = Math.max(deepest, generation);
@@ -355,7 +377,7 @@ export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: st
       const nextPath = new Set(ancestorsOnPath);
       nextPath.add(person.id);
       const hasUnseenKids = kids.some((child) => !nextPath.has(child.id));
-      return { person, generation, families: [], truncated: !repeated && hasUnseenKids, repeated, cyclic: false };
+      return { person, generation, families: [], truncated: !repeated && hasUnseenKids, repeated, cyclic: false, edgeProposed };
     }
     expanded.add(person.id);
     const nextPath = new Set(ancestorsOnPath);
@@ -364,31 +386,34 @@ export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: st
     const families: DescendancyFamily[] = spouseList.map(({ person: spouse, link }) => ({
       spouse,
       relationshipId: link.relationshipId,
+      spouseProposed: link.proposed,
       marriageYear: marriageYear(link),
       children: [],
     }));
-    const unknown: DescendancyFamily = { spouse: null, relationshipId: null, marriageYear: null, children: [] };
+    const unknown: DescendancyFamily = { spouse: null, relationshipId: null, spouseProposed: false, marriageYear: null, children: [] };
     for (const child of kids) {
+      const childProposed = index.parentChildProposed.has(`${person.id}>${child.id}`);
       const otherParents = (index.parents.get(child.id) ?? []).filter((id) => id !== person.id);
       const family = families.find((row) => row.spouse && otherParents.includes(row.spouse.id));
-      if (family) family.children.push(visit(child, generation + 1, nextPath));
+      if (family) family.children.push(visit(child, generation + 1, nextPath, childProposed));
       else {
         const otherId = otherParents.find((id) => index.people.has(id));
         if (otherId) {
           const created: DescendancyFamily = {
             spouse: index.people.get(otherId)!,
             relationshipId: null,
+            spouseProposed: index.parentChildProposed.has(`${otherId}>${child.id}`),
             marriageYear: null,
-            children: [visit(child, generation + 1, nextPath)],
+            children: [visit(child, generation + 1, nextPath, childProposed)],
           };
           families.push(created);
-        } else unknown.children.push(visit(child, generation + 1, nextPath));
+        } else unknown.children.push(visit(child, generation + 1, nextPath, childProposed));
       }
     }
     if (unknown.children.length) families.push(unknown);
-    return { person, generation, families, truncated: false, repeated: false, cyclic: false };
+    return { person, generation, families, truncated: false, repeated: false, cyclic: false, edgeProposed };
   };
-  const root = visit(anchor, 0, new Set<string>());
+  const root = visit(anchor, 0, new Set<string>(), false);
   return { root, generations, totalDescendants: uniqueDescendants.size, deepestGeneration: deepest };
 }
 
@@ -407,12 +432,14 @@ export type SheetPerson = {
 
 export type FamilyGroupSheet = {
   focus: SheetPerson | null;
-  parents: (SheetPerson & { role: "Father" | "Mother" | "Parent" })[];
+  includesProposed: boolean;
+  parents: (SheetPerson & { role: "Father" | "Mother" | "Parent"; proposed: boolean })[];
   siblings: AtlasPerson[];
   families: {
     spouse: SheetPerson | null;
+    spouseProposed: boolean;
     marriage: { year: number | null; date: string | null; place: string | null } | null;
-    children: (SheetPerson & { spouseCount: number })[];
+    children: (SheetPerson & { spouseCount: number; proposed: boolean })[];
   }[];
   proposedRelatives: { parents: AtlasPerson[]; spouses: AtlasPerson[]; children: AtlasPerson[] };
   events: AtlasEvent[];
@@ -428,13 +455,30 @@ const sheetPerson = (index: AtlasIndex, person: AtlasPerson): SheetPerson => ({
 const parentRole = (person: AtlasPerson): "Father" | "Mother" | "Parent" =>
   person.sex === "male" ? "Father" : person.sex === "female" ? "Mother" : "Parent";
 
+/** Find a shared marriage event when the relationship record itself has no embedded marriage fact. */
+function sharedMarriageEvent(index: AtlasIndex, personA: string, personB: string): AtlasEvent | null {
+  for (const link of index.eventsByPerson.get(personA) ?? []) {
+    if (link.event.type !== "marriage") continue;
+    if ((index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === personB)) {
+      return link.event;
+    }
+  }
+  return null;
+}
+
 /** One archival sheet: parents, each marriage, every child in birth order and the citations behind them. */
-export function buildFamilyGroupSheet(snapshot: AtlasSnapshot, focusPersonId: string | null): FamilyGroupSheet {
-  const index = indexAtlas(snapshot);
+export function buildFamilyGroupSheet(
+  snapshot: AtlasSnapshot,
+  focusPersonId: string | null,
+  options: { includeProposed?: boolean } = {},
+): FamilyGroupSheet {
+  const includeProposed = options.includeProposed === true;
+  const index = indexAtlas(snapshot, includeProposed);
   const focus = focusPersonId ? index.people.get(focusPersonId) ?? null : null;
   if (!focus) {
     return {
       focus: null,
+      includesProposed: includeProposed,
       parents: [],
       siblings: [],
       families: [],
@@ -446,25 +490,44 @@ export function buildFamilyGroupSheet(snapshot: AtlasSnapshot, focusPersonId: st
   const { father, mother, others } = orderedParents(index, focus.id);
   const parents = [father, mother, ...others]
     .filter((person): person is AtlasPerson => Boolean(person))
-    .map((person) => ({ ...sheetPerson(index, person), role: parentRole(person) }));
+    .map((person) => ({
+      ...sheetPerson(index, person),
+      role: parentRole(person),
+      proposed: index.parentChildProposed.has(`${person.id}>${focus.id}`),
+    }));
   const kids = childrenOf(index, focus.id);
   const placed = new Set<string>();
   const families: FamilyGroupSheet["families"] = spousesOf(index, focus.id).map(({ person: spouse, link }) => {
     const fact = link.facts.find((row) => /marri/i.test(row.type)) ?? link.facts[0] ?? null;
+    const sharedEvent = fact ? null : sharedMarriageEvent(index, focus.id, spouse.id);
     const children = kids.filter((child) => (index.parents.get(child.id) ?? []).includes(spouse.id));
     for (const child of children) placed.add(child.id);
     return {
       spouse: sheetPerson(index, spouse),
-      marriage: fact ? { year: fact.year, date: fact.date, place: placeLabel(index, fact.placeId, fact.placeName) } : null,
-      children: children.map((child) => ({ ...sheetPerson(index, child), spouseCount: (index.spouses.get(child.id) ?? []).length })),
+      spouseProposed: link.proposed,
+      marriage: fact
+        ? { year: fact.year, date: fact.date, place: placeLabel(index, fact.placeId, fact.placeName) }
+        : sharedEvent
+          ? { year: sharedEvent.year, date: sharedEvent.date, place: placeLabel(index, sharedEvent.placeId, sharedEvent.placeName) }
+          : null,
+      children: children.map((child) => ({
+        ...sheetPerson(index, child),
+        spouseCount: (index.spouses.get(child.id) ?? []).length,
+        proposed: index.parentChildProposed.has(`${focus.id}>${child.id}`),
+      })),
     };
   });
   const remaining = kids.filter((child) => !placed.has(child.id));
   if (remaining.length) {
     families.push({
       spouse: null,
+      spouseProposed: false,
       marriage: null,
-      children: remaining.map((child) => ({ ...sheetPerson(index, child), spouseCount: (index.spouses.get(child.id) ?? []).length })),
+      children: remaining.map((child) => ({
+        ...sheetPerson(index, child),
+        spouseCount: (index.spouses.get(child.id) ?? []).length,
+        proposed: index.parentChildProposed.has(`${focus.id}>${child.id}`),
+      })),
     });
   }
   const events = (index.eventsByPerson.get(focus.id) ?? [])
@@ -504,10 +567,11 @@ export function buildFamilyGroupSheet(snapshot: AtlasSnapshot, focusPersonId: st
     .sort((a, b) => a.sourceTitle.localeCompare(b.sourceTitle) || a.citation.id.localeCompare(b.citation.id));
   return {
     focus: sheetPerson(index, focus),
+    includesProposed: includeProposed,
     parents,
     siblings: siblingsOf(index, focus.id),
     families,
-    proposedRelatives: proposedRelativesOf(index, focus.id),
+    proposedRelatives: includeProposed ? { parents: [], spouses: [], children: [] } : proposedRelativesOf(index, focus.id),
     events,
     citations,
   };

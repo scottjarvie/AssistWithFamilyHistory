@@ -18,12 +18,12 @@ const SCOPES = [
 
 const GAP_PATTERN = "repeating-linear-gradient(135deg, color-mix(in srgb, var(--annotation) 45%, transparent) 0 3px, transparent 3px 7px)";
 
-function scopePeople(snapshot: AtlasSnapshot, focusId: string, scope: Scope): string[] {
-  if (scope === "family") return defaultTimelinePeople(snapshot, focusId);
+function scopePeople(snapshot: AtlasSnapshot, focusId: string, scope: Scope, includeProposed: boolean): string[] {
+  if (scope === "family") return defaultTimelinePeople(snapshot, focusId, includeProposed);
   if (scope === "ancestors") {
-    return buildPedigreeTree(snapshot, focusId, 4).nodes.flatMap((node) => (node.person && !node.repeated ? [node.person.id] : []));
+    return buildPedigreeTree(snapshot, focusId, 4, { includeProposed }).nodes.flatMap((node) => (node.person && !node.repeated ? [node.person.id] : []));
   }
-  const index = indexAtlas(snapshot);
+  const index = indexAtlas(snapshot, includeProposed);
   const ids = [focusId];
   for (const child of childrenOf(index, focusId)) {
     ids.push(child.id);
@@ -43,14 +43,14 @@ function laneBands<T extends { startYear: number; endYear: number }>(bands: T[])
   });
 }
 
-export function TimelineView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
+export function TimelineView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
   const [state, setState] = useState<{ focus: string; scope: Scope; added: string[]; hidden: string[] }>({ focus: focusId, scope: "family", added: [], hidden: [] });
   const current = state.focus === focusId ? state : { focus: focusId, scope: "family" as Scope, added: [], hidden: [] };
   const update = (patch: Partial<typeof current>) => setState({ ...current, ...patch });
   const [query, setQuery] = useState("");
   const [activeEvent, setActiveEvent] = useState<{ personId: string; mark: TimelineEventMark } | null>(null);
-  const index = indexAtlas(snapshot);
-  const scoped = useMemo(() => scopePeople(snapshot, focusId, current.scope), [snapshot, focusId, current.scope]);
+  const index = indexAtlas(snapshot, includeProposed);
+  const scoped = useMemo(() => scopePeople(snapshot, focusId, current.scope, includeProposed), [snapshot, focusId, current.scope, includeProposed]);
   const candidates = useMemo(() => [...new Set([...scoped, ...current.added])], [scoped, current.added]);
   const hidden = current.hidden;
   const shown = useMemo(() => candidates.filter((id) => !hidden.includes(id)), [candidates, hidden]);

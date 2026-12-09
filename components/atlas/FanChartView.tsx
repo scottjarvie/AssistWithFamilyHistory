@@ -22,13 +22,13 @@ function arcLabel(arc: FanArc): string {
   return clip(person.surname || person.given, 9);
 }
 
-export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
+export function FanChartView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
   const [generations, setGenerations] = useState(5);
   const [span, setSpan] = useState<180 | 360>(180);
   const [lens, setLens] = useState<FanLens>("generation");
   const [hovered, setHovered] = useState<number | null>(null);
   const lensRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const fan = useMemo(() => buildFanChartArcs(snapshot, focusId, generations, { lens, span }), [snapshot, focusId, generations, lens, span]);
+  const fan = useMemo(() => buildFanChartArcs(snapshot, focusId, generations, { lens, span, includeProposed }), [snapshot, focusId, generations, lens, span, includeProposed]);
   const legendIndex = useMemo(() => new Map(fan.legend.map((entry, i) => [entry.key, i])), [fan.legend]);
   const radius = fan.radius;
   const margin = 12;
@@ -95,7 +95,7 @@ export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus 
                   key={arc.ahnentafel}
                   role={arc.person ? "button" : undefined}
                   tabIndex={arc.person ? 0 : undefined}
-                  aria-label={arc.person ? `${personName(arc.person)}, ${lifespanLabel(arc.person)}, ${arc.lens.label}` : undefined}
+                  aria-label={arc.person ? `${personName(arc.person)}, ${lifespanLabel(arc.person)}, ${arc.lens.label}${arc.edgeProposed ? ", proposed relationship" : ""}` : undefined}
                   aria-hidden={arc.person ? undefined : true}
                   className={arc.person ? "cursor-pointer outline-none [&:focus-visible>path]:stroke-[3px]" : undefined}
                   onPointerEnter={() => setHovered(arc.ahnentafel)}
@@ -116,9 +116,9 @@ export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus 
                     d={path}
                     fill={swatch.fill}
                     fillOpacity={swatch.opacity}
-                    stroke={active ? "var(--foreground)" : "var(--border)"}
-                    strokeWidth={active ? 2 : 1}
-                    strokeDasharray={swatch.dashed ? "3 3" : undefined}
+                    stroke={active ? "var(--foreground)" : arc.edgeProposed ? "var(--annotation)" : "var(--border)"}
+                    strokeWidth={active ? 2 : arc.edgeProposed ? 1.5 : 1}
+                    strokeDasharray={swatch.dashed || arc.edgeProposed ? "3 3" : undefined}
                   />
                   {showLabel && (
                     arc.generation === 0 ? (
@@ -158,6 +158,7 @@ export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus 
                 <p className="font-display text-xl font-semibold text-foreground">{personName(inspected.person)}</p>
                 <p className="font-mono text-xs text-muted-foreground">{lifespanLabel(inspected.person)} · generation {inspected.generation + 1}</p>
                 <p className="mt-2 text-sm text-foreground">{inspected.lens.label}</p>
+                {inspected.edgeProposed && <p className="mt-1 font-mono text-[11px] text-annotation">Proposed relationship (pending review)</p>}
                 <p className="text-xs text-muted-foreground">{PROOF_STATE_LABELS[inspected.person.proofState]} · {inspected.person.sourceCount} sources</p>
                 {inspected.person.birthPlaceName && <p className="mt-1 text-xs text-muted-foreground">Born {inspected.person.birthPlaceName}</p>}
               </div>

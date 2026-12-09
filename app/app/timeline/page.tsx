@@ -13,7 +13,7 @@ export const metadata: Metadata = createPageMetadata({
 
 export const dynamic = "force-dynamic";
 
-export default async function TimelinePage({ searchParams }: { searchParams: Promise<{ person?: string | string[] }> }) {
+export default async function TimelinePage({ searchParams }: { searchParams: Promise<{ person?: string | string[]; proposed?: string | string[] }> }) {
   const params = await searchParams;
   if (!isConvexConfigured()) {
     const issue = getConvexUnavailableState("Timeline", "The timeline draws from your vault's people, events and sources.");
@@ -34,5 +34,12 @@ export default async function TimelinePage({ searchParams }: { searchParams: Pro
       </div>
     );
   }
-  return <TimelineWorkspace key={loaded.vaultOwnerId} snapshot={loaded.snapshot} initialPersonId={firstParam(params.person)} />;
+  return (
+    <TimelineWorkspace
+      key={loaded.vaultOwnerId}
+      snapshot={loaded.snapshot}
+      initialPersonId={firstParam(params.person)}
+      initialIncludeProposed={firstParam(params.proposed) === "1"}
+    />
+  );
 }

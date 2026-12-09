@@ -182,8 +182,12 @@ function placeYears(index: AtlasIndex, person: AtlasPerson): Map<string, number[
 }
 
 /** Friends, Associates and Neighbours around one person, laid out as a radial cluster. */
-export function buildFanClubNetwork(snapshot: AtlasSnapshot, focusPersonId: string | null): FanClubNetwork {
-  const index = indexAtlas(snapshot);
+export function buildFanClubNetwork(
+  snapshot: AtlasSnapshot,
+  focusPersonId: string | null,
+  options: { includeProposed?: boolean } = {},
+): FanClubNetwork {
+  const index = indexAtlas(snapshot, options.includeProposed === true);
   const counts: Record<FanClubRing, number> = { family: 0, friend: 0, associate: 0, neighbor: 0 };
   const focus = focusPersonId ? index.people.get(focusPersonId) ?? null : null;
   if (!focus) return { focus: null, nodes: [], counts, truncated: false };
@@ -272,8 +276,8 @@ export type DetectiveBoard = {
 const CENSUS_FROM = 1790;
 const CENSUS_TO = 1950;
 
-export function buildDetectiveBoard(snapshot: AtlasSnapshot, options: { limit?: number } = {}): DetectiveBoard {
-  const index = indexAtlas(snapshot);
+export function buildDetectiveBoard(snapshot: AtlasSnapshot, options: { limit?: number; includeProposed?: boolean } = {}): DetectiveBoard {
+  const index = indexAtlas(snapshot, options.includeProposed === true);
   const limit = options.limit ?? 60;
   const conflictGroups = new Map<string, ConflictCase>();
   for (const claim of snapshot.claims) {
@@ -355,38 +359,63 @@ export function buildDetectiveBoard(snapshot: AtlasSnapshot, options: { limit?: 
 
 /* ------------------------------------------------------ Place time-machine */
 
-export type PlaceOption = { placeId: string; name: string; activity: number; firstYear: number | null; lastYear: number | null };
+export type PlaceOption = {
+  placeId: string;
+  name: string;
+  catalogued: boolean;
+  activity: number;
+  firstYear: number | null;
+  lastYear: number | null;
+};
 
-/** Places with dated activity, busiest first, for the Time-Machine picker. */
+const TEXT_PLACE_PREFIX = "text:";
+
+function textPlaceKey(name: string | null | undefined): { key: string; label: string } | null {
+  if (!name) return null;
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  return { key: `${TEXT_PLACE_PREFIX}${trimmed.toLowerCase()}`, label: trimmed };
+}
+
+/** Places with dated activity (catalogued places plus unlinked text places), busiest first. */
 export function placeOptions(snapshot: AtlasSnapshot): PlaceOption[] {
   const index = indexAtlas(snapshot);
-  const stats = new Map<string, { activity: number; years: number[] }>();
-  const add = (placeId: string | null, year: number | null) => {
-    if (!placeId || !index.places.has(placeId)) return;
-    const row = stats.get(placeId) ?? { activity: 0, years: [] };
+  const stats = new Map<string, { name: string; catalogued: boolean; activity: number; years: number[] }>();
+  const add = (placeId: string | null, fallbackName: string | null, year: number | null) => {
+    if (placeId && index.places.has(placeId)) {
+      const row = stats.get(placeId) ?? { name: index.places.get(placeId)!.fullName, catalogued: true, activity: 0, years: [] };
+      row.activity += 1;
+      if (year !== null) row.years.push(year);
+      stats.set(placeId, row);
+      return;
+    }
+    const text = textPlaceKey(fallbackName);
+    if (!text) return;
+    const row = stats.get(text.key) ?? { name: text.label, catalogued: false, activity: 0, years: [] };
     row.activity += 1;
     if (year !== null) row.years.push(year);
-    stats.set(placeId, row);
+    stats.set(text.key, row);
   };
   for (const person of snapshot.people) {
-    add(person.birthPlaceId, person.birthYear);
-    add(person.deathPlaceId, person.deathYear);
+    add(person.birthPlaceId, person.birthPlaceName, person.birthYear);
+    add(person.deathPlaceId, person.deathPlaceName, person.deathYear);
   }
-  for (const event of snapshot.events) add(event.placeId, event.year);
-  for (const context of snapshot.contexts) add(context.placeId, context.startYear);
+  for (const event of snapshot.events) add(event.placeId, event.placeName, event.year);
+  for (const context of snapshot.contexts) add(context.placeId, null, context.startYear);
   return [...stats.entries()]
     .map(([placeId, row]) => ({
       placeId,
-      name: index.places.get(placeId)!.fullName,
+      name: row.name,
+      catalogued: row.catalogued,
       activity: row.activity,
       firstYear: row.years.length ? Math.min(...row.years) : null,
       lastYear: row.years.length ? Math.max(...row.years) : null,
     }))
-    .sort((a, b) => b.activity - a.activity || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.catalogued) - Number(a.catalogued) || b.activity - a.activity || a.name.localeCompare(b.name));
 }
 
 export type PlaceTimeMachine = {
-  place: { id: string; name: string } | null;
+  place: { id: string; name: string; catalogued: boolean } | null;
   includedPlaceIds: string[];
   window: { start: number; end: number };
   range: { minYear: number; maxYear: number } | null;
@@ -454,15 +483,29 @@ export function buildDecadeHistogramBuckets(
   return buckets;
 }
 
-/** Everyone, every event and every context note touching a place (and places within it) in a window. */
+/** Everyone, every event and every context note touching a place (catalogued or text-matched) in a window. */
 export function buildPlaceTimeMachine(snapshot: AtlasSnapshot, placeId: string | null, decadeStart: number, decadeEnd: number): PlaceTimeMachine {
   const index = indexAtlas(snapshot);
   const start = Math.min(decadeStart, decadeEnd);
   const end = Math.max(decadeStart, decadeEnd) + 9;
   const empty: PlaceTimeMachine = { place: null, includedPlaceIds: [], window: { start, end }, range: null, decades: [], people: [], events: [], contexts: [] };
-  const place = placeId ? index.places.get(placeId) : undefined;
-  if (!place) return empty;
-  const included = descendantPlaces(index, place.id);
+  if (!placeId) return empty;
+  const isTextPlace = placeId.startsWith(TEXT_PLACE_PREFIX);
+  const cataloguedPlace = isTextPlace ? undefined : index.places.get(placeId);
+  if (!isTextPlace && !cataloguedPlace) return empty;
+  const textNeedle = isTextPlace ? placeId.slice(TEXT_PLACE_PREFIX.length) : null;
+  const included = cataloguedPlace ? descendantPlaces(index, cataloguedPlace.id) : new Set<string>();
+  let resolvedTextName: string | null = null;
+  const matchesPlace = (rowPlaceId: string | null, rowPlaceName: string | null) => {
+    if (cataloguedPlace) return Boolean(rowPlaceId && included.has(rowPlaceId));
+    if (rowPlaceId && index.places.has(rowPlaceId)) return false;
+    const text = textPlaceKey(rowPlaceName);
+    if (text && text.key === placeId) {
+      if (!resolvedTextName) resolvedTextName = text.label;
+      return true;
+    }
+    return false;
+  };
   const years: number[] = [];
   const histogram = new Map<number, number>();
   const tally = (year: number | null) => {
@@ -479,18 +522,18 @@ export function buildPlaceTimeMachine(snapshot: AtlasSnapshot, placeId: string |
     touches.set(personId, set);
   };
   for (const person of snapshot.people) {
-    if (person.birthPlaceId && included.has(person.birthPlaceId)) {
+    if (matchesPlace(person.birthPlaceId, person.birthPlaceName)) {
       tally(person.birthYear);
       if (within(person.birthYear, null)) touch(person.id, `Born ${person.birthYear}`);
     }
-    if (person.deathPlaceId && included.has(person.deathPlaceId)) {
+    if (matchesPlace(person.deathPlaceId, person.deathPlaceName)) {
       tally(person.deathYear);
       if (within(person.deathYear, null)) touch(person.id, `Died ${person.deathYear}`);
     }
   }
   const events: PlaceTimeMachine["events"] = [];
   for (const event of snapshot.events) {
-    if (!event.placeId || !included.has(event.placeId)) continue;
+    if (!matchesPlace(event.placeId, event.placeName)) continue;
     tally(event.year);
     if (!within(event.year, event.endYear)) continue;
     const people = (index.peopleByEvent.get(event.id) ?? [])
@@ -500,19 +543,24 @@ export function buildPlaceTimeMachine(snapshot: AtlasSnapshot, placeId: string |
     events.push({ event, people });
   }
   events.sort((a, b) => (a.event.year ?? 0) - (b.event.year ?? 0) || a.event.label.localeCompare(b.event.label));
-  const contexts = snapshot.contexts
-    .filter((context) => context.placeId && included.has(context.placeId))
-    .filter((context) => {
-      tally(context.startYear);
-      return context.endYear >= start && context.startYear <= end;
-    })
-    .sort((a, b) => a.startYear - b.startYear || a.title.localeCompare(b.title));
+  const contexts = cataloguedPlace
+    ? snapshot.contexts
+      .filter((context) => context.placeId && included.has(context.placeId))
+      .filter((context) => {
+        tally(context.startYear);
+        return context.endYear >= start && context.startYear <= end;
+      })
+      .sort((a, b) => a.startYear - b.startYear || a.title.localeCompare(b.title))
+    : [];
   const people = [...touches.entries()]
     .map(([id, labels]) => ({ person: index.people.get(id)!, touches: [...labels].sort() }))
     .sort((a, b) => compareByBirth(a.person, b.person));
   const decades = [...histogram.entries()].map(([decade, count]) => ({ decade, count })).sort((a, b) => a.decade - b.decade);
+  if (isTextPlace && !resolvedTextName && !people.length && !events.length && !years.length) return empty;
   return {
-    place: { id: place.id, name: place.fullName },
+    place: cataloguedPlace
+      ? { id: cataloguedPlace.id, name: cataloguedPlace.fullName, catalogued: true }
+      : { id: placeId, name: resolvedTextName ?? textNeedle ?? "Place", catalogued: false },
     includedPlaceIds: [...included],
     window: { start, end },
     range: years.length ? { minYear: Math.min(...years), maxYear: Math.max(...years) } : null,

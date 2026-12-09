@@ -614,16 +614,16 @@ describe("stateless Family History MCP transport", () => {
       const person = (name: string, living: boolean) => ctx.db.insert("persons", {
         vaultOwnerId: SUBJECT, name: { given: name, surname: "Synthetic" },
         sex: "unknown", living, researchStatus: "basic", createdAt: 1, updatedAt: 1,
-        proofLevel: "harvested", spellingVariants: Array.from({ length: 12 }, () => ({ variant: "É𠮷".repeat(250) })),
+        proofLevel: "harvested", spellingVariants: Array.from({ length: 12 }, () => ({ variant: "É𠮷".repeat(250), note: "LIVING-RELATIVE-NOTE" })),
       });
       const deceased = await person("Allowed person", false);
       const living = await person("Living name withheld", true);
       const hidden = await person("Outside selection", false);
-      for (const [searchedTarget, retryAfter] of [["Expired research", "2000-01-01"], ["Pending archive visit", undefined]]) {
+      for (const [searchedTarget, retryAfter] of [["Expired research", "2000-01-01"], ["LIVING-RELATIVE-TARGET", undefined]]) {
         await ctx.db.insert("researchLog", {
           vaultOwnerId: SUBJECT, entityType: "person", entityId: deceased, activityType: "other", status: "done",
           summary: "Synthetic negative search",
-          negativeSearch: { searchedTarget: searchedTarget!, resultKind: "not_found", retryAfter },
+          negativeSearch: { searchedTarget: searchedTarget!, queryUsed: "LIVING-RELATIVE-QUERY", resultKind: "not_found", retryAfter },
           createdAt: 1, updatedAt: 1,
         });
       }
@@ -640,9 +640,13 @@ describe("stateless Family History MCP transport", () => {
       const radar = await whole.callTool({ name, arguments: { personId: deceased, limit: 10 } });
       expect(radar.structuredContent).toMatchObject({
         schema: "family-history-gap-radar@1", subject: { id: deceased, living: false },
-        facets: { birth: "missing" }, activeDeadEnds: [{ searchedTarget: "Pending archive visit" }],
+        facets: { birth: "missing" }, activeDeadEnds: [{ resultKind: "not_found" }],
       });
-      expect(new TextEncoder().encode(JSON.stringify(radar.structuredContent)).byteLength).toBeLessThanOrEqual(2_048);
+      const radarJson = JSON.stringify(radar.structuredContent);
+      expect(radarJson).not.toContain("LIVING-RELATIVE-NOTE");
+      expect(radarJson).not.toContain("LIVING-RELATIVE-TARGET");
+      expect(radarJson).not.toContain("LIVING-RELATIVE-QUERY");
+      expect(new TextEncoder().encode(radarJson).byteLength).toBeLessThanOrEqual(2_048);
       const privateRadar = await selected.callTool({ name, arguments: { personId: living } });
       expect(privateRadar.structuredContent).toMatchObject({ subject: { id: living, redacted: true }, spellingVariants: [], activeDeadEnds: [] });
       expect(JSON.stringify(privateRadar.structuredContent)).not.toContain("Living name withheld");

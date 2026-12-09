@@ -14,10 +14,11 @@ import type {
   AtlasSource,
 } from "./types";
 
-export type SpouseLink = { spouseId: string; relationshipId: string; facts: AtlasRelationshipFact[] };
+export type SpouseLink = { spouseId: string; relationshipId: string; facts: AtlasRelationshipFact[]; proposed: boolean };
 export type PersonEventLink = { event: AtlasEvent; role: AtlasPersonEvent["role"] };
 
 export type AtlasIndex = {
+  includeProposed: boolean;
   people: Map<string, AtlasPerson>;
   parents: Map<string, string[]>;
   children: Map<string, string[]>;
@@ -26,6 +27,8 @@ export type AtlasIndex = {
   proposedChildren: Map<string, string[]>;
   proposedSpouses: Map<string, SpouseLink[]>;
   parentChildRelationship: Map<string, string>;
+  /** Parent>Child keys in `parents`/`children` that come from a proposed relationship. */
+  parentChildProposed: Set<string>;
   events: Map<string, AtlasEvent>;
   eventsByPerson: Map<string, PersonEventLink[]>;
   peopleByEvent: Map<string, { personId: string; role: AtlasPersonEvent["role"] }[]>;
@@ -39,7 +42,8 @@ export type AtlasIndex = {
   claimsBySource: Map<string, AtlasClaim[]>;
 };
 
-const cache = new WeakMap<AtlasSnapshot, AtlasIndex>();
+const establishedCache = new WeakMap<AtlasSnapshot, AtlasIndex>();
+const withProposedCache = new WeakMap<AtlasSnapshot, AtlasIndex>();
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   const list = map.get(key);
@@ -49,8 +53,9 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
 
 export const targetKey = (type: string, id: string) => `${type}:${id}`;
 
-export function indexAtlas(snapshot: AtlasSnapshot): AtlasIndex {
-  const cached = cache.get(snapshot);
+export function indexAtlas(snapshot: AtlasSnapshot, includeProposed = false): AtlasIndex {
+  const bucket = includeProposed ? withProposedCache : establishedCache;
+  const cached = bucket.get(snapshot);
   if (cached) return cached;
   const people = new Map(snapshot.people.map((person) => [person.id, person]));
   const parents = new Map<string, string[]>();
@@ -60,30 +65,45 @@ export function indexAtlas(snapshot: AtlasSnapshot): AtlasIndex {
   const proposedChildren = new Map<string, string[]>();
   const proposedSpouses = new Map<string, SpouseLink[]>();
   const parentChildRelationship = new Map<string, string>();
+  const parentChildProposed = new Set<string>();
+  // Pass 1: index established relationships first so accepted edges always take precedence.
   for (const row of snapshot.relationships) {
-    const isProposed = row.reviewStatus === "proposed";
+    if (row.reviewStatus === "proposed") continue;
     if (row.type === "ParentChild") {
-      if (isProposed) {
-        if ((proposedParents.get(row.person2) ?? []).includes(row.person1)) continue;
-        push(proposedParents, row.person2, row.person1);
-        push(proposedChildren, row.person1, row.person2);
-        continue;
-      }
       const existing = parents.get(row.person2) ?? [];
       if (existing.includes(row.person1)) continue;
       push(parents, row.person2, row.person1);
       push(children, row.person1, row.person2);
       parentChildRelationship.set(`${row.person1}>${row.person2}`, row.id);
     } else if (row.type === "Couple") {
-      if (isProposed) {
-        if ((proposedSpouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) continue;
-        push(proposedSpouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts });
-        push(proposedSpouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts });
-        continue;
-      }
       if ((spouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) continue;
-      push(spouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts });
-      push(spouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts });
+      push(spouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts, proposed: false });
+      push(spouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts, proposed: false });
+    }
+  }
+  // Pass 2: always index proposed edges separately; when opted in, also add them to traversal marked proposed.
+  for (const row of snapshot.relationships) {
+    if (row.reviewStatus !== "proposed") continue;
+    if (row.type === "ParentChild") {
+      if (!(proposedParents.get(row.person2) ?? []).includes(row.person1)) {
+        push(proposedParents, row.person2, row.person1);
+        push(proposedChildren, row.person1, row.person2);
+      }
+      if (includeProposed && !(parents.get(row.person2) ?? []).includes(row.person1)) {
+        push(parents, row.person2, row.person1);
+        push(children, row.person1, row.person2);
+        parentChildRelationship.set(`${row.person1}>${row.person2}`, row.id);
+        parentChildProposed.add(`${row.person1}>${row.person2}`);
+      }
+    } else if (row.type === "Couple") {
+      if (!(proposedSpouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) {
+        push(proposedSpouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts, proposed: true });
+        push(proposedSpouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts, proposed: true });
+      }
+      if (includeProposed && !(spouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) {
+        push(spouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts, proposed: true });
+        push(spouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts, proposed: true });
+      }
     }
   }
   const events = new Map(snapshot.events.map((event) => [event.id, event]));
@@ -111,11 +131,11 @@ export function indexAtlas(snapshot: AtlasSnapshot): AtlasIndex {
     push(claimsBySource, claim.sourceId, claim);
   }
   const index: AtlasIndex = {
-    people, parents, children, spouses, proposedParents, proposedChildren, proposedSpouses,
-    parentChildRelationship, events, eventsByPerson, peopleByEvent,
+    includeProposed, people, parents, children, spouses, proposedParents, proposedChildren, proposedSpouses,
+    parentChildRelationship, parentChildProposed, events, eventsByPerson, peopleByEvent,
     places, placeChildren, sources, citations, citationsBySource, citationIdsByTarget, claimsByPerson, claimsBySource,
   };
-  cache.set(snapshot, index);
+  bucket.set(snapshot, index);
   return index;
 }
 
@@ -262,9 +282,9 @@ function ancestorCount(index: AtlasIndex, personId: string, depth: number): numb
  * A sensible starting focus: the youngest-generation person with the deepest
  * recorded ancestry (a likely home person). Falls back to the first person.
  */
-export function defaultFocusPersonId(snapshot: AtlasSnapshot): string | null {
+export function defaultFocusPersonId(snapshot: AtlasSnapshot, includeProposed = false): string | null {
   if (!snapshot.people.length) return null;
-  const index = indexAtlas(snapshot);
+  const index = indexAtlas(snapshot, includeProposed);
   let best: { id: string; score: number } | null = null;
   for (const person of snapshot.people) {
     if (!(index.parents.get(person.id) ?? []).length) continue;

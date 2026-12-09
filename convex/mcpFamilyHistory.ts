@@ -2677,9 +2677,16 @@ async function personGapRadar(
     facets,
     gaps: GAP_FACETS.filter(facet => facets[facet] === "missing" || facets[facet] === "unverified"),
     conflicts: GAP_FACETS.filter(facet => facets[facet] === "contested"),
-    spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row =>
-      selected ? { variant: row.variant } : { variant: row.variant, note: row.note }),
-    activeDeadEnds: findings.flatMap(row => row.negativeSearch && activeDeadEnd(row.negativeSearch, now) ? [row.negativeSearch] : []).slice(0, limit),
+    spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row => ({ variant: row.variant })),
+    // Omit unreviewed free-text notes, targets, and search queries from Gap Radar so
+    // deceased-person summaries cannot indirectly disclose living relatives.
+    activeDeadEnds: findings.flatMap(row => row.negativeSearch && activeDeadEnd(row.negativeSearch, now)
+      ? [{
+        researchLogId: String(row._id),
+        resultKind: row.negativeSearch.resultKind,
+        ...(row.negativeSearch.retryAfter ? { retryAfter: row.negativeSearch.retryAfter } : {}),
+      }]
+      : []).slice(0, limit),
     ...(relationshipCapped || [eventLinks, claims, citations, findings].some(rows => rows.length > cap) ? { evidenceScanCapped: true as const } : {}),
   };
 }

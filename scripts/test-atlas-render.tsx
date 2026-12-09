@@ -113,3 +113,29 @@ test("Detective Board scopes living-person exclusion to Missing records and Atla
   const xrayPeopleCap = renderToStaticMarkup(<VisualAtlas snapshot={peopleOnlyCapped} initialView="xray" initialPersonId="p1" />);
   assert.match(xrayPeopleCap, /No sources are recorded yet\. Other Atlas tables hit the read or size cap/);
 });
+
+test("fresh proposed-only harvest offers explicit proposed-links opt-in and renders labeled proposed tree", () => {
+  const harvest = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("scott", "Scott", "Harvest", { birthYear: 1980, birthPlaceName: "Provo, Utah" }),
+      person("dad", "Dad", "Harvest", { sex: "male", birthYear: 1950, birthPlaceName: "Salt Lake City, Utah" }),
+    ],
+    relationships: [
+      { id: "r1", type: "ParentChild", person1: "dad", person2: "scott", childRelationType: null, reviewStatus: "proposed", facts: [] },
+    ],
+  }, {}, 1);
+  const defaultRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} />);
+  assert.match(defaultRender, /Show proposed links in views/);
+  assert.match(defaultRender, /0<\/span> accepted relationships/);
+  assert.match(defaultRender, /1<\/span> proposed/);
+
+  const proposedRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} initialIncludeProposed />);
+  assert.match(proposedRender, /Showing proposed links/);
+  assert.match(proposedRender, /Dad Harvest/);
+  assert.match(proposedRender, /· proposed/);
+
+  const mapRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="map" initialPersonId="scott" initialIncludeProposed />);
+  assert.match(mapRender, /Provo, Utah/);
+  assert.doesNotMatch(mapRender, /No recorded places for these people yet/);
+});

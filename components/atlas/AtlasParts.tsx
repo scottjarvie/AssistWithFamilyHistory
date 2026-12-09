@@ -23,6 +23,7 @@ export type AtlasViewProps = {
   snapshot: AtlasSnapshot;
   focusId: string;
   selectedId: string | null;
+  includeProposed?: boolean;
   onSelect: (personId: string) => void;
   onFocus: (personId: string) => void;
 };

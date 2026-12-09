@@ -123,9 +123,9 @@ function niceTicks(start: number, end: number): number[] {
 }
 
 /** Focus person plus immediate family, in a sensible comparison order. */
-export function defaultTimelinePeople(snapshot: AtlasSnapshot, focusPersonId: string | null): string[] {
+export function defaultTimelinePeople(snapshot: AtlasSnapshot, focusPersonId: string | null, includeProposed = false): string[] {
   if (!focusPersonId) return [];
-  return immediateFamilyIds(indexAtlas(snapshot), focusPersonId).slice(0, 24);
+  return immediateFamilyIds(indexAtlas(snapshot, includeProposed), focusPersonId).slice(0, 24);
 }
 
 export function buildComparativeTimeline(

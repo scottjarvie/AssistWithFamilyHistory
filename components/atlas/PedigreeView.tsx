@@ -12,9 +12,9 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 const GENERATION_OPTIONS = [3, 4, 5, 6].map((value) => ({ value, label: String(value) }));
 
-export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
+export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
   const [generations, setGenerations] = useState(4);
-  const tree = useMemo(() => buildPedigreeTree(snapshot, focusId, generations), [snapshot, focusId, generations]);
+  const tree = useMemo(() => buildPedigreeTree(snapshot, focusId, generations, { includeProposed }), [snapshot, focusId, generations, includeProposed]);
   const layout = useMemo(() => layoutPedigree(tree, { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT }), [tree]);
   const pad = 24;
   // Extra right margin keeps the zoom buttons clear of the outermost generation.
@@ -52,9 +52,9 @@ export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus 
                   key={`${from.ahnentafel}-${to.ahnentafel}`}
                   d={`M${x1} ${y1}H${mid}V${y2}H${x2}`}
                   fill="none"
-                  stroke="var(--border)"
-                  strokeWidth={1.5}
-                  strokeDasharray={to.person ? undefined : "4 4"}
+                  stroke={to.edgeProposed ? "var(--annotation)" : "var(--border)"}
+                  strokeWidth={to.edgeProposed ? 1.75 : 1.5}
+                  strokeDasharray={!to.person || to.edgeProposed ? "4 4" : undefined}
                 />
               );
             })}
@@ -65,7 +65,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus 
               if (!person) {
                 return (
                   <g key={node.ahnentafel} transform={`translate(${node.x} ${node.y})`} aria-hidden="true">
-                    <rect width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} fill="transparent" stroke="var(--border)" strokeDasharray="5 4" />
+                    <rect width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} fill="transparent" stroke="var(--muted-foreground)" strokeOpacity={0.38} strokeDasharray="5 4" />
                     <text x={14} y={NODE_HEIGHT / 2 + 4} fontSize={12} fill="var(--muted-foreground)" className="font-sans">
                       {node.ahnentafel % 2 === 0 ? "Father" : "Mother"} not recorded
                     </text>
@@ -78,7 +78,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus 
                   transform={`translate(${node.x} ${node.y})`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${personName(person)}, ${lifespanLabel(person)}${node.repeated ? ", appears more than once" : ""}`}
+                  aria-label={`${personName(person)}, ${lifespanLabel(person)}${node.edgeProposed ? ", proposed relationship" : ""}${node.repeated ? ", appears more than once" : ""}`}
                   aria-pressed={Boolean(selected)}
                   className="cursor-pointer outline-none [&:focus-visible>rect]:stroke-[3px]"
                   onClick={() => activate(node, false)}
@@ -95,8 +95,9 @@ export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus 
                     height={NODE_HEIGHT}
                     rx={8}
                     fill={isFocus ? "var(--secondary)" : "var(--card)"}
-                    stroke={selected ? "var(--primary)" : isFocus ? "var(--accent)" : "var(--border)"}
+                    stroke={selected ? "var(--primary)" : node.edgeProposed ? "var(--annotation)" : isFocus ? "var(--accent)" : "var(--border)"}
                     strokeWidth={selected ? 2.5 : 1.25}
+                    strokeDasharray={node.edgeProposed ? "5 3" : undefined}
                   />
                   <rect width={4} height={NODE_HEIGHT - 16} x={8} y={8} rx={2} fill={person.sex === "male" ? "var(--primary)" : person.sex === "female" ? "var(--annotation)" : "var(--muted-foreground)"} opacity={0.75} />
                   <text x={20} y={25} fontSize={14} fontWeight={600} fill="var(--foreground)" className="font-sans">
@@ -105,6 +106,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, onSelect, onFocus 
                   <text x={20} y={44} fontSize={11} fill="var(--muted-foreground)" className="font-mono">
                     {lifespanLabel(person)}
                     {person.sourceCount ? ` · ${person.sourceCount} src` : " · no sources"}
+                    {node.edgeProposed ? " · proposed" : ""}
                     {node.repeated ? " · repeat" : ""}
                   </text>
                   {person.conflictCount > 0 && <circle cx={NODE_WIDTH - 14} cy={14} r={5} fill="var(--destructive)"><title>Conflicting claims</title></circle>}

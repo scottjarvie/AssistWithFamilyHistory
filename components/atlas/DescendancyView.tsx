@@ -30,6 +30,7 @@ function PersonLine({ node, selectedId, onSelect, onFocus }: { node: Descendancy
         <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(node.person)}</span>
       </button>
       <ProofBadge state={node.person.proofState} />
+      {node.edgeProposed && <span className="rounded-full border border-dashed border-annotation/70 bg-annotation-surface px-2 py-0.5 font-mono text-[11px] text-annotation">Proposed</span>}
       {node.cyclic && <span className="text-xs text-destructive">Cycle stopped</span>}
       {!node.cyclic && node.repeated && <span className="text-xs text-muted-foreground">Appears in another branch</span>}
       {node.truncated && <span className="text-xs text-annotation">More descendants beyond this view</span>}
@@ -72,6 +73,7 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
                     <span>Other parent not recorded</span>
                   )}
                   {family.marriageYear && <span className="font-mono text-xs">m. {family.marriageYear}</span>}
+                  {family.spouseProposed && <span className="rounded-full border border-dashed border-annotation/70 bg-annotation-surface px-2 py-0.5 font-mono text-[10px] text-annotation">Proposed</span>}
                   <span className="font-mono text-xs">{family.children.length} {family.children.length === 1 ? "child" : "children"}</span>
                 </p>
                 {open && family.children.length > 0 && (
@@ -90,15 +92,15 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
   );
 }
 
-export function DescendancyView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
+export function DescendancyView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
   const [generations, setGenerations] = useState(4);
   const ancestors = useMemo(
-    () => buildPedigreeTree(snapshot, focusId, 4).nodes.filter((node) => node.person && !node.repeated),
-    [snapshot, focusId],
+    () => buildPedigreeTree(snapshot, focusId, 4, { includeProposed }).nodes.filter((node) => node.person && !node.repeated),
+    [snapshot, focusId, includeProposed],
   );
   const [anchorChoice, setAnchorChoice] = useState<string | null>(null);
   const anchorId = anchorChoice && ancestors.some((node) => node.person?.id === anchorChoice) ? anchorChoice : focusId;
-  const tree = useMemo(() => buildDescendancyTree(snapshot, anchorId, generations), [snapshot, anchorId, generations]);
+  const tree = useMemo(() => buildDescendancyTree(snapshot, anchorId, generations, { includeProposed }), [snapshot, anchorId, generations, includeProposed]);
   const allIds = useMemo(() => collectIds(tree.root), [tree]);
   const [expandedState, setExpanded] = useState<{ key: string; ids: Set<string> } | null>(null);
   const key = `${anchorId}:${generations}`;

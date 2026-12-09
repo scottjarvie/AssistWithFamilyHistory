@@ -127,7 +127,8 @@ describe("server-boundary projections", () => {
     const base = { proofLevel: null, researchStatus: "basic", evidenceStatus: null, accepted: 0, candidate: 0, conflict: 0, linkedSources: 0 };
     assert.equal(deriveProofState(base), "unsourced");
     assert.equal(deriveProofState({ ...base, candidate: 2 }), "harvested");
-    assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "proof_ready" }), "harvested", "candidate-only never promotes above harvested");
+    assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "audited" }), "audited", "explicit audited rung matches Gap Radar even with candidate claims");
+    assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "proof_ready" }), "harvested", "candidate-only never promotes to proof_ready");
     assert.equal(deriveProofState({ ...base, candidate: 2, proofLevel: "accepted" }), "harvested");
     assert.equal(deriveProofState({ ...base, linkedSources: 1 }), "harvested");
     assert.equal(deriveProofState({ ...base, accepted: 1, researchStatus: "complete" }), "accepted", "never fabricates audited or proof_ready");
@@ -323,17 +324,25 @@ describe("family views", () => {
     assert.equal((sectorPath(0, 0, 0, 20, -180, 180).match(/M/g) ?? []).length, 2);
   });
 
-  test("proposed relationships stay out of established pedigree and family sheets", () => {
+  test("proposed relationships stay out by default and appear labeled when includeProposed is enabled", () => {
     const snapshot = assembleAtlasSnapshot({
       ...emptySlices(),
       persons: [
-        person("child", "Child", "One"),
-        person("proposedDad", "Proposed", "Dad", { sex: "male" }),
-        person("acceptedMom", "Accepted", "Mom", { sex: "female" }),
+        person("child", "Child", "One", { birthYear: 1960 }),
+        person("proposedDad", "Proposed", "Dad", { sex: "male", birthYear: 1930 }),
+        person("acceptedMom", "Accepted", "Mom", { sex: "female", birthYear: 1932 }),
       ],
       relationships: [
         { id: "r-prop", type: "ParentChild", person1: "proposedDad", person2: "child", childRelationType: null, reviewStatus: "proposed", facts: [] },
         { id: "r-acc", type: "ParentChild", person1: "acceptedMom", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r-couple", type: "Couple", person1: "proposedDad", person2: "acceptedMom", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      ],
+      events: [
+        { id: "e-wed", type: "marriage", label: "Marriage", year: 1955, date: "1955", endYear: null, placeId: null, placeName: "Boise, Idaho", description: null },
+      ],
+      personEvents: [
+        { personId: "proposedDad", eventId: "e-wed", role: "primary" },
+        { personId: "acceptedMom", eventId: "e-wed", role: "primary" },
       ],
     }, {}, 0);
     const ped = buildPedigreeTree(snapshot, "child", 2);
@@ -342,6 +351,23 @@ describe("family views", () => {
     const sheet = buildFamilyGroupSheet(snapshot, "child");
     assert.deepEqual(sheet.parents.map((p) => [p.role, p.person.id]), [["Mother", "acceptedMom"]]);
     assert.deepEqual(sheet.proposedRelatives.parents.map((p) => p.id), ["proposedDad"]);
+
+    // Opting in shows proposed links clearly labeled across Pedigree, Fan Chart, Descendancy, and Family Group Sheet.
+    const pedProposed = buildPedigreeTree(snapshot, "child", 2, { includeProposed: true });
+    assert.equal(pedProposed.nodes.find((n) => n.ahnentafel === 2)?.person?.id, "proposedDad");
+    assert.equal(pedProposed.nodes.find((n) => n.ahnentafel === 2)?.edgeProposed, true);
+    assert.equal(pedProposed.nodes.find((n) => n.ahnentafel === 3)?.edgeProposed, false);
+    const fanProposed = buildFanChartArcs(snapshot, "child", 2, { includeProposed: true });
+    assert.equal(fanProposed.arcs.find((a) => a.person?.id === "proposedDad")?.edgeProposed, true);
+    const descProposed = buildDescendancyTree(snapshot, "proposedDad", 2, { includeProposed: true });
+    assert.equal(descProposed.totalDescendants, 1);
+    assert.equal(descProposed.root!.families[0].spouseProposed, true);
+    assert.equal(descProposed.root!.families[0].children[0].edgeProposed, true);
+    const sheetProposed = buildFamilyGroupSheet(snapshot, "proposedDad", { includeProposed: true });
+    assert.equal(sheetProposed.includesProposed, true);
+    assert.equal(sheetProposed.families[0].spouseProposed, true);
+    assert.equal(sheetProposed.families[0].marriage?.year, 1955, "falls back to shared marriage event when relationship facts are absent");
+    assert.equal(sheetProposed.families[0].marriage?.place, "Boise, Idaho");
   });
 
   test("descendancy groups children by spouse, excludes anchor from cycles, and expands shallower shared paths", () => {
@@ -530,5 +556,16 @@ describe("explorer lab", () => {
     const buckets = buildDecadeHistogramBuckets([{ decade: -4000, count: 1 }, { decade: 2000, count: 3 }], -4000, 2000);
     assert.ok(buckets.length <= 60 && buckets.length > 0);
     assert.equal(buckets.reduce((sum, b) => sum + b.count, 0), 4);
+    // Imported text-only places populate Place Time-Machine even without catalogued placeIds.
+    const textOnly = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("t1", "Text", "Ancestor", { birthYear: 1882, birthPlaceName: "Salt Lake City, Utah" })],
+    }, {}, 0);
+    const textOpts = placeOptions(textOnly);
+    assert.equal(textOpts.length, 1);
+    assert.equal(textOpts[0].catalogued, false);
+    const textMachine = buildPlaceTimeMachine(textOnly, textOpts[0].placeId, 1880, 1880);
+    assert.equal(textMachine.place?.catalogued, false);
+    assert.equal(textMachine.people.length, 1);
   });
 });

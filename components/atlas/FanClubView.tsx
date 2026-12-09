@@ -17,8 +17,8 @@ const CENTER = SIZE / 2;
 const OUTER = SIZE / 2 - 40;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-export function FanClubView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
-  const network = useMemo(() => buildFanClubNetwork(snapshot, focusId), [snapshot, focusId]);
+export function FanClubView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
+  const network = useMemo(() => buildFanClubNetwork(snapshot, focusId, { includeProposed }), [snapshot, focusId, includeProposed]);
   const [hidden, setHidden] = useState<FanClubRing[]>([]);
   const [hovered, setHovered] = useState<string | null>(null);
   const nodes = network.nodes.filter((node) => !hidden.includes(node.ring));
