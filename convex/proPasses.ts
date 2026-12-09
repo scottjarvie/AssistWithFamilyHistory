@@ -16,7 +16,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutationGeneric, queryGeneric } from "convex/server";
 import type { DataModel, Doc } from "./_generated/dataModel";
-import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { authorizeTenantMutation, requireTrustBoundarySuperAdmin, requireWebsitePerson } from "./access";
 import {
   estimateProPassDocBytes,
@@ -37,6 +37,9 @@ import { internal } from "./_generated/api";
 import {
   claimableProPass,
   isDeletedProPassAccount,
+  isRemovedProPassProof,
+  proPassAccountDeletedAt,
+  recordProPassEmailRemovals,
   isRetiredProPassOperation,
   latestProPassEmailOwner,
   liveBoundProPasses,
@@ -56,10 +59,15 @@ const AUDIT_REASON = "Complimentary friend or tester Pro pass";
 /** Who a claim is recorded as in the audit: never the recipient's own Clerk id. */
 const CLAIM_ACTOR = "system:email-claim";
 
-/** The Convex control-plane admin, or a throw. */
-export async function requireProPassAdmin(ctx: Parameters<typeof requireWebsitePerson>[0]): Promise<string> {
+/**
+ * The Convex control-plane admin, or a throw. A deleted admin account is
+ * refused even while its sign-in token is still valid, so it can never read
+ * passes again or write its id back after erasure.
+ */
+export async function requireProPassAdmin(ctx: Pick<QueryCtx, "auth" | "db">): Promise<string> {
   const subject = (await requireWebsitePerson(ctx)).subject;
   requireTrustBoundarySuperAdmin(subject);
+  if (await isDeletedProPassAccount(ctx, normalizeProPassUserId(subject))) throw new Error("Deleted account");
   return subject;
 }
 
@@ -76,6 +84,8 @@ async function auditPass(ctx: MutationCtx, row: { at: number; actor: string; pas
 
 const adminOptions = {
   requireAdmin: requireProPassAdmin,
+  // Read the clock on every call (the kit's default captures Date.now once, when the module loads).
+  now: () => Date.now(),
   audit: async (ctx: MutationCtx, entry: { at: number; actor: string; passId: string; action: string }) => {
     await auditPass(ctx, { at: entry.at, actor: entry.actor, passId: entry.passId, action: entry.action });
   },
@@ -85,7 +95,7 @@ const handlers = proPassAdminHandlers<DataModel>(adminOptions);
 const refuse = (code: string, message: string) => new ConvexError({ code, message });
 
 /** The admin check, before any argument or row is read; refuses `not_admin` like the shared kit. */
-async function requireAdminOrRefuse(ctx: Parameters<typeof requireWebsitePerson>[0]): Promise<void> {
+async function requireAdminOrRefuse(ctx: Pick<QueryCtx, "auth" | "db">): Promise<void> {
   let subject: string | null = null;
   try {
     subject = normalizeProPassUserId(await requireProPassAdmin(ctx));
@@ -177,43 +187,48 @@ export const PRO_PASS_DELETED_ACCOUNT = "deleted-account";
 const REVOKED_WITH_REASON = "Revoked with this person's other pass";
 type PassDoc = Doc<"proPasses">;
 
-/** Account ids that hold `pass`: its own, and the latest verified holder of its email. */
-async function accountsOfPass(ctx: Pick<MutationCtx, "db">, pass: Pick<PassDoc, "userId" | "email">): Promise<Set<string>> {
-  const accounts = new Set<string>();
-  if (pass.userId) accounts.add(pass.userId);
-  if (pass.email) {
-    const holder = await latestProPassEmailOwner(ctx, await proPassEmailHash(pass.email));
-    if (holder) accounts.add(holder);
-  }
-  return accounts;
+/**
+ * The account a pass belongs to. A bound pass belongs to its own `userId`
+ * only (never to whoever holds its email now). An unclaimed pass belongs to
+ * the account that currently holds its email, by verified, not-given-up proof.
+ */
+async function accountOfPass(ctx: Pick<MutationCtx, "db">, pass: Pick<PassDoc, "userId" | "email">): Promise<string | null> {
+  if (pass.userId) return pass.userId;
+  return pass.email ? latestProPassEmailOwner(ctx, await proPassEmailHash(pass.email)) : null;
 }
 
 /**
- * Every OTHER live pass that gives the same person Pro: bound to the same
- * account, for the same email, or unclaimed for an address that account was
- * the latest to prove. Exact (no cap on unclaimed passes: a read that is too
- * big fails loudly rather than missing one).
+ * Every OTHER live pass that gives the same person Pro: passes bound to that
+ * account, and unclaimed passes for addresses it currently holds. For an
+ * unclaimed pass also other unclaimed passes for the same email. Email
+ * matching only ever applies to unclaimed passes, so a pass bound to someone
+ * else is never touched. Exact (a read too big fails loudly rather than
+ * missing a pass).
  */
 async function livePassesOfSamePerson(ctx: Pick<MutationCtx, "db">, pass: Pick<PassDoc, "_id" | "userId" | "email">, now: number) {
   const found = new Map<string, Pick<PassDoc, "_id">>();
   const add = (row: Pick<PassDoc, "_id" | "revokedAt" | "expiresAt">) => {
     if (String(row._id) !== String(pass._id) && isProPassActive(row, now)) found.set(String(row._id), row);
   };
-  if (pass.email) {
-    for (const row of await ctx.db.query("proPasses").withIndex("by_email", (q) => q.eq("email", pass.email)).take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT)) add(row);
+  if (!pass.userId && pass.email) {
+    const sameEmail = ctx.db
+      .query("proPasses")
+      .withIndex("by_email_userId_revokedAt_expiresAt", (q) => q.eq("email", pass.email).eq("userId", null).eq("revokedAt", null).gt("expiresAt", now));
+    for await (const row of sameEmail) add(row);
   }
-  for (const account of await accountsOfPass(ctx, pass)) {
-    for (const row of await liveBoundProPasses(ctx, account, now)) add(row);
-    const owned = new Set<string>();
-    for (const proof of await ctx.db.query("proPassEmailOwners").withIndex("by_userId", (q) => q.eq("userId", account)).take(PRO_PASS_ACCOUNT_LOOKUP_LIMIT)) {
-      if ((await latestProPassEmailOwner(ctx, proof.emailHash)) === account) owned.add(proof.emailHash);
-    }
-    if (!owned.size) continue;
+  const account = await accountOfPass(ctx, pass);
+  if (!account) return [...found.values()];
+  for (const row of await liveBoundProPasses(ctx, account, now)) add(row);
+  const held = new Set<string>();
+  for await (const proof of ctx.db.query("proPassEmailOwners").withIndex("by_userId", (q) => q.eq("userId", account))) {
+    if (!isRemovedProPassProof(proof) && (await latestProPassEmailOwner(ctx, proof.emailHash)) === account) held.add(proof.emailHash);
+  }
+  if (held.size) {
     const unclaimed = ctx.db
       .query("proPasses")
       .withIndex("by_userId_revokedAt_expiresAt", (q) => q.eq("userId", null).eq("revokedAt", null).gt("expiresAt", now));
     for await (const row of unclaimed) {
-      if (row.email !== null && owned.has(await proPassEmailHash(row.email))) add(row);
+      if (row.email !== null && held.has(await proPassEmailHash(row.email))) add(row);
     }
   }
   return [...found.values()];
@@ -361,24 +376,66 @@ export const claimEmailProPass = mutation({
   },
 });
 
+/** How far back a Clerk event time is trusted to order proofs and windows. */
+const CLERK_EVENT_MAX_AGE_MS = 30 * PRO_PASS_OWNER_REFRESH_MS;
+
+/** A Clerk event time we can order by: not in the future, not absurdly old; else null. */
+function clerkEventTime(value: number | undefined, now: number): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= now - CLERK_EVENT_MAX_AGE_MS) return null;
+  return Math.min(value, now);
+}
+
 /**
- * Signed Clerk `user.created` / `user.updated`: note (as hashes) the account's
- * verified addresses, so deleting the account later also erases unclaimed
- * passes for an address that was never seen in a website session. Each proof
- * carries Clerk's own event time (never later than now), so a late,
- * out-of-order event can never outrank a newer holder of that address.
+ * One address's ownership window for a deleted account: unclaimed passes for
+ * it count as theirs only if given at or before `until` (when they gave the
+ * address up, or were deleted), and only while no other account proved the
+ * address after `asOf` (when this account is known to have held it).
+ */
+type OwnershipWindow = { emailHash: string; asOf: number; until: number };
+const windowValidator = v.object({ emailHash: v.string(), asOf: v.number(), until: v.number() });
+
+/** Windows by address, merged: the latest known hold and the latest end win. */
+function mergeWindows(...lists: OwnershipWindow[][]): OwnershipWindow[] {
+  const merged = new Map<string, OwnershipWindow>();
+  for (const window of lists.flat()) {
+    const known = merged.get(window.emailHash);
+    merged.set(window.emailHash, known
+      ? { emailHash: window.emailHash, asOf: Math.max(known.asOf, window.asOf), until: Math.max(known.until, window.until) }
+      : window);
+  }
+  return [...merged.values()];
+}
+
+/**
+ * Signed Clerk `user.created` / `user.updated` at Clerk's event time `eventAt`:
+ * - the verified addresses listed are proved (as hashes) as of that time, so a
+ *   later deletion also erases unclaimed passes for an address never seen in a
+ *   website session; a late, older event never outranks a newer holder;
+ * - proved addresses missing from the list are recorded as given up then, so
+ *   passes given to the address afterwards are never treated as theirs;
+ * - for an account already deleted (the deletion arrived first), an address it
+ *   held before its deletion is reconciled now: its unclaimed passes given up
+ *   to the deletion are erased, unless another account proved it since.
  */
 export const recordProPassEmailOwnersFromClerk = internalMutation({
   args: { userId: v.string(), emailHashes: v.array(v.string()), eventAt: v.number() },
   handler: async (ctx, args) => {
     const userId = normalizeProPassUserId(args.userId);
-    if (!userId || (await isDeletedProPassAccount(ctx, userId))) return { recorded: 0 };
+    if (!userId) return { recorded: 0 };
     const now = Date.now();
-    // An event time from the far past or the future is not trusted to reorder proofs.
-    const at = Number.isFinite(args.eventAt) && args.eventAt > now - 30 * PRO_PASS_OWNER_REFRESH_MS ? Math.min(args.eventAt, now) : null;
+    const at = clerkEventTime(args.eventAt, now);
     if (at === null) return { recorded: 0 };
     const hashes = [...new Set(args.emailHashes)].slice(0, PRO_PASS_CLERK_EMAIL_LIMIT);
+    const deletedAt = await proPassAccountDeletedAt(ctx, userId);
+    if (deletedAt !== null) {
+      if (at > deletedAt || !hashes.length) return { recorded: 0 };
+      await ctx.scheduler.runAfter(0, internal.proPasses.redactProPassesForDeletedAccount, {
+        userId, phase: "unbound", cursor: null, windows: hashes.map((emailHash) => ({ emailHash, asOf: at, until: deletedAt })),
+      });
+      return { recorded: hashes.length };
+    }
     for (const emailHash of hashes) await recordProPassEmailOwnerHash(ctx, userId, emailHash, at, "clerk");
+    await recordProPassEmailRemovals(ctx, userId, new Set(hashes), at);
     return { recorded: hashes.length };
   },
 });
@@ -458,26 +515,31 @@ async function erasePass(ctx: MutationCtx, pass: PassDoc, deletedUserId: string,
 type ErasurePhase = "bound" | "collect" | "unbound" | "owners" | "operator";
 
 /**
- * When a Clerk account is deleted (the signed `user.deleted` webhook): remember
- * the account as deleted (by hash), erase every pass that was theirs, and
- * scrub their id wherever it has to stay. The erased rows stay, so the admin
- * history keeps its shape, but nothing in them points back to the person.
+ * When a Clerk account is deleted (the signed `user.deleted` webhook, at
+ * Clerk's event time `deletedAt`): remember the account as deleted (by hash),
+ * erase every pass that was theirs, and scrub their id wherever it has to
+ * stay. The erased rows stay, so the admin history keeps its shape, but
+ * nothing in them points back to the person.
  *
- * - `bound`: first records the deleted account (so no claim, grant, "Give Pro
- *   again" or plan lookup reaches it again), then erases every pass bound to it.
- * - `collect`: pages through ALL of the account's email proofs, keeping the
- *   addresses it was the latest to prove, plus the verified addresses in the
- *   deletion event itself (unless a different account proved them later).
- * - `unbound`: erases every unclaimed pass for one of those addresses,
- *   including passes given after the person's last visit, re-checking that
- *   the account is still the latest holder right before each one.
+ * - `bound`: first records the deleted account and when (so no claim, grant,
+ *   "Give Pro again", admin call or plan lookup reaches it again), then erases
+ *   every pass bound to it.
+ * - `collect`: pages through ALL of the account's email proofs and turns each
+ *   into an ownership window (held as of its proof, until it was given up or
+ *   the deletion), plus the verified addresses in the deletion event itself.
+ * - `unbound`: erases each unclaimed pass whose address is in a window and
+ *   that was given within it, unless another account proved the address after
+ *   the window's start (checked right before each pass). Passes given to the
+ *   address after it was given up, or after the deletion, are left alone.
  * - `owners`: only then removes the account's email proofs.
  * - `operator`: if the account was an admin, its id is replaced with
  *   "deleted-account" on the passes it gave and on its audit rows.
  *
  * Bounded: each step handles one batch and schedules the next, so any number
  * of passes or proofs finishes. Idempotent: a retried or doubled webhook erases
- * nothing twice and writes no second audit row.
+ * nothing twice and writes no second audit row. A signed proof that arrives
+ * after the deletion re-runs `unbound` for its address against the original
+ * deletion time (see recordProPassEmailOwnersFromClerk).
  */
 export const redactProPassesForDeletedAccount = internalMutation({
   args: {
@@ -486,69 +548,80 @@ export const redactProPassesForDeletedAccount = internalMutation({
       v.literal("bound"), v.literal("collect"), v.literal("unbound"), v.literal("owners"), v.literal("operator"),
     )),
     cursor: v.optional(v.union(v.string(), v.null())),
+    /** Verified addresses listed in the deletion event itself (first step only). */
     emailHashes: v.optional(v.array(v.string())),
+    /** Clerk's time for the deletion event (first step only). */
+    deletedAt: v.optional(v.number()),
+    windows: v.optional(v.array(windowValidator)),
   },
   handler: async (ctx, args): Promise<{ redacted: number; done: boolean }> => {
     const now = Date.now();
     const userId = normalizeProPassUserId(args.userId);
     if (!userId) return { redacted: 0, done: true };
     const phase: ErasurePhase = args.phase ?? "bound";
-    const hashes = [...new Set(args.emailHashes ?? [])];
-    const next = (nextPhase: ErasurePhase, cursor: string | null, emailHashes: string[]) =>
+    const windows = args.windows ?? [];
+    const next = (nextPhase: ErasurePhase, cursor: string | null, nextWindows: OwnershipWindow[]) =>
       ctx.scheduler.runAfter(0, internal.proPasses.redactProPassesForDeletedAccount, {
-        userId, phase: nextPhase, cursor, emailHashes,
+        userId, phase: nextPhase, cursor, windows: nextWindows,
       });
-    /** Whether `userId` may still be treated as the holder of this address (no one proved it later). */
-    const stillHolds = async (emailHash: string) => {
-      const latest = await latestProPassEmailOwner(ctx, emailHash);
-      return latest === null || latest === userId;
-    };
     let redacted = 0;
 
     if (phase === "bound") {
-      if (!(await isDeletedProPassAccount(ctx, userId))) {
-        await ctx.db.insert("proPassDeletedAccounts", { userIdHash: await proPassAccountHash(userId), deletedAt: now });
+      let deletedAt = await proPassAccountDeletedAt(ctx, userId);
+      if (deletedAt === null) {
+        deletedAt = clerkEventTime(args.deletedAt, now) ?? now;
+        await ctx.db.insert("proPassDeletedAccounts", { userIdHash: await proPassAccountHash(userId), deletedAt });
       }
       // Each erased copy has no `userId`, so every step simply takes the next batch still bound.
       const rows = await ctx.db.query("proPasses").withIndex("by_userId", (q) => q.eq("userId", userId)).take(PRO_PASS_REDACTION_BATCH);
       for (const row of rows) if (await erasePass(ctx, row, userId, now)) redacted += 1;
-      if (rows.length === PRO_PASS_REDACTION_BATCH) {
-        await next("bound", null, hashes);
-      } else {
-        const fromEvent: string[] = [];
-        for (const hash of hashes) if (await stillHolds(hash)) fromEvent.push(hash);
-        await next("collect", null, fromEvent);
-      }
+      // Addresses in the deletion event were held right up to the deletion.
+      const fromEvent = [...new Set(args.emailHashes ?? [])].map((emailHash) => ({ emailHash, asOf: deletedAt, until: deletedAt }));
+      const carried = mergeWindows(windows, fromEvent);
+      await (rows.length === PRO_PASS_REDACTION_BATCH ? next("bound", null, carried) : next("collect", null, carried));
       return { redacted, done: false };
     }
 
     if (phase === "collect") {
+      const deletedAt = (await proPassAccountDeletedAt(ctx, userId)) ?? now;
       const page = await ctx.db
         .query("proPassEmailOwners")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .paginate({ numItems: ERASURE_ROWS_BATCH, cursor: args.cursor ?? null });
-      const owned = new Set(hashes);
-      for (const row of page.page) {
-        if ((await latestProPassEmailOwner(ctx, row.emailHash)) === userId) owned.add(row.emailHash);
-      }
-      if (!page.isDone) await next("collect", page.continueCursor, [...owned]);
-      else await next(owned.size ? "unbound" : "owners", null, [...owned]);
+      const fromProofs = page.page.map((row) => ({
+        emailHash: row.emailHash,
+        asOf: row.verifiedAt,
+        until: isRemovedProPassProof(row) ? Math.min(row.removedAt as number, deletedAt) : deletedAt,
+      }));
+      const collected = mergeWindows(windows, fromProofs);
+      if (!page.isDone) await next("collect", page.continueCursor, collected);
+      else await next(collected.length ? "unbound" : "owners", null, collected);
       return { redacted, done: false };
     }
 
     if (phase === "unbound") {
-      const owned = new Set(hashes);
+      const byHash = new Map(windows.map((window) => [window.emailHash, window]));
+      /** Whether an account other than this one proved the address after `asOf`. */
+      const newerHolder = async (emailHash: string, asOf: number) => {
+        const proofs = ctx.db
+          .query("proPassEmailOwners")
+          .withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash).gt("verifiedAt", asOf));
+        for await (const proof of proofs) if (proof.userId !== userId) return true;
+        return false;
+      };
       const page = await ctx.db
         .query("proPasses")
         .withIndex("by_userId", (q) => q.eq("userId", null))
         .paginate({ numItems: PRO_PASS_REDACTION_BATCH, cursor: args.cursor ?? null });
       for (const row of page.page) {
         if (row.email === null) continue;
-        const emailHash = await proPassEmailHash(row.email);
-        // Re-checked now: an address proved by another account since collection is left alone.
-        if (owned.has(emailHash) && (await stillHolds(emailHash)) && (await erasePass(ctx, row, userId, now))) redacted += 1;
+        const window = byHash.get(await proPassEmailHash(row.email));
+        // Only passes given (or last renewed) while the address was theirs, and only if no one proved it since (checked now).
+        const givenAt = Math.max(row.grantedAt, row.lastExtendedAt ?? 0);
+        if (!window || givenAt > window.until || (await newerHolder(window.emailHash, window.asOf))) continue;
+        if (await erasePass(ctx, row, userId, now)) redacted += 1;
       }
-      await (page.isDone ? next("owners", null, []) : next("unbound", page.continueCursor, hashes));
+      await (page.isDone ? next("owners", null, []) : next("unbound", page.continueCursor, windows));
       return { redacted, done: false };
     }
 

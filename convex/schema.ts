@@ -120,6 +120,9 @@ export default defineSchema({
     emailHash: v.string(),
     userId: v.string(),
     verifiedAt: v.number(),
+    // When a signed Clerk event showed the account no longer holds the address
+    // (only while later than verifiedAt): passes given after it are not theirs.
+    removedAt: v.optional(v.number()),
   })
     .index("by_userId", ["userId"])
     .index("by_emailHash_userId", ["emailHash", "userId"])

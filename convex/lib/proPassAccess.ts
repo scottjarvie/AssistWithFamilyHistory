@@ -140,13 +140,19 @@ export const proPassAccountHash = (userId: string) => sha256Hex(`awfh-pro-pass-d
 /** One-way key for an erased pass's admin operation id in `proPassRetiredOperations`. */
 export const proPassOperationHash = (operationId: string) => sha256Hex(`awfh-pro-pass-operation:v1:${operationId}`);
 
+type OwnerRow = Doc<"proPassEmailOwners">;
+
+/** A proof whose address the account has since given up (a removal newer than the proof). */
+export const isRemovedProPassProof = (row: Pick<OwnerRow, "verifiedAt" | "removedAt">) =>
+  typeof row.removedAt === "number" && row.removedAt > row.verifiedAt;
+
 /**
  * Remember (as hashes) that `userId` proved the email behind `emailHash` at
  * `at`. A proof only ever moves forward in time, so a late, out-of-order event
  * can never make an older holder look newer than the account that proved the
- * address since. Website visits (`visit`) refresh at most once a day, unless a
- * different account is currently the latest holder; Clerk events (`clerk`)
- * carry Clerk's own event time and apply only when newer.
+ * address since; a proof newer than a recorded removal takes the address back.
+ * Website visits (`visit`) refresh at most once a day, unless the account is not
+ * currently the holder; Clerk events (`clerk`) carry Clerk's own event time.
  */
 export async function recordProPassEmailOwnerHash(
   ctx: Pick<MutationCtx, "db">, userId: string, emailHash: string, at: number, source: "visit" | "clerk" = "visit",
@@ -159,11 +165,28 @@ export async function recordProPassEmailOwnerHash(
     await ctx.db.insert("proPassEmailOwners", { emailHash, userId, verifiedAt: at });
     return;
   }
+  if (isRemovedProPassProof(existing)) {
+    if (at > (existing.removedAt as number)) await ctx.db.patch(existing._id, { verifiedAt: at, removedAt: undefined });
+    return;
+  }
   if (at <= existing.verifiedAt) return;
   const due = source === "clerk"
     || at - existing.verifiedAt >= PRO_PASS_OWNER_REFRESH_MS
     || (await latestProPassEmailOwner(ctx, emailHash)) !== userId;
   if (due) await ctx.db.patch(existing._id, { verifiedAt: at });
+}
+
+/**
+ * Record, from a signed Clerk event at `at`, that `userId` no longer holds any
+ * proved address missing from `heldHashes`. Only a removal newer than the
+ * proof counts, and the earliest removal is kept, so order of delivery never
+ * matters. Passes given after a removal are never treated as that account's.
+ */
+export async function recordProPassEmailRemovals(ctx: Pick<MutationCtx, "db">, userId: string, heldHashes: ReadonlySet<string>, at: number) {
+  for await (const row of ctx.db.query("proPassEmailOwners").withIndex("by_userId", (q) => q.eq("userId", userId))) {
+    if (heldHashes.has(row.emailHash) || at <= row.verifiedAt || isRemovedProPassProof(row)) continue;
+    await ctx.db.patch(row._id, { removedAt: at });
+  }
 }
 
 /**
@@ -177,22 +200,27 @@ export async function recordProPassEmailOwner(ctx: Pick<MutationCtx, "db">, pers
   await recordProPassEmailOwnerHash(ctx, person.userId, await proPassEmailHash(person.email), now);
 }
 
-/** The account that most recently proved the email behind `emailHash`, if any. */
+/** The account that currently holds the email behind `emailHash`: the latest proof, unless it was given up since. */
 export async function latestProPassEmailOwner(ctx: Pick<Ctx, "db">, emailHash: string): Promise<string | null> {
   const latest = await ctx.db
     .query("proPassEmailOwners")
     .withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash))
     .order("desc")
     .first();
-  return latest?.userId ?? null;
+  return latest && !isRemovedProPassProof(latest) ? latest.userId : null;
+}
+
+/** When this Clerk account was deleted, or null if it was not. */
+export async function proPassAccountDeletedAt(ctx: Pick<Ctx, "db">, userId: string | null): Promise<number | null> {
+  if (!userId) return null;
+  const userIdHash = await proPassAccountHash(userId);
+  const row = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
+  return row?.deletedAt ?? null;
 }
 
 /** Whether this Clerk account was deleted (no pass is ever given to it, claimed by it, or counted for it again). */
 export async function isDeletedProPassAccount(ctx: Pick<Ctx, "db">, userId: string | null): Promise<boolean> {
-  if (!userId) return false;
-  const userIdHash = await proPassAccountHash(userId);
-  const row = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
-  return row !== null;
+  return (await proPassAccountDeletedAt(ctx, userId)) !== null;
 }
 
 /** Whether `operationId` belonged to a pass that was erased (so replaying it must not recreate the pass). */

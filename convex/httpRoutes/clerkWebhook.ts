@@ -95,13 +95,14 @@ export function registerClerkWebhookRoutes(http: HttpRouter) {
       const userId = event.data?.id;
       if (typeof userId !== "string" || !userId.trim() || userId.length > 256) return reply(400, "Invalid user");
       const emailHashes = await verifiedClerkEmailHashes(event.data);
+      // Clerk's own event time orders everything, so late or out-of-order delivery never changes the outcome.
+      const eventAt = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
+        ? event.timestamp
+        : Number(request.headers.get("svix-timestamp")) * 1000;
       if (type === "user.deleted") {
-        await ctx.runMutation(internal.proPasses.redactProPassesForDeletedAccount, { userId, emailHashes });
-      } else if (emailHashes.length) {
-        // Clerk's own event time orders proofs, so a late event never outranks a newer holder.
-        const eventAt = typeof event.timestamp === "number" && Number.isFinite(event.timestamp)
-          ? event.timestamp
-          : Number(request.headers.get("svix-timestamp")) * 1000;
+        await ctx.runMutation(internal.proPasses.redactProPassesForDeletedAccount, { userId, emailHashes, deletedAt: eventAt });
+      } else {
+        // Always sent, even with no verified address: missing addresses are recorded as given up.
         await ctx.runMutation(internal.proPasses.recordProPassEmailOwnersFromClerk, { userId, emailHashes, eventAt });
       }
       return reply(200, "Done");
