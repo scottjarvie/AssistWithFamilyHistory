@@ -1,16 +1,16 @@
 /**
  * Visual Atlas: one bounded, read-only snapshot of a vault's family graph.
  *
- * `getAtlasSnapshot` is the only public entry. It authorizes the caller with
- * `authorizeTenantAction` before any read, then pages each owned table through
- * the internal queries below. Every internal page returns projected DTO rows
+ * `getAtlasSnapshot` is the only public entry. It verifies a website person
+ * session (`requireWebsitePerson`) and tenant ownership (`authorizeTenantAction`)
+ * before any read, then pages each owned table through byte- and row-bounded
+ * internal queries. Every internal page returns projected DTO rows
  * (lib/atlas/snapshot.ts): never raw documents, notes, storage ids or URLs.
- * Per-table caps keep a 1,000+ person harvest whole and report truncation.
  */
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, internalQuery } from "./_generated/server";
-import { authorizeTenantAction } from "./access";
+import { authorizeTenantAction, requireWebsitePerson } from "./access";
 import {
   assembleAtlasSnapshot,
   collectPages,
@@ -29,6 +29,7 @@ import {
 } from "../lib/atlas/snapshot";
 import {
   ATLAS_CAPS,
+  ATLAS_MAX_QUERY_BYTES_READ,
   ATLAS_PAGE_SIZES,
   type AtlasCitation,
   type AtlasCitationLink,
@@ -50,7 +51,12 @@ const pageArgs = { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null(
 
 const present = <T,>(row: T | null): row is T => row !== null;
 
-const opts = (table: AtlasTable, cursor: string | null) => ({ numItems: ATLAS_PAGE_SIZES[table], cursor });
+const opts = (table: AtlasTable, cursor: string | null) => ({
+  numItems: ATLAS_PAGE_SIZES[table],
+  cursor,
+  maximumRowsRead: ATLAS_PAGE_SIZES[table],
+  maximumBytesRead: ATLAS_MAX_QUERY_BYTES_READ,
+});
 
 export const personsPage = internalQuery({
   args: pageArgs,
@@ -143,12 +149,16 @@ export const historicalContextPage = internalQuery({
 export const getAtlasSnapshot = action({
   args: { vaultOwnerId: v.string() },
   handler: async (ctx, args): Promise<AtlasSnapshot> => {
+    const websiteIdentity = await requireWebsitePerson(ctx);
     const decision = await authorizeTenantAction(
       ctx,
       "atlasReads.getAtlasSnapshot",
       args.vaultOwnerId,
       (entry) => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry),
     );
+    if (!decision.allowed || decision.callerKind !== "authenticated" || decision.owner !== websiteIdentity.subject) {
+      throw new Error(`Trust boundary denied: ${decision.reason ?? "owner_mismatch"}`);
+    }
     const vaultOwnerId = decision.owner;
     const pages = internal.atlasReads;
     const [persons, relationships, events, personEvents, places, sources, citations, citationLinks, sourceFacts, connections, historicalContext] =
@@ -180,17 +190,17 @@ export const getAtlasSnapshot = action({
         historicalContext: historicalContext.rows,
       },
       {
-        persons: persons.capped,
-        relationships: relationships.capped,
-        events: events.capped,
-        personEvents: personEvents.capped,
-        places: places.capped,
-        sources: sources.capped,
-        citations: citations.capped,
-        citationLinks: citationLinks.capped,
-        sourceFacts: sourceFacts.capped,
-        connections: connections.capped,
-        historicalContext: historicalContext.capped,
+        persons: { capped: persons.capped, scanIncomplete: persons.scanIncomplete },
+        relationships: { capped: relationships.capped, scanIncomplete: relationships.scanIncomplete },
+        events: { capped: events.capped, scanIncomplete: events.scanIncomplete },
+        personEvents: { capped: personEvents.capped, scanIncomplete: personEvents.scanIncomplete },
+        places: { capped: places.capped, scanIncomplete: places.scanIncomplete },
+        sources: { capped: sources.capped, scanIncomplete: sources.scanIncomplete },
+        citations: { capped: citations.capped, scanIncomplete: citations.scanIncomplete },
+        citationLinks: { capped: citationLinks.capped, scanIncomplete: citationLinks.scanIncomplete },
+        sourceFacts: { capped: sourceFacts.capped, scanIncomplete: sourceFacts.scanIncomplete },
+        connections: { capped: connections.capped, scanIncomplete: connections.scanIncomplete },
+        historicalContext: { capped: historicalContext.capped, scanIncomplete: historicalContext.scanIncomplete },
       },
       Date.now(),
     );

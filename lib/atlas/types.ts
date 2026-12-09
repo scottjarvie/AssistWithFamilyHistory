@@ -8,15 +8,21 @@
 export type AtlasSex = "male" | "female" | "unknown";
 
 /**
- * How well a person's identity is supported, derived only from stored facts:
- * an explicitly recorded proof level, review state of citation-backed claims,
- * linked citations, and the research status the owner set.
+ * Recorded four-rung Proof Ladder levels matching the Site Guide and vault schema.
+ */
+export const ATLAS_PROOF_LEVELS = ["harvested", "audited", "accepted", "proof_ready"] as const;
+export type AtlasProofLevel = (typeof ATLAS_PROOF_LEVELS)[number];
+
+/**
+ * How well a person's identity is supported, aligned to the four-rung Proof Ladder.
+ * Open conflicts always remain visible; `audited` and `proof_ready` appear only
+ * when explicitly recorded on the person record.
  */
 export type AtlasProofState =
-  | "proven"
-  | "well_sourced"
-  | "sourced"
-  | "candidate"
+  | "proof_ready"
+  | "accepted"
+  | "audited"
+  | "harvested"
   | "conflicted"
   | "unsourced";
 
@@ -29,6 +35,8 @@ export type AtlasPerson = {
   sex: AtlasSex;
   /** True for living people and for people whose living status is unknown. */
   living: boolean;
+  /** True when the vault marked living status unknown (privacy-gated, displayed honestly). */
+  livingStatusUnknown: boolean;
   birthYear: number | null;
   birthDate: string | null;
   birthPlaceName: string | null;
@@ -42,8 +50,8 @@ export type AtlasPerson = {
   claimCount: number;
   conflictCount: number;
   proofState: AtlasProofState;
-  /** An explicitly recorded proof level, when the vault stores one. */
-  proofLevel: string | null;
+  /** An explicitly recorded Proof Ladder rung, when the vault stores one. */
+  proofLevel: AtlasProofLevel | null;
 };
 
 export type AtlasRelationshipFact = {
@@ -183,7 +191,15 @@ export const ATLAS_TABLES = [
 
 export type AtlasTable = (typeof ATLAS_TABLES)[number];
 
-export type AtlasTableLimit = { loaded: number; cap: number; capped: boolean };
+export type AtlasTableLimit = {
+  loaded: number;
+  cap: number;
+  capped: boolean;
+  /** True when paging stopped before scanning to the end of the table. */
+  scanIncomplete?: boolean;
+  /** True when rows were trimmed to keep the snapshot inside Convex's action return limit. */
+  byteTrimmed?: boolean;
+};
 
 export type AtlasSnapshot = {
   generatedAt: number;
@@ -217,6 +233,12 @@ export const ATLAS_CAPS: Record<AtlasTable, number> = {
   connections: 4000,
   historicalContext: 600,
 };
+
+/** Max raw bytes read per paginated internal query (well under Convex's 16 MiB transaction limit). */
+export const ATLAS_MAX_QUERY_BYTES_READ = 4 * 1024 * 1024;
+
+/** Max Convex value size for the assembled snapshot (well under Convex's 16 MiB action return limit). */
+export const ATLAS_MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 
 /** Rows requested per bounded internal query page. */
 export const ATLAS_PAGE_SIZES: Record<AtlasTable, number> = {

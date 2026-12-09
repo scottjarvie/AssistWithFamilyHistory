@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Crosshair, Search, UserRound } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
@@ -12,6 +12,7 @@ import {
   orderedParents,
   personName,
   placeLabel,
+  proposedRelativesOf,
   searchPeople,
   spousesOf,
 } from "@/lib/atlas/graph";
@@ -50,18 +51,32 @@ export function Segmented<T extends string | number>({
   options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
 }) {
+  const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/60 p-1">
       <span className="px-2 text-xs font-medium text-muted-foreground">{label}</span>
-      {options.map((option) => {
+      {options.map((option, idx) => {
         const active = option.value === value;
         return (
           <button
             key={String(option.value)}
+            ref={(el) => { buttonRefs.current[idx] = el; }}
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(option.value)}
+            onKeyDown={(event) => {
+              let next = -1;
+              if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (idx + 1) % options.length;
+              else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (idx - 1 + options.length) % options.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = options.length - 1;
+              if (next === -1) return;
+              event.preventDefault();
+              onChange(options[next].value);
+              buttonRefs.current[next]?.focus();
+            }}
             className={`min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
@@ -95,6 +110,8 @@ export function FocusPersonPicker({
     setQuery("");
     setOpen(false);
   };
+  const clampedActive = results.length ? Math.min(active, results.length - 1) : 0;
+  const activeOptionId = open && query.trim() && results[clampedActive] ? `${listId}-opt-${clampedActive}` : undefined;
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
       <div className="relative min-w-[min(100%,16rem)] flex-1">
@@ -103,9 +120,10 @@ export function FocusPersonPicker({
         <input
           id={`${listId}-input`}
           role="combobox"
-          aria-expanded={open && results.length > 0}
+          aria-expanded={open && query.trim().length > 0}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
           autoComplete="off"
           value={query}
           placeholder="Find a person by name or FamilySearch ID"
@@ -119,13 +137,13 @@ export function FocusPersonPicker({
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              setActive((value) => Math.min(results.length - 1, value + 1));
+              setActive((value) => (results.length ? Math.min(results.length - 1, value + 1) : 0));
             } else if (event.key === "ArrowUp") {
               event.preventDefault();
               setActive((value) => Math.max(0, value - 1));
-            } else if (event.key === "Enter" && results[active]) {
+            } else if (event.key === "Enter" && results[clampedActive]) {
               event.preventDefault();
-              choose(results[active]);
+              choose(results[clampedActive]);
             } else if (event.key === "Escape") setOpen(false);
           }}
           className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
@@ -134,12 +152,13 @@ export function FocusPersonPicker({
           <ul id={listId} role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-lg">
             {results.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No one in the loaded vault matches “{query.trim()}”.</li>}
             {results.map((person, i) => (
-              <li key={person.id} role="option" aria-selected={i === active}>
+              <li key={person.id} id={`${listId}-opt-${i}`} role="option" aria-selected={i === clampedActive}>
                 <button
                   type="button"
+                  tabIndex={-1}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(person)}
-                  className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 text-left text-sm ${i === active ? "bg-muted" : "hover:bg-muted"}`}
+                  className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 text-left text-sm ${i === clampedActive ? "bg-muted" : "hover:bg-muted"}`}
                 >
                   <span className="min-w-0 truncate font-medium text-foreground">{personName(person)}</span>
                   <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{lifespanLabel(person)}{person.fsId ? ` · ${person.fsId}` : ""}</span>
@@ -204,8 +223,12 @@ export function PersonDossier({
   }
   const { father, mother, others } = orderedParents(index, person.id);
   const parents = [father, mother, ...others].filter((row): row is AtlasPerson => Boolean(row));
+  const proposed = proposedRelativesOf(index, person.id);
+  const hasProposed = proposed.parents.length > 0 || proposed.spouses.length > 0 || proposed.children.length > 0;
   const birthPlace = placeLabel(index, person.birthPlaceId, person.birthPlaceName);
   const deathPlace = placeLabel(index, person.deathPlaceId, person.deathPlaceName);
+  const livingTag = person.livingStatusUnknown ? " · Living status unknown" : person.living ? " · Living" : "";
+  const deathRecorded = [person.deathDate ?? (person.deathYear !== null ? String(person.deathYear) : null), deathPlace].filter(Boolean).join(" · ");
   return (
     <aside aria-label={`Dossier for ${personName(person)}`} className="folio-tray p-4">
       <div className="flex items-start gap-3">
@@ -215,21 +238,26 @@ export function PersonDossier({
         <div className="min-w-0">
           <h2 className="font-display text-2xl font-semibold leading-tight text-foreground">{personName(person)}</h2>
           <p className="font-mono text-xs text-muted-foreground">
-            {lifespanLabel(person)}{person.fsId ? ` · ${person.fsId}` : ""}{person.living ? " · Living" : ""}
+            {lifespanLabel(person)}{person.fsId ? ` · ${person.fsId}` : ""}{livingTag}
           </p>
         </div>
       </div>
       <dl className="mt-4 grid gap-2 text-sm">
         <div>
           <dt className="text-xs text-muted-foreground">Born</dt>
-          <dd className="text-foreground">{[person.birthDate ?? (person.birthYear ? String(person.birthYear) : null), birthPlace].filter(Boolean).join(" · ") || "Not recorded"}</dd>
+          <dd className="text-foreground">{[person.birthDate ?? (person.birthYear !== null ? String(person.birthYear) : null), birthPlace].filter(Boolean).join(" · ") || "Not recorded"}</dd>
         </div>
-        {!person.living && (
+        {!person.living ? (
           <div>
             <dt className="text-xs text-muted-foreground">Died</dt>
-            <dd className="text-foreground">{[person.deathDate ?? (person.deathYear ? String(person.deathYear) : null), deathPlace].filter(Boolean).join(" · ") || "Not recorded"}</dd>
+            <dd className="text-foreground">{deathRecorded || "Not recorded"}</dd>
           </div>
-        )}
+        ) : deathRecorded ? (
+          <div>
+            <dt className="text-xs text-destructive">Recorded death (conflicts with {person.livingStatusUnknown ? "unknown living status" : "living flag"})</dt>
+            <dd className="text-foreground">{deathRecorded}</dd>
+          </div>
+        ) : null}
       </dl>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <ProofBadge state={person.proofState} />
@@ -247,6 +275,14 @@ export function PersonDossier({
         <RelativeButtons label="Parents" people={parents} onSelect={onSelect} />
         <RelativeButtons label="Spouses" people={spousesOf(index, person.id).map((row) => row.person)} onSelect={onSelect} />
         <RelativeButtons label="Children" people={childrenOf(index, person.id)} onSelect={onSelect} />
+        {hasProposed && (
+          <div className="rounded-md border border-dashed border-accent/60 bg-annotation-surface p-2 grid gap-2">
+            <p className="font-mono text-[10px] text-annotation">Proposed (pending review)</p>
+            <RelativeButtons label="Proposed parents" people={proposed.parents} onSelect={onSelect} />
+            <RelativeButtons label="Proposed spouses" people={proposed.spouses} onSelect={onSelect} />
+            <RelativeButtons label="Proposed children" people={proposed.children} onSelect={onSelect} />
+          </div>
+        )}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {person.id !== focusId && (

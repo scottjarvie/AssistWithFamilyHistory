@@ -22,6 +22,9 @@ export type AtlasIndex = {
   parents: Map<string, string[]>;
   children: Map<string, string[]>;
   spouses: Map<string, SpouseLink[]>;
+  proposedParents: Map<string, string[]>;
+  proposedChildren: Map<string, string[]>;
+  proposedSpouses: Map<string, SpouseLink[]>;
   parentChildRelationship: Map<string, string>;
   events: Map<string, AtlasEvent>;
   eventsByPerson: Map<string, PersonEventLink[]>;
@@ -53,15 +56,31 @@ export function indexAtlas(snapshot: AtlasSnapshot): AtlasIndex {
   const parents = new Map<string, string[]>();
   const children = new Map<string, string[]>();
   const spouses = new Map<string, SpouseLink[]>();
+  const proposedParents = new Map<string, string[]>();
+  const proposedChildren = new Map<string, string[]>();
+  const proposedSpouses = new Map<string, SpouseLink[]>();
   const parentChildRelationship = new Map<string, string>();
   for (const row of snapshot.relationships) {
+    const isProposed = row.reviewStatus === "proposed";
     if (row.type === "ParentChild") {
+      if (isProposed) {
+        if ((proposedParents.get(row.person2) ?? []).includes(row.person1)) continue;
+        push(proposedParents, row.person2, row.person1);
+        push(proposedChildren, row.person1, row.person2);
+        continue;
+      }
       const existing = parents.get(row.person2) ?? [];
       if (existing.includes(row.person1)) continue;
       push(parents, row.person2, row.person1);
       push(children, row.person1, row.person2);
       parentChildRelationship.set(`${row.person1}>${row.person2}`, row.id);
     } else if (row.type === "Couple") {
+      if (isProposed) {
+        if ((proposedSpouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) continue;
+        push(proposedSpouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts });
+        push(proposedSpouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts });
+        continue;
+      }
       if ((spouses.get(row.person1) ?? []).some((link) => link.spouseId === row.person2)) continue;
       push(spouses, row.person1, { spouseId: row.person2, relationshipId: row.id, facts: row.facts });
       push(spouses, row.person2, { spouseId: row.person1, relationshipId: row.id, facts: row.facts });
@@ -92,7 +111,8 @@ export function indexAtlas(snapshot: AtlasSnapshot): AtlasIndex {
     push(claimsBySource, claim.sourceId, claim);
   }
   const index: AtlasIndex = {
-    people, parents, children, spouses, parentChildRelationship, events, eventsByPerson, peopleByEvent,
+    people, parents, children, spouses, proposedParents, proposedChildren, proposedSpouses,
+    parentChildRelationship, events, eventsByPerson, peopleByEvent,
     places, placeChildren, sources, citations, citationsBySource, citationIdsByTarget, claimsByPerson, claimsBySource,
   };
   cache.set(snapshot, index);
@@ -105,12 +125,37 @@ export function personName(person: Pick<AtlasPerson, "given" | "surname"> | null
   return name || "Unnamed person";
 }
 
-export function lifespanLabel(person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living">): string {
+export function lifespanLabel(
+  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living"> & { livingStatusUnknown?: boolean },
+): string {
   const birth = person.birthYear ?? "?";
-  if (person.living) return person.birthYear ? `b. ${birth}` : "Living";
+  if (person.livingStatusUnknown) {
+    if (person.deathYear !== null) return `${birth}–${person.deathYear} · status unknown`;
+    return person.birthYear ? `b. ${birth} · status unknown` : "Living status unknown";
+  }
+  if (person.living) {
+    if (person.deathYear !== null) return `${birth}–${person.deathYear} (living flag conflict)`;
+    return person.birthYear ? `b. ${birth}` : "Living";
+  }
   const death = person.deathYear ?? "?";
   if (birth === "?" && death === "?") return "Dates unknown";
   return `${birth}–${death}`;
+}
+
+export function proposedRelativesOf(
+  index: AtlasIndex,
+  personId: string,
+): { parents: AtlasPerson[]; spouses: AtlasPerson[]; children: AtlasPerson[] } {
+  const mapPeople = (ids: string[]) =>
+    ids
+      .map((id) => index.people.get(id))
+      .filter((person): person is AtlasPerson => Boolean(person))
+      .sort(compareByBirth);
+  return {
+    parents: mapPeople(index.proposedParents.get(personId) ?? []),
+    spouses: mapPeople((index.proposedSpouses.get(personId) ?? []).map((link) => link.spouseId)),
+    children: mapPeople(index.proposedChildren.get(personId) ?? []),
+  };
 }
 
 const compareNullableYear = (a: number | null, b: number | null) =>

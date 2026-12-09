@@ -6,6 +6,7 @@
  * read into the Atlas DTO. These functions are pure so the regression tests
  * can prove what can and cannot leave the server.
  */
+import { getConvexSize, type Value } from "convex/values";
 import type {
   AtlasCitation,
   AtlasCitationLink,
@@ -16,6 +17,7 @@ import type {
   AtlasPerson,
   AtlasPersonEvent,
   AtlasPlace,
+  AtlasProofLevel,
   AtlasProofState,
   AtlasRecordKind,
   AtlasRelationship,
@@ -24,7 +26,7 @@ import type {
   AtlasTable,
   AtlasTableLimit,
 } from "./types";
-import { ATLAS_CAPS } from "./types";
+import { ATLAS_CAPS, ATLAS_MAX_SNAPSHOT_BYTES, ATLAS_PROOF_LEVELS } from "./types";
 
 type DateLike = { original?: string; year?: number } | undefined;
 type PlaceRefLike = { original?: string; placeId?: string } | undefined;
@@ -57,8 +59,14 @@ const clip = (value: string | undefined | null, max: number): string | null => {
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 };
 
-const yearOf = (value: number | undefined | null): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
+export const MIN_ATLAS_YEAR = -5000;
+export const MAX_ATLAS_YEAR = 2200;
+
+const yearOf = (value: number | undefined | null): number | null => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const truncated = Math.trunc(value);
+  return truncated >= MIN_ATLAS_YEAR && truncated <= MAX_ATLAS_YEAR ? truncated : null;
+};
 
 /** Read a four-digit year out of free text such as "abt 1843" or "1843-02-01". */
 export function yearFromText(value: string | null | undefined): number | null {
@@ -66,14 +74,18 @@ export function yearFromText(value: string | null | undefined): number | null {
   const match = value.match(/(?:^|[^\d])(\d{4})(?!\d)/);
   if (!match) return null;
   const year = Number(match[1]);
-  return year >= 1000 && year <= 2200 ? year : null;
+  return year >= 1000 && year <= MAX_ATLAS_YEAR ? year : null;
 }
 
-/** An explicit proof level a later schema may add; only short strings pass. */
-function readProofLevel(row: unknown): string | null {
+const PROOF_LEVEL_SET = new Set<string>(ATLAS_PROOF_LEVELS);
+
+/** Read only an exact recorded Proof Ladder rung; unrecognized strings return null. */
+function readProofLevel(row: unknown): AtlasProofLevel | null {
   if (!row || typeof row !== "object") return null;
   const value = (row as { proofLevel?: unknown }).proofLevel;
-  return typeof value === "string" ? clip(value, 40) : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return PROOF_LEVEL_SET.has(trimmed) ? (trimmed as AtlasProofLevel) : null;
 }
 
 export function projectPersonBase(person: PersonInput): AtlasPersonBase {
@@ -91,6 +103,7 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
       .map((name) => clip(name, 120) as string),
     sex: person.sex,
     living: person.living || person.livingStatusUnknown === true,
+    livingStatusUnknown: person.livingStatusUnknown === true,
     birthYear,
     birthDate: clip(person.birth?.date?.original, 60),
     birthPlaceName: clip(person.birth?.place?.original, 160),
@@ -135,15 +148,15 @@ export function projectRelationship(row: RelationshipInput): AtlasRelationship |
   };
 }
 
-const EVENT_LABELS: Record<string, string> = {
-  land_record: "Land record",
-  religious_ordinance: "Religious ordinance",
-  religious_membership: "Religious membership",
-};
+const EVENT_LABELS = new Map<string, string>([
+  ["land_record", "Land record"],
+  ["religious_ordinance", "Religious ordinance"],
+  ["religious_membership", "Religious membership"],
+]);
 
 export function eventTypeLabel(type: string, customType?: string | null): string {
   if (type === "custom" && customType) return clip(customType, 40) ?? "Event";
-  return EVENT_LABELS[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1).replaceAll("_", " ")}`;
+  return EVENT_LABELS.get(type) ?? `${type.charAt(0).toUpperCase()}${type.slice(1).replaceAll("_", " ")}`;
 }
 
 export type EventInput = {
@@ -328,8 +341,9 @@ export type ContextInput = {
 
 export function projectContext(row: ContextInput): AtlasContext | null {
   if (row.archivedAt !== undefined || row.reviewStatus === "rejected" || row.reviewStatus === "redacted") return null;
-  const start = Math.trunc(row.timePeriod.startYear);
-  const end = Math.trunc(row.timePeriod.endYear);
+  const start = yearOf(row.timePeriod.startYear);
+  const end = yearOf(row.timePeriod.endYear);
+  if (start === null || end === null) return null;
   return {
     id: String(row._id),
     title: clip(row.title, 140) ?? "Historical context",
@@ -341,64 +355,55 @@ export function projectContext(row: ContextInput): AtlasContext | null {
   };
 }
 
-/** Map an explicitly recorded proof level onto the Atlas states; unknown words fall through. */
-function proofStateFromLevel(level: string | null): AtlasProofState | null {
-  if (!level) return null;
-  const normalized = level.toLowerCase();
-  if (/disprov|conflict|contradict/.test(normalized)) return "conflicted";
-  if (/prov|conclusive|gps|proof/.test(normalized)) return "proven";
-  if (/probab|strong|well/.test(normalized)) return "well_sourced";
-  if (/possib|candidate|hypothe|tentative/.test(normalized)) return "candidate";
-  if (/unsourced|none|unknown/.test(normalized)) return "unsourced";
-  return null;
-}
-
+/**
+ * Derive person-level Proof Ladder status strictly from recorded vault state.
+ * Open conflicts always stay visible; `audited` and `proof_ready` are never
+ * fabricated unless explicitly recorded in `proofLevel`.
+ */
 export function deriveProofState(input: {
-  proofLevel: string | null;
-  researchStatus: string;
+  proofLevel: AtlasProofLevel | null;
+  researchStatus?: string;
   evidenceStatus: "unsourced" | "source_linked" | null;
   accepted: number;
   candidate: number;
   conflict: number;
   linkedSources: number;
 }): AtlasProofState {
-  const recorded = proofStateFromLevel(input.proofLevel);
-  if (recorded) return recorded;
   if (input.conflict > 0) return "conflicted";
-  const sourced = input.accepted > 0 || input.linkedSources > 0 || input.evidenceStatus === "source_linked";
-  if (sourced && input.accepted > 0 && (input.researchStatus === "thorough" || input.researchStatus === "complete")) return "well_sourced";
-  if (sourced) return "sourced";
-  if (input.candidate > 0) return "candidate";
+  if (input.proofLevel) return input.proofLevel;
+  if (input.accepted > 0) return "accepted";
+  if (input.candidate > 0 || input.linkedSources > 0 || input.evidenceStatus === "source_linked") return "harvested";
   return "unsourced";
 }
 
 type Page<T> = { rows: T[]; continueCursor: string; isDone: boolean };
 
 /**
- * Read bounded pages until the table is done or the cap is reached. The
- * `capped` flag is true only when more rows existed beyond the cap.
+ * Read bounded pages until the table is done or the cap is reached. When the
+ * cap is hit exactly, continue scanning empty (archived-only) pages up to
+ * `maxCalls` before deciding whether more active rows exist.
  */
 export async function collectPages<T>(
   fetchPage: (cursor: string | null) => Promise<Page<T>>,
   cap: number,
-  maxCalls = 200,
-): Promise<{ rows: T[]; capped: boolean }> {
+  maxCalls = 250,
+): Promise<{ rows: T[]; capped: boolean; scanIncomplete: boolean }> {
   const rows: T[] = [];
   let cursor: string | null = null;
   for (let calls = 0; calls < maxCalls; calls++) {
     const page: Page<T> = await fetchPage(cursor);
-    rows.push(...page.rows);
-    if (rows.length > cap) return { rows: rows.slice(0, cap), capped: true };
-    if (page.isDone) return { rows, capped: false };
-    if (rows.length === cap) {
-      // Exactly at the cap: one more look tells whether anything remains.
-      const next: Page<T> = await fetchPage(page.continueCursor);
-      return { rows, capped: next.rows.length > 0 || !next.isDone };
+    if (rows.length < cap) {
+      rows.push(...page.rows);
+      if (rows.length > cap) return { rows: rows.slice(0, cap), capped: true, scanIncomplete: false };
+    } else if (page.rows.length > 0) {
+      // Already at cap and confirmed at least one active row beyond it.
+      return { rows, capped: true, scanIncomplete: false };
     }
+    if (page.isDone) return { rows, capped: false, scanIncomplete: false };
     if (page.continueCursor === cursor) break;
     cursor = page.continueCursor;
   }
-  return { rows: rows.slice(0, cap), capped: true };
+  return { rows: rows.slice(0, cap), capped: true, scanIncomplete: true };
 }
 
 export type AtlasSlices = {
@@ -415,26 +420,110 @@ export type AtlasSlices = {
   historicalContext: AtlasContext[];
 };
 
-/**
- * Join the per-table slices into one snapshot: drop links whose ends were not
- * loaded, then derive each person's source, claim and conflict counts.
- */
-export function assembleAtlasSnapshot(
+export type AtlasTableMeta = {
+  capped?: boolean;
+  scanIncomplete?: boolean;
+  byteTrimmed?: boolean;
+};
+
+const TRIM_ORDER: AtlasTable[] = [
+  "connections",
+  "historicalContext",
+  "sourceFacts",
+  "citationLinks",
+  "citations",
+  "sources",
+  "personEvents",
+  "events",
+  "places",
+  "relationships",
+  "persons",
+];
+
+function normalizeMeta(input: Partial<Record<AtlasTable, boolean | AtlasTableMeta>>): Record<AtlasTable, AtlasTableMeta> {
+  const out = {} as Record<AtlasTable, AtlasTableMeta>;
+  for (const table of Object.keys(ATLAS_CAPS) as AtlasTable[]) {
+    const raw = input[table];
+    if (typeof raw === "boolean") out[table] = { capped: raw };
+    else out[table] = { ...(raw ?? {}) };
+  }
+  return out;
+}
+
+function assembleCore(
   slices: AtlasSlices,
-  cappedTables: Partial<Record<AtlasTable, boolean>>,
+  meta: Record<AtlasTable, AtlasTableMeta>,
   generatedAt: number,
 ): AtlasSnapshot {
   const personIds = new Set(slices.persons.map((person) => person.id));
-  const eventIds = new Set(slices.events.map((event) => event.id));
-  const sourceIds = new Set(slices.sources.map((source) => source.id));
-  const relationships = slices.relationships.filter(
-    (row) => personIds.has(row.person1) && personIds.has(row.person2) && row.person1 !== row.person2,
-  );
+  const placeIds = new Set(slices.places.map((place) => place.id));
+  const places: AtlasPlace[] = slices.places.map((place) => ({
+    ...place,
+    parentId: place.parentId && placeIds.has(place.parentId) ? place.parentId : null,
+  }));
+  const events: AtlasEvent[] = slices.events.map((event) => ({
+    ...event,
+    placeId: event.placeId && placeIds.has(event.placeId) ? event.placeId : null,
+  }));
+  const eventIds = new Set(events.map((event) => event.id));
+  const sources: AtlasSource[] = slices.sources.map((source) => ({
+    ...source,
+    recordPlaceId: source.recordPlaceId && placeIds.has(source.recordPlaceId) ? source.recordPlaceId : null,
+  }));
+  const sourceIds = new Set(sources.map((source) => source.id));
+  const relationships: AtlasRelationship[] = slices.relationships
+    .filter((row) => personIds.has(row.person1) && personIds.has(row.person2) && row.person1 !== row.person2)
+    .map((row) => ({
+      ...row,
+      facts: row.facts.map((fact) => ({
+        ...fact,
+        placeId: fact.placeId && placeIds.has(fact.placeId) ? fact.placeId : null,
+      })),
+    }));
+  const relationshipIds = new Set(relationships.map((row) => row.id));
   const personEvents = slices.personEvents.filter((row) => personIds.has(row.personId) && eventIds.has(row.eventId));
-  const citations = slices.citations.filter((row) => sourceIds.has(row.sourceId));
+  const rawCitations = slices.citations.filter((row) => sourceIds.has(row.sourceId));
+  const citationIds = new Set(rawCitations.map((row) => row.id));
+  const citations: AtlasCitation[] = rawCitations.map((row) => ({
+    ...row,
+    conflictsWith: row.conflictsWith.filter((id) => citationIds.has(id)),
+  }));
   const citationById = new Map(citations.map((row) => [row.id, row]));
-  const citationLinks = slices.citationLinks.filter((row) => citationById.has(row.citationId));
-  const claims = slices.sourceFacts.filter((row) => personIds.has(row.personId) && sourceIds.has(row.sourceId));
+
+  const hasTarget = (type: AtlasCitationLink["targetType"], id: string) => {
+    switch (type) {
+      case "person": return personIds.has(id);
+      case "relationship": return relationshipIds.has(id);
+      case "event": return eventIds.has(id);
+      case "place": return placeIds.has(id);
+    }
+  };
+  const citationLinks = slices.citationLinks.filter(
+    (row) => citationById.has(row.citationId) && hasTarget(row.targetType, row.targetId),
+  );
+  const claims = slices.sourceFacts.filter(
+    (row) => personIds.has(row.personId) && sourceIds.has(row.sourceId) && citationById.has(row.citationId),
+  );
+  const claimIds = new Set(claims.map((row) => row.id));
+
+  const hasRecord = (kind: AtlasRecordKind, id: string) => {
+    switch (kind) {
+      case "person": return personIds.has(id);
+      case "relationship": return relationshipIds.has(id);
+      case "event": return eventIds.has(id);
+      case "place": return placeIds.has(id);
+      case "source": return sourceIds.has(id);
+      case "citation": return citationIds.has(id);
+      case "claim": return claimIds.has(id);
+    }
+  };
+  const connections = slices.connections.filter(
+    (row) => hasRecord(row.fromKind, row.fromId) && hasRecord(row.toKind, row.toId),
+  );
+  const contexts: AtlasContext[] = slices.historicalContext.map((context) => ({
+    ...context,
+    placeId: context.placeId && placeIds.has(context.placeId) ? context.placeId : null,
+  }));
 
   const sourcesByPerson = new Map<string, Set<string>>();
   const addSource = (personId: string, sourceId: string) => {
@@ -476,6 +565,8 @@ export function assembleAtlasSnapshot(
     const sourceCount = sourcesByPerson.get(person.id)?.size ?? 0;
     return {
       ...person,
+      birthPlaceId: person.birthPlaceId && placeIds.has(person.birthPlaceId) ? person.birthPlaceId : null,
+      deathPlaceId: person.deathPlaceId && placeIds.has(person.deathPlaceId) ? person.deathPlaceId : null,
       sourceCount,
       claimCount: stats.total,
       conflictCount: stats.conflict,
@@ -494,39 +585,132 @@ export function assembleAtlasSnapshot(
   const counts: Record<AtlasTable, number> = {
     persons: people.length,
     relationships: relationships.length,
-    events: slices.events.length,
+    events: events.length,
     personEvents: personEvents.length,
-    places: slices.places.length,
-    sources: slices.sources.length,
+    places: places.length,
+    sources: sources.length,
     citations: citations.length,
     citationLinks: citationLinks.length,
     sourceFacts: claims.length,
-    connections: slices.connections.length,
-    historicalContext: slices.historicalContext.length,
+    connections: connections.length,
+    historicalContext: contexts.length,
   };
   const limits = Object.fromEntries(
-    (Object.keys(counts) as AtlasTable[]).map((table) => [
-      table,
-      { loaded: counts[table], cap: ATLAS_CAPS[table], capped: cappedTables[table] === true },
-    ]),
+    (Object.keys(counts) as AtlasTable[]).map((table) => {
+      const m = meta[table];
+      const limit: AtlasTableLimit = {
+        loaded: counts[table],
+        cap: ATLAS_CAPS[table],
+        capped: m.capped === true || m.scanIncomplete === true || m.byteTrimmed === true,
+      };
+      if (m.scanIncomplete) limit.scanIncomplete = true;
+      if (m.byteTrimmed) limit.byteTrimmed = true;
+      return [table, limit];
+    }),
   ) as Record<AtlasTable, AtlasTableLimit>;
 
   return {
     generatedAt,
     people,
     relationships,
-    events: slices.events,
+    events,
     personEvents,
-    places: slices.places,
-    sources: slices.sources,
+    places,
+    sources,
     citations,
     citationLinks,
     claims,
-    connections: slices.connections,
-    contexts: slices.historicalContext,
+    connections,
+    contexts,
     capped: Object.values(limits).some((limit) => limit.capped),
     limits,
   };
+}
+
+/** Exact Convex Value byte size of an assembled Atlas snapshot. */
+export function atlasSnapshotByteSize(snapshot: AtlasSnapshot): number {
+  return getConvexSize(snapshot as unknown as Value);
+}
+
+/**
+ * Join the per-table slices into one snapshot: drop links whose ends were not
+ * loaded or were archived, derive each person's counts, and enforce a hard
+ * Convex value byte ceiling so oversized vaults degrade gracefully instead of
+ * failing the action return limit.
+ */
+export function assembleAtlasSnapshot(
+  slices: AtlasSlices,
+  cappedTables: Partial<Record<AtlasTable, boolean | AtlasTableMeta>>,
+  generatedAt: number,
+  options: { maxBytes?: number } = {},
+): AtlasSnapshot {
+  const maxBytes = options.maxBytes ?? ATLAS_MAX_SNAPSHOT_BYTES;
+  const meta = normalizeMeta(cappedTables);
+  const working: AtlasSlices = { ...slices };
+  let snapshot = assembleCore(working, meta, generatedAt);
+  let size = atlasSnapshotByteSize(snapshot);
+  if (size <= maxBytes) return snapshot;
+
+  const initialLoaded: Record<AtlasTable, number> = Object.fromEntries(
+    (Object.keys(snapshot.limits) as AtlasTable[]).map((table) => [table, snapshot.limits[table].loaded]),
+  ) as Record<AtlasTable, number>;
+
+  for (const table of TRIM_ORDER) {
+    if (size <= maxBytes) break;
+    const rows = working[table];
+    if (!rows.length) continue;
+
+    // Measure this table's contribution in the assembled snapshot.
+    const assembledField: Record<AtlasTable, keyof AtlasSnapshot> = {
+      persons: "people",
+      relationships: "relationships",
+      events: "events",
+      personEvents: "personEvents",
+      places: "places",
+      sources: "sources",
+      citations: "citations",
+      citationLinks: "citationLinks",
+      sourceFacts: "claims",
+      connections: "connections",
+      historicalContext: "contexts",
+    };
+    const assembledRows = snapshot[assembledField[table]] as unknown[];
+    const tableBytes = getConvexSize(assembledRows as unknown as Value);
+    const excess = size - maxBytes;
+
+    if (tableBytes <= excess) {
+      working[table] = [] as never;
+    } else {
+      // Binary-search the largest prefix of `working[table]` that fits `maxBytes`.
+      let low = 0;
+      let high = rows.length - 1;
+      let best = 0;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const candidateSlices = { ...working, [table]: rows.slice(0, mid) } as AtlasSlices;
+        const candidateMeta = { ...meta, [table]: { ...meta[table], capped: true, byteTrimmed: true } };
+        const candidate = assembleCore(candidateSlices, candidateMeta, generatedAt);
+        if (atlasSnapshotByteSize(candidate) <= maxBytes) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      working[table] = rows.slice(0, best) as never;
+    }
+    meta[table] = { ...meta[table], capped: true, byteTrimmed: true };
+    snapshot = assembleCore(working, meta, generatedAt);
+    // Any dependent table whose visible count dropped due to cascading join pruning is also byte-trimmed.
+    for (const dep of Object.keys(snapshot.limits) as AtlasTable[]) {
+      if (snapshot.limits[dep].loaded < initialLoaded[dep] && !meta[dep].byteTrimmed) {
+        meta[dep] = { ...meta[dep], capped: true, byteTrimmed: true };
+      }
+    }
+    snapshot = assembleCore(working, meta, generatedAt);
+    size = atlasSnapshotByteSize(snapshot);
+  }
+  return snapshot;
 }
 
 /** The empty snapshot, used for honest empty states and tests. */

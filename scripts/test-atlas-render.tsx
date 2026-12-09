@@ -9,8 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
 import { ATLAS_VIEWS, LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, atlasHref, parseAtlasView } from "../components/atlas/atlasViews";
-import { emptyAtlasSnapshot } from "../lib/atlas/snapshot";
-import { fixture } from "./lib/atlasFixture";
+import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
+import { emptySlices, fixture, person } from "./lib/atlasFixture";
 
 const HEADINGS: Record<string, string> = {
   pedigree: "Pedigree",
@@ -56,9 +56,41 @@ test("empty vaults get an honest empty state with real next steps", () => {
   assert.match(markup, /href="\/app\/imports"/);
 });
 
-test("the standalone Timeline links to the full Atlas", () => {
+test("the standalone Timeline links to the full Atlas and exposes 44px dated-event buttons", () => {
   const markup = renderToStaticMarkup(<TimelineWorkspace snapshot={fixture()} initialPersonId="ada" />);
   assert.match(markup, />Comparative Timeline</);
   assert.match(markup, /href="\/app\/atlas\?view=timeline&amp;person=ada"/);
+  assert.match(markup, /Dated events/);
   assert.doesNotMatch(markup, /Coming soon/i);
+});
+
+test("Family Group Sheet renders a sole mother once with Father not recorded, and preserves livingStatusUnknown", () => {
+  const snap = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("child", "Child", "Solo", { living: true, livingStatusUnknown: true, birthYear: 1950 }),
+      person("mom", "Martha", "Solo", { sex: "female", birthYear: 1925, deathYear: 1995 }),
+    ],
+    relationships: [
+      { id: "r1", type: "ParentChild", person1: "mom", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+    ],
+  }, {}, 0);
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="family" initialPersonId="child" />);
+  // Martha Solo appears once in the Mother panel and once in the Dossier Parents list (never duplicated into Father).
+  const fatherBlock = markup.match(/<p[^>]*>Father<\/p>.*?<\/div>/)?.[0] ?? "";
+  assert.match(fatherBlock, /Not recorded/);
+  assert.doesNotMatch(fatherBlock, /Martha Solo/);
+  assert.match(markup, /Living status unknown/);
+});
+
+test("Detective Board scopes living-person exclusion to Missing records and Atlas cap notice shows loaded count", () => {
+  const capped = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "One", "Person", { birthYear: 1880 })] },
+    { persons: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const detective = renderToStaticMarkup(<VisualAtlas snapshot={capped} initialView="detective" initialPersonId="p1" />);
+  assert.match(detective, /excluded from the Missing records column/);
+  assert.match(detective, /Loaded <span><span class="font-mono">1<\/span> people<\/span>/);
+  assert.doesNotMatch(detective, /1,500<\/span> people/);
 });

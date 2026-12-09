@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { buildPlaceTimeMachine, placeOptions } from "@/lib/atlas/research";
+import { buildDecadeHistogramBuckets, buildPlaceTimeMachine, placeOptions } from "@/lib/atlas/research";
 import { indexAtlas, lifespanLabel, personName } from "@/lib/atlas/graph";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Segmented, type AtlasViewProps } from "./AtlasParts";
@@ -32,7 +32,8 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }
   const maxDecade = Math.floor((machineRange.range?.maxYear ?? defaultDecade) / 10) * 10;
   const decade = decadeChoice?.placeId === placeId ? decadeChoice.decade : Math.min(maxDecade, Math.max(minDecade, defaultDecade));
   const machine = useMemo(() => buildPlaceTimeMachine(snapshot, placeId, decade, decade + (width - 1) * 10), [snapshot, placeId, decade, width]);
-  const peak = machine.decades.reduce((max, row) => Math.max(max, row.count), 1);
+  const buckets = useMemo(() => buildDecadeHistogramBuckets(machine.decades, minDecade, maxDecade), [machine.decades, minDecade, maxDecade]);
+  const peak = buckets.reduce((max, row) => Math.max(max, row.count), 1);
   const filtered = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (needle ? options.filter((row) => row.name.toLowerCase().includes(needle)) : options).slice(0, 300);
@@ -69,10 +70,16 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }
             <Segmented label="Window" value={width} options={WIDTHS} onChange={setWidth} />
           </div>
           <div className="flex h-12 items-end gap-px rounded-md border border-border bg-card px-1 pt-1" aria-hidden="true">
-            {Array.from({ length: Math.max(1, (maxDecade - minDecade) / 10 + 1) }, (_, i) => minDecade + i * 10).map((year) => {
-              const count = machine.decades.find((row) => row.decade === year)?.count ?? 0;
-              const inside = year >= machine.window.start && year <= machine.window.end;
-              return <span key={year} className={`flex-1 rounded-t-sm ${inside ? "bg-primary" : "bg-muted-foreground/30"}`} style={{ height: `${Math.max(count ? 10 : 2, (count / peak) * 100)}%` }} title={`${year}s: ${count}`} />;
+            {buckets.map((bucket) => {
+              const inside = bucket.endYear >= machine.window.start && bucket.startDecade <= machine.window.end;
+              return (
+                <span
+                  key={bucket.startDecade}
+                  className={`flex-1 rounded-t-sm ${inside ? "bg-primary" : "bg-muted-foreground/30"}`}
+                  style={{ height: `${Math.max(bucket.count ? 10 : 2, (bucket.count / peak) * 100)}%` }}
+                  title={`${bucket.label}: ${bucket.count}`}
+                />
+              );
             })}
           </div>
           <label htmlFor="decade-slider" className="sr-only">Decade</label>

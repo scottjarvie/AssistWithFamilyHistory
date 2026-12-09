@@ -10,6 +10,7 @@ import {
   orderedParents,
   personName,
   placeLabel,
+  proposedRelativesOf,
   siblingsOf,
   spousesOf,
   targetKey,
@@ -132,26 +133,26 @@ export const FAN_LENSES: { id: FanLens; label: string }[] = [
 ];
 
 export const PROOF_STATE_LABELS: Record<AtlasProofState, string> = {
-  proven: "Proven (recorded)",
-  well_sourced: "Well sourced",
-  sourced: "Sourced",
-  candidate: "Candidate claims only",
-  conflicted: "Conflicting claims",
+  proof_ready: "Proof ready",
+  accepted: "Accepted",
+  audited: "Audited",
+  harvested: "Harvested",
+  conflicted: "Conflicted",
   unsourced: "Unsourced",
 };
 
-const PROOF_ORDER: AtlasProofState[] = ["proven", "well_sourced", "sourced", "candidate", "conflicted", "unsourced"];
+const PROOF_ORDER: AtlasProofState[] = ["proof_ready", "accepted", "audited", "harvested", "conflicted", "unsourced"];
 
-const COUNTRY_ALIASES: Record<string, string> = {
-  usa: "United States",
-  us: "United States",
-  "u.s.a.": "United States",
-  "united states of america": "United States",
-  "united states": "United States",
-  uk: "United Kingdom",
-  "great britain": "United Kingdom",
-  "england, united kingdom": "England",
-};
+const COUNTRY_ALIASES = new Map<string, string>([
+  ["usa", "United States"],
+  ["us", "United States"],
+  ["u.s.a.", "United States"],
+  ["united states of america", "United States"],
+  ["united states", "United States"],
+  ["uk", "United Kingdom"],
+  ["great britain", "United Kingdom"],
+  ["england, united kingdom", "England"],
+]);
 
 /** The country-level region of a free-text or catalogued place name. */
 export function regionOfPlaceName(name: string | null | undefined): string | null {
@@ -159,7 +160,7 @@ export function regionOfPlaceName(name: string | null | undefined): string | nul
   const parts = name.split(",").map((part) => part.trim()).filter(Boolean);
   if (!parts.length) return null;
   const last = parts[parts.length - 1];
-  const alias = COUNTRY_ALIASES[last.toLowerCase()];
+  const alias = COUNTRY_ALIASES.get(last.toLowerCase());
   return alias ?? last;
 }
 
@@ -296,8 +297,10 @@ export type DescendancyNode = {
   families: DescendancyFamily[];
   /** True when children exist beyond the generation limit. */
   truncated: boolean;
-  /** True when this person already appeared higher in the cascade. */
+  /** True when this person already appears in another (or shallower) branch. */
   repeated: boolean;
+  /** True when this person is an ancestor on the active path (cycle). */
+  cyclic: boolean;
 };
 
 export type DescendancyTree = {
@@ -307,24 +310,56 @@ export type DescendancyTree = {
   deepestGeneration: number;
 };
 
-/** Anchor → spouses → children in birth order, repeated for each generation. */
+/**
+ * Anchor → spouses → children in birth order, repeated for each generation.
+ *
+ * Computes shortest generation depth per reachable person via BFS first so a
+ * shared descendant reached at the generation limit on one branch can still
+ * expand when reached via a shallower path; tracks cycles strictly per path
+ * and counts unique descendants excluding the anchor.
+ */
 export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: string | null, maxGenerations = 4): DescendancyTree {
   const generations = clampGenerations(maxGenerations, MAX_DESCENDANCY_GENERATIONS);
   const index = indexAtlas(snapshot);
   const anchor = anchorPersonId ? index.people.get(anchorPersonId) ?? null : null;
   if (!anchor) return { root: null, generations, totalDescendants: 0, deepestGeneration: -1 };
-  const seen = new Set<string>();
-  let total = 0;
+
+  // Pass 1: shortest non-cyclic depth from anchor up to `generations - 1`.
+  const minGeneration = new Map<string, number>([[anchor.id, 0]]);
+  const queue: { id: string; generation: number }[] = [{ id: anchor.id, generation: 0 }];
+  while (queue.length) {
+    const current = queue.shift()!;
+    if (current.generation + 1 >= generations) continue;
+    for (const child of childrenOf(index, current.id)) {
+      if (minGeneration.has(child.id)) continue;
+      minGeneration.set(child.id, current.generation + 1);
+      queue.push({ id: child.id, generation: current.generation + 1 });
+    }
+  }
+
+  const expanded = new Set<string>();
+  const uniqueDescendants = new Set<string>();
   let deepest = 0;
-  const visit = (person: AtlasPerson, generation: number): DescendancyNode => {
-    const repeated = seen.has(person.id);
-    seen.add(person.id);
-    if (generation > 0) total += 1;
+
+  const visit = (person: AtlasPerson, generation: number, ancestorsOnPath: Set<string>): DescendancyNode => {
+    const cyclic = ancestorsOnPath.has(person.id);
+    if (cyclic) {
+      return { person, generation, families: [], truncated: false, repeated: true, cyclic: true };
+    }
+    if (generation > 0 && person.id !== anchor.id) uniqueDescendants.add(person.id);
     deepest = Math.max(deepest, generation);
     const kids = childrenOf(index, person.id);
+    const shallowest = minGeneration.get(person.id) ?? generation;
+    const repeated = expanded.has(person.id) || generation > shallowest;
     if (repeated || generation + 1 >= generations) {
-      return { person, generation, families: [], truncated: !repeated && kids.length > 0, repeated };
+      const nextPath = new Set(ancestorsOnPath);
+      nextPath.add(person.id);
+      const hasUnseenKids = kids.some((child) => !nextPath.has(child.id));
+      return { person, generation, families: [], truncated: !repeated && hasUnseenKids, repeated, cyclic: false };
     }
+    expanded.add(person.id);
+    const nextPath = new Set(ancestorsOnPath);
+    nextPath.add(person.id);
     const spouseList = spousesOf(index, person.id);
     const families: DescendancyFamily[] = spouseList.map(({ person: spouse, link }) => ({
       spouse,
@@ -336,20 +371,25 @@ export function buildDescendancyTree(snapshot: AtlasSnapshot, anchorPersonId: st
     for (const child of kids) {
       const otherParents = (index.parents.get(child.id) ?? []).filter((id) => id !== person.id);
       const family = families.find((row) => row.spouse && otherParents.includes(row.spouse.id));
-      if (family) family.children.push(visit(child, generation + 1));
+      if (family) family.children.push(visit(child, generation + 1, nextPath));
       else {
         const otherId = otherParents.find((id) => index.people.has(id));
         if (otherId) {
-          const created: DescendancyFamily = { spouse: index.people.get(otherId)!, relationshipId: null, marriageYear: null, children: [visit(child, generation + 1)] };
+          const created: DescendancyFamily = {
+            spouse: index.people.get(otherId)!,
+            relationshipId: null,
+            marriageYear: null,
+            children: [visit(child, generation + 1, nextPath)],
+          };
           families.push(created);
-        } else unknown.children.push(visit(child, generation + 1));
+        } else unknown.children.push(visit(child, generation + 1, nextPath));
       }
     }
     if (unknown.children.length) families.push(unknown);
-    return { person, generation, families, truncated: false, repeated };
+    return { person, generation, families, truncated: false, repeated: false, cyclic: false };
   };
-  const root = visit(anchor, 0);
-  return { root, generations, totalDescendants: total, deepestGeneration: deepest };
+  const root = visit(anchor, 0, new Set<string>());
+  return { root, generations, totalDescendants: uniqueDescendants.size, deepestGeneration: deepest };
 }
 
 export type SheetCitation = {
@@ -374,6 +414,7 @@ export type FamilyGroupSheet = {
     marriage: { year: number | null; date: string | null; place: string | null } | null;
     children: (SheetPerson & { spouseCount: number })[];
   }[];
+  proposedRelatives: { parents: AtlasPerson[]; spouses: AtlasPerson[]; children: AtlasPerson[] };
   events: AtlasEvent[];
   citations: SheetCitation[];
 };
@@ -384,17 +425,28 @@ const sheetPerson = (index: AtlasIndex, person: AtlasPerson): SheetPerson => ({
   deathPlace: placeLabel(index, person.deathPlaceId, person.deathPlaceName),
 });
 
+const parentRole = (person: AtlasPerson): "Father" | "Mother" | "Parent" =>
+  person.sex === "male" ? "Father" : person.sex === "female" ? "Mother" : "Parent";
+
 /** One archival sheet: parents, each marriage, every child in birth order and the citations behind them. */
 export function buildFamilyGroupSheet(snapshot: AtlasSnapshot, focusPersonId: string | null): FamilyGroupSheet {
   const index = indexAtlas(snapshot);
   const focus = focusPersonId ? index.people.get(focusPersonId) ?? null : null;
-  if (!focus) return { focus: null, parents: [], siblings: [], families: [], events: [], citations: [] };
+  if (!focus) {
+    return {
+      focus: null,
+      parents: [],
+      siblings: [],
+      families: [],
+      proposedRelatives: { parents: [], spouses: [], children: [] },
+      events: [],
+      citations: [],
+    };
+  }
   const { father, mother, others } = orderedParents(index, focus.id);
-  const parents = [
-    ...(father ? [{ ...sheetPerson(index, father), role: father.sex === "male" ? "Father" as const : "Parent" as const }] : []),
-    ...(mother ? [{ ...sheetPerson(index, mother), role: mother.sex === "female" ? "Mother" as const : "Parent" as const }] : []),
-    ...others.map((person) => ({ ...sheetPerson(index, person), role: "Parent" as const })),
-  ];
+  const parents = [father, mother, ...others]
+    .filter((person): person is AtlasPerson => Boolean(person))
+    .map((person) => ({ ...sheetPerson(index, person), role: parentRole(person) }));
   const kids = childrenOf(index, focus.id);
   const placed = new Set<string>();
   const families: FamilyGroupSheet["families"] = spousesOf(index, focus.id).map(({ person: spouse, link }) => {
@@ -455,6 +507,7 @@ export function buildFamilyGroupSheet(snapshot: AtlasSnapshot, focusPersonId: st
     parents,
     siblings: siblingsOf(index, focus.id),
     families,
+    proposedRelatives: proposedRelativesOf(index, focus.id),
     events,
     citations,
   };

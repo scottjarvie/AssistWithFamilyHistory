@@ -28,8 +28,13 @@ export type TimelineRow = {
   /** True when a bound was inferred from events or the present, not a recorded vital. */
   startEstimated: boolean;
   endEstimated: boolean;
+  /** True when the person is marked living/unknown yet also carries a recorded death year. */
+  vitalConflict: boolean;
   events: TimelineEventMark[];
+  /** Years backed by accepted claims, cited events or direct person citations. */
   sourcedYears: number[];
+  /** Years mentioned only by candidate or conflicting claims (never close source gaps). */
+  candidateYears: number[];
   gaps: TimelineGap[];
 };
 
@@ -53,25 +58,32 @@ export type ComparativeTimeline = {
   undatedPeople: AtlasPerson[];
 };
 
-function sourcedYearsFor(index: AtlasIndex, person: AtlasPerson, events: TimelineEventMark[]): number[] {
-  const years = new Set<number>();
+function evidenceYearsFor(
+  index: AtlasIndex,
+  person: AtlasPerson,
+  events: TimelineEventMark[],
+): { sourcedYears: number[]; candidateYears: number[] } {
+  const sourced = new Set<number>();
+  const candidate = new Set<number>();
   for (const claim of index.claimsByPerson.get(person.id) ?? []) {
     if (claim.status === "rejected") continue;
-    if (claim.year !== null) years.add(claim.year);
-    else {
-      const source = index.sources.get(claim.sourceId);
-      const year = source?.recordYear ?? source?.startYear ?? null;
-      if (year !== null) years.add(year);
-    }
+    const year = claim.year ?? index.sources.get(claim.sourceId)?.recordYear ?? index.sources.get(claim.sourceId)?.startYear ?? null;
+    if (year === null) continue;
+    // Only accepted claims close source gaps; candidate and conflicting claims stay separate.
+    if (claim.status === "accepted") sourced.add(year);
+    else candidate.add(year);
   }
-  for (const mark of events) if (mark.sourced) years.add(mark.year);
+  for (const mark of events) if (mark.sourced) sourced.add(mark.year);
   for (const citationId of index.citationIdsByTarget.get(targetKey("person", person.id)) ?? []) {
     const citation = index.citations.get(citationId);
     const source = citation ? index.sources.get(citation.sourceId) : undefined;
     const year = source?.recordYear ?? source?.startYear ?? null;
-    if (year !== null) years.add(year);
+    if (year !== null) sourced.add(year);
   }
-  return [...years].sort((a, b) => a - b);
+  return {
+    sourcedYears: [...sourced].sort((a, b) => a - b),
+    candidateYears: [...candidate].filter((year) => !sourced.has(year)).sort((a, b) => a - b),
+  };
 }
 
 /** Gaps longer than `threshold` years between sourced years, including the lifespan edges. */
@@ -87,11 +99,26 @@ export function detectSourceGaps(start: number | null, end: number | null, sourc
   return gaps;
 }
 
+const MAX_TIMELINE_TICKS = 24;
+
 function niceTicks(start: number, end: number): number[] {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
   const span = Math.max(1, end - start);
-  const step = span > 300 ? 50 : span > 150 ? 25 : span > 60 ? 10 : 5;
+  let step = span > 300 ? 50 : span > 150 ? 25 : span > 60 ? 10 : 5;
+  const minStep = Math.ceil(span / MAX_TIMELINE_TICKS);
+  if (step < minStep) {
+    const magnitude = 10 ** Math.floor(Math.log10(minStep));
+    const candidates = [1, 2, 2.5, 5, 10].map((m) => Math.max(1, Math.round(m * magnitude)));
+    step = candidates.find((c) => c >= minStep) ?? minStep;
+  }
+  const first = Math.ceil(start / step) * step;
   const ticks: number[] = [];
-  for (let year = Math.ceil(start / step) * step; year <= end; year += step) ticks.push(year);
+  for (let i = 0; i <= MAX_TIMELINE_TICKS + 1; i++) {
+    const year = first + i * step;
+    if (year > end) break;
+    if (ticks.length > 0 && year <= ticks[ticks.length - 1]) break;
+    ticks.push(year);
+  }
   return ticks;
 }
 
@@ -143,9 +170,10 @@ export function buildComparativeTimeline(
     }
     let endYear = person.deathYear;
     let endEstimated = false;
+    const vitalConflict = person.living && person.deathYear !== null;
     if (endYear === null) {
       endEstimated = true;
-      if (person.living) endYear = currentYear;
+      if (person.living && !person.livingStatusUnknown) endYear = currentYear;
       else if (eventYears.length) endYear = Math.max(...eventYears, startYear ?? -Infinity);
       else if (startYear !== null) endYear = Math.min(currentYear, startYear + 70);
     }
@@ -158,7 +186,7 @@ export function buildComparativeTimeline(
       undatedPeople.push(person);
       continue;
     }
-    const sourcedYears = sourcedYearsFor(index, person, events);
+    const { sourcedYears, candidateYears } = evidenceYearsFor(index, person, events);
     rows.push({
       person,
       name: personName(person),
@@ -166,8 +194,10 @@ export function buildComparativeTimeline(
       endYear,
       startEstimated,
       endEstimated,
+      vitalConflict,
       events,
       sourcedYears,
+      candidateYears,
       gaps: detectSourceGaps(startYear, endYear, sourcedYears, options.gapYears ?? SOURCE_GAP_YEARS),
     });
   }

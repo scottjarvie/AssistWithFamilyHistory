@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { Compass } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
@@ -11,15 +11,31 @@ import { resolveInitialPerson } from "./VisualAtlas";
 
 /** The standalone Story Studio timeline: one comparative view plus a way into the full Atlas. */
 export function TimelineWorkspace({ snapshot, initialPersonId }: { snapshot: AtlasSnapshot; initialPersonId: string | null }) {
-  const [focusId, setFocusId] = useState<string | null>(() => resolveInitialPerson(snapshot, initialPersonId));
-  const [selectedId, setSelectedId] = useState<string | null>(focusId);
-  const focus = useCallback((personId: string) => {
-    setFocusId(personId);
-    setSelectedId(personId);
+  const propKey = `${initialPersonId ?? ""}|${snapshot.generatedAt}`;
+  const defaultFocus = resolveInitialPerson(snapshot, initialPersonId);
+  const [nav, setNav] = useState(() => ({ propKey, focusId: defaultFocus, selectedId: defaultFocus }));
+  const current = nav.propKey === propKey ? nav : { propKey, focusId: defaultFocus, selectedId: defaultFocus };
+  const { focusId, selectedId } = current;
+
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const resolved = resolveInitialPerson(snapshot, params.get("person"));
+      setNav({ propKey, focusId: resolved, selectedId: resolved });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [snapshot, propKey]);
+
+  const setSelectedId = (nextSelectedId: string | null) => {
+    setNav({ ...current, propKey, selectedId: nextSelectedId });
+  };
+  const focus = (personId: string) => {
+    setNav({ propKey, focusId: personId, selectedId: personId });
     const params = new URLSearchParams(window.location.search);
     params.set("person", personId);
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params.toString()}`);
-  }, []);
+    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  };
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState title="Timeline" />;
   return (
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">

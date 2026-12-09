@@ -24,6 +24,18 @@ function Vital({ label, date, place }: { label: string; date: string | null; pla
   );
 }
 
+function deathSummary(row: SheetPerson): string {
+  const { person } = row;
+  const recorded = [person.deathDate ?? (person.deathYear !== null ? String(person.deathYear) : null), row.deathPlace].filter(Boolean).join(" · ");
+  if (person.livingStatusUnknown) {
+    return recorded ? `Living status unknown (death recorded: ${recorded})` : "Living status unknown";
+  }
+  if (person.living) {
+    return recorded ? `Living (conflicts with death: ${recorded})` : "Living";
+  }
+  return recorded || "Not recorded";
+}
+
 function PersonPanel({ title, row, onSelect, selectedId }: { title: string; row: SheetPerson | null; onSelect: (id: string) => void; selectedId: string | null }) {
   if (!row) {
     return (
@@ -34,6 +46,7 @@ function PersonPanel({ title, row, onSelect, selectedId }: { title: string; row:
     );
   }
   const { person } = row;
+  const deathText = deathSummary(row);
   return (
     <div className={`rounded-md border p-3 ${person.id === selectedId ? "border-primary" : "border-border"}`}>
       <p className="font-mono text-[11px] text-muted-foreground">{title}</p>
@@ -41,11 +54,14 @@ function PersonPanel({ title, row, onSelect, selectedId }: { title: string; row:
         {personName(person)}
       </button>
       <dl className="mt-1">
-        <Vital label="Born" date={person.birthDate ?? (person.birthYear ? String(person.birthYear) : null)} place={row.birthPlace} />
+        <Vital label="Born" date={person.birthDate ?? (person.birthYear !== null ? String(person.birthYear) : null)} place={row.birthPlace} />
         {person.living ? (
-          <div className="grid grid-cols-[4.5rem_1fr] gap-2 border-t border-border py-1.5 text-sm"><dt className="text-muted-foreground">Died</dt><dd className="text-muted-foreground">Living</dd></div>
+          <div className="grid grid-cols-[4.5rem_1fr] gap-2 border-t border-border py-1.5 text-sm">
+            <dt className="text-muted-foreground">Status</dt>
+            <dd className={person.deathYear !== null ? "text-destructive" : "text-muted-foreground"}>{deathText}</dd>
+          </div>
         ) : (
-          <Vital label="Died" date={person.deathDate ?? (person.deathYear ? String(person.deathYear) : null)} place={row.deathPlace} />
+          <Vital label="Died" date={person.deathDate ?? (person.deathYear !== null ? String(person.deathYear) : null)} place={row.deathPlace} />
         )}
       </dl>
       <div className="mt-2 print-hidden"><ProofBadge state={person.proofState} /></div>
@@ -56,15 +72,31 @@ function PersonPanel({ title, row, onSelect, selectedId }: { title: string; row:
 export function FamilyGroupSheetView({ snapshot, focusId, selectedId, onSelect, onFocus }: AtlasViewProps) {
   const sheet = useMemo(() => buildFamilyGroupSheet(snapshot, focusId), [snapshot, focusId]);
   if (!sheet.focus) return <p className="text-sm text-muted-foreground">Choose a person to open their family group sheet.</p>;
-  const father = sheet.parents.find((row) => row.role === "Father") ?? sheet.parents[0] ?? null;
-  const mother = sheet.parents.find((row) => row.role === "Mother") ?? sheet.parents.find((row) => row !== father) ?? null;
+
+  // Place parents strictly by recorded role, preserving an empty slot when a parent is missing
+  // and never duplicating one parent across both blocks.
+  const fatherRow = sheet.parents.find((row) => row.role === "Father") ?? null;
+  const motherRow = sheet.parents.find((row) => row.role === "Mother") ?? null;
+  const extras = sheet.parents.filter((row) => row !== fatherRow && row !== motherRow);
+  const unknownExtras = extras.filter((row) => row.role === "Parent");
+  const namedExtras = extras.filter((row) => row.role !== "Parent");
+  let leftParent: (typeof sheet.parents)[number] | null = fatherRow;
+  let rightParent: (typeof sheet.parents)[number] | null = motherRow;
+  if (!leftParent && unknownExtras.length) leftParent = unknownExtras.shift() ?? null;
+  if (!rightParent && unknownExtras.length) rightParent = unknownExtras.shift() ?? null;
+  const additionalParents = [...namedExtras, ...unknownExtras];
+  const hasProposed =
+    sheet.proposedRelatives.parents.length > 0 ||
+    sheet.proposedRelatives.spouses.length > 0 ||
+    sheet.proposedRelatives.children.length > 0;
+
   return (
     <section aria-labelledby="sheet-heading" className="grid gap-3">
       <style>{PRINT_CSS}</style>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="sheet-heading" className="font-display text-2xl font-semibold text-foreground">Family Group Sheet</h2>
-          <p className="text-sm text-muted-foreground">One archival sheet for {personName(sheet.focus.person)}: parents, each marriage, every child in birth order and the citations behind them.</p>
+          <p className="text-sm text-muted-foreground">One archival sheet for {personName(sheet.focus.person)}: established parents, each marriage, every child in birth order and the citations behind them.</p>
         </div>
         <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted">
           <Printer className="size-4" aria-hidden="true" /> Print sheet
@@ -76,8 +108,11 @@ export function FamilyGroupSheetView({ snapshot, focusId, selectedId, onSelect, 
           <p className="font-mono text-xs text-muted-foreground">Family group sheet · {lifespanLabel(sheet.focus.person)}</p>
         </header>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <PersonPanel title="Father" row={father} onSelect={onSelect} selectedId={selectedId} />
-          <PersonPanel title="Mother" row={mother} onSelect={onSelect} selectedId={selectedId} />
+          <PersonPanel title={leftParent?.role ?? "Father"} row={leftParent} onSelect={onSelect} selectedId={selectedId} />
+          <PersonPanel title={rightParent?.role ?? "Mother"} row={rightParent} onSelect={onSelect} selectedId={selectedId} />
+          {additionalParents.map((row) => (
+            <PersonPanel key={row.person.id} title={row.role} row={row} onSelect={onSelect} selectedId={selectedId} />
+          ))}
         </div>
         <div className="mt-3">
           <PersonPanel title="Focus person" row={sheet.focus} onSelect={onSelect} selectedId={selectedId} />
@@ -127,7 +162,7 @@ export function FamilyGroupSheetView({ snapshot, focusId, selectedId, onSelect, 
                           <button type="button" onClick={() => onSelect(child.person.id)} onDoubleClick={() => onFocus(child.person.id)} className="text-left font-medium text-foreground hover:underline">{personName(child.person)}</button>
                         </td>
                         <td className="py-1.5 pr-2 text-foreground">{[child.person.birthDate ?? child.person.birthYear, child.birthPlace].filter(Boolean).join(" · ") || "—"}</td>
-                        <td className="py-1.5 pr-2 text-foreground">{child.person.living ? "Living" : [child.person.deathDate ?? child.person.deathYear, child.deathPlace].filter(Boolean).join(" · ") || "—"}</td>
+                        <td className="py-1.5 pr-2 text-foreground">{child.person.living ? deathSummary(child) : [child.person.deathDate ?? child.person.deathYear, child.deathPlace].filter(Boolean).join(" · ") || "—"}</td>
                         <td className="py-1.5 text-right font-mono text-xs">{child.spouseCount}</td>
                       </tr>
                     ))}
@@ -137,6 +172,37 @@ export function FamilyGroupSheetView({ snapshot, focusId, selectedId, onSelect, 
             </div>
           </section>
         ))}
+        {hasProposed && (
+          <section className="mt-5 break-inside-avoid rounded-md border border-dashed border-accent/70 bg-annotation-surface p-3">
+            <h4 className="font-mono text-xs font-medium text-annotation">Proposed relationships (pending review · excluded from established family above)</h4>
+            <ul className="mt-1.5 grid gap-1 text-sm text-foreground">
+              {sheet.proposedRelatives.parents.length > 0 && (
+                <li>
+                  <span className="text-muted-foreground">Proposed parents: </span>
+                  {sheet.proposedRelatives.parents.map((person, idx) => (
+                    <span key={person.id}>{idx > 0 && ", "}<button type="button" onClick={() => onSelect(person.id)} className="hover:underline">{personName(person)}</button></span>
+                  ))}
+                </li>
+              )}
+              {sheet.proposedRelatives.spouses.length > 0 && (
+                <li>
+                  <span className="text-muted-foreground">Proposed spouses: </span>
+                  {sheet.proposedRelatives.spouses.map((person, idx) => (
+                    <span key={person.id}>{idx > 0 && ", "}<button type="button" onClick={() => onSelect(person.id)} className="hover:underline">{personName(person)}</button></span>
+                  ))}
+                </li>
+              )}
+              {sheet.proposedRelatives.children.length > 0 && (
+                <li>
+                  <span className="text-muted-foreground">Proposed children: </span>
+                  {sheet.proposedRelatives.children.map((person, idx) => (
+                    <span key={person.id}>{idx > 0 && ", "}<button type="button" onClick={() => onSelect(person.id)} className="hover:underline">{personName(person)}</button></span>
+                  ))}
+                </li>
+              )}
+            </ul>
+          </section>
+        )}
         {sheet.events.length > 0 && (
           <section className="mt-5 break-inside-avoid">
             <h4 className="border-b border-border pb-1 font-display text-xl font-semibold text-foreground">Recorded events</h4>

@@ -4,7 +4,7 @@ import type { AtlasClaim, AtlasEvent, AtlasSnapshot } from "../../lib/atlas/type
 
 export function person(id: string, given: string, surname: string, extra: Partial<AtlasPersonBase> = {}): AtlasPersonBase {
   return {
-    id, fsId: null, given, surname, alternateNames: [], sex: "unknown", living: false,
+    id, fsId: null, given, surname, alternateNames: [], sex: "unknown", living: false, livingStatusUnknown: false,
     birthYear: null, birthDate: null, birthPlaceName: null, birthPlaceId: null,
     deathYear: null, deathDate: null, deathPlaceName: null, deathPlaceId: null,
     researchStatus: "basic", proofLevel: null, evidenceStatus: null, ...extra,

@@ -36,6 +36,11 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
       <header>
         <h2 id="xray-heading" className="font-display text-2xl font-semibold text-foreground">Evidence X-Ray</h2>
         <p className="text-sm text-muted-foreground">Every person, citation and competing claim linked to one record. Sources with open conflicts rise to the top.</p>
+        {xray.evidenceIncomplete && (
+          <p role="status" className="mt-1 text-xs text-annotation">
+            Evidence in this snapshot hit the Atlas read cap, so some citations, links or claims may be omitted here.
+          </p>
+        )}
       </header>
       <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         <div className="grid content-start gap-2">

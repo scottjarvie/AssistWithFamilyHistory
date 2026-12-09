@@ -30,6 +30,7 @@ export type CompetingClaims = { personId: string; personName: string; factType: 
 
 export type EvidenceXRay = {
   sources: XRaySourceRow[];
+  evidenceIncomplete: boolean;
   selected: {
     source: AtlasSource;
     citations: { citation: AtlasCitation; targets: XRayTarget[] }[];
@@ -87,8 +88,13 @@ export function buildEvidenceXRay(snapshot: AtlasSnapshot, sourceId?: string | n
       };
     })
     .sort((a, b) => b.conflictCount - a.conflictCount || b.claimCount - a.claimCount || b.citationCount - a.citationCount || a.source.title.localeCompare(b.source.title));
+  const evidenceIncomplete =
+    snapshot.limits.sources.capped ||
+    snapshot.limits.citations.capped ||
+    snapshot.limits.citationLinks.capped ||
+    snapshot.limits.sourceFacts.capped;
   const chosen = (sourceId && index.sources.get(sourceId)) || sources[0]?.source || null;
-  if (!chosen) return { sources, selected: null };
+  if (!chosen) return { sources, evidenceIncomplete, selected: null };
   const claims = index.claimsBySource.get(chosen.id) ?? [];
   const byPerson = new Map<string, AtlasClaim[]>();
   for (const claim of claims) byPerson.set(claim.personId, [...(byPerson.get(claim.personId) ?? []), claim]);
@@ -117,6 +123,7 @@ export function buildEvidenceXRay(snapshot: AtlasSnapshot, sourceId?: string | n
   }
   return {
     sources,
+    evidenceIncomplete,
     selected: {
       source: chosen,
       citations: (index.citationsBySource.get(chosen.id) ?? []).map((citation) => ({ citation, targets: targetsByCitation.get(citation.id) ?? [] })),
@@ -396,6 +403,50 @@ function descendantPlaces(index: AtlasIndex, placeId: string): Set<string> {
     }
   }
   return result;
+}
+
+export type DecadeBucket = {
+  startDecade: number;
+  endYear: number;
+  count: number;
+  label: string;
+};
+
+export const MAX_HISTOGRAM_BARS = 60;
+
+/**
+ * Group sparse decade counts into at most `maxBars` evenly-spaced buckets so
+ * wide or historical date spans never allocate unbounded DOM nodes.
+ */
+export function buildDecadeHistogramBuckets(
+  decades: readonly { decade: number; count: number }[],
+  minDecade: number,
+  maxDecade: number,
+  maxBars = MAX_HISTOGRAM_BARS,
+): DecadeBucket[] {
+  if (!Number.isFinite(minDecade) || !Number.isFinite(maxDecade)) return [];
+  const lo = Math.min(minDecade, maxDecade);
+  const hi = Math.max(minDecade, maxDecade);
+  const totalDecades = Math.max(1, Math.floor((hi - lo) / 10) + 1);
+  const clampedMax = Math.max(1, Math.trunc(maxBars));
+  const decadesPerBar = Math.max(1, Math.ceil(totalDecades / clampedMax));
+  const barCount = Math.min(clampedMax, Math.ceil(totalDecades / decadesPerBar));
+  const buckets: DecadeBucket[] = Array.from({ length: barCount }, (_, i) => {
+    const startDecade = lo + i * decadesPerBar * 10;
+    const endYear = startDecade + decadesPerBar * 10 - 1;
+    return {
+      startDecade,
+      endYear,
+      count: 0,
+      label: decadesPerBar === 1 ? `${startDecade}s` : `${startDecade}–${endYear}`,
+    };
+  });
+  for (const row of decades) {
+    if (row.decade < lo || row.decade > hi) continue;
+    const idx = Math.min(buckets.length - 1, Math.floor((row.decade - lo) / (decadesPerBar * 10)));
+    if (idx >= 0) buckets[idx].count += row.count;
+  }
+  return buckets;
 }
 
 /** Everyone, every event and every context note touching a place (and places within it) in a window. */

@@ -28,7 +28,7 @@ export function DetectiveBoardView({ snapshot, selectedId, onSelect, onFocus }: 
     <section aria-labelledby="detective-heading" className="grid gap-1">
       <header>
         <h2 id="detective-heading" className="font-display text-2xl font-semibold text-foreground">Detective Board</h2>
-        <p className="text-sm text-muted-foreground">Open conflicts, people who may be recorded twice, and the deceased ancestors missing the records that would prove them. Living people are left off.</p>
+        <p className="text-sm text-muted-foreground">Open conflicts, people who may be recorded twice, and deceased ancestors missing key records. Living people and people with unknown living status are excluded from the Missing records column.</p>
       </header>
       <div className="grid gap-4 xl:grid-cols-3">
         <Column title="Conflicting claims" count={board.totals.conflicts} shown={board.conflicts.length} empty="No claims are marked as conflicting.">

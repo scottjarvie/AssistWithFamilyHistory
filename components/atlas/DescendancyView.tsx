@@ -30,7 +30,8 @@ function PersonLine({ node, selectedId, onSelect, onFocus }: { node: Descendancy
         <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(node.person)}</span>
       </button>
       <ProofBadge state={node.person.proofState} />
-      {node.repeated && <span className="text-xs text-muted-foreground">Appears again above</span>}
+      {node.cyclic && <span className="text-xs text-destructive">Cycle stopped</span>}
+      {!node.cyclic && node.repeated && <span className="text-xs text-muted-foreground">Appears in another branch</span>}
       {node.truncated && <span className="text-xs text-annotation">More descendants beyond this view</span>}
     </span>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { buildFanChartArcs, FAN_LENSES, PROOF_STATE_LABELS, type FanArc, type FanLens } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import { sectorLabel, sectorPath } from "@/lib/atlas/geometry";
@@ -27,6 +27,7 @@ export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus 
   const [span, setSpan] = useState<180 | 360>(180);
   const [lens, setLens] = useState<FanLens>("generation");
   const [hovered, setHovered] = useState<number | null>(null);
+  const lensRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const fan = useMemo(() => buildFanChartArcs(snapshot, focusId, generations, { lens, span }), [snapshot, focusId, generations, lens, span]);
   const legendIndex = useMemo(() => new Map(fan.legend.map((entry, i) => [entry.key, i])), [fan.legend]);
   const radius = fan.radius;
@@ -50,13 +51,26 @@ export function FanChartView({ snapshot, focusId, selectedId, onSelect, onFocus 
         </div>
       </header>
       <div role="radiogroup" aria-label="Colour lens" className="flex flex-wrap gap-2">
-        {FAN_LENSES.map((option) => (
+        {FAN_LENSES.map((option, idx) => (
           <button
             key={option.id}
+            ref={(el) => { lensRefs.current[idx] = el; }}
             type="button"
             role="radio"
             aria-checked={lens === option.id}
+            tabIndex={lens === option.id ? 0 : -1}
             onClick={() => setLens(option.id)}
+            onKeyDown={(event) => {
+              let next = -1;
+              if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (idx + 1) % FAN_LENSES.length;
+              else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (idx - 1 + FAN_LENSES.length) % FAN_LENSES.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = FAN_LENSES.length - 1;
+              if (next === -1) return;
+              event.preventDefault();
+              setLens(FAN_LENSES[next].id);
+              lensRefs.current[next]?.focus();
+            }}
             className={`min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
               lens === option.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted"
             }`}

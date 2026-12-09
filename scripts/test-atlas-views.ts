@@ -7,20 +7,21 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   assembleAtlasSnapshot,
+  atlasSnapshotByteSize,
   collectPages,
   deriveProofState,
   emptyAtlasSnapshot,
   projectCitation,
   projectConnection,
+  projectContext,
   projectEvent,
   projectPersonBase,
   projectPlace,
   projectSource,
-  yearFromText,
-  type AtlasPersonBase,
   type PersonInput,
 } from "../lib/atlas/snapshot";
-import { defaultFocusPersonId, immediateFamilyIds, indexAtlas, searchPeople } from "../lib/atlas/graph";
+import { ATLAS_MAX_SNAPSHOT_BYTES } from "../lib/atlas/types";
+import { defaultFocusPersonId, immediateFamilyIds, indexAtlas, lifespanLabel, searchPeople } from "../lib/atlas/graph";
 import {
   buildDescendancyTree,
   buildFamilyGroupSheet,
@@ -31,7 +32,14 @@ import {
 } from "../lib/atlas/family";
 import { buildComparativeTimeline, detectSourceGaps } from "../lib/atlas/timeline";
 import { buildMigrationMap, presetViewBox, projectLngLat, MAP_WIDTH, MAP_HEIGHT } from "../lib/atlas/geo";
-import { buildDetectiveBoard, buildEvidenceXRay, buildFanClubNetwork, buildPlaceTimeMachine, placeOptions } from "../lib/atlas/research";
+import {
+  buildDecadeHistogramBuckets,
+  buildDetectiveBoard,
+  buildEvidenceXRay,
+  buildFanClubNetwork,
+  buildPlaceTimeMachine,
+  placeOptions,
+} from "../lib/atlas/research";
 import { sectorPath } from "../lib/atlas/geometry";
 import { emptySlices, fixture, person } from "./lib/atlasFixture";
 
@@ -43,18 +51,27 @@ describe("server-boundary projections", () => {
       birth: { date: { original: "abt 1843" }, place: { original: "Invented Town", placeId: "pl1" } },
       notes: "PRIVATE-NOTE", tags: ["PRIVATE-TAG"], storageId: "STORAGE-ID", searchText: "SEARCH-TEXT",
       creationProvenance: { evidenceStatus: "unsourced", actorId: "ACTOR-ID", operationId: "OP-ID" },
-      proofLevel: "Proven by GPS",
+      proofLevel: "proof_ready",
     } as unknown as PersonInput;
     const projected = projectPersonBase(raw);
     const json = JSON.stringify(projected);
     for (const secret of ["PRIVATE-NOTE", "PRIVATE-TAG", "STORAGE-ID", "SEARCH-TEXT", "ACTOR-ID", "OP-ID", "secret-nick"]) assert.ok(!json.includes(secret), secret);
     assert.deepEqual(Object.keys(projected).sort(), [
       "alternateNames", "birthDate", "birthPlaceId", "birthPlaceName", "birthYear", "deathDate", "deathPlaceId", "deathPlaceName",
-      "deathYear", "evidenceStatus", "fsId", "given", "id", "living", "proofLevel", "researchStatus", "sex", "surname",
+      "deathYear", "evidenceStatus", "fsId", "given", "id", "living", "livingStatusUnknown", "proofLevel", "researchStatus", "sex", "surname",
     ]);
     assert.equal(projected.birthYear, 1843);
     assert.equal(projected.living, true, "unknown living status stays behind the living gate");
-    assert.equal(projected.proofLevel, "Proven by GPS");
+    assert.equal(projected.livingStatusUnknown, true, "unknown status is preserved for display");
+    assert.equal(projected.proofLevel, "proof_ready");
+    // Unrecognized proofLevel strings (including "unproven") are rejected rather than regex-matched.
+    assert.equal(projectPersonBase({ ...raw, proofLevel: "unproven" } as unknown as PersonInput).proofLevel, null);
+    assert.equal(projectPersonBase({ ...raw, proofLevel: "Proven by GPS" } as unknown as PersonInput).proofLevel, null);
+    // Out-of-range numeric years are dropped at projection.
+    const badYear = projectPersonBase({ ...raw, birth: { date: { year: -1e20 } }, death: { date: { year: 1e30 } } } as unknown as PersonInput);
+    assert.equal(badYear.birthYear, null);
+    assert.equal(badYear.deathYear, null);
+    assert.equal(projectContext({ _id: "ctx", title: "Bad", topic: "war", timePeriod: { startYear: -1e20, endYear: 1900 } }), null);
   });
 
   test("event, source, citation, place and connection projections drop notes, URLs and free text", () => {
@@ -74,30 +91,44 @@ describe("server-boundary projections", () => {
     assert.ok(kept && !JSON.stringify(kept).includes("REASON-TEXT"));
   });
 
-  test("collectPages reports truncation only when rows exist beyond the cap", async () => {
+  test("collectPages reports truncation only when active rows exist beyond the cap", async () => {
     const pages = (total: number, size: number) => async (cursor: string | null) => {
       const start = cursor ? Number(cursor) : 0;
       const rows = Array.from({ length: Math.max(0, Math.min(size, total - start)) }, (_, i) => start + i);
       return { rows, continueCursor: String(start + rows.length), isDone: start + rows.length >= total };
     };
-    assert.deepEqual(await collectPages(pages(10, 4), 20).then((r) => [r.rows.length, r.capped]), [10, false]);
-    assert.deepEqual(await collectPages(pages(30, 4), 20).then((r) => [r.rows.length, r.capped]), [20, true]);
-    assert.deepEqual(await collectPages(pages(20, 4), 20).then((r) => [r.rows.length, r.capped]), [20, false]);
-    assert.deepEqual(await collectPages(pages(21, 5), 20).then((r) => [r.rows.length, r.capped]), [20, true]);
+    assert.deepEqual(await collectPages(pages(10, 4), 20).then((r) => [r.rows.length, r.capped, r.scanIncomplete]), [10, false, false]);
+    assert.deepEqual(await collectPages(pages(30, 4), 20).then((r) => [r.rows.length, r.capped, r.scanIncomplete]), [20, true, false]);
+    assert.deepEqual(await collectPages(pages(20, 4), 20).then((r) => [r.rows.length, r.capped, r.scanIncomplete]), [20, false, false]);
+    assert.deepEqual(await collectPages(pages(21, 5), 20).then((r) => [r.rows.length, r.capped, r.scanIncomplete]), [20, true, false]);
+    // Trailing archived-only pages return empty arrays before isDone=true; must NOT report capped.
+    let call = 0;
+    const archivedTail = await collectPages(async () => {
+      call += 1;
+      if (call === 1) return { rows: [1, 2, 3], continueCursor: "c1", isDone: false };
+      if (call === 2) return { rows: [], continueCursor: "c2", isDone: false };
+      return { rows: [], continueCursor: "c3", isDone: true };
+    }, 3);
+    assert.deepEqual(archivedTail, { rows: [1, 2, 3], capped: false, scanIncomplete: false });
+    // Stopping due to maxCalls sets scanIncomplete=true.
+    let neverDoneCall = 0;
+    const incomplete = await collectPages(async () => ({ rows: [], continueCursor: `c${++neverDoneCall}`, isDone: false }), 3, 2);
+    assert.equal(incomplete.capped, true);
+    assert.equal(incomplete.scanIncomplete, true);
   });
 
-  test("proof state is derived honestly from stored evidence", () => {
+  test("proof state follows the exact four-rung ladder and keeps conflicts visible", () => {
     const base = { proofLevel: null, researchStatus: "basic", evidenceStatus: null, accepted: 0, candidate: 0, conflict: 0, linkedSources: 0 };
     assert.equal(deriveProofState(base), "unsourced");
-    assert.equal(deriveProofState({ ...base, candidate: 2 }), "candidate");
-    assert.equal(deriveProofState({ ...base, linkedSources: 1 }), "sourced");
-    assert.equal(deriveProofState({ ...base, accepted: 1, researchStatus: "complete" }), "well_sourced");
-    assert.equal(deriveProofState({ ...base, accepted: 3, conflict: 1 }), "conflicted");
-    assert.equal(deriveProofState({ ...base, proofLevel: "proven" }), "proven");
-    assert.equal(deriveProofState({ ...base, proofLevel: "unrecognized words", linkedSources: 1 }), "sourced");
+    assert.equal(deriveProofState({ ...base, candidate: 2 }), "harvested");
+    assert.equal(deriveProofState({ ...base, linkedSources: 1 }), "harvested");
+    assert.equal(deriveProofState({ ...base, accepted: 1, researchStatus: "complete" }), "accepted", "never fabricates audited or proof_ready");
+    assert.equal(deriveProofState({ ...base, proofLevel: "audited" }), "audited");
+    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready" }), "proof_ready");
+    assert.equal(deriveProofState({ ...base, proofLevel: "proof_ready", conflict: 1 }), "conflicted", "open conflicts always stay visible");
   });
 
-  test("assembly drops dangling links and derives counts", () => {
+  test("assembly drops all dangling endpoints and enforces the Convex value byte ceiling", () => {
     const snapshot = fixture();
     assert.equal(snapshot.relationships.some((row) => row.id === "orphan"), false);
     assert.equal(snapshot.personEvents.some((row) => row.personId === "ghost"), false);
@@ -106,10 +137,68 @@ describe("server-boundary projections", () => {
     assert.deepEqual([tom.sourceCount, tom.claimCount, tom.conflictCount, tom.proofState], [2, 2, 1, "conflicted"]);
     const ada = snapshot.people.find((row) => row.id === "ada")!;
     assert.equal(ada.sourceCount, 1, "census citation on Ada's primary event counts");
-    assert.equal(snapshot.people.find((row) => row.id === "john")!.proofState, "well_sourced");
+    assert.equal(snapshot.people.find((row) => row.id === "john")!.proofState, "accepted");
     assert.equal(snapshot.capped, false);
     assert.equal(emptyAtlasSnapshot().people.length, 0);
     assert.equal(assembleAtlasSnapshot({ ...emptySlices(), persons: [person("x", "X", "Y")] }, { persons: true }, 0).capped, true);
+
+    // Dangling citation link target, claim missing citation, and connection to unloaded record are dropped.
+    const pruned = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("p1", "A", "B")],
+      sources: [{ id: "s1", title: "S", type: "census", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null }],
+      citations: [{ id: "c1", sourceId: "s1", page: null, confidence: "high", isEvidence: true, conflictsWith: ["archived-cit"] }],
+      citationLinks: [
+        { citationId: "c1", targetType: "event", targetId: "archived-event" },
+        { citationId: "c1", targetType: "person", targetId: "p1" },
+      ],
+      sourceFacts: [
+        { id: "f-bad", personId: "p1", sourceId: "s1", citationId: "archived-cit", factType: "birth", label: "Birth", value: "1850", date: "1850", year: 1850, place: null, confidence: "high", status: "accepted" },
+      ],
+      connections: [
+        { id: "k-bad", fromKind: "person", fromId: "p1", toKind: "event", toId: "archived-event", relation: "related", state: "accepted" },
+      ],
+    }, {}, 0);
+    assert.equal(pruned.citationLinks.length, 1);
+    assert.equal(pruned.claims.length, 0);
+    assert.equal(pruned.connections.length, 0);
+    assert.deepEqual(pruned.citations[0].conflictsWith, []);
+
+    // Oversized synthetic vault trims cleanly under the Convex value byte limit with zero dangling edges.
+    const densePeople = Array.from({ length: 1500 }, (_, i) =>
+      person(`p${i}`, `Given${i} ${"A".repeat(40)}`, `Surname${i} ${"B".repeat(40)}`, {
+        birthYear: 1850 + (i % 100),
+        birthPlaceName: `Place ${i}, ${"County ".repeat(15)}`,
+      }),
+    );
+    const denseSources = Array.from({ length: 4000 }, (_, i) => ({
+      id: `s${i}`, title: `Source ${i} ${"T".repeat(160)}`, type: "census", repository: "Archive".repeat(12),
+      recordDate: "1880", recordYear: 1880, startYear: 1880, endYear: 1880, recordPlaceId: null,
+    }));
+    const denseCitations = Array.from({ length: 6000 }, (_, i) => ({
+      id: `c${i}`, sourceId: `s${i % 4000}`, page: `Page ${i} ${"P".repeat(50)}`, confidence: "high" as const, isEvidence: true, conflictsWith: [],
+    }));
+    const denseClaims = Array.from({ length: 9000 }, (_, i) => ({
+      id: `f${i}`, personId: `p${i % 1500}`, sourceId: `s${i % 4000}`, citationId: `c${i % 6000}`,
+      factType: "residence", label: "Residence claim", value: `Value ${i} ${"V".repeat(150)}`,
+      date: "1880", year: 1880, place: `Town ${"N".repeat(100)}`, confidence: "high" as const, status: "accepted" as const,
+    }));
+    const denseEvents = Array.from({ length: 9000 }, (_, i) => ({
+      id: `e${i}`, type: "residence", label: "Residence", year: 1880, date: "1880", endYear: null,
+      placeId: null, placeName: `Place ${"P".repeat(100)}`, description: `Desc ${"D".repeat(180)}`,
+    }));
+    const denseSlices = {
+      ...emptySlices(),
+      persons: densePeople,
+      sources: denseSources,
+      citations: denseCitations,
+      sourceFacts: denseClaims,
+      events: denseEvents,
+    };
+    const bounded = assembleAtlasSnapshot(denseSlices, {}, 0);
+    assert.ok(atlasSnapshotByteSize(bounded) <= ATLAS_MAX_SNAPSHOT_BYTES, "assembled snapshot stays under 10 MiB Convex value budget");
+    assert.equal(bounded.capped, true);
+    assert.ok(Object.values(bounded.limits).some((limit) => limit.byteTrimmed === true));
   });
 });
 
@@ -166,11 +255,34 @@ describe("family views", () => {
     assert.ok(gaps.legend.every((row) => row.count > 0));
     assert.equal(buildFanChartArcs(fixture(), "ada", 99).generations, 6);
     assert.equal(regionOfPlaceName("Springfield, Illinois, USA"), "United States");
+    assert.equal(regionOfPlaceName("Constructor"), "Constructor", "prototype property names never crash region lookup");
+    assert.equal(regionOfPlaceName("__proto__"), "__proto__");
     assert.match(sectorPath(0, 0, 10, 20, -90, 0), /^M.*A20 20 0 0 1.*A10 10 0 0 0.*Z$/);
     assert.equal((sectorPath(0, 0, 0, 20, -180, 180).match(/M/g) ?? []).length, 2);
   });
 
-  test("descendancy groups children by spouse in birth order", () => {
+  test("proposed relationships stay out of established pedigree and family sheets", () => {
+    const snapshot = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("child", "Child", "One"),
+        person("proposedDad", "Proposed", "Dad", { sex: "male" }),
+        person("acceptedMom", "Accepted", "Mom", { sex: "female" }),
+      ],
+      relationships: [
+        { id: "r-prop", type: "ParentChild", person1: "proposedDad", person2: "child", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        { id: "r-acc", type: "ParentChild", person1: "acceptedMom", person2: "child", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+    }, {}, 0);
+    const ped = buildPedigreeTree(snapshot, "child", 2);
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 2)?.person, null, "proposed father does not occupy established slot");
+    assert.equal(ped.nodes.find((n) => n.ahnentafel === 3)?.person?.id, "acceptedMom");
+    const sheet = buildFamilyGroupSheet(snapshot, "child");
+    assert.deepEqual(sheet.parents.map((p) => [p.role, p.person.id]), [["Mother", "acceptedMom"]]);
+    assert.deepEqual(sheet.proposedRelatives.parents.map((p) => p.id), ["proposedDad"]);
+  });
+
+  test("descendancy groups children by spouse, excludes anchor from cycles, and expands shallower shared paths", () => {
     const tree = buildDescendancyTree(fixture(), "ada", 3);
     const families = tree.root!.families;
     assert.equal(families[0].spouse?.id, "ben");
@@ -181,6 +293,42 @@ describe("family views", () => {
     assert.equal(tree.totalDescendants, 4);
     const shallow = buildDescendancyTree(fixture(), "ada", 2);
     assert.equal(shallow.root!.families[0].children[1].truncated, true, "Carl's child lies beyond the limit");
+
+    // Two-person cycle A -> B -> A must NOT count A as its own descendant.
+    const cyclicSnap = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("a", "A", "X"), person("b", "B", "X")],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "a", person2: "b", childRelationType: null, reviewStatus: null, facts: [] },
+        { id: "r2", type: "ParentChild", person1: "b", person2: "a", childRelationType: null, reviewStatus: null, facts: [] },
+      ],
+    }, {}, 0);
+    const cyc = buildDescendancyTree(cyclicSnap, "a", 4);
+    assert.equal(cyc.totalDescendants, 1);
+    assert.equal(cyc.deepestGeneration, 1);
+    assert.equal(cyc.root!.families[0].children[0].families[0].children[0].cyclic, true);
+
+    // Shared descendant reached at gen limit via older sibling B->X->Shared, then at gen 2 via C->Shared->Leaf.
+    const diamondSnap = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("anc", "Anchor", "X", { birthYear: 1800 }),
+        person("b", "B", "X", { birthYear: 1820 }),
+        person("c", "C", "X", { birthYear: 1825 }),
+        person("x", "X", "X", { birthYear: 1845 }),
+        person("shared", "Shared", "X", { birthYear: 1870 }),
+        person("leaf", "Leaf", "X", { birthYear: 1895 }),
+      ],
+      relationships: [["anc", "b"], ["anc", "c"], ["b", "x"], ["x", "shared"], ["c", "shared"], ["shared", "leaf"]].map(([p, ch], i) => ({
+        id: `d${i}`, type: "ParentChild" as const, person1: p, person2: ch, childRelationType: null, reviewStatus: null, facts: [],
+      })),
+    }, {}, 0);
+    const diamond = buildDescendancyTree(diamondSnap, "anc", 4);
+    assert.equal(diamond.totalDescendants, 5, "unique descendants include Leaf expanded on shallower path");
+    const cNode = diamond.root!.families[0].children.find((n) => n.person.id === "c")!;
+    const sharedUnderC = cNode.families[0].children.find((n) => n.person.id === "shared")!;
+    assert.equal(sharedUnderC.repeated, false);
+    assert.deepEqual(sharedUnderC.families[0].children.map((n) => n.person.id), ["leaf"]);
   });
 
   test("family group sheet has parents, marriages, children and citations", () => {
@@ -216,6 +364,41 @@ describe("timeline", () => {
     assert.deepEqual(timeline.undatedPeople.map((row) => row.id), ["mary2"]);
     assert.equal(timeline.contexts.find((row) => row.id === "h1")?.local, true);
     assert.ok(timeline.ticks.length > 3 && timeline.startYear <= 1865);
+  });
+
+  test("timeline ignores candidate/conflict claims for gaps, flags vital conflicts, and bounds extreme ticks", () => {
+    const snap = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [
+        person("p1", "Cand", "Only", { birthYear: 1850, deathYear: 1900 }),
+        person("p2", "Conflict", "Vital", { living: true, birthYear: 1920, deathYear: 1980 }),
+        person("p3", "Unknown", "Status", { living: true, livingStatusUnknown: true, birthYear: 1900 }),
+      ],
+      sources: [{ id: "s1", title: "S", type: "census", repository: null, recordDate: "1875", recordYear: 1875, startYear: null, endYear: null, recordPlaceId: null }],
+      citations: [{ id: "c1", sourceId: "s1", page: null, confidence: "medium", isEvidence: true, conflictsWith: [] }],
+      sourceFacts: [
+        { id: "f1", personId: "p1", sourceId: "s1", citationId: "c1", factType: "residence", label: "Res", value: "1875", date: "1875", year: 1875, place: null, confidence: "medium", status: "candidate" },
+        { id: "f2", personId: "p1", sourceId: "s1", citationId: "c1", factType: "residence", label: "Res", value: "1885", date: "1885", year: 1885, place: null, confidence: "medium", status: "conflict" },
+      ],
+    }, {}, 0);
+    const tl = buildComparativeTimeline(snap, ["p1", "p2", "p3"], { currentYear: 2026 });
+    const p1 = tl.rows.find((r) => r.person.id === "p1")!;
+    assert.deepEqual(p1.sourcedYears, [], "candidate and conflict claims never close source gaps");
+    assert.deepEqual(p1.candidateYears, [1875, 1885]);
+    assert.deepEqual(p1.gaps, [{ fromYear: 1850, toYear: 1900, years: 50 }]);
+    const p2 = tl.rows.find((r) => r.person.id === "p2")!;
+    assert.equal(p2.vitalConflict, true);
+    assert.match(lifespanLabel(p2.person), /living flag conflict/);
+    const p3 = tl.rows.find((r) => r.person.id === "p3")!;
+    assert.match(lifespanLabel(p3.person), /status unknown/);
+
+    // Direct extreme span still terminates with bounded ticks.
+    const extreme = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("e1", "Old", "One", { birthYear: -5000, deathYear: 2000 })],
+    }, {}, 0);
+    const extremeTl = buildComparativeTimeline(extreme, ["e1"], { currentYear: 2026 });
+    assert.ok(extremeTl.ticks.length <= 25 && extremeTl.ticks.length > 0);
   });
 });
 
@@ -279,5 +462,9 @@ describe("explorer lab", () => {
     assert.ok(machine.decades.length > 2 && machine.range!.minYear <= 1895);
     assert.equal(buildPlaceTimeMachine(fixture(), "nowhere", 1900, 1910).place, null);
     assert.equal(placeOptions(fixture())[0].placeId, "boston");
+    // Wide date spans stay bounded to <= 60 histogram bars.
+    const buckets = buildDecadeHistogramBuckets([{ decade: -4000, count: 1 }, { decade: 2000, count: 3 }], -4000, 2000);
+    assert.ok(buckets.length <= 60 && buckets.length > 0);
+    assert.equal(buckets.reduce((sum, b) => sum + b.count, 0), 4);
   });
 });

@@ -62,13 +62,20 @@ export function TimelineView({ snapshot, focusId, selectedId, onSelect, onFocus 
   const bands = laneBands(timeline.contexts);
   const laneCount = bands.reduce((max, band) => Math.max(max, band.lane + 1), 0);
   const gapRows = timeline.rows.filter((row) => row.gaps.length);
+  const allEvents = useMemo(
+    () =>
+      timeline.rows
+        .flatMap((row) => row.events.map((mark) => ({ personId: row.person.id, personName: row.name, mark })))
+        .sort((a, b) => a.mark.year - b.mark.year || a.personName.localeCompare(b.personName)),
+    [timeline.rows],
+  );
 
   return (
     <section aria-labelledby="timeline-heading" className="grid gap-3">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="timeline-heading" className="font-display text-2xl font-semibold text-foreground">Comparative Timeline</h2>
-          <p className="text-sm text-muted-foreground">Lives side by side with dated events, historical eras and stretches of more than {SOURCE_GAP_YEARS} years with no source.</p>
+          <p className="text-sm text-muted-foreground">Lives side by side with dated events, historical eras and stretches of more than {SOURCE_GAP_YEARS} years with no accepted claim or linked citation.</p>
         </div>
         <Segmented label="Compare" value={current.scope} options={SCOPES} onChange={(scope) => update({ scope, hidden: [] })} />
       </header>
@@ -178,14 +185,14 @@ export function TimelineView({ snapshot, focusId, selectedId, onSelect, onFocus 
                           />
                         ))}
                         <div
-                          className="absolute top-1/2 h-3 -translate-y-1/2 rounded-full bg-primary/35 ring-1 ring-primary/50"
+                          className={`absolute top-1/2 h-3 -translate-y-1/2 rounded-full ${row.vitalConflict ? "bg-destructive/35 ring-1 ring-destructive/70" : "bg-primary/35 ring-1 ring-primary/50"}`}
                           style={{
                             left: pct(row.startYear as number),
                             width: width(row.startYear as number, row.endYear as number),
                             borderLeft: row.startEstimated ? "2px dashed var(--primary)" : undefined,
                             borderRight: row.endEstimated ? "2px dashed var(--primary)" : undefined,
                           }}
-                          title={`${row.name}: ${row.startYear}${row.startEstimated ? " (estimated)" : ""} to ${row.endYear}${row.endEstimated ? " (estimated)" : ""}`}
+                          title={`${row.name}: ${row.startYear}${row.startEstimated ? " (estimated)" : ""} to ${row.endYear}${row.endEstimated ? " (estimated)" : ""}${row.vitalConflict ? " — living flag conflicts with death year" : ""}`}
                         />
                         {row.events.map((mark) => (
                           <button
@@ -215,19 +222,46 @@ export function TimelineView({ snapshot, focusId, selectedId, onSelect, onFocus 
         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-6 rounded-full border-x-2 border-dashed border-primary bg-primary/15" /> Estimated end</span>
         <span className="inline-flex items-center gap-1.5"><span className="block size-2.5 rotate-45 bg-evidence" /> Event with a citation</span>
         <span className="inline-flex items-center gap-1.5"><span className="block size-2.5 rotate-45 border-2 border-annotation" /> Event without a citation</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-6 rounded-sm" style={{ backgroundImage: GAP_PATTERN }} /> Source gap over {SOURCE_GAP_YEARS} years</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-3 w-6 rounded-sm" style={{ backgroundImage: GAP_PATTERN }} /> Source gap over {SOURCE_GAP_YEARS} years (accepted evidence)</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-3 w-6 rounded-sm bg-evidence-surface ring-1 ring-evidence/40" /> Local history note</span>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        {activeEvent && (
-          <div className="folio-tray p-3">
-            <p className="font-mono text-[11px] text-muted-foreground">Event</p>
-            <p className="font-display text-xl font-semibold text-foreground">{activeEvent.mark.label} · {activeEvent.mark.year}{activeEvent.mark.endYear ? `–${activeEvent.mark.endYear}` : ""}</p>
-            <p className="text-sm text-foreground">{personName(index.people.get(activeEvent.personId))} · {activeEvent.mark.role === "primary" ? "principal" : activeEvent.mark.role}</p>
-            <p className="text-sm text-muted-foreground">{activeEvent.mark.place ?? "Place not recorded"} · {activeEvent.mark.sourced ? "has a citation" : "no citation yet"}</p>
-          </div>
-        )}
+        <div className="folio-tray p-3">
+          <p className="font-mono text-[11px] text-muted-foreground">Dated events · {allEvents.length}</p>
+          {activeEvent && (
+            <div className="mt-2 rounded-md border border-primary/40 bg-secondary/40 p-2.5">
+              <p className="font-display text-xl font-semibold text-foreground">{activeEvent.mark.label} · {activeEvent.mark.year}{activeEvent.mark.endYear ? `–${activeEvent.mark.endYear}` : ""}</p>
+              <p className="text-sm text-foreground">{personName(index.people.get(activeEvent.personId))} · {activeEvent.mark.role === "primary" ? "principal" : activeEvent.mark.role}</p>
+              <p className="text-sm text-muted-foreground">{activeEvent.mark.place ?? "Place not recorded"} · {activeEvent.mark.sourced ? "has a citation" : "no citation yet"}</p>
+            </div>
+          )}
+          {allEvents.length === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">No dated events are recorded for the people shown.</p>
+          ) : (
+            <ul className="mt-2 grid max-h-60 gap-1 overflow-y-auto">
+              {allEvents.slice(0, 60).map(({ personId, personName: who, mark }) => {
+                const isSelected = activeEvent?.mark.eventId === mark.eventId && activeEvent.personId === personId;
+                return (
+                  <li key={`${personId}-${mark.eventId}`}>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => { setActiveEvent({ personId, mark }); onSelect(personId); }}
+                      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary ${isSelected ? "border-primary bg-secondary text-foreground" : "border-border bg-card text-foreground hover:bg-muted"}`}
+                    >
+                      <span className="min-w-0 truncate">
+                        <span className="font-mono text-xs text-muted-foreground">{mark.year}</span>{" "}
+                        <span className="font-medium">{mark.label}</span> · {who}
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{mark.sourced ? "cited" : "uncited"}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
         <div className="folio-tray p-3">
           <p className="font-mono text-[11px] text-muted-foreground">Source gaps over {SOURCE_GAP_YEARS} years · {gapRows.reduce((sum, row) => sum + row.gaps.length, 0)}</p>
           {gapRows.length === 0 ? (
