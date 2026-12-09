@@ -127,6 +127,19 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_emailHash_userId", ["emailHash", "userId"])
     .index("by_emailHash_verifiedAt", ["emailHash", "verifiedAt"]),
+  // What stays of a deleted account's email proofs: the address hash, a hash of
+  // the account id, when it held the address from, and when it gave it up (if
+  // it did). No email and no account id. Keeps later erasures and late Clerk
+  // events ordered correctly after the proofs themselves are gone.
+  proPassEmailFences: defineTable({
+    emailHash: v.string(),
+    holderHash: v.string(),
+    heldFrom: v.number(),
+    removedAt: v.optional(v.number()),
+  })
+    .index("by_emailHash_heldFrom", ["emailHash", "heldFrom"])
+    .index("by_emailHash_holderHash", ["emailHash", "holderHash"])
+    .index("by_holderHash", ["holderHash"]),
   // Clerk accounts that were deleted, as a SHA-256 hash of the account id (never
   // the id), so no pass is given again to, re-activated for, or claimed by an
   // account that no longer exists, even on a still-valid sign-in token.

@@ -36,7 +36,10 @@ import {
 import { internal } from "./_generated/api";
 import {
   claimableProPass,
+  fenceProPassProof,
   isDeletedProPassAccount,
+  proPassNewerHolderSince,
+  recordProPassFenceRemovals,
   isRemovedProPassProof,
   proPassAccountDeletedAt,
   recordProPassEmailRemovals,
@@ -407,6 +410,30 @@ function mergeWindows(...lists: OwnershipWindow[][]): OwnershipWindow[] {
 }
 
 /**
+ * Until when a late proof (an address held at `at`, delivered after the
+ * deletion) can count passes as the deleted account's: the deletion, or the
+ * recorded removal of that address if it came after `at` (the address was
+ * given up before the deletion), so a pass the deletion kept stays kept.
+ */
+async function lateProofCutoff(
+  ctx: Pick<MutationCtx, "db">, userId: string, holderHash: string, emailHash: string, at: number, deletedAt: number,
+): Promise<number> {
+  const proof = await ctx.db
+    .query("proPassEmailOwners")
+    .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", emailHash).eq("userId", userId))
+    .first();
+  let removedAt: number | undefined = proof && isRemovedProPassProof(proof) ? proof.removedAt : undefined;
+  if (removedAt === undefined) {
+    const fence = await ctx.db
+      .query("proPassEmailFences")
+      .withIndex("by_emailHash_holderHash", (q) => q.eq("emailHash", emailHash).eq("holderHash", holderHash))
+      .first();
+    if (fence && typeof fence.removedAt === "number" && fence.removedAt > fence.heldFrom) removedAt = fence.removedAt;
+  }
+  return removedAt !== undefined && removedAt > at ? Math.min(deletedAt, removedAt) : deletedAt;
+}
+
+/**
  * Signed Clerk `user.created` / `user.updated` at Clerk's event time `eventAt`:
  * - the verified addresses listed are proved (as hashes) as of that time, so a
  *   later deletion also erases unclaimed passes for an address never seen in a
@@ -428,10 +455,18 @@ export const recordProPassEmailOwnersFromClerk = internalMutation({
     const hashes = [...new Set(args.emailHashes)].slice(0, PRO_PASS_CLERK_EMAIL_LIMIT);
     const deletedAt = await proPassAccountDeletedAt(ctx, userId);
     if (deletedAt !== null) {
-      if (at > deletedAt || !hashes.length) return { recorded: 0 };
-      await ctx.scheduler.runAfter(0, internal.proPasses.redactProPassesForDeletedAccount, {
-        userId, phase: "unbound", cursor: null, windows: hashes.map((emailHash) => ({ emailHash, asOf: at, until: deletedAt })),
-      });
+      if (at > deletedAt) return { recorded: 0 };
+      const holderHash = await proPassAccountHash(userId);
+      const held = new Set(hashes);
+      // Addresses this earlier snapshot no longer lists: keep the earliest removal (proofs not yet removed, and fences).
+      await recordProPassEmailRemovals(ctx, userId, held, at);
+      await recordProPassFenceRemovals(ctx, holderHash, held, at);
+      if (!hashes.length) return { recorded: 0 };
+      const windows: OwnershipWindow[] = [];
+      for (const emailHash of hashes) {
+        windows.push({ emailHash, asOf: at, until: await lateProofCutoff(ctx, userId, holderHash, emailHash, at, deletedAt) });
+      }
+      await ctx.scheduler.runAfter(0, internal.proPasses.redactProPassesForDeletedAccount, { userId, phase: "unbound", cursor: null, windows });
       return { recorded: hashes.length };
     }
     for (const emailHash of hashes) await recordProPassEmailOwnerHash(ctx, userId, emailHash, at, "clerk");
@@ -531,7 +566,10 @@ type ErasurePhase = "bound" | "collect" | "unbound" | "owners" | "operator";
  *   that was given within it, unless another account proved the address after
  *   the window's start (checked right before each pass). Passes given to the
  *   address after it was given up, or after the deletion, are left alone.
- * - `owners`: only then removes the account's email proofs.
+ * - `owners`: only then removes the account's email proofs, each leaving a
+ *   fence (address hash, account-id hash, held-from and given-up times; no
+ *   email or id), so an older holder's later deletion still sees this newer
+ *   holder, and a late event still sees a removal recorded before deletion.
  * - `operator`: if the account was an admin, its id is replaced with
  *   "deleted-account" on the passes it gave and on its audit rows.
  *
@@ -601,14 +639,9 @@ export const redactProPassesForDeletedAccount = internalMutation({
 
     if (phase === "unbound") {
       const byHash = new Map(windows.map((window) => [window.emailHash, window]));
-      /** Whether an account other than this one proved the address after `asOf`. */
-      const newerHolder = async (emailHash: string, asOf: number) => {
-        const proofs = ctx.db
-          .query("proPassEmailOwners")
-          .withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash).gt("verifiedAt", asOf));
-        for await (const proof of proofs) if (proof.userId !== userId) return true;
-        return false;
-      };
+      const holderHash = await proPassAccountHash(userId);
+      /** Whether another account (live, or deleted through its fence) proved the address after `asOf`. */
+      const newerHolder = (emailHash: string, asOf: number) => proPassNewerHolderSince(ctx, emailHash, asOf, userId, holderHash);
       const page = await ctx.db
         .query("proPasses")
         .withIndex("by_userId", (q) => q.eq("userId", null))
@@ -626,11 +659,16 @@ export const redactProPassesForDeletedAccount = internalMutation({
     }
 
     if (phase === "owners") {
+      const holderHash = await proPassAccountHash(userId);
       const owners = await ctx.db
         .query("proPassEmailOwners")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .take(ERASURE_ROWS_BATCH);
-      for (const owner of owners) await ctx.db.delete(owner._id);
+      // Each proof leaves a fence (hashes and times only), so later erasures and late events stay ordered.
+      for (const owner of owners) {
+        await fenceProPassProof(ctx, owner, holderHash);
+        await ctx.db.delete(owner._id);
+      }
       await next(owners.length === ERASURE_ROWS_BATCH ? "owners" : "operator", null, []);
       return { redacted, done: false };
     }

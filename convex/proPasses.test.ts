@@ -773,3 +773,67 @@ test("a pass renewed after the address was given up is left for its next holder"
   await signedDelete(t, friend, { timestamp: T0 + 3 * HOUR, id: "msg_deleted" });
   expect((await passRows(t)).find((row) => String(row._id) === given.pass.id)).toMatchObject({ email: friendEmail, revokedAt: null });
 });
+
+test("a late verified-address event never reaches past a removal recorded before the deletion", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await clerkUpdate(t, friend, ["given.up@example.test"], T0, "msg_held");
+  vi.setSystemTime(T0 + 2 * HOUR);
+  await clerkUpdate(t, friend, [], T0 + 2 * HOUR, "msg_removed");
+  vi.setSystemTime(T0 + 3 * HOUR);
+  const afterRelease = await grant(t, { email: "given.up@example.test", note: "After they gave it up" });
+  vi.setSystemTime(T0 + 4 * HOUR);
+  await signedDelete(t, friend, { timestamp: T0 + 4 * HOUR, id: "msg_deleted" });
+  expect((await passRows(t)).find((row) => String(row._id) === afterRelease.pass.id)).toMatchObject({ email: "given.up@example.test", revokedAt: null });
+  // An older update that still listed the address arrives after the deletion.
+  vi.setSystemTime(T0 + 5 * HOUR);
+  await clerkUpdate(t, friend, ["given.up@example.test"], T0 + HOUR, "msg_late");
+  expect((await passRows(t)).find((row) => String(row._id) === afterRelease.pass.id)).toMatchObject({
+    email: "given.up@example.test", note: "After they gave it up", revokedAt: null,
+  });
+});
+
+test("the earliest removal of an address is kept whatever order Clerk delivers the snapshots in", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await clerkUpdate(t, friend, ["given.up@example.test"], T0, "msg_held");
+  // The later snapshot arrives first, then the one that actually removed the address.
+  vi.setSystemTime(T0 + 3 * HOUR);
+  await clerkUpdate(t, friend, ["other.one@example.test"], T0 + 3 * HOUR, "msg_later");
+  await clerkUpdate(t, friend, [], T0 + HOUR, "msg_earlier");
+  const hash = await proPassEmailHash("given.up@example.test");
+  expect((await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).find((row) => row.emailHash === hash)?.removedAt).toBe(T0 + HOUR);
+  vi.setSystemTime(T0 + 2 * HOUR);
+  const afterRelease = await grant(t, { email: "given.up@example.test", note: "After they gave it up" });
+  vi.setSystemTime(T0 + 4 * HOUR);
+  await signedDelete(t, friend, { timestamp: T0 + 4 * HOUR, id: "msg_deleted" });
+  expect((await passRows(t)).find((row) => String(row._id) === afterRelease.pass.id)).toMatchObject({
+    email: "given.up@example.test", note: "After they gave it up", revokedAt: null,
+  });
+});
+
+test("a newer holder's deletion still fences an older holder's later deletion", async () => {
+  vi.useFakeTimers({ now: T0 });
+  vi.stubEnv("CLERK_WEBHOOK_SIGNING_SECRET", WEBHOOK_SECRET);
+  const t = setup();
+  await clerkUpdate(t, friend, [friendEmail], T0, "msg_friend");
+  vi.setSystemTime(T0 + HOUR);
+  await clerkUpdate(t, stranger, [friendEmail], T0 + HOUR, "msg_stranger");
+  vi.setSystemTime(T0 + 2 * HOUR);
+  await signedDelete(t, stranger, { timestamp: T0 + 2 * HOUR, id: "msg_stranger_deleted" });
+  vi.setSystemTime(T0 + 3 * HOUR);
+  const afterBoth = await grant(t, { email: friendEmail, note: "For whoever holds it next" });
+  vi.setSystemTime(T0 + 4 * HOUR);
+  await signedDelete(t, friend, { timestamp: T0 + 4 * HOUR, id: "msg_friend_deleted" });
+  expect((await passRows(t)).find((row) => String(row._id) === afterBoth.pass.id)).toMatchObject({
+    email: friendEmail, note: "For whoever holds it next", revokedAt: null,
+  });
+  // The fences that remember the order hold only hashes and times.
+  const fences = await t.run((ctx) => ctx.db.query("proPassEmailFences").collect());
+  expect(fences.length).toBeGreaterThan(0);
+  const text = JSON.stringify(fences);
+  for (const secret of [friendEmail, friend, stranger]) expect(text).not.toContain(secret);
+  expect(await t.run((ctx) => ctx.db.query("proPassEmailOwners").collect())).toEqual([]);
+});

@@ -41,6 +41,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "placeMediaMembers 4d583cbefed44dc14343e1f473bd260dd35e5d04ee7a4b8a1d11e0b024e0b807",
     "places 8cae618015bfa631c0e95fcfc81ea2354a52af337fa5fc3f44ec5481c1b99aa6",
     "proPassDeletedAccounts c7433cef8f33df86bf8f4682eb4fd160b2509aed621f5bc86f0e5345376245a2",
+    "proPassEmailFences 0f1141bb2fd318744d43a89347d538035b60c619b8fd5c41f0ac32b98ad4d155",
     "proPassEmailOwners 15cd5050b78c11afe80af8d8ce3f5c4c32992bd899acfb25975fef39e8a5d61f",
     "proPassGrantOperations 2eb5acf254b0dae16063e0923a024eebd98c50dcce29c14007a8314318c4768f",
     "proPassRetiredOperations 7e66ec402071f887d840d10a07291f1fa212471694984abf8edd369b16c8315c",

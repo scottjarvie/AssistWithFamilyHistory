@@ -179,14 +179,61 @@ export async function recordProPassEmailOwnerHash(
 /**
  * Record, from a signed Clerk event at `at`, that `userId` no longer holds any
  * proved address missing from `heldHashes`. Only a removal newer than the
- * proof counts, and the earliest removal is kept, so order of delivery never
- * matters. Passes given after a removal are never treated as that account's.
+ * proof counts, and the EARLIEST such removal is kept (an earlier signed
+ * snapshot delivered after a later one moves the removal back), so the order
+ * of delivery never changes the outcome. Passes given after a removal are
+ * never treated as that account's.
  */
 export async function recordProPassEmailRemovals(ctx: Pick<MutationCtx, "db">, userId: string, heldHashes: ReadonlySet<string>, at: number) {
   for await (const row of ctx.db.query("proPassEmailOwners").withIndex("by_userId", (q) => q.eq("userId", userId))) {
-    if (heldHashes.has(row.emailHash) || at <= row.verifiedAt || isRemovedProPassProof(row)) continue;
+    if (heldHashes.has(row.emailHash) || at <= row.verifiedAt) continue;
+    if (isRemovedProPassProof(row) && (row.removedAt as number) <= at) continue;
     await ctx.db.patch(row._id, { removedAt: at });
   }
+}
+
+/** The same rule for a deleted account's fences (its proofs are gone): keep the earliest removal. */
+export async function recordProPassFenceRemovals(ctx: Pick<MutationCtx, "db">, holderHash: string, heldHashes: ReadonlySet<string>, at: number) {
+  for await (const fence of ctx.db.query("proPassEmailFences").withIndex("by_holderHash", (q) => q.eq("holderHash", holderHash))) {
+    if (heldHashes.has(fence.emailHash) || at <= fence.heldFrom) continue;
+    if (typeof fence.removedAt === "number" && fence.removedAt > fence.heldFrom && fence.removedAt <= at) continue;
+    await ctx.db.patch(fence._id, { removedAt: at });
+  }
+}
+
+/**
+ * Turn a deleted account's proof into a fence before the proof is removed:
+ * the address hash, a hash of the account id, when it held the address from
+ * and when it gave it up. Idempotent (one fence per address and account).
+ */
+export async function fenceProPassProof(ctx: Pick<MutationCtx, "db">, proof: OwnerRow, holderHash: string) {
+  const removedAt = isRemovedProPassProof(proof) ? proof.removedAt : undefined;
+  const known = await ctx.db
+    .query("proPassEmailFences")
+    .withIndex("by_emailHash_holderHash", (q) => q.eq("emailHash", proof.emailHash).eq("holderHash", holderHash))
+    .first();
+  if (!known) {
+    await ctx.db.insert("proPassEmailFences", { emailHash: proof.emailHash, holderHash, heldFrom: proof.verifiedAt, ...(removedAt !== undefined ? { removedAt } : {}) });
+  } else if (proof.verifiedAt > known.heldFrom || (removedAt !== undefined && (known.removedAt === undefined || removedAt < known.removedAt))) {
+    await ctx.db.patch(known._id, {
+      heldFrom: Math.max(known.heldFrom, proof.verifiedAt),
+      ...(removedAt !== undefined && (known.removedAt === undefined || removedAt < known.removedAt) ? { removedAt } : {}),
+    });
+  }
+}
+
+/**
+ * Whether any account other than `userId` (live proofs) or `holderHash`
+ * (fences of deleted accounts) proved the address after `asOf`. A deleted
+ * newer holder still counts, through its fence, so deleting it never lets an
+ * older holder's later deletion reach passes that were not the older holder's.
+ */
+export async function proPassNewerHolderSince(ctx: Pick<Ctx, "db">, emailHash: string, asOf: number, userId: string, holderHash: string) {
+  const proofs = ctx.db.query("proPassEmailOwners").withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash).gt("verifiedAt", asOf));
+  for await (const proof of proofs) if (proof.userId !== userId) return true;
+  const fences = ctx.db.query("proPassEmailFences").withIndex("by_emailHash_heldFrom", (q) => q.eq("emailHash", emailHash).gt("heldFrom", asOf));
+  for await (const fence of fences) if (fence.holderHash !== holderHash) return true;
+  return false;
 }
 
 /**
@@ -200,14 +247,23 @@ export async function recordProPassEmailOwner(ctx: Pick<MutationCtx, "db">, pers
   await recordProPassEmailOwnerHash(ctx, person.userId, await proPassEmailHash(person.email), now);
 }
 
-/** The account that currently holds the email behind `emailHash`: the latest proof, unless it was given up since. */
+/**
+ * The account that currently holds the email behind `emailHash`: the latest
+ * proof, unless it was given up since, or a deleted account proved the
+ * address after it (its fence).
+ */
 export async function latestProPassEmailOwner(ctx: Pick<Ctx, "db">, emailHash: string): Promise<string | null> {
   const latest = await ctx.db
     .query("proPassEmailOwners")
     .withIndex("by_emailHash_verifiedAt", (q) => q.eq("emailHash", emailHash))
     .order("desc")
     .first();
-  return latest && !isRemovedProPassProof(latest) ? latest.userId : null;
+  if (!latest || isRemovedProPassProof(latest)) return null;
+  const newerDeleted = await ctx.db
+    .query("proPassEmailFences")
+    .withIndex("by_emailHash_heldFrom", (q) => q.eq("emailHash", emailHash).gt("heldFrom", latest.verifiedAt))
+    .first();
+  return newerDeleted ? null : latest.userId;
 }
 
 /** When this Clerk account was deleted, or null if it was not. */
