@@ -124,29 +124,16 @@ const mobileMarkup = renderToStaticMarkup(
 assert.match(mobileMarkup, /<a aria-current="page"[^>]*href="\/app\/people"/);
 assert.equal([...mobileMarkup.matchAll(/aria-current="page"/g)].length, 1, "Only the current destination is marked active");
 assert.match(mobileMarkup, /text-stone-300 hover:bg-stone-800/);
-// No live destination is a placeholder: Timeline and Visual Atlas are real pages.
-assert.equal(
-  appNavigationSections.flatMap((section) => section.items).some((item) => "comingSoon" in item && item.comingSoon),
-  false,
-);
+// Every destination is a real page: the navigation has no placeholder state.
 assert.match(mobileMarkup, /href="\/app\/timeline"/);
 assert.match(mobileMarkup, /href="\/app\/atlas"/);
 assert.doesNotMatch(mobileMarkup, /href="#"/);
-
-// The coming-soon treatment still renders correctly for any future placeholder.
-const comingSoonSections = [
-  { label: "Preview", items: [{ href: "/app/future", label: "Future tool", icon: Clock, comingSoon: true }] },
-] as const;
-const comingSoonMobile = renderToStaticMarkup(
-  <AppNavigationList pathname="/app/people" sections={comingSoonSections} variant="mobile" />
+assert.doesNotMatch(mobileMarkup, /coming soon|>Soon</i);
+const navigationListSource = readFileSync(
+  new URL("../components/layout/AppNavigationList.tsx", import.meta.url),
+  "utf8"
 );
-assert.match(comingSoonMobile, />Future tool<\/span><span class="text-xs bg-stone-700/);
-assert.doesNotMatch(comingSoonMobile, /href="#"/);
-const comingSoonDesktop = renderToStaticMarkup(
-  <AppNavigationList pathname="/app/people" sections={comingSoonSections} variant="desktop" />
-);
-assert.match(comingSoonDesktop, /href="#"/);
-assert.match(comingSoonDesktop, /cursor-not-allowed/);
+assert.doesNotMatch(navigationListSource, /comingSoon|coming soon|cursor-not-allowed/i);
 
 const wrappedMobileMarkup = renderToStaticMarkup(
   <AppNavigationList
@@ -158,9 +145,7 @@ const wrappedMobileMarkup = renderToStaticMarkup(
 );
 assert.equal(
   (wrappedMobileMarkup.match(/data-sheet-close="true"/g) ?? []).length,
-  appNavigationSections
-    .flatMap((section) => section.items)
-    .filter((item) => !("comingSoon" in item && item.comingSoon)).length
+  appNavigationSections.flatMap((section) => section.items).length
 );
 
 const sidebarSource = readFileSync(
