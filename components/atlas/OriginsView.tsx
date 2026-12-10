@@ -70,6 +70,8 @@ export function OriginsView({
   const [selectedSurnameId, setSelectedSurnameId] = useState<string | null>(null);
   const [surnameQuery, setSurnameQuery] = useState("");
   const [variantsOnly, setVariantsOnly] = useState(false);
+  const [showAllOrigins, setShowAllOrigins] = useState(false);
+  const [showAllSurnames, setShowAllSurnames] = useState(false);
 
   const report = useMemo(
     () =>
@@ -320,7 +322,7 @@ export function OriginsView({
             <div className="flex flex-col items-center">
               <svg
                 viewBox="0 0 220 220"
-                role="img"
+                role="group"
                 aria-label={`Ancestral origins donut chart by ${granularity}: ${activeBuckets.slice(0, 4).map((b) => `${b.label} ${formatShare(b.share)}`).join(", ")}`}
                 className="h-52 w-52 max-w-full"
               >
@@ -369,7 +371,7 @@ export function OriginsView({
 
             {/* Interactive Ranked Bars */}
             <div className="grid gap-2">
-              {activeBuckets.slice(0, 12).map((bucket, idx) => {
+              {(showAllOrigins ? activeBuckets : activeBuckets.slice(0, 12)).map((bucket, idx) => {
                 const swatch = categoricalSwatch(idx);
                 const selected = selectedOriginKey === bucket.key;
                 const widthPct = `${Math.max(4, Math.round(bucket.share * 100))}%`;
@@ -419,6 +421,18 @@ export function OriginsView({
                 );
               })}
 
+              {activeBuckets.length > 12 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllOrigins((prev) => !prev)}
+                  className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {showAllOrigins
+                    ? "Show top 12 origins"
+                    : `Show all ${activeBuckets.length} origins (${activeBuckets.length - 12} more)`}
+                </button>
+              )}
+
               {report.unknownOriginCount > 0 && (
                 <button
                   type="button"
@@ -453,7 +467,7 @@ export function OriginsView({
                     <span className="text-xs font-medium text-foreground">{genRow.label}</span>
                     <div
                       className="flex h-5 w-full overflow-hidden rounded-md border border-border bg-muted/50"
-                      role="img"
+                      role="group"
                       aria-label={`${genRow.label}: ${slices.map((s) => `${s.label} ${s.count}`).join(", ")}${genRow.unknownOrigins ? `, ${genRow.unknownOrigins} unknown` : ""}`}
                     >
                       {slices.map((slice) => {
@@ -598,7 +612,7 @@ export function OriginsView({
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {/* Frequency Bars */}
             <div className="grid max-h-96 content-start gap-2 overflow-y-auto pr-1">
-              {visibleSurnames.slice(0, 40).map((cluster, idx) => {
+              {(showAllSurnames ? visibleSurnames : visibleSurnames.slice(0, 40)).map((cluster, idx) => {
                 const selected = selectedSurnameId === cluster.id;
                 const widthPct = `${Math.max(8, Math.round((cluster.count / maxSurnameCount) * 100))}%`;
                 const swatch = categoricalSwatch(idx);
@@ -646,6 +660,17 @@ export function OriginsView({
                   </button>
                 );
               })}
+              {visibleSurnames.length > 40 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSurnames((prev) => !prev)}
+                  className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {showAllSurnames
+                    ? "Show top 40 surnames"
+                    : `Show all ${visibleSurnames.length} surnames (${visibleSurnames.length - 40} more)`}
+                </button>
+              )}
               {report.unnamedSurnameCount > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {report.unnamedSurnameCount} {report.unnamedSurnameCount === 1 ? "person has" : "people have"} no recorded surname.

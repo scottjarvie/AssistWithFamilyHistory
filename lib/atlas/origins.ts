@@ -193,13 +193,21 @@ export function normalizeSurnameKey(raw: string): string {
 }
 
 /**
- * Extract the surname portion of a recorded `spellingVariant` entry.
- * Single-word variants are returned directly; full-name variants strip a matching
- * given-name prefix or take the surname tail (preserving common particles).
+ * Extract the surname portion of a recorded `spellingVariant` entry for clustering.
+ * - Single-word variants are returned directly.
+ * - Full-name variants whose leading token(s) match the person's given name strip the given-name prefix,
+ *   preserving compound surnames (e.g. "Mary Smyth Jones" -> "Smyth Jones").
+ * - Multi-word variants matching the word count of a compound canonical surname (e.g. "Smyth Jones" for
+ *   "Smith Jones") or starting with a known surname particle (e.g. "Van Der Berg") are kept whole.
+ * - Ambiguous multi-word variants return null so they stay visible as display labels without over-merging.
  */
-export function extractSurnameFromVariant(variant: string, givenName: string): string {
+export function extractSurnameFromVariant(
+  variant: string,
+  givenName: string,
+  canonicalSurname = "",
+): string | null {
   const cleaned = variant.trim().replace(/\s+/g, " ");
-  if (!cleaned) return "";
+  if (!cleaned) return null;
   const tokens = cleaned.split(" ");
   if (tokens.length === 1) return cleaned;
 
@@ -214,15 +222,19 @@ export function extractSurnameFromVariant(variant: string, givenName: string): s
     return tokens.slice(1).join(" ");
   }
 
-  // Keep surname particle prefixes intact (e.g. "Van Der Berg", "De La Cruz").
-  if (tokens.length >= 2 && SURNAME_PARTICLES.has(tokens[tokens.length - 2].toLowerCase().replace(/\.$/, ""))) {
-    let start = tokens.length - 2;
-    while (start > 0 && SURNAME_PARTICLES.has(tokens[start - 1].toLowerCase().replace(/\.$/, ""))) {
-      start -= 1;
-    }
-    return tokens.slice(start).join(" ");
+  // Leading surname particle prefix (e.g. "Van Der Berg", "De La Cruz").
+  if (SURNAME_PARTICLES.has(tokens[0].toLowerCase().replace(/\.$/, ""))) {
+    return cleaned;
   }
-  return tokens[tokens.length - 1];
+
+  // Compound canonical surname of the same word count (e.g. "Smyth Jones" for "Smith Jones").
+  const surnameTokens = canonicalSurname.trim().split(/\s+/).filter(Boolean);
+  if (surnameTokens.length >= 2 && tokens.length === surnameTokens.length) {
+    return cleaned;
+  }
+
+  // Ambiguous multi-word variant: keep as display label without collapsing to the last word.
+  return null;
 }
 
 function resolvePersonOrigin(
@@ -481,7 +493,8 @@ function buildSurnameClusters(entries: OriginPersonRef[]): {
   for (const row of namedEntries) {
     ensure(row.key);
     for (const rawVariant of row.entry.person.spellingVariants ?? []) {
-      const extracted = extractSurnameFromVariant(rawVariant, row.entry.person.given);
+      const extracted = extractSurnameFromVariant(rawVariant, row.entry.person.given, row.surname);
+      if (!extracted) continue;
       const vKey = normalizeSurnameKey(extracted);
       if (vKey) union(row.key, vKey);
     }
@@ -514,7 +527,7 @@ function buildSurnameClusters(entries: OriginPersonRef[]): {
       if (!trimmed) continue;
       const rawLower = trimmed.toLowerCase();
       if (!acc.recordedVariants.has(rawLower)) acc.recordedVariants.set(rawLower, trimmed);
-      const extracted = extractSurnameFromVariant(trimmed, row.entry.person.given);
+      const extracted = extractSurnameFromVariant(trimmed, row.entry.person.given, row.surname) ?? trimmed;
       if (extracted) {
         const exLower = extracted.toLowerCase();
         if (!acc.variantLabels.has(exLower)) acc.variantLabels.set(exLower, extracted);
@@ -686,8 +699,14 @@ export function buildOriginsReport(
     >();
     const peopleByGen = new Map<number, Set<string>>();
 
+    const pathProposedByAhn = new Set<number>();
+
     for (const node of tree.nodes) {
-      if (!node.person) continue;
+      const pathProposed =
+        node.edgeProposed ||
+        (node.ahnentafel > 1 && pathProposedByAhn.has(Math.floor(node.ahnentafel / 2)));
+      if (pathProposed) pathProposedByAhn.add(node.ahnentafel);
+      if (!node.person || node.cyclic) continue;
       const gen1 = node.generation + 1;
       const tag: LineageTag =
         node.generation === 0
@@ -710,7 +729,7 @@ export function buildOriginsReport(
       }
       acc.generations.add(gen1);
       acc.lineages.add(tag);
-      if (!node.edgeProposed) acc.anyEstablished = true;
+      if (!pathProposed) acc.anyEstablished = true;
 
       let genSet = peopleByGen.get(gen1);
       if (!genSet) {

@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
+import { OriginsView } from "../components/atlas/OriginsView";
+import { CoverageView } from "../components/atlas/CoverageView";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
 import {
   ATLAS_VIEWS,
@@ -280,7 +282,40 @@ test("Origins & Surnames and Coverage & Overlap views render honestly and keep l
   assert.match(originsMarkup, /Reid/);
   assert.doesNotMatch(originsMarkup, /undefined|NaN/);
 
-  // Anchored on living focus person Zed (b. 1960): Origins Lifespan & Coverage Overlap must NEVER expose 1960!
+  // Anchored on living focus person Zed (b. 1963) and an unknown-status relative (b. 1957):
+  // OriginsView and CoverageView MUST NEVER expose either private birth year anywhere in their markup!
+  const noop = () => {};
+  const privateSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("zed", "Zed", "Hall", { living: true, birthYear: 1963, birthPlaceName: "Private Town, Utah" }),
+        person("unk", "Pat", "Hall", { sex: "male", living: true, livingStatusUnknown: true, birthYear: 1957, birthPlaceName: "Secret City, Idaho" }),
+        person("dec", "Ada", "Reed", { sex: "female", birthYear: 1900, deathYear: 1978, birthPlaceName: "Boston, Massachusetts" }),
+      ],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "unk", person2: "zed", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2", type: "ParentChild", person1: "dec", person2: "unk", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+    },
+    {},
+    1,
+  );
+  const originsPrivateMarkup = renderToStaticMarkup(
+    <OriginsView snapshot={privateSnap} focusId="zed" selectedId="zed" onSelect={noop} onFocus={noop} />,
+  );
+  assert.doesNotMatch(originsPrivateMarkup, /1963/, "OriginsView must never leak living birth year");
+  assert.doesNotMatch(originsPrivateMarkup, /1957/, "OriginsView must never leak unknown-status birth year");
+  assert.match(originsPrivateMarkup, /role="group"/, "interactive charts use group semantics, not role=img");
+
+  const coveragePrivateMarkup = renderToStaticMarkup(
+    <CoverageView snapshot={privateSnap} focusId="zed" selectedId="zed" onSelect={noop} onFocus={noop} />,
+  );
+  assert.doesNotMatch(coveragePrivateMarkup, /1963/, "CoverageView must never leak living birth year");
+  assert.doesNotMatch(coveragePrivateMarkup, /1957/, "CoverageView must never leak unknown-status birth year");
+  assert.match(coveragePrivateMarkup, /Living relatives&#x27; dates stay private/);
+  assert.match(coveragePrivateMarkup, /Living · N\/A/);
+
   const livingCoverage = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="coverage" initialPersonId="zed" />);
   assert.match(livingCoverage, /Ancestor Proof &amp; Evidence Heat Grid/);
   assert.match(livingCoverage, /Who Could Have Met\?/);

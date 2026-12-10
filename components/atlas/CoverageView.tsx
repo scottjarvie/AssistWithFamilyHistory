@@ -89,14 +89,15 @@ export function CoverageView({
   const [maxGenerations, setMaxGenerations] = useState<number>(4);
   const [lineage, setLineage] = useState<OriginLineageFilter>("all");
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
-  const [activeCellState, setActiveCellState] = useState<{ focus: string; personId: string; facet: CoverageFacetId } | null>(null);
-  const activeCell = activeCellState && activeCellState.focus === focusId ? activeCellState : null;
+  const filterKey = `${focusId}|${includeProposed ? "1" : "0"}|${lineage}|${maxGenerations}`;
+  const [activeCellState, setActiveCellState] = useState<{ key: string; personId: string; facet: CoverageFacetId } | null>(null);
+  const activeCell = activeCellState && activeCellState.key === filterKey ? activeCellState : null;
   const setActiveCell = (next: { personId: string; facet: CoverageFacetId } | null) =>
-    setActiveCellState(next ? { focus: focusId, ...next } : null);
-  const [overlapAnchorState, setOverlapAnchorState] = useState<{ focus: string; anchorId: string } | null>(null);
-  const overlapAnchorId = overlapAnchorState && overlapAnchorState.focus === focusId ? overlapAnchorState.anchorId : null;
+    setActiveCellState(next ? { key: filterKey, ...next } : null);
+  const [overlapAnchorState, setOverlapAnchorState] = useState<{ key: string; anchorId: string } | null>(null);
+  const overlapAnchorId = overlapAnchorState && overlapAnchorState.key === filterKey ? overlapAnchorState.anchorId : null;
   const setOverlapAnchorId = (anchorId: string | null) =>
-    setOverlapAnchorState(anchorId ? { focus: focusId, anchorId } : null);
+    setOverlapAnchorState(anchorId ? { key: filterKey, anchorId } : null);
   const [overlapFilter, setOverlapFilter] = useState<OverlapFilter>("all");
 
   const matrix = useMemo(
@@ -476,13 +477,13 @@ export function CoverageView({
                   {overlap.eras.map((era) => (
                     <span
                       key={era.id}
-                      title={`${era.label} (${era.startYear}–${era.endYear})`}
+                      title={`${era.label} (${era.startYear === era.endYear ? era.startYear : `${era.startYear}–${era.endYear}`})`}
                       className={`absolute inset-y-0 ${
                         era.kind === "vault" ? "bg-evidence/10" : "bg-foreground/[0.04]"
                       }`}
                       style={{
-                        left: pct(era.startYear),
-                        width: widthPct(era.startYear, Math.max(era.startYear + 1, era.endYear)),
+                        left: pct(era.drawStartYear),
+                        width: widthPct(era.drawStartYear, Math.max(era.drawStartYear + 1, era.drawEndYear)),
                       }}
                     />
                   ))}

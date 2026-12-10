@@ -293,15 +293,23 @@ function evaluatePersonFacets(
   const spouseLinks = spousesOf(index, person.id);
   const marriageClaims = claims.filter((c) => c.factType === "marriage" || c.factType === "spouse");
   const marriageConflicts = marriageClaims.filter((c) => c.status === "conflict").length;
-  const acceptedSpouse = spouseLinks.some(({ link }) => {
-    if (link.proposed) return false;
+  let verifiedSpouseCount = 0;
+  let establishedSpouseCount = 0;
+  let proposedSpouseCount = 0;
+  for (const { link } of spouseLinks) {
+    if (link.proposed) {
+      proposedSpouseCount += 1;
+      continue;
+    }
+    establishedSpouseCount += 1;
     const relStatus = relReviewById.get(link.relationshipId) ?? null;
-    if (relStatus === "accepted" || relStatus === "ai_accepted") return true;
     const hasCitation = (index.citationIdsByTarget.get(targetKey("relationship", link.relationshipId)) ?? []).length > 0;
-    return hasCitation;
-  });
-  const establishedSpouse = spouseLinks.some(({ link }) => !link.proposed);
+    if (relStatus === "accepted" || relStatus === "ai_accepted" || hasCitation) {
+      verifiedSpouseCount += 1;
+    }
+  }
   const acceptedMarriageClaim = marriageClaims.some((c) => c.status === "accepted" || c.status === "ai_accepted");
+  const citedMarriageEvent = hasCitedEvent(index, person.id, ["marriage"]);
   let spousesCell: CoverageCell;
   if (marriageConflicts > 0) {
     spousesCell = {
@@ -310,20 +318,32 @@ function evaluatePersonFacets(
       detail: `${marriageConflicts} conflicting marriage/spouse claim(s)`,
       targetSection: "research",
     };
-  } else if (acceptedSpouse || acceptedMarriageClaim || hasCitedEvent(index, person.id, ["marriage"])) {
+  } else if (verifiedSpouseCount > 0 || acceptedMarriageClaim || citedMarriageEvent) {
+    const verifiedDetail =
+      verifiedSpouseCount > 0
+        ? proposedSpouseCount > 0
+          ? `${verifiedSpouseCount} verified spouse link${verifiedSpouseCount === 1 ? "" : "s"} (${proposedSpouseCount} proposed pending review)`
+          : `${verifiedSpouseCount} verified spouse link${verifiedSpouseCount === 1 ? "" : "s"}`
+        : "Marriage evidence verified";
     spousesCell = {
       facet: "spouses",
       status: "verified",
-      detail: `${Math.max(1, spouseLinks.length)} spouse/marriage link verified`,
+      detail: verifiedDetail,
       targetSection: "research",
     };
   } else if (spouseLinks.length > 0 || marriageClaims.length > 0 || hasEvent(index, person.id, ["marriage"])) {
+    const recordedDetail =
+      establishedSpouseCount > 0
+        ? proposedSpouseCount > 0
+          ? `${establishedSpouseCount} spouse link${establishedSpouseCount === 1 ? "" : "s"} recorded (${proposedSpouseCount} proposed) — add marriage citation`
+          : `${establishedSpouseCount} spouse link${establishedSpouseCount === 1 ? "" : "s"} recorded — add marriage citation`
+        : proposedSpouseCount > 0
+          ? `${proposedSpouseCount} proposed spouse link${proposedSpouseCount === 1 ? "" : "s"} pending review`
+          : "Marriage event or claim recorded — awaiting verification";
     spousesCell = {
       facet: "spouses",
       status: "recorded",
-      detail: establishedSpouse
-        ? `${spouseLinks.length} spouse(s) recorded — add marriage citation`
-        : `${spouseLinks.length} proposed spouse link(s) pending review`,
+      detail: recordedDetail,
       targetSection: "research",
     };
   } else {
@@ -550,8 +570,14 @@ export function buildCoverageMatrix(
     }
   >();
 
+  const pathProposedByAhn = new Set<number>();
+
   for (const node of tree.nodes) {
-    if (!node.person) continue;
+    const pathProposed =
+      node.edgeProposed ||
+      (node.ahnentafel > 1 && pathProposedByAhn.has(Math.floor(node.ahnentafel / 2)));
+    if (pathProposed) pathProposedByAhn.add(node.ahnentafel);
+    if (!node.person || node.cyclic) continue;
     const tag: LineageTag =
       node.generation === 0
         ? "focus"
@@ -567,11 +593,11 @@ export function buildCoverageMatrix(
         ahnentafel: node.ahnentafel,
         generation: node.generation + 1,
         lineages: new Set([tag]),
-        anyEstablished: !node.edgeProposed,
+        anyEstablished: !pathProposed,
       });
     } else {
       existing.lineages.add(tag);
-      if (!node.edgeProposed) existing.anyEstablished = true;
+      if (!pathProposed) existing.anyEstablished = true;
     }
   }
 
@@ -689,12 +715,16 @@ export type HistoricalEraMarker = {
   id: string;
   label: string;
   shortLabel: string;
+  /** True historical start/end years shown in legend and tooltips. */
   startYear: number;
   endYear: number;
+  /** Clamped years for drawing inside the visible timeline axis. */
+  drawStartYear: number;
+  drawEndYear: number;
   kind: "historical" | "vault";
 };
 
-export const BUILTIN_HISTORICAL_ERAS: readonly HistoricalEraMarker[] = [
+export const BUILTIN_HISTORICAL_ERAS: readonly Omit<HistoricalEraMarker, "drawStartYear" | "drawEndYear">[] = [
   { id: "era-am-rev", label: "American Revolution", shortLabel: "Rev. War", startYear: 1775, endYear: 1783, kind: "historical" },
   { id: "era-irish-famine", label: "Great Irish Famine", shortLabel: "Irish Famine", startYear: 1845, endYear: 1852, kind: "historical" },
   { id: "era-civil-war", label: "U.S. Civil War", shortLabel: "Civil War", startYear: 1861, endYear: 1865, kind: "historical" },
@@ -751,6 +781,14 @@ export type GenerationalOverlap = {
 const ESTIMATED_LIFESPAN = 72;
 const MAX_SENSIBLE_LIFESPAN = 115;
 
+function eventTouchesLivingPerson(index: AtlasIndex, eventId: string): boolean {
+  for (const participant of index.peopleByEvent.get(eventId) ?? []) {
+    const other = index.people.get(participant.personId);
+    if (other && isLivingPrivate(other)) return true;
+  }
+  return false;
+}
+
 function resolveDeceasedSpan(
   index: AtlasIndex,
   person: AtlasPerson,
@@ -758,8 +796,9 @@ function resolveDeceasedSpan(
 ): { startYear: number; endYear: number; startEstimated: boolean; endEstimated: boolean } | null {
   if (isLivingPrivate(person)) return null;
 
+  // Never borrow dates from events shared with any living or unknown-status participant.
   const eventYears = (index.eventsByPerson.get(person.id) ?? [])
-    .filter((link) => link.role === "primary" && link.event.year !== null)
+    .filter((link) => link.role === "primary" && link.event.year !== null && !eventTouchesLivingPerson(index, link.event.id))
     .map((link) => link.event.year as number);
 
   let startYear = person.birthYear;
@@ -864,8 +903,14 @@ export function buildGenerationalOverlap(
   };
   const seen = new Map<string, Collected>();
 
+  const pathProposedByAhn = new Set<number>();
+
   for (const node of tree.nodes) {
-    if (!node.person) continue;
+    const pathProposed =
+      node.edgeProposed ||
+      (node.ahnentafel > 1 && pathProposedByAhn.has(Math.floor(node.ahnentafel / 2)));
+    if (pathProposed) pathProposedByAhn.add(node.ahnentafel);
+    if (!node.person || node.cyclic) continue;
     const tag: LineageTag =
       node.generation === 0
         ? "focus"
@@ -880,11 +925,11 @@ export function buildGenerationalOverlap(
         ahnentafel: node.ahnentafel,
         generation: node.generation + 1,
         lineages: new Set([tag]),
-        anyEstablished: !node.edgeProposed,
+        anyEstablished: !pathProposed,
       });
     } else {
       existing.lineages.add(tag);
-      if (!node.edgeProposed) existing.anyEstablished = true;
+      if (!pathProposed) existing.anyEstablished = true;
     }
   }
 
@@ -922,30 +967,14 @@ export function buildGenerationalOverlap(
   const requestedPerson = index.people.get(requestedAnchorId) ?? null;
   const requestedIsLiving = requestedPerson ? isLivingPrivate(requestedPerson) : false;
 
+  // Anchor strictly from the active filtered `datedEntries` so turning off proposed links
+  // or changing lineage/generation filters can never reinsert an excluded person.
   let anchorEntry = datedEntries.find((e) => e.person.id === requestedAnchorId) ?? null;
   let anchorFallbackFromLiving = false;
 
   if (!anchorEntry) {
-    // Allow anchoring on a dated deceased person outside the lineage filter if explicitly requested,
-    // otherwise fall back to the shallowest dated deceased ancestor in the tree.
-    if (requestedPerson && !requestedIsLiving) {
-      const extraSpan = resolveDeceasedSpan(index, requestedPerson, currentYear);
-      if (extraSpan) {
-        anchorEntry = {
-          person: requestedPerson,
-          ahnentafel: 0,
-          generation: 1,
-          lineages: new Set<LineageTag>(["focus"]),
-          anyEstablished: true,
-          ...extraSpan,
-        };
-        datedEntries.unshift(anchorEntry);
-      }
-    }
-    if (!anchorEntry) {
-      anchorEntry = datedEntries[0];
-      if (requestedIsLiving) anchorFallbackFromLiving = true;
-    }
+    anchorEntry = datedEntries[0];
+    if (requestedIsLiving) anchorFallbackFromLiving = true;
   }
 
   const anchorCandidates = datedEntries.map((entry) => ({
@@ -1030,27 +1059,33 @@ export function buildGenerationalOverlap(
   const minYear = Math.min(...rows.map((r) => r.startYear));
   const maxYear = Math.max(...rows.map((r) => r.endYear));
   const timelineStart = Math.floor((minYear - 5) / 10) * 10;
-  const timelineEnd = Math.min(currentYear + 5, Math.ceil((maxYear + 5) / 10) * 10);
+  const rawEnd = Math.ceil((maxYear + 5) / 10) * 10;
+  const timelineEnd = Math.max(
+    timelineStart + 10,
+    maxYear <= currentYear ? Math.min(currentYear + 5, rawEnd) : rawEnd,
+  );
 
-  // Merge built-in historical markers with vault-recorded historical contexts inside the window.
+  // Merge built-in historical markers with strictly owner-reviewed vault historical contexts inside the window.
   const vaultEras: HistoricalEraMarker[] = snapshot.contexts
-    .filter((ctx) => ctx.endYear >= timelineStart && ctx.startYear <= timelineEnd)
+    .filter((ctx) => ctx.reviewStatus === "reviewed" && ctx.endYear >= timelineStart && ctx.startYear <= timelineEnd)
     .slice(0, 6)
     .map((ctx) => ({
       id: `ctx-${ctx.id}`,
       label: ctx.title,
       shortLabel: ctx.title.length > 18 ? `${ctx.title.slice(0, 17)}…` : ctx.title,
-      startYear: Math.max(ctx.startYear, timelineStart),
-      endYear: Math.min(ctx.endYear, timelineEnd),
+      startYear: ctx.startYear,
+      endYear: ctx.endYear,
+      drawStartYear: Math.max(ctx.startYear, timelineStart),
+      drawEndYear: Math.min(ctx.endYear, timelineEnd),
       kind: "vault",
     }));
 
-  const builtinEras = BUILTIN_HISTORICAL_ERAS.filter(
+  const builtinEras: HistoricalEraMarker[] = BUILTIN_HISTORICAL_ERAS.filter(
     (era) => era.endYear >= timelineStart && era.startYear <= timelineEnd,
   ).map((era) => ({
     ...era,
-    startYear: Math.max(era.startYear, timelineStart),
-    endYear: Math.min(era.endYear, timelineEnd),
+    drawStartYear: Math.max(era.startYear, timelineStart),
+    drawEndYear: Math.min(era.endYear, timelineEnd),
   }));
 
   const eras = [...builtinEras, ...vaultEras].sort(

@@ -105,9 +105,11 @@ describe("Origins, Surnames & Lifespans builder", () => {
   test("clusters surnames deterministically across recorded spellingVariants without over-merging", () => {
     assert.equal(normalizeSurnameKey("O'Brien"), "obrien");
     assert.equal(normalizeSurnameKey("Müller"), "muller");
-    assert.equal(extractSurnameFromVariant("Reid", "Tom"), "Reid");
-    assert.equal(extractSurnameFromVariant("Tom Reid", "Tom"), "Reid");
-    assert.equal(extractSurnameFromVariant("Jan Van Der Berg", "Jan"), "Van Der Berg");
+    assert.equal(extractSurnameFromVariant("Reid", "Tom", "Reed"), "Reid");
+    assert.equal(extractSurnameFromVariant("Tom Reid", "Tom", "Reed"), "Reid");
+    assert.equal(extractSurnameFromVariant("Jan Van Der Berg", "Jan", "Van Der Berg"), "Van Der Berg");
+    assert.equal(extractSurnameFromVariant("Smyth Jones", "Arthur", "Smith Jones"), "Smyth Jones");
+    assert.equal(extractSurnameFromVariant("Unrelated Two Words", "Arthur", "Reed"), null);
 
     const snap = assembleAtlasSnapshot(
       {
@@ -138,6 +140,23 @@ describe("Origins, Surnames & Lifespans builder", () => {
     assert.ok(laneCluster);
     assert.equal(laneCluster.count, 1);
     assert.deepEqual(laneCluster.variants, ["Layne"]);
+
+    // Compound surname variant ("Smyth Jones" for "Smith Jones") must NOT collapse to "Jones" and over-merge.
+    const compoundSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("c1", "Arthur", "Smith Jones", { birthYear: 1880, spellingVariants: ["Smyth Jones"] }),
+          person("c2", "Ellen", "Jones", { birthYear: 1882 }),
+        ],
+      },
+      {},
+      1,
+    );
+    const compoundReport = buildOriginsReport(compoundSnap, "c1", { scope: "vault" });
+    assert.equal(compoundReport.surnames.length, 2, "Smith Jones and Jones remain separate clusters");
+    const sj = compoundReport.surnames.find((c) => c.primaryLabel === "Smith Jones")!;
+    assert.deepEqual(sj.variants, ["Smyth Jones"]);
   });
 
   test("lifespan & era distributions strictly exclude living and unknown-status people and reject anomalous spans", () => {
@@ -343,5 +362,118 @@ describe("Research-Coverage Matrix & Generational Overlap builder", () => {
     assert.equal(gp.overlapped, false);
     assert.equal(gp.gapYears, 15);
     assert.match(gp.overlapSummary, /Died 15 yrs before Young was born/);
+  });
+
+  test("audit regressions: shared living events, unreviewed contexts, proposed anchor bypass, transitive proposed, cycles, spouse wording, and era bounds", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("f", "Focus", "Deceased", { birthYear: 1920, deathYear: 1995 }),
+          person("p-prop", "Proposed", "Parent", { sex: "male", birthYear: 1890, deathYear: 1960 }),
+          person("gp-via-prop", "Grandparent", "ViaProposed", { sex: "male", birthYear: 1860, deathYear: 1930 }),
+          person("shared-parent", "Undated", "Parent", { sex: "female" }), // deceased, no birth/death, only shared wedding with living stepparent
+          person("living-step", "Living", "Stepparent", { living: true, birthYear: 1975 }),
+          person("sp-acc", "Accepted", "Spouse", { sex: "female", birthYear: 1922 }),
+          person("sp-prop", "Proposed", "Spouse", { sex: "female", birthYear: 1924 }),
+        ],
+        relationships: [
+          { id: "r1", type: "ParentChild", person1: "p-prop", person2: "f", childRelationType: null, reviewStatus: "proposed", facts: [] },
+          { id: "r2", type: "ParentChild", person1: "gp-via-prop", person2: "p-prop", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r3", type: "ParentChild", person1: "shared-parent", person2: "f", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "c-acc", type: "Couple", person1: "f", person2: "sp-acc", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "c-prop", type: "Couple", person1: "f", person2: "sp-prop", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        ],
+        events: [
+          { id: "ev-wed-liv", type: "marriage", label: "Marriage", year: 2013, date: "2013", endYear: null, placeId: null, placeName: null, description: null },
+          { id: "ev-wed-solo", type: "marriage", label: "Marriage", year: 1915, date: "1915", endYear: null, placeId: null, placeName: null, description: null },
+        ],
+        personEvents: [
+          { personId: "shared-parent", eventId: "ev-wed-liv", role: "primary" },
+          { personId: "living-step", eventId: "ev-wed-liv", role: "primary" },
+          { personId: "p-prop", eventId: "ev-wed-solo", role: "primary" },
+        ],
+        historicalContext: [
+          { id: "ctx-unrev", title: "Private Unreviewed Note", topic: "other", startYear: 1925, endYear: 1935, placeId: null, reviewStatus: "unreviewed" },
+          { id: "ctx-rev", title: "Reviewed Local Era", topic: "economy", startYear: 1925, endYear: 1935, placeId: null, reviewStatus: "reviewed" },
+        ],
+      },
+      {},
+      1,
+    );
+
+    // 1. Shared event with a living co-participant MUST NOT date `shared-parent` in Overlap (2013 must not appear).
+    const overlapOff = buildGenerationalOverlap(snap, "f", { anchorPersonId: "p-prop", includeProposed: false, currentYear: 2026 });
+    assert.ok(!overlapOff.rows.some((r) => r.person.id === "shared-parent"), "event shared with living person cannot date deceased parent");
+    assert.equal(overlapOff.undatedDeceasedCount, 1);
+
+    // 2. Unreviewed historical context never enters Overlap eras; reviewed context does.
+    assert.ok(!overlapOff.eras.some((e) => e.label === "Private Unreviewed Note"));
+    assert.ok(overlapOff.eras.some((e) => e.label === "Reviewed Local Era"));
+
+    // 3. Turning off includeProposed MUST NOT keep proposed-only anchor `p-prop` in Overlap.
+    assert.ok(!overlapOff.rows.some((r) => r.person.id === "p-prop"));
+    assert.equal(overlapOff.anchor?.person.id, "f");
+
+    // 4. Turning on includeProposed marks BOTH `p-prop` AND `gp-via-prop` (transitive!) as edgeProposed=true.
+    const covOn = buildCoverageMatrix(snap, "f", { maxGenerations: 4, includeProposed: true });
+    assert.equal(covOn.rows.find((r) => r.person.id === "gp-via-prop")?.edgeProposed, true);
+    const originsOn = buildOriginsReport(snap, "f", { includeProposed: true });
+    assert.equal(originsOn.unknownOriginPeople.find((p) => p.id === "gp-via-prop")?.edgeProposed, true);
+
+    // 5. Spouse facet wording never overstates verified count or prints "0 proposed spouse link(s)".
+    const fRow = covOn.rows.find((r) => r.person.id === "f")!;
+    assert.match(fRow.cells.spouses.detail, /^1 verified spouse link \(1 proposed pending review\)$/);
+    const pPropRow = covOn.rows.find((r) => r.person.id === "p-prop")!;
+    assert.equal(pPropRow.cells.spouses.status, "recorded");
+    assert.doesNotMatch(pPropRow.cells.spouses.detail, /^0 proposed/);
+
+    // 6. Reciprocal parent cycle MUST NOT assign focus person into deeper paternal/maternal generations.
+    const cycleSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("a", "Alpha", "Cycle", { sex: "male", birthYear: 1850, deathYear: 1920, birthPlaceName: "Boston, MA" }),
+          person("b", "Beta", "Cycle", { sex: "male", birthYear: 1820, deathYear: 1890, birthPlaceName: "Leeds, England" }),
+        ],
+        relationships: [
+          { id: "cy1", type: "ParentChild", person1: "b", person2: "a", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "cy2", type: "ParentChild", person1: "a", person2: "b", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+      },
+      {},
+      1,
+    );
+    const cyclePaternal = buildOriginsReport(cycleSnap, "a", { lineage: "paternal" });
+    assert.deepEqual(cyclePaternal.regions.flatMap((r) => r.people.map((p) => p.id)), ["b"]);
+    assert.equal(cyclePaternal.totalPeople, 1, "cyclic slot does not assign focus into paternal branch");
+
+    // 7. Future dates never invert the timeline axis, and era legend retains true historical dates (1845–1852).
+    const futureSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [person("fut", "Future", "Test", { birthYear: 2100, deathYear: 2160 })],
+      },
+      {},
+      1,
+    );
+    const futureOverlap = buildGenerationalOverlap(futureSnap, "fut", { currentYear: 2026 });
+    assert.ok(futureOverlap.timelineEnd > futureOverlap.timelineStart, "timeline axis is never inverted");
+    assert.ok(futureOverlap.timelineEnd >= 2160);
+
+    const famineSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [person("mid", "Mid", "Century", { birthYear: 1855, deathYear: 1920 })],
+      },
+      {},
+      1,
+    );
+    const famineOverlap = buildGenerationalOverlap(famineSnap, "mid", { currentYear: 2026 });
+    const famine = famineOverlap.eras.find((e) => e.id === "era-irish-famine");
+    assert.ok(famine);
+    assert.equal(famine.startYear, 1845, "historical start year is never rewritten to clipped draw bound");
+    assert.equal(famine.endYear, 1852);
+    assert.equal(famine.drawStartYear, famineOverlap.timelineStart);
   });
 });
