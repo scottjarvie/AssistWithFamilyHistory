@@ -161,6 +161,7 @@ describe("connected-AI family evidence sessions", () => {
         decision: "pending",
       },
     });
+    expect(result.autoAccepted).toBe(supported);
     const media = await t.run((ctx) => ctx.db.get(result.mediaId));
     expect(media).toMatchObject({
       privacyLevel: supported ? "family_review" : "private",

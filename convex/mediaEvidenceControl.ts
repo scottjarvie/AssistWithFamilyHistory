@@ -1,7 +1,7 @@
 import { confidenceFields } from "./lib/validators";
 import { confidenceDetails } from "../lib/vault/confidence";
 import { evaluateAutoAccept } from "../lib/vault/autoAccept";
-import { mediaAcceptanceEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
+import { canReadAutoAcceptedCopy, mediaAcceptanceEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
 import { normalizeAudioMime } from "./lib/media/audio";
 import { uploadAttemptRefusal, uploadRefusalOf } from "../lib/media/uploadRefusal";
 import { assertFileSize, reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
@@ -183,7 +183,10 @@ export const planMcpEvidenceUpload = internalMutation({
         );
       }
       if (prior.state === "ready" && prior.mediaId) {
-        return { replayed: true as const, state: "ready" as const, uploadRef: prior.ref, mediaId: prior.mediaId };
+        return {
+          replayed: true as const, state: "ready" as const, uploadRef: prior.ref, mediaId: prior.mediaId,
+          autoAccepted: await canReadAutoAcceptedCopy(ctx, await ctx.db.get(prior.mediaId), grant),
+        };
       }
       if (prior.state !== "authorized" || prior.expiresAt <= Date.now()) {
         machineError("UPLOAD_EXPIRED", "That evidence upload is no longer active.", "Begin again with a new operation ID.");
@@ -425,12 +428,15 @@ export const claimSessionForFinish = internalMutation({
   },
   handler: async (ctx, args) => {
     const owner = args.principal.subject.trim();
-    const { session: resolved } = await requireEvidenceConnection(ctx, args);
+    const { session: resolved, grant } = await requireEvidenceConnection(ctx, args);
     const session = resolved!;
     if (session.operationId !== args.operationId) {
       machineError("OPERATION_CONFLICT", "Finish must use the same operation ID as begin.", "Retry with the operation ID returned in the begin response.");
     }
-    if (session.state === "ready" && session.mediaId) return { ...session, replayed: true as const };
+    if (session.state === "ready" && session.mediaId) return {
+      ...session, replayed: true as const,
+      autoAccepted: await canReadAutoAcceptedCopy(ctx, await ctx.db.get(session.mediaId), grant),
+    };
     if (session.state === "uploaded") {
       machineError("UPLOAD_IN_PROGRESS", "This evidence upload is already being verified.", "Retry finish once with the same operation ID and uploadRef.");
     }
@@ -479,10 +485,12 @@ export const commitMcpEvidenceUpload = internalMutation({
   handler: async (ctx, args) => {
     try {
     const owner = args.principal.subject.trim();
-    const { session: resolved } = await requireEvidenceConnection(ctx, args);
+    const { session: resolved, grant } = await requireEvidenceConnection(ctx, args);
     const session = resolved!;
     if (session.state === "ready" && session.mediaId) {
-      return { replayed: true as const, mediaId: session.mediaId, original: (await ctx.db.get(session.mediaId))?.b2Original, storage:await summaryFor(ctx,owner) };
+      const media = await ctx.db.get(session.mediaId);
+      return { replayed: true as const, mediaId: session.mediaId, original: media?.b2Original,
+        autoAccepted: await canReadAutoAcceptedCopy(ctx, media, grant), storage: await summaryFor(ctx, owner) };
     }
     if (session.state !== "uploaded" || session.expiresAt <= Date.now()) {
       machineError("UPLOAD_EXPIRED", "That evidence upload is no longer active.", "Begin again with a new operation ID.");
@@ -549,7 +557,7 @@ export const commitMcpEvidenceUpload = internalMutation({
       evidenceIds, record: media, actor: { grantId: session.grantId, operationId: session.operationId, clientId: session.clientId },
     });
     await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now });
-    return { replayed: false as const, mediaId, original: args.original, storage:await summaryFor(ctx,owner) };
+    return { replayed: false as const, mediaId, autoAccepted: verdict.accepted, original: args.original, storage:await summaryFor(ctx,owner) };
     } catch(error) {const refusal=uploadRefusalOf(error);if(refusal)return {refusal};throw error;}
   },
 });

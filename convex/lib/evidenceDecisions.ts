@@ -218,3 +218,16 @@ export async function mediaAcceptanceEvidence(ctx: QueryCtx, owner: string, medi
       ? [source._id, ...new Set(supportingCitations.filter(id => id !== undefined))] : [],
   };
 }
+
+export async function canReadAutoAcceptedCopy(ctx: QueryCtx, row: Doc<"media"> | null, grant: Doc<"mcpGrants">) {
+  if (!row || row.reviewStatus !== "ai_accepted" || row.recordedVia?.actorKind !== "chosen_ai" ||
+      row.recordedVia.grantId !== grant._id || row.vaultOwnerId !== grant.vaultOwnerId ||
+      row.archivedAt !== undefined || row.mediaState !== "ready" || row.privacyLevel !== "family_review" ||
+      row.reviewedAt !== undefined || !row.b2Renditions || grant.boundary.kind === "queue_only") return false;
+  if (grant.boundary.kind === "selected_people") {
+    const allowed = new Set(grant.boundary.personIds ?? []);
+    if (!row.personIds.every(id => allowed.has(id))) return false;
+  }
+  const evidence = await mediaAcceptanceEvidence(ctx, grant.vaultOwnerId, row);
+  return !evidence.livingOrUnknown && !evidence.privacyRisk && evidence.evidenceIds.length > 0;
+}

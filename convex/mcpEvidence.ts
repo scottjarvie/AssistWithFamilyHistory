@@ -1,4 +1,4 @@
-import { mediaAcceptanceEvidence } from "./lib/evidenceDecisions";
+import { canReadAutoAcceptedCopy } from "./lib/evidenceDecisions";
 import { confidenceDetails } from "../lib/vault/confidence";
 /**
  * Protected evidence delivery for `family_history_get_evidence`.
@@ -104,19 +104,6 @@ function mediaSkipReason(row: Doc<"media"> | null, grant: Doc<"mcpGrants">): Evi
   if (row.rightsStatus === "restricted") return "RIGHTS_RESTRICTED";
   if (row.mediaState !== undefined && row.mediaState !== "ready") return "BYTES_NOT_AVAILABLE";
   return null;
-}
-
-async function canReadAutoAcceptedCopy(ctx: QueryCtx, row: Doc<"media">, grant: Doc<"mcpGrants">) {
-  if (row.reviewStatus !== "ai_accepted" || row.recordedVia?.actorKind !== "chosen_ai" ||
-      row.recordedVia.grantId !== grant._id || row.vaultOwnerId !== grant.vaultOwnerId ||
-      row.archivedAt !== undefined || row.mediaState !== "ready" || row.privacyLevel !== "family_review" ||
-      row.reviewedAt !== undefined || !row.b2Renditions || grant.boundary.kind === "queue_only") return false;
-  if (grant.boundary.kind === "selected_people") {
-    const allowed = new Set(grant.boundary.personIds ?? []);
-    if (!row.personIds.every(id => allowed.has(id))) return false;
-  }
-  const evidence = await mediaAcceptanceEvidence(ctx, grant.vaultOwnerId, row);
-  return !evidence.livingOrUnknown && !evidence.privacyRisk && evidence.evidenceIds.length > 0;
 }
 
 async function evidenceGrant(ctx: QueryCtx, args: {
