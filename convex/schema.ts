@@ -2,6 +2,7 @@ import {
   evidenceValuationValidator, negativeSearchValidator, proofAuditEntryValidator, proofFields,
   spellingVariantValidator,
 } from "../lib/vault/proofLadder";
+import { placeReferenceData } from "./lib/placeReferenceUpstreams";
 import { personHistoryFields } from "../lib/vault/personHistory";
 import { scoreRowFields } from "./personScoreModel";
 import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
@@ -601,6 +602,15 @@ export default defineSchema({
    * Hierarchical place descriptions
    * GEDCOM X: PlaceDescription with temporal support
    */
+  placeReferenceCache: defineTable({
+    key: v.string(),
+    data: placeReferenceData,
+    retrievedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_expiration", ["expiresAt"]),
+
   places: defineTable({
     auditWithoutContext: v.optional(v.boolean()),
     searchText: v.optional(v.string()),

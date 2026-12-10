@@ -1,4 +1,5 @@
 "use client";
+import type { ReactNode } from "react";
 import { CollectionPage } from "@/components/collections/CollectionPage";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { MapIllustration } from "@/components/design/MapIllustration";
@@ -9,8 +10,8 @@ const columns:CollectionColumn<PlaceCollectionRow>[] = [
   {key:"kind",label:"Kind",render:r=>r.kind,sortValue:r=>r.kind},
   ...(["events","citations","media"] as const).map(key=>({key,label:key[0].toUpperCase()+key.slice(1),compactLabel:(r:PlaceCollectionRow)=>key==="media"?"media":r[key]===1?key.slice(0,-1):key,numeric:true,render:(r:PlaceCollectionRow)=>r[key],sortValue:(r:PlaceCollectionRow)=>r[key]})),
 ];
-export function PlaceCollectionView({places,query="",preferenceKey,total,onLoadMore,mediaMode="explicit"}:{mediaMode?:"explicit"|"mentions";total?:number;onLoadMore?:()=>void;places:PlaceCollectionRow[];query?:string;preferenceKey:string}) {
-  return <CollectionPage title="Places" eyebrow="Place-centric context" description="Explore the locations that shaped migration, worship, residence, marriage, and memory.">
+export function PlaceCollectionView({places,query="",preferenceKey,total,onLoadMore,action,mediaMode="explicit"}:{action?:ReactNode;mediaMode?:"explicit"|"mentions";total?:number;onLoadMore?:()=>void;places:PlaceCollectionRow[];query?:string;preferenceKey:string}) {
+  return <CollectionPage title="Places" action={action} eyebrow="Place-centric context" description="Explore the locations that shaped migration, worship, residence, marriage, and memory.">
     {total!==undefined&&<p className="mb-3 text-sm text-muted-foreground">{total} saved places · {places.length} loaded. {mediaMode==="explicit"?"Counts describe each whole place; media counts use accepted explicit Connections.":"Counts describe each whole place; media counts currently describe text mentions, not confirmed links."}</p>}
     <CollectionWorkspace rows={places} columns={columns} preferenceKey={preferenceKey} filters={{q:query}} noun="places" identityLabel="Place" primaryColumn="events" naturalOrderLabel="Stored order" naturalLabels={{forward:"Stored order",reverse:"Reverse stored order"}} loadMoreHref={null} onLoadMore={onLoadMore}
       groups={[{key:"kind",label:"Place kind",value:r=>r.kind}]} imageSlot={()=><MapIllustration/>} rowKey={r=>r.id} rowTitle={r=>r.name} rowHref={r=>`/app/places/${r.id}`} renderIdentity={r=><span className="block font-semibold [overflow-wrap:anywhere]">{r.name}</span>}

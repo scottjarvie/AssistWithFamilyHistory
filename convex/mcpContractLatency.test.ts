@@ -18,6 +18,7 @@ import {
   FAMILY_HISTORY_DISCOVERY_TOOLS,
   FAMILY_HISTORY_TOOLS,
 } from "../lib/mcp/catalog";
+import { PLACE_REFERENCE_TOOL } from "../lib/placeReference";
 import { seedGrant } from "../lib/mcp/testSupport";
 import { GET as aiTxtGet } from "../app/ai.txt/route";
 import { GET as llmsTxtGet } from "../app/llms.txt/route";
@@ -283,7 +284,7 @@ describe("Family History MCP wire budgets and write-free reads", () => {
 
     const index = await ok(t, "family_history_list_tools");
     expect(index.result.structuredContent.count).toBe(FAMILY_HISTORY_TOOLS.length);
-    expect(index.bytes).toBeLessThanOrEqual(8_000);
+    expect(index.bytes).toBeLessThanOrEqual(8_250);
     const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
     const [records, alias, invented] = described.result.structuredContent.tools;
     expect(records.inputSchema.properties).toHaveProperty("atomic");
@@ -295,6 +296,32 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     await seedGrant(readOnly, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: ["family_history:context:read"] });
     const narrowed = await ok(readOnly, "family_history_describe_tools", { names: ["family_history_save_records"] });
     expect(narrowed.result.structuredContent.tools[0]).toMatchObject({ available: false });
+  });
+
+  test("public place reference calls require context read and make only the requested upstream call", async () => {
+    const t = convexTest(schema, modules);
+    const network = fetch;
+    const geocoder = vi.fn(() => Response.json({ result: { addressMatches: [] } }));
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.hostname === "geocoding.geo.census.gov") return geocoder();
+      return network(input, init);
+    });
+    const args = { usAddress: "4600 Silver Hill Rd, Washington, DC" };
+    const restricted = convexTest(schema, modules);
+    await seedGrant(restricted, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: ["family_history:queue:read"] });
+    const refused = await callTool(restricted, PLACE_REFERENCE_TOOL, args);
+    expect(refused.result.structuredContent).toMatchObject({ error: { code: "SCOPE_NOT_GRANTED" } });
+    expect(geocoder).not.toHaveBeenCalled();
+    await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: ["family_history:context:read"] });
+    const result = await ok(t, PLACE_REFERENCE_TOOL, args);
+    expect(result.result.structuredContent).toMatchObject({
+      sources: [{ status: "ok", source: "census", matches: [], cached: false }],
+      provenance: { census: { license: "U.S. Public Domain" }, wikidata: { license: "CC0" } },
+    });
+    const cached = await ok(t, PLACE_REFERENCE_TOOL, args);
+    expect(cached.result.structuredContent.sources[0].cached).toBe(true);
+    expect(geocoder).toHaveBeenCalledOnce();
   });
 
   test("save_records atomic: true commits every row together or nothing at all", async () => {
@@ -356,6 +383,9 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     expect(new Set(indexed)).toEqual(new Set(catalog));
     expect(indexed).toHaveLength(catalog.length);
     expect(llmsTxt).toContain(`${catalog.length} canonical tools`);
+    expect(llmsTxt).toContain(PLACE_REFERENCE_TOOL);
+    expect(aiTxt).toContain("Wikidata (CC0)");
+    expect(aiTxt).toContain("U.S. Census Geocoder (U.S. Public Domain)");
     for (const name of new Set(llmsTxt.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) expect(catalog).toContain(name);
   });
 });
