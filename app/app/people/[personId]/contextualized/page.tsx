@@ -87,18 +87,18 @@ export default function ContextualizedPage({ params }: PageProps) {
   if (error) {
     return (
       <div className="p-4 sm:p-8">
-        <Card className="border-orange-300 bg-orange-50">
+        <Card className="border-annotation/30 bg-annotation-surface">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-orange-900">
+            <CardTitle className="flex items-center gap-2 text-annotation">
               <AlertTriangle className="w-5 h-5" />
               Dossier Not Available
             </CardTitle>
-            <CardDescription className="text-orange-800">{error}</CardDescription>
+            <CardDescription className="text-annotation">{error}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             {errorStatus === "vault_only" ? (
               <>
-                <Button asChild className="bg-amber-700 hover:bg-amber-800">
+                <Button asChild>
                   <Link href={`/api/people/${personId}/context-pack?format=markdown`}>
                     Download Context Pack
                   </Link>
@@ -108,7 +108,7 @@ export default function ContextualizedPage({ params }: PageProps) {
                 </Button>
               </>
             ) : (
-              <Button asChild className="bg-amber-700 hover:bg-amber-800">
+              <Button asChild>
                 <Link href={`/app/people/${personId}/ai${runId ? `?run=${runId}` : ""}`}>
                   Generate in AI Analysis
                 </Link>
@@ -124,10 +124,10 @@ export default function ContextualizedPage({ params }: PageProps) {
   }
 
   return (
-    <div className="light-island p-4 sm:p-8">
+    <div className="p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
-        className="mb-4 inline-flex items-center gap-1 text-stone-600 hover:text-stone-900"
+        className="mb-4 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to {personName}
@@ -135,11 +135,11 @@ export default function ContextualizedPage({ params }: PageProps) {
 
       <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-stone-900">
-            <FileText className="w-6 h-6 text-amber-700" />
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
+            <FileText className="w-6 h-6 text-annotation" />
             Contextualized Dossier
           </h1>
-          <p className="mt-1 text-stone-600">
+          <p className="mt-1 text-muted-foreground">
             Run: <span className="font-mono">{activeRunId}</span>
           </p>
         </div>
@@ -148,7 +148,7 @@ export default function ContextualizedPage({ params }: PageProps) {
             {copied ? <Check className="w-4 h-4 mr-2" /> : <Copy className="w-4 h-4 mr-2" />}
             {copied ? "Copied" : "Copy"}
           </Button>
-          <Button onClick={handleDownload} className="bg-amber-700 hover:bg-amber-800">
+          <Button onClick={handleDownload}>
             <Download className="w-4 h-4 mr-2" />
             Download .md
           </Button>
@@ -157,7 +157,7 @@ export default function ContextualizedPage({ params }: PageProps) {
 
       <Card>
         <CardContent className="p-6">
-          <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-stone-700">
+          <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-foreground">
             {markdown}
           </pre>
         </CardContent>

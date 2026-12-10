@@ -4,7 +4,37 @@
 
 @custom-variant dark (&:is(.dark *):not(.light-island, .light-island *));
 
+/*
+ * Design tokens — one ladder, edited here only.
+ *
+ *   --surface-0..3   page paper → card → inset → selected
+ *   --border-subtle / --border-default / --border-strong
+ *   --text-strong / --text-muted
+ *   --accent-heritage  botanical heritage green: actions, links, focus
+ *   --accent-brass     brass: one quiet highlight (active marker, selection rule)
+ *   --tone-*           evidence (supported), annotation (needs review), danger
+ *   --rail-*           the ink navigation rail, both themes
+ *
+ * The shadcn-style names (--background, --card, --primary, …) are aliases of
+ * the ladder so existing utilities keep working and every edit is site-wide.
+ * Radii follow a 4px ladder: sm 4 · md 6 · lg 8 · xl 12. Nest inner radii one
+ * step smaller than their container.
+ */
 @theme inline {
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-heritage: var(--accent-heritage);
+  --color-brass: var(--accent-brass);
+  --color-rail: var(--rail);
+  --color-rail-raised: var(--rail-raised);
+  --color-rail-border: var(--rail-border);
+  --color-rail-foreground: var(--rail-foreground);
+  --color-rail-muted: var(--rail-muted);
+  --color-destructive-surface: var(--destructive-surface);
   --color-annotation: var(--annotation);
   --color-annotation-surface: var(--annotation-surface);
   --color-evidence: var(--evidence);
@@ -56,94 +86,152 @@
 :root,
 .dark .light-island {
   --radius: 0.5rem;
-  --surface-wash: #e2d8bf;
-  --surface-glow: #f0dcc2;
-  --annotation: #91502e;
-  --annotation-surface: #f4e8dc;
-  --evidence: #355d4c;
-  --evidence-surface: #e6ede5;
+
+  /* Archival paper and ink. */
+  --surface-0: #f7f3e8;
+  --surface-1: #fdf9f0;
+  --surface-2: #f1ecdf;
+  --surface-3: #e7ddc7;
+  --border-subtle: #e6dfd0;
+  --border-default: #d7cfbf;
+  --border-strong: #b8ab92;
+  --text-strong: #1d212a;
+  --text-muted: #5b6159;
+  --accent-heritage: #2d5545;
+  --accent-heritage-ink: #f7f3e8;
+  --accent-brass: #b4772f;
+  --tone-evidence: #2f6048;
+  --tone-evidence-surface: #e5eee6;
+  --tone-annotation: #91502e;
+  --tone-annotation-surface: #f4e8dc;
+  --tone-danger: #b3432a;
+  --tone-danger-surface: #f8e6e0;
+  --rail: #1e2320;
+  --rail-raised: #2b322d;
+  --rail-border: #ffffff17;
+  --rail-foreground: #f2ede2;
+  --rail-muted: #b9bfb4;
+
+  /* Aliases (shadcn names). Base surfaces stay literal so contrast checks can read them. */
   --background: #f7f3e8;
   --foreground: #1d212a;
   --card: #fdf9f0;
-  --card-foreground: #1d212a;
-  --popover: #fffaf2;
-  --popover-foreground: #1d212a;
-  --primary: #234d5e;
-  --primary-foreground: #f7f3e8;
-  --secondary: #e7ddc7;
-  --secondary-foreground: #1d212a;
-  --muted: #f1ecdf;
-  --muted-foreground: #5f665f;
-  --accent: #c57d39;
-  --accent-foreground: #1d212a;
-  --destructive: #be4a2f;
-  --border: #d7cfbf;
-  --input: #d7cfbf;
-  --ring: #234d5e;
-  --chart-1: #234d5e;
+  --card-foreground: var(--text-strong);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--accent-heritage);
+  --primary-foreground: var(--accent-heritage-ink);
+  --secondary: var(--surface-3);
+  --secondary-foreground: var(--text-strong);
+  --muted: var(--surface-2);
+  --muted-foreground: #5b6159;
+  --accent: var(--accent-brass);
+  --accent-foreground: var(--text-strong);
+  --destructive: var(--tone-danger);
+  --destructive-surface: var(--tone-danger-surface);
+  --annotation: var(--tone-annotation);
+  --annotation-surface: var(--tone-annotation-surface);
+  --evidence: var(--tone-evidence);
+  --evidence-surface: var(--tone-evidence-surface);
+  --border: var(--border-default);
+  --input: var(--border-default);
+  --ring: var(--accent-heritage);
+  --chart-1: #2d5545;
   --chart-2: #9f5a2d;
   --chart-3: #4a6a5b;
-  --chart-4: #c57d39;
+  --chart-4: #b4772f;
   --chart-5: #7a3535;
-  --sidebar: #f2ece0;
-  --sidebar-foreground: #1d212a;
-  --sidebar-primary: #234d5e;
-  --sidebar-primary-foreground: #f7f3e8;
-  --sidebar-accent: #e8ddcb;
-  --sidebar-accent-foreground: #1d212a;
-  --sidebar-border: #d6ccb8;
-  --sidebar-ring: #234d5e;
+  --sidebar: var(--rail);
+  --sidebar-foreground: var(--rail-foreground);
+  --sidebar-primary: var(--accent-heritage);
+  --sidebar-primary-foreground: var(--accent-heritage-ink);
+  --sidebar-accent: var(--rail-raised);
+  --sidebar-accent-foreground: var(--rail-foreground);
+  --sidebar-border: var(--rail-border);
+  --sidebar-ring: var(--accent-brass);
+
+  /* Brand mark colours (logo, social images); not for UI chrome. */
   --brand-ink: #1d212a;
   --brand-parchment: #f7f3e8;
   --brand-gold: #c57d39;
   --brand-teal: #234d5e;
   --brand-rust: #9f5a2d;
+  /* Kept for the extension page and map paper only. */
+  --surface-wash: #e2d8bf;
+  --surface-glow: #f0dcc2;
 }
 
+/* Dark study: slate desk, warm lamp-lit ink. */
 .dark {
   color-scheme: dark;
-  --surface-wash: #202d30;
-  --surface-glow: #28251f;
-  --annotation: #e2aa7c;
-  --annotation-surface: #33281f;
-  --evidence: #a3c6aa;
-  --evidence-surface: #22352d;
+  --surface-0: #12161d;
+  --surface-1: #181d25;
+  --surface-2: #1f252e;
+  --surface-3: #2a313a;
+  --border-subtle: #ffffff12;
+  --border-default: #ffffff1c;
+  --border-strong: #ffffff33;
+  --text-strong: #f5f0e6;
+  --text-muted: #bec7cc;
+  --accent-heritage: #9cc4a8;
+  --accent-heritage-ink: #10151a;
+  --accent-brass: #d99a5f;
+  --tone-evidence: #a3c6aa;
+  --tone-evidence-surface: #1f3229;
+  --tone-annotation: #e2aa7c;
+  --tone-annotation-surface: #33281f;
+  --tone-danger: #e07a63;
+  --tone-danger-surface: #3a211c;
+  --rail: #0d1015;
+  --rail-raised: #1d232b;
+  --rail-border: #ffffff14;
+  --rail-foreground: #f2ede2;
+  --rail-muted: #b3bcc2;
+
+  --background: #12161d;
+  --foreground: #f5f0e6;
+  --card: #181d25;
+  --card-foreground: var(--text-strong);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--text-strong);
+  --primary: var(--accent-heritage);
+  --primary-foreground: var(--accent-heritage-ink);
+  --secondary: var(--surface-3);
+  --secondary-foreground: var(--text-strong);
+  --muted: var(--surface-2);
+  --muted-foreground: #bec7cc;
+  --accent: var(--accent-brass);
+  --accent-foreground: var(--accent-heritage-ink);
+  --destructive: var(--tone-danger);
+  --destructive-surface: var(--tone-danger-surface);
+  --annotation: var(--tone-annotation);
+  --annotation-surface: var(--tone-annotation-surface);
+  --evidence: var(--tone-evidence);
+  --evidence-surface: var(--tone-evidence-surface);
+  --border: var(--border-default);
+  --input: #ffffff26;
+  --ring: var(--accent-heritage);
+  --chart-1: #9cc4a8;
+  --chart-2: #d99a5f;
+  --chart-3: #8ba98d;
+  --chart-4: #c87765;
+  --chart-5: #b5c6d9;
+  --sidebar: var(--rail);
+  --sidebar-foreground: var(--rail-foreground);
+  --sidebar-primary: var(--accent-heritage);
+  --sidebar-primary-foreground: var(--accent-heritage-ink);
+  --sidebar-accent: var(--rail-raised);
+  --sidebar-accent-foreground: var(--rail-foreground);
+  --sidebar-border: var(--rail-border);
+  --sidebar-ring: var(--accent-brass);
+
   --brand-ink: #f5f0e6;
   --brand-parchment: #12161d;
   --brand-gold: #d99a5f;
   --brand-teal: #7ba5b8;
   --brand-rust: #e2aa7c;
-  --background: #12161d;
-  --foreground: #f5f0e6;
-  --card: #181d25;
-  --card-foreground: #f5f0e6;
-  --popover: #181d25;
-  --popover-foreground: #f5f0e6;
-  --primary: #7ba5b8;
-  --primary-foreground: #12161d;
-  --secondary: #2a313a;
-  --secondary-foreground: #f5f0e6;
-  --muted: #2a313a;
-  --muted-foreground: #bec7cc;
-  --accent: #d99a5f;
-  --accent-foreground: #12161d;
-  --destructive: #d86c56;
-  --border: #ffffff1a;
-  --input: #ffffff24;
-  --ring: #7ba5b8;
-  --chart-1: #7ba5b8;
-  --chart-2: #d99a5f;
-  --chart-3: #8ba98d;
-  --chart-4: #c87765;
-  --chart-5: #b5c6d9;
-  --sidebar: #161b22;
-  --sidebar-foreground: #f5f0e6;
-  --sidebar-primary: #7ba5b8;
-  --sidebar-primary-foreground: #12161d;
-  --sidebar-accent: #2a313a;
-  --sidebar-accent-foreground: #f5f0e6;
-  --sidebar-border: #ffffff1a;
-  --sidebar-ring: #7ba5b8;
+  --surface-wash: #202d30;
+  --surface-glow: #28251f;
 }
 
 .light-island {
@@ -159,11 +247,6 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-instrument-sans), ui-sans-serif, sans-serif;
-    background-image:
-      radial-gradient(circle at 0% 15%, var(--surface-wash) 0%, transparent 45%),
-      radial-gradient(circle at 90% 0%, var(--surface-glow) 0%, transparent 35%),
-      linear-gradient(120deg, var(--background), var(--background));
-    background-attachment: fixed;
   }
   h1,
   h2,
@@ -172,13 +255,21 @@
     font-family: var(--font-cormorant-garamond), ui-serif, serif;
     letter-spacing: -0.01em;
   }
+  /* Dates, lifespans, generations and citation counts line up in columns. */
+  time,
+  data,
+  td,
+  dd,
+  [data-figure] {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
 }
 
 @layer utilities {
   @keyframes rise-in {
     from {
       opacity: 0;
-      transform: translateY(24px);
+      transform: translateY(8px);
     }
     to {
       opacity: 1;
@@ -186,74 +277,19 @@
     }
   }
 
-  @keyframes drift {
-    0%,
-    100% {
-      transform: translate3d(0, 0, 0);
-    }
-    50% {
-      transform: translate3d(0, -14px, 0);
-    }
-  }
-
-  @keyframes shimmer-line {
-    0% {
-      background-position: -200% center;
-    }
-    100% {
-      background-position: 200% center;
-    }
-  }
-
-  @keyframes pulse-ring {
-    0% {
-      box-shadow: 0 0 0 0 #c57d3977;
-    }
-    80%,
-    100% {
-      box-shadow: 0 0 0 20px #c57d3900;
-    }
-  }
-
-  .hero-grain::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0.2;
-    background-image:
-      linear-gradient(transparent 50%, #00000008 50%),
-      radial-gradient(#00000014 1px, transparent 1px);
-    background-size: 100% 2px, 4px 4px;
-    mix-blend-mode: multiply;
-  }
-
   .animate-rise-in {
-    animation: rise-in 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation: rise-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
 
-  .animate-drift {
-    animation: drift 8s ease-in-out infinite;
+  /* Figures: tabular, lining numerals in the body face (not monospace). */
+  .figure {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
-  .animate-pulse-ring {
-    animation: pulse-ring 2.8s ease-out infinite;
-  }
-
-  .shimmer-divider {
-    background: linear-gradient(90deg, transparent, #c57d39, transparent);
-    background-size: 200% 100%;
-    animation: shimmer-line 4s linear infinite;
-  }
-
-  .queue-ledger { background: var(--background); }
   .queue-paper { background: var(--card); color: var(--card-foreground); }
 
   @media (prefers-reduced-motion: reduce) {
-    .animate-rise-in,
-    .animate-drift,
-    .animate-pulse-ring,
-    .shimmer-divider {
+    .animate-rise-in {
       animation: none !important;
     }
   }
@@ -299,3 +335,27 @@
 .collection-table .operation-details { display: none; }
 
 #main-content { scroll-margin-top: 5rem; }
+
+/* Disclosure rows: the browser triangle is replaced by a quiet chevron that
+   sits right after the summary text and turns when the row is open. */
+@layer components {
+  summary.disclosure { list-style: none; cursor: pointer; }
+  summary.disclosure::-webkit-details-marker { display: none; }
+  summary.disclosure::after {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-left: 0.375rem;
+    vertical-align: -0.2em;
+    background-color: var(--muted-foreground);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform 150ms ease;
+  }
+  details[open] > summary.disclosure::after { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) {
+    summary.disclosure::after { transition: none; }
+  }
+}

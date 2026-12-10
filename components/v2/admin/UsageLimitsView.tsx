@@ -182,7 +182,7 @@ function PersonEditor({ people, site, busy, onSavePerson }: { people: UsagePerso
   const person = people.find((p) => p.id === chosen);
   return (
     <details className={styles.disclosure}>
-      <summary>Edit personal limits</summary>
+      <summary className="disclosure">Edit personal limits</summary>
       <label className={styles.search} htmlFor="usage-person">
         <span>Person</span>
         <select id="usage-person" value={chosen} onChange={(event) => setChosen(event.target.value)}>
@@ -274,7 +274,7 @@ export function UsageLimitsView({ data, busy, onSaveSite, onSavePerson }: Props)
         </p>
         <p className={styles.hint}>Downloads only ever warn for now.{data.site.saved ? "" : " These are the family defaults; nothing has been changed here yet."}</p>
         <details className={styles.disclosure}>
-          <summary>Edit site limits</summary>
+          <summary className="disclosure">Edit site limits</summary>
           <LimitsForm idPrefix="site" limits={l} busy={busy} submitLabel="Save site limits" onSave={onSaveSite} />
         </details>
       </div>
@@ -312,7 +312,7 @@ export function UsageLimitsView({ data, busy, onSaveSite, onSavePerson }: Props)
                     ))}
                   </dl>
                   <details className={styles.disclosure}>
-                    <summary>{person.override ? "Personal limits (set)" : "Personal limits"}</summary>
+                    <summary className="disclosure">{person.override ? "Personal limits (set)" : "Personal limits"}</summary>
                     {person.override ? <p className={styles.hint}>Set because: {person.override.reason}</p> : null}
                     <LimitsForm
                       idPrefix={`p-${person.id}`}
@@ -364,7 +364,7 @@ export function UsageLimitsView({ data, busy, onSaveSite, onSavePerson }: Props)
       )}
 
       <details className={styles.disclosure}>
-        <summary>History: {data.events.length} limit notes this week · {data.audit.length} changes</summary>
+        <summary className="disclosure">History: {data.events.length} limit notes this week · {data.audit.length} changes</summary>
         {data.events.length ? (
           <ul className={styles.list}>
             {data.events.map((event) => (

@@ -25,10 +25,10 @@ export function CopyPrompt({ text }: { text: string }) {
 
   return (
     <>
-      <pre ref={body} className="mt-3 whitespace-pre-wrap break-words rounded bg-stone-100 p-3 text-sm text-stone-800">{text}</pre>
+      <pre ref={body} className="mt-3 whitespace-pre-wrap break-words rounded bg-muted p-3 text-sm text-foreground">{text}</pre>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" onClick={copy}>Copy prompt</Button>
-        <span role="status" className="text-sm text-stone-600">{status}</span>
+        <span role="status" className="text-sm text-muted-foreground">{status}</span>
       </div>
     </>
   );

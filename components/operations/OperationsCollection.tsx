@@ -1,4 +1,5 @@
 "use client";
+import { ChevronDown } from "lucide-react";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { OperationRowActions } from "@/components/vault/OperationRowActions";
@@ -37,7 +38,7 @@ export function OperationsCollection({rows,filters,preferenceKey,loadMoreHref,re
    </div></details>}
   </div>;}}
 
-  renderActions={r=><details className="min-w-0"><summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary" aria-label={`Actions for ${r.name}`}>Actions ⌄</summary><div className="max-w-sm py-2"><OperationRowActions rowType={r.rowType} personIdentifier={r.personIdentifier} provisionalId={r.rowType==="provisional"?r.id:undefined} anchorPersonIdentifier={r.anchor||undefined} displayName={r.name} missingCritical={r.missing} nextActions={r.nextActions} sourceCount={r.sources} memoryCount={r.memories} documentCount={r.documents} contextReportCount={r.context} storyWorkflow={r.workflow} staleChecksCount={r.stale} readonlyPreview={readonlyPreview}/></div></details>}
+  renderActions={r=><details className="min-w-0"><summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary" aria-label={`Actions for ${r.name}`}>Actions <ChevronDown aria-hidden="true" className="size-4"/></summary><div className="max-w-sm py-2"><OperationRowActions rowType={r.rowType} personIdentifier={r.personIdentifier} provisionalId={r.rowType==="provisional"?r.id:undefined} anchorPersonIdentifier={r.anchor||undefined} displayName={r.name} missingCritical={r.missing} nextActions={r.nextActions} sourceCount={r.sources} memoryCount={r.memories} documentCount={r.documents} contextReportCount={r.context} storyWorkflow={r.workflow} staleChecksCount={r.stale} readonlyPreview={readonlyPreview}/></div></details>}
   groups={[{key:"workflow",label:"Story workflow",value:workflow,order:(a,b)=>Object.values(operationWorkflowLabels).indexOf(a)-Object.values(operationWorkflowLabels).indexOf(b)},{key:"type",label:"Entry type",value:r=>r.rowType==="person"?"Canonical people":"Provisional relatives"},{key:"stale",label:"Freshness",value:r=>r.stale>0?"Stale checks":"No stale checks"}]}
   defaultGroup="workflow" preferenceKey={preferenceKey} filters={filters} query={q} loadMoreHref={loadMoreHref} noun="research rows" identityLabel="Entry" naturalOrderLabel="Server research order" naturalLabels={{forward:"Server order",reverse:"Reverse server order"}}
   builtInViews={[{label:"All research",href:"/app/operations",active:!hasActiveFilters},{label:"Provisional relatives",href:href({type:"provisional"}),active:filters.type==="provisional"},{label:"Stale checks",href:href({staleOnly:"true"}),active:filters.staleOnly==="true"},{label:"Ready to review",href:href({storyWorkflow:"ready_to_review"}),active:filters.storyWorkflow==="ready_to_review"}]}

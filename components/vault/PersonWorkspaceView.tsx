@@ -18,6 +18,8 @@ import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/P
 
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
+import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
+import { ChevronRight } from "lucide-react";
 import type { DocumentRecord } from "@/components/DocumentsViewer";
 export type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonWorkspace>>;
 type PersonOverview = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonOverview>>;
@@ -74,30 +76,22 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
     ...workspace.importRuns.map(run => ({id:`import-${run._id}`,kind:"imports",date:run.importedAt,dateLabel:"Imported",content:<><p className="text-sm font-semibold">{run.pageTypes.join(" + ")} <Badge variant="secondary" className={run.mergeStatus === "partial" ? "bg-annotation-surface text-annotation" : ""}>{run.mergeStatus}</Badge></p>{run.warnings.length > 0 && <p className="mt-2 text-sm text-annotation">{run.warnings.length} warning(s) still need review.</p>}</>})),
     ...workspace.researchLog.map(entry => ({id:`log-${entry._id}`,kind:entry.activityType,date:entry.updatedAt,dateLabel:"Updated",authorKind:entry.creationProvenance?.actorKind||null,method:entry.creationProvenance?.method||null,modelHint:entry.model||null,content:<><p className="text-sm font-medium">{entry.summary}</p>{entry.details && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p>}</>})),
   ];
-  const importNotice = !hasStoredRuns ? <div className="rounded-lg border border-dashed border-border bg-card p-4"><h3 className="font-sans text-sm font-semibold">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
-  const priorities = <>
-          <Card className="mb-5 border-annotation/30 bg-annotation-surface/40">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2}>Priority Gaps</CardTitle>
-              <CardDescription>The checks blocking stronger AI context packs and story outputs.</CardDescription>
-            </CardHeader>
-            <CardContent>
+  const importNotice = !hasStoredRuns ? <div className="rounded-lg border border-dashed border-border p-4"><h3 className="font-sans text-sm font-semibold">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
+  const priorities = <WorkspaceSection title="Priority gaps" description="The checks blocking stronger AI context packs and story outputs." tone={workspace.operations.nextActions.length ? "attention" : undefined}>
               {workspace.operations.nextActions.length === 0 ? (
                 <p className="text-sm leading-6 text-muted-foreground">
                   <span className="font-medium text-foreground">No missing or review-needed checks are queued.</span> Work in progress can still remain. Review the research checks below before choosing the next step.
                 </p>
               ) : (
-                <ol className="space-y-2">
+                <ol className="divide-y divide-border border-y border-border">
                   {workspace.operations.nextActions.map((action: string) => (
-                    <li key={action} className="border-l-2 border-annotation bg-card px-3 py-2 text-sm leading-6 text-foreground">
+                    <li key={action} className="py-3 text-sm leading-6 text-foreground">
                       {action}
                     </li>
                   ))}
                 </ol>
               )}
-            </CardContent>
-          </Card>
-</>;
+  </WorkspaceSection>;
   const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate([...workspace.sources.map(row=>row.source),...sourceFacts]),content:<div className="">
           <div className="grid gap-4">
             {workspace.sources.length > 0 && (
@@ -109,12 +103,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               />
             )}
             {sourceFacts.length > 0 ? (
-              <Card className="border-border bg-muted/60">
-                <CardHeader>
-                  <CardTitle role="heading" aria-level={2}>Source-backed facts</CardTitle>
-                  <CardDescription>Indexed fields captured as citation-backed candidates. Conflicts require review before canonical facts change.</CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-3 md:grid-cols-2">
+              <WorkspaceSection title="Source-backed facts" description="Indexed fields captured as citation-backed candidates. Conflicts require review before canonical facts change.">
+                <div className="grid gap-3 md:grid-cols-2">
                   {(sourceFacts as Array<{
                     _id: string;
                     importKey?: string;
@@ -129,16 +119,16 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   }>).map((fact,index) => (
                     <div id={firstFactByKind.get(fact.factType)===index?`record-source-facts-${fact.factType}`:undefined} key={fact._id} className="rounded-md border border-border bg-card px-4 py-3">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="font-medium text-foreground">{fact.factType.replace(/_/g, " ")}</p>
-                        <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.status === "ai_accepted" ? "Accepted by AI" : fact.importKey?.startsWith("mcp:") && fact.status !== "accepted" ? `AI proposal · ${fact.status}` : fact.status}</Badge>
+                        <p className="font-medium text-foreground">{statusLabel(fact.factType)}</p>
+                        <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.status === "ai_accepted" ? "Accepted by AI" : fact.importKey?.startsWith("mcp:") && fact.status !== "accepted" ? `AI proposal · ${fact.status.replace(/_/g, " ")}` : statusLabel(fact.status)}</Badge>
                       </div>
-                      <p className="mt-2 text-sm text-muted-foreground">{fact.label}: {fact.value}</p>
+                      <p className="figure mt-2 text-sm text-muted-foreground">{fact.label}: <span className="text-foreground">{fact.value}</span></p>
                       <div className="mt-1"><ConfidenceBadge {...fact}/></div>
                       {fact.conflictReason ? <p className="mt-2 text-xs text-annotation">{fact.conflictReason}</p> : null}
                     </div>
                   ))}
-                </CardContent>
-              </Card>
+                </div>
+              </WorkspaceSection>
             ) : null}
             {(workspace.sources as Array<{
               source: { _id: string; title: string; type: string; url?: string };
@@ -148,7 +138,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 title="No sources attached yet"
                 description="Import a FamilySearch capture package to populate source evidence, citations, and outbound record links."
                 actionHref="/app/imports"
-                actionLabel="Import Capture Package"
+                actionLabel="Import a capture package"
               />
             ) : (
               (workspace.sources as Array<{
@@ -160,7 +150,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                     <div className="flex items-start justify-between gap-4">
                       <div>
                         <CardTitle role="heading" aria-level={2}>{entry.source.title}</CardTitle>
-                        <CardDescription>{entry.source.type.replace(/_/g, " ")} · {entry.citations.length} citation record(s)</CardDescription>
+                        <CardDescription>{statusLabel(entry.source.type)} · <span className="figure">{entry.citations.length}</span> {entry.citations.length === 1 ? "citation" : "citations"}</CardDescription>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <Button asChild variant="outline" size="sm" className="min-h-11">
@@ -171,8 +161,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                         {entry.source.url ? (
                           <Button asChild variant="outline" size="sm" className="min-h-11">
                             <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer">
-                              Open Source
-                              <ArrowRight className="ml-2 h-4 w-4" />
+                              Open source
+                              <ArrowRight className="h-4 w-4" />
                             </SafeAnchor>
                           </Button>
                         ) : null}
@@ -181,10 +171,10 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm text-muted-foreground">
                     {(entry.citations as Array<{ page?: string; extractedText?: string; editedText?: string }>).map((citation, index) => (
-                      <div key={`${String(entry.source._id)}-${index}`} className="rounded-lg bg-muted px-4 py-4">
-                        <p className="font-medium text-foreground">{citation.page || "Imported citation"}</p>
-                        <p className="mt-2 whitespace-pre-wrap">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
-                      </div>
+                      <blockquote key={`${String(entry.source._id)}-${index}`} className="border-l-2 border-border-strong pl-4">
+                        <p className="figure font-medium text-foreground">{citation.page || "Imported citation"}</p>
+                        <p className="mt-1 whitespace-pre-wrap leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
+                      </blockquote>
                     ))}
                   </CardContent>
                 </Card>
@@ -193,12 +183,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </div>
         </div>},
 {id:"timeline",label:"Timeline",count:workspace.timeline.length,updatedAt:latestUpdate(workspace.timeline),content:<div className="">
-          <Card className="border-border">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2}>Timeline</CardTitle>
-              <CardDescription>Ordered life events and evidence-backed moments.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
+          <WorkspaceSection title="Timeline" description="Ordered life events and evidence-backed moments.">
               {(workspace.timeline as TimelineEvent[]).length === 0 ? (
                 <EmptyWorkspaceState
                   title="No timeline events yet"
@@ -207,8 +192,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               ) : (
                 <LifeTimeline events={workspace.timeline as TimelineEvent[]} />
               )}
-            </CardContent>
-          </Card>
+          </WorkspaceSection>
         </div>},
 {id:"relationships",label:"Relationships",count:workspace.relationships.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
           <div className="grid gap-4 md:grid-cols-2">
@@ -235,29 +219,25 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                     <CardDescription>{relationship.type === "Couple" ? "Couple relationship" : "Parent/child relationship"}</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm text-muted-foreground">{relationship.relatedPerson.fsId || "No FamilySearch ID yet"}</p>
+                    <p className="figure text-sm text-muted-foreground">{relationship.relatedPerson.fsId || "No FamilySearch ID yet"}</p>
                   </CardContent>
                 </Card>
               ))
             )}
           </div>
           {workspace.provisionalRelatives.length > 0 ? (
-            <Card className="mt-4 border-border">
-              <CardHeader>
-                <CardTitle role="heading" aria-level={2}>Provisional Relatives</CardTitle>
-                <CardDescription>Named relatives discovered in sources that still need promotion or merge review.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-2">
+            <WorkspaceSection className="mt-8" title="Provisional relatives" description="Named relatives discovered in sources that still need promotion or merge review.">
+              <div className="grid gap-3 md:grid-cols-2">
                 {workspace.provisionalRelatives.map((relative: { _id: string; displayName: string; relationshipHint?: string; evidenceCount: number }) => (
-                  <div key={relative._id} className="rounded-lg border border-border px-4 py-4">
+                  <div key={relative._id} className="rounded-lg border border-dashed border-border bg-card px-4 py-3">
                     <p className="font-medium text-foreground">{relative.displayName}</p>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {relative.relationshipHint || "Relationship not labeled"} · {relative.evidenceCount} supporting record(s)
+                      {relative.relationshipHint || "Relationship not labeled"} · <span className="figure">{relative.evidenceCount}</span> supporting {relative.evidenceCount === 1 ? "record" : "records"}
                     </p>
                   </div>
                 ))}
-              </CardContent>
-            </Card>
+              </div>
+            </WorkspaceSection>
           ) : null}
         </div>},
 {id:"places",label:"Places",count:workspace.places.length,updatedAt:latestUpdate(workspace.places),content:<div className="">
@@ -270,10 +250,10 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             ) : (
               (workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => (
                 <SafeLink key={place._id} href={`/app/places/${place._id}`}>
-                  <Card className="h-full border-border transition hover:border-annotation/40 hover:bg-annotation-surface/30">
+                  <Card className="h-full border-border transition-colors hover:border-border-strong hover:bg-muted/40">
                     <CardHeader>
                       <CardTitle role="heading" aria-level={2}>{place.fullName || place.name || "Unknown place"}</CardTitle>
-                      <CardDescription>{place.type || "place"}</CardDescription>
+                      <CardDescription>{statusLabel(place.type || "place")}</CardDescription>
                     </CardHeader>
                   </Card>
                 </SafeLink>
@@ -291,53 +271,36 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               title="No memories imported yet"
               description="Upload a scan, photo, or recording above, or import a FamilySearch memories capture to enrich this person for later story writing."
               actionHref="/app/imports"
-              actionLabel="Import Memories"
+              actionLabel="Import memories"
             />
           ) : null}
         </div>},
 {id:"documents",label:"Documents",count:documentsError?null:documentTab.count,updatedAt:documentTab.updatedAt,content:<div className="">
-          <Card className="border-border">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2} className="flex items-center gap-2">
-                <Files className="h-5 w-5 text-annotation" />
-                Derived Documents and Outputs
-              </CardTitle>
-              <CardDescription>Raw transcripts, dossiers, and future story drafts derived from the vault graph for this person.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
+          <WorkspaceSection title={<span className="flex items-center gap-2"><Files className="h-5 w-5 text-muted-foreground" />Derived documents and outputs</span>} description="Raw transcripts, dossiers, and future story drafts derived from the vault graph for this person.">
+            <div className="space-y-4">
               <div className="flex flex-wrap gap-3">
-                <Button asChild variant="outline">
-                  <SafeLink href={`/app/people/${personId}/raw`}>Raw Evidence Document</SafeLink>
+                <Button asChild variant="outline" className="min-h-11">
+                  <SafeLink href={`/app/people/${personId}/raw`}>Raw evidence document</SafeLink>
                 </Button>
-                <Button asChild variant="outline">
-                  <SafeLink href={`/app/people/${personId}/contextualized`}>Contextualized Dossier</SafeLink>
+                <Button asChild variant="outline" className="min-h-11">
+                  <SafeLink href={`/app/people/${personId}/contextualized`}>Contextualized dossier</SafeLink>
                 </Button>
               </div>
               {documentsOwner && documentTab.count > 0
                 ? <DeferredDocumentsViewer key={`${documentsOwner}:${routeId}`} personId={routeId} owner={documentsOwner} />
                 : <DocumentsViewer documents={documents} error={documentsError} />}
-            </CardContent>
-          </Card>
+            </div>
+          </WorkspaceSection>
         </div>},
 {id:"stories",label:"Stories",count:storyTab.ids.length,updatedAt:storyTab.updatedAt,content:<div className="">
           <div className="grid gap-4">
-            <Card className="border-border bg-gradient-to-br from-card to-annotation-surface/60">
-              <CardHeader>
-                <CardTitle role="heading" aria-level={2}>Story Writer</CardTitle>
-                <CardDescription>Generate narrative drafts from this person&apos;s context pack, then save them back into the vault.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild className="bg-primary hover:bg-primary/90">
-                  <SafeLink href={`/app/people/${routeId}/story-writer`}>Open Story Writer</SafeLink>
-                </Button>
-              </CardContent>
-            </Card>
+            <WorkspaceSection title="Story writer" description="Generate narrative drafts from this person&apos;s context pack, then save them back into the vault." action={<Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/story-writer`}>Open story writer</SafeLink></Button>}>
+              <span className="sr-only">Stories for this person</span>
+            </WorkspaceSection>
             {storyTab.ids.length === 0 ? (
-              <Card className="border-dashed">
-                <CardContent className="py-12 text-center text-muted-foreground">
-                  No saved story outputs yet. Start from Story Writer or export a context pack to another AI tool.
-                </CardContent>
-              </Card>
+              <p className="rounded-lg border border-dashed border-border p-6 text-sm leading-6 text-muted-foreground">
+                No saved story outputs yet. Start from the story writer or export a context pack to another AI tool.
+              </p>
             ) : documentsOwner ? (
               <DeferredPersonStoryCards key={`${storyTab.updatedAt}:${storyTab.ids.join(",")}`} personId={workspace.person._id} storyIds={storyTab.ids} owner={documentsOwner} />
             ) : <PersonStoryCards stories={previewStories.map(({ _id, title, type, status, content, publicSlug }) => ({ _id, title, type, status, content, publicSlug }))} />}
@@ -345,12 +308,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
         </div>},
 {id:"research",label:"Research",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
           <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-            <Card className="border-border">
-              <CardHeader>
-                <CardTitle role="heading" aria-level={2}>Research Tasks</CardTitle>
-                <CardDescription>AI-suggested and human follow-up tasks anchored to this person.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
+            <WorkspaceSection title="Research tasks" description="AI-suggested and human follow-up tasks anchored to this person.">
+              <div className="space-y-3">
                 {workspace.researchTasks.length === 0 ? (
                   <EmptyWorkspaceState
                     title="No research tasks yet"
@@ -358,105 +317,65 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   />
                 ) : (
                   workspace.researchTasks.map((task) => (
-                    <div key={String(task._id)} className="rounded-lg border border-border px-4 py-4">
+                    <div key={String(task._id)} className="rounded-lg border border-border bg-card px-4 py-3">
                       <div className="flex items-center justify-between gap-3">
                         <p className="font-medium text-foreground">{task.title}</p>
-                        <Badge variant="secondary">{task.priority}</Badge>
+                        <Badge variant="secondary">{statusLabel(task.priority)}</Badge>
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">{task.description || task.type}</p>
                     </div>
                   ))
                 )}
-              </CardContent>
-            </Card>
+              </div>
+            </WorkspaceSection>
 
-            <div className="rounded-lg border border-border bg-card p-4"><h2 className="font-sans text-base font-semibold">Research Log</h2><p className="mt-2 text-sm text-muted-foreground">What the vault has already gathered or generated now lives in the single dated evidence stream.</p><SafeAnchor href="#record-stream-research" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open research log and import stream</SafeAnchor></div>
+            <div className="self-start rounded-lg border border-dashed border-border p-4"><h2 className="font-sans text-base font-semibold">Research log</h2><p className="mt-2 text-sm text-muted-foreground">What the vault has already gathered or generated now lives in the single dated evidence stream.</p><SafeAnchor href="#record-stream-research" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open research log and import stream</SafeAnchor></div>
           </div>
 
-          <Card className="mt-5 border-border">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2}>Research Checks</CardTitle>
-              <CardDescription>Override or confirm the inferred operational checklist for this person.</CardDescription>
-            </CardHeader>
-            <CardContent>
+          <WorkspaceSection className="mt-10" title="Research checks" description="Override or confirm the inferred operational checklist for this person.">
               <fieldset className="min-w-0" disabled={readonlyPreview}>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: research mutations are disabled.</p>}<ResearchChecksPanel
                 personIdentifier={workspace.person.routeId}
                 checks={workspace.researchChecks}
               /></fieldset>
-            </CardContent>
-          </Card>
+          </WorkspaceSection>
 
-          <div className="mt-5">
+          <div className="mt-10">
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"sources",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} evidence={Object.fromEntries(["birth","death"].map(kind=>{const candidates=sourceFacts.filter(fact=>fact.factType.includes(kind));return [kind,{count:candidates.length,conflict:candidates.some(fact=>fact.status==="conflict"),target:candidates[0]?`record-source-facts-${candidates[0].factType}`:"record-section-sources"}];}))} connections={workspace.relationships.flatMap(row=>row?[{id:String(row._id),name:row.relatedName,label:row.reviewStatus==="proposed"?"Proposed relationship":row.reviewStatus==="rejected"?"Rejected relationship":row.type==="Couple"?"Partner":"Parent/child",href:`/app/people/${row.relatedPerson.fsId||String(row.relatedPerson._id)}`}]:[])} routeId={routeId}/>} sections={sections} overview={<div className="space-y-6">{priorities}{importNotice}<EvidenceStream entries={stream}/><div className="space-y-5">
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"sources",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} evidence={Object.fromEntries(["birth","death"].map(kind=>{const candidates=sourceFacts.filter(fact=>fact.factType.includes(kind));return [kind,{count:candidates.length,conflict:candidates.some(fact=>fact.status==="conflict"),target:candidates[0]?`record-source-facts-${candidates[0].factType}`:"record-section-sources"}];}))} connections={workspace.relationships.flatMap(row=>row?[{id:String(row._id),name:row.relatedName,label:row.reviewStatus==="proposed"?"Proposed relationship":row.reviewStatus==="rejected"?"Rejected relationship":row.type==="Couple"?"Partner":"Parent/child",href:`/app/people/${row.relatedPerson.fsId||String(row.relatedPerson._id)}`}]:[])} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">{priorities}{importNotice}<EvidenceStream entries={stream}/>
           {/* What's next leads; readiness and actions follow; the detailed numbers come last. */}
-
-
-          <section className="mb-5 grid gap-5 grid-cols-1">
-            <Card className="border-border bg-card">
-              <CardHeader>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <CardTitle role="heading" aria-level={2} className="text-2xl">Story Readiness</CardTitle>
-                    <CardDescription>
-                      Research coverage helps plan a draft. Review, privacy, and publication checks happen on the saved story.
-                    </CardDescription>
-                  </div>
-
-                </div>
-              </CardHeader>
-              <CardContent>
-                <ul className="divide-y divide-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className="ml-auto text-right text-xs capitalize text-muted-foreground">{check.status.replace(/_/g," ")}</span></div>{check.summary&&<p className="mt-1 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>
-                <div className="mt-5 flex flex-wrap gap-3">
-                  <Button asChild className="bg-primary hover:bg-primary/90">
+          <WorkspaceSection title="Story readiness" description="Research coverage helps plan a draft. Review, privacy, and publication checks happen on the saved story.">
+                <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button asChild className="min-h-11">
                     <SafeLink href={`/app/people/${routeId}/story-writer`}>Draft from context pack</SafeLink>
                   </Button>
-                  <Button asChild variant="outline">
-                    <SafeLink href="/app/stories">Open Story Studio</SafeLink>
+                  <Button asChild variant="outline" className="min-h-11">
+                    <SafeLink href="/app/stories">Open story studio</SafeLink>
                   </Button>
                   {latestStoryId ? (
-                    <Button asChild variant="outline">
+                    <Button asChild variant="outline" className="min-h-11">
                       <SafeLink href={`/app/stories/${latestStoryId}`}>Review latest saved story</SafeLink>
                     </Button>
                   ) : null}
                 </div>
-              </CardContent>
-            </Card>
+          </WorkspaceSection>
 
-            <Card className="border-border bg-card" id="record-context">
-              <CardHeader>
-                <CardTitle role="heading" aria-level={2}>Contextual Research</CardTitle>
-                <CardDescription>
-                  The non-genealogy research that helps turn names, dates, and places into a story: churches, buildings, local history, eras, migration, news, and daily life.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4 lg:grid-cols-[260px_1fr]">
-                <div className="grid grid-cols-2 gap-2 text-center text-sm lg:grid-cols-1">
-                  <div className="border border-border bg-muted px-3 py-4">
-                    <p className="text-2xl font-semibold text-foreground">{workspace.contextCoverage.count}</p>
-                    <p className="text-xs text-muted-foreground">context reports</p>
-                    {workspace.contextCoverage.count > 0 ? (
-                      <p className="mt-2 text-[11px] text-muted-foreground">
-                        {workspace.contextCoverage.aiEligibleCount} reviewed for AI · {workspace.contextCoverage.publishableCount} publish-ready
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="border border-border bg-muted px-3 py-4">
-                    <p className="text-2xl font-semibold text-foreground">
-                      {workspace.contextCoverage.placeCountWithContext}/{workspace.contextCoverage.relatedPlaceCount}
-                    </p>
-                    <p className="text-xs text-muted-foreground">places covered</p>
-                  </div>
-                </div>
-                <div className="space-y-3">
+          <WorkspaceSection id="record-context" title="Contextual research" description="The non-genealogy research that helps turn names, dates, and places into a story: churches, buildings, local history, eras, migration, news, and daily life.">
+                <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.count}</dd><dt className="text-muted-foreground">{workspace.contextCoverage.count === 1 ? "context report" : "context reports"}</dt></div>
+                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.placeCountWithContext}/{workspace.contextCoverage.relatedPlaceCount}</dd><dt className="text-muted-foreground">places covered</dt></div>
+                  {workspace.contextCoverage.count > 0 ? (
+                    <div className="flex items-baseline gap-2 text-xs text-muted-foreground"><dt className="sr-only">Review</dt><dd className="figure">{workspace.contextCoverage.aiEligibleCount} reviewed for AI · {workspace.contextCoverage.publishableCount} publish-ready</dd></div>
+                  ) : null}
+                </dl>
                   {workspace.contextCoverage.entries.length === 0 ? (
-                    <div className="rounded-md border border-dashed border-border px-4 py-6 text-sm leading-6 text-muted-foreground">
+                    <p className="rounded-lg border border-dashed border-border px-4 py-5 text-sm leading-6 text-muted-foreground">
                       This person has genealogy data, but no linked contextual research reports yet. Add place and era context from the relevant place workspaces before treating the story as ready.
-                    </div>
+                    </p>
                   ) : (
-                    workspace.contextCoverage.entries.map((entry) => {
+                    <ul className="divide-y divide-border border-y border-border">{workspace.contextCoverage.entries.map((entry) => {
                       const reviewStatus = entry.reviewStatus ?? "unreviewed";
                       const privacyLevel = entry.privacyLevel ?? "private";
                       const aiAllowed = entry.aiUseAllowed === true;
@@ -470,36 +389,31 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                         privacyLevel === "public_source" || privacyLevel === "publish_candidate"
                           ? "border-evidence/30 bg-evidence-surface text-evidence"
                           : privacyLevel === "private"
-                            ? "border-destructive/30 bg-destructive/10 text-destructive"
+                            ? "border-border bg-muted text-foreground"
                             : "border-border bg-muted text-foreground";
                       return (
-                        <div key={String(entry._id)} className="border border-border px-4 py-3">
-                          <p className="font-medium text-foreground">{entry.title}</p>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            {entry.topic.replace(/_/g, " ")} · {entry.timePeriod.startYear}-{entry.timePeriod.endYear}
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            <Badge variant="outline" className={reviewTone}>{reviewStatus}</Badge>
-                            <Badge variant="outline" className={privacyTone}>{privacyLevel.replace(/_/g, " ")}</Badge>
+                        <li key={String(entry._id)} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-foreground">{entry.title}</p>
+                            <p className="figure mt-1 text-sm text-muted-foreground">
+                              {statusLabel(entry.topic)} · {entry.timePeriod.startYear}–{entry.timePeriod.endYear}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Badge variant="outline" className={reviewTone}>{statusLabel(reviewStatus)}</Badge>
+                            <Badge variant="outline" className={privacyTone}>{statusLabel(privacyLevel)}</Badge>
                             <Badge variant="outline" className={aiAllowed ? "border-evidence/30 bg-evidence-surface text-evidence" : "border-border bg-muted text-muted-foreground"}>
                               AI {aiAllowed ? "allowed" : "blocked"}
                             </Badge>
                           </div>
-                        </div>
+                        </li>
                       );
-                    })
+                    })}</ul>
                   )}
-                </div>
-              </CardContent>
-            </Card>
-          </section>
+          </WorkspaceSection>
 
-          <Card className="mb-5 border-border bg-gradient-to-br from-card to-annotation-surface/60">
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2}>Next Actions</CardTitle>
-              <CardDescription>Move from imported evidence to agent-ready research outputs.</CardDescription>
-            </CardHeader>
-            <CardContent className="divide-y divide-border">
+          <WorkspaceSection title="Next actions" description="Move from imported evidence to agent-ready research outputs.">
+            <ul className="divide-y divide-border border-y border-border">
               {[
                 {
                   href: `/app/people/${routeId}/raw`,
@@ -527,7 +441,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 },
                 {
                   href: `/app/people/${routeId}/story-writer`,
-                  label: "Open Story Writer",
+                  label: "Open story writer",
                   description: "Draft short or long narrative outputs from the context pack.",
                   available: true,
                 },
@@ -538,30 +452,24 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   available: true,
                 },
               ].map((action) =>
-                action.available ? (
+                <li key={action.label}>{action.available ? (
                   <SafeAnchor
-                    key={action.label}
                     href={action.href}
-                    className="grid gap-1 py-3 transition hover:bg-muted/50"
+                    className="group flex min-h-11 items-center gap-3 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    <p className="font-medium text-foreground">{action.label}</p>
-                    <p className="text-sm leading-6 text-muted-foreground">{action.description}</p>
+                    <span className="min-w-0 flex-1"><span className="block font-medium text-foreground">{action.label}</span><span className="block text-sm leading-6 text-muted-foreground">{action.description}</span></span>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                   </SafeAnchor>
                 ) : (
-                  <div
-                    key={action.label}
-                    className="border-l-2 border-dashed border-border px-3 py-3"
-                  >
-                    <p className="font-medium text-foreground">{action.label}</p>
+                  <div className="py-3 opacity-80">
+                    <p className="font-medium text-muted-foreground">{action.label}</p>
                     <p className="text-sm leading-6 text-muted-foreground">{action.description}</p>
                   </div>
-                )
+                )}</li>
               )}
-            </CardContent>
-          </Card>
-
-
-        </div></div>}/></div>;
+            </ul>
+          </WorkspaceSection>
+        </div>}/></div>;
 }
 
 function EmptyWorkspaceState({
@@ -576,16 +484,14 @@ function EmptyWorkspaceState({
   actionLabel?: string;
 }) {
   return (
-    <Card className="border-dashed border-border bg-card/80">
-      <CardContent className="flex min-h-52 flex-col items-center justify-center px-6 py-10 text-center">
-        <p className="text-lg font-semibold text-foreground">{title}</p>
-        <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{description}</p>
+    <div className="rounded-lg border border-dashed border-border px-5 py-6">
+        <p className="font-medium text-foreground">{title}</p>
+        <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{description}</p>
         {actionHref && actionLabel ? (
-          <Button asChild variant="outline" className="mt-5">
+          <Button asChild variant="outline" className="mt-4 min-h-11">
             <SafeLink href={actionHref}>{actionLabel}</SafeLink>
           </Button>
         ) : null}
-      </CardContent>
-    </Card>
+    </div>
   );
 }

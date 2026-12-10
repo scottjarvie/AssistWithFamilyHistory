@@ -37,7 +37,7 @@ export function WorkspaceStateCard({
   kind,
   title,
   description,
-  badge = "Research Vault",
+  badge = null,
   actions,
   density = "default",
   className,
@@ -57,8 +57,8 @@ export function WorkspaceStateCard({
           <div
             aria-hidden="true"
             className={cn(
-              "flex size-10 shrink-0 items-center justify-center rounded-xl border",
-              isCompact && "size-9 rounded-lg",
+              "flex size-10 shrink-0 items-center justify-center rounded-lg border",
+              isCompact && "size-9 rounded-md",
               iconClassName
             )}
           >

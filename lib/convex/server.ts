@@ -164,7 +164,7 @@ export function getConvexRuntimeIssue(error?: unknown): ConvexRuntimeIssue {
   ) {
     return {
       state: "stale",
-      title: "Convex Deployment Needs Update",
+      title: "Vault deployment needs an update",
       description:
         "This page depends on the new Research Vault Convex functions, but the current deployment does not have them yet. Run `npx convex dev` or deploy the latest Convex functions, then refresh.",
       statusCode: 503,

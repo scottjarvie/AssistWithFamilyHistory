@@ -524,7 +524,7 @@ function ApprovalForm({
       </div>
 
       {onDeny && <details className="rounded-lg border border-border bg-muted/40 p-4">
-        <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
+        <summary className="disclosure cursor-pointer text-sm font-medium text-muted-foreground">
           I do not recognise this — decline it
         </summary>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -781,14 +781,14 @@ export function AiConnectionCenter({
         {connection.status === "paused" && <Button disabled={busyId === connection.id} onClick={() => send(connection.id, {action:"resume"}, "Resumed with the same limits.")}>Resume</Button>}
         <Button disabled={busyId === connection.id} variant="outline" onClick={() => send(connection.id, {action:"restore"}, "Restored. Chosen end dates are preserved.")}>Restore</Button>
       </div>
-      <details><summary>Connection history</summary><ol className="space-y-2 py-3">{connection.history?.map((entry, index) => <li key={`${entry.revision}-${index}`} className="text-sm">{formatDateTime(entry.at)} · {entry.actor === "ai" ? "by your AI" : entry.actor === "person" ? "by you" : "by the system"} · {entry.sentence}</li>)}</ol></details>
+      <details><summary className="disclosure">Connection history</summary><ol className="space-y-2 py-3">{connection.history?.map((entry, index) => <li key={`${entry.revision}-${index}`} className="text-sm">{formatDateTime(entry.at)} · {entry.actor === "ai" ? "by your AI" : entry.actor === "person" ? "by you" : "by the system"} · {entry.sentence}</li>)}</ol></details>
     </div>;
     return <>{controls}{renderLegacyConnectionEditor(connection)}</>;
   }
   function renderLegacyConnectionEditor(connection:ConnectionRow) {
     const snapshot=readSnapshot(connection.consentSnapshot);
     if(connection.status==="pending")return (<details id={`connection-editor-${connection.id}`} data-connection-editor={connection.id} key={connection.id} className="scroll-mt-28 rounded-lg border border-annotation/40 bg-card p-4">
-                <summary className="min-h-11 cursor-pointer font-medium">Review request · {connection.label}</summary>
+                <summary className="disclosure min-h-11 cursor-pointer font-medium">Review request · {connection.label}</summary>
                 <div className="flex flex-wrap items-center gap-3">
                   <PlugZap className="h-5 w-5 text-annotation" aria-hidden="true" />
                   <h3 className="text-lg font-semibold text-foreground">{connection.label}</h3>
@@ -827,7 +827,7 @@ export function AiConnectionCenter({
                 />
               </details>);
     if(connection.status==="active")return (<details id={`connection-editor-${connection.id}`} data-connection-editor={connection.id} key={connection.id} className="scroll-mt-28 rounded-lg border border-border bg-card p-4">
-                  <summary className="min-h-11 cursor-pointer font-medium">Edit permissions and end date · {connection.label}</summary>
+                  <summary className="disclosure min-h-11 cursor-pointer font-medium">Edit permissions and end date · {connection.label}</summary>
                   <div className="flex flex-wrap items-center gap-3">
                     <PlugZap className="h-5 w-5 text-primary" aria-hidden="true" />
                     <h3 className="text-lg font-semibold text-foreground">{connection.label}</h3>
@@ -891,7 +891,7 @@ export function AiConnectionCenter({
                     onRevoke={reason=>requestRevoke(connection,reason)}
                   />
                 </details>);
-    return (<details id={`connection-editor-${connection.id}`} data-connection-editor={connection.id} className="scroll-mt-28 p-4"><summary className="min-h-11 cursor-pointer font-medium">Review connection · {connection.label}</summary><div className="space-y-4">
+    return (<details id={`connection-editor-${connection.id}`} data-connection-editor={connection.id} className="scroll-mt-28 p-4"><summary className="disclosure min-h-11 cursor-pointer font-medium">Review connection · {connection.label}</summary><div className="space-y-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-foreground">{connection.label}</span>
@@ -906,7 +906,7 @@ export function AiConnectionCenter({
                 </div>
                 {(connection.status === "revoked" || connection.status === "denied") && (
                   <details className="w-full">
-                    <summary className="cursor-pointer text-sm font-medium text-primary">Review and approve again</summary>
+                    <summary className="disclosure cursor-pointer text-sm font-medium text-primary">Review and approve again</summary>
                     <p className="mt-2 text-sm text-muted-foreground">This connection stays off until you approve the choices below. Choose a new end date for this new approval.</p>
                     <ApprovalForm
                       connection={connection}
@@ -933,7 +933,7 @@ export function AiConnectionCenter({
   return (
     <div className="settings-connection-center space-y-8">
       {preparing && <p role="status">Preparing earlier connection limits automatically. Access stays paused until this finishes. <button type="button" className="min-h-11 underline" onClick={() => window.location.reload()}>Refresh connections</button></p>}
-      {supersededConnections.length > 0 && <details><summary className="min-h-11 cursor-pointer">Superseded connection history</summary><ul className="space-y-2">{supersededConnections.map(row => <li key={row.id} className="text-sm text-muted-foreground">{row.label} · last used {formatDateTime(row.lastUsedAt)} · superseded; an earlier approval for this client</li>)}</ul></details>}
+      {supersededConnections.length > 0 && <details><summary className="disclosure min-h-11 cursor-pointer">Superseded connection history</summary><ul className="space-y-2">{supersededConnections.map(row => <li key={row.id} className="text-sm text-muted-foreground">{row.label} · last used {formatDateTime(row.lastUsedAt)} · superseded; an earlier approval for this client</li>)}</ul></details>}
       <nav aria-label="AI settings sections" className="sticky top-14 z-20 -mx-1 flex gap-1 overflow-x-auto border-b border-border bg-background px-1">{[["connection-matrix","Connections"],["ceiling-heading","Permissions"],["activity-heading","History"],["manual-heading","Manual brief"]].map(([id,label])=><a key={id} href={`#${id}`} className="inline-flex min-h-11 shrink-0 items-center px-3 text-sm text-primary hover:bg-muted">{label}</a>)}</nav>
       <div id="connection-matrix" className="scroll-mt-28"><ConnectionMatrix connections={connections} busyId={busyId} onEdit={editConnection} onRevoke={connection=>requestRevoke(connection)} onRemove={connection=>{void send(connection.id,{action:"remove"},"Forgotten. This connection no longer contributes to new connections’ limits.");}} renderEditor={renderConnectionEditor}/></div>
       <p className="text-sm leading-6 text-muted-foreground">You or your AI can limit a connection. Only you can restore access, resume it or extend its end date. Turning it off takes effect on its very next request, not whenever its sign-in happens to run out.</p>
@@ -995,7 +995,7 @@ export function AiConnectionCenter({
               </thead>
               <tbody>
                 {initialActivity.map((row) => (
-                  <tr key={row.id} className="border-b border-stone-100">
+                  <tr key={row.id} className="border-b border-border">
                     <td className="py-2 pr-4 whitespace-nowrap text-muted-foreground">
                       {formatDateTime(row.at)}
                     </td>

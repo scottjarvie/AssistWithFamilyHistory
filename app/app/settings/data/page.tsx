@@ -18,11 +18,11 @@ export const dynamic = "force-dynamic";
  */
 export default function YourDataPage() {
   return (
-    <div className="light-island mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
+    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-stone-600">Settings</p>
-        <h1 className="text-3xl font-semibold text-stone-900">Your data</h1>
-        <p className="text-stone-600">Everything in your workspace is yours. Take a copy whenever you like.</p>
+        <p className="text-sm font-medium text-muted-foreground">Settings</p>
+        <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Your data</h1>
+        <p className="text-muted-foreground">Everything in your workspace is yours. Take a copy whenever you like.</p>
       </header>
 
       <Card>
@@ -33,11 +33,11 @@ export default function YourDataPage() {
             AI connection in your workspace, with who made each one and when.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm text-stone-700">
+        <CardContent className="space-y-3 text-sm text-foreground">
           <a
             href="/api/vault/export"
             download
-            className="inline-flex min-h-[44px] items-center rounded-md bg-stone-900 px-4 font-medium text-white hover:bg-stone-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+            className="inline-flex min-h-[44px] items-center rounded-md bg-primary px-4 font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Download my export
           </a>
@@ -53,7 +53,7 @@ export default function YourDataPage() {
           <CardTitle>Deleting your account</CardTitle>
           <CardDescription>Not available from this page yet.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm text-stone-700">
+        <CardContent className="space-y-3 text-sm text-foreground">
           <p>
             Deleting has to remove every record and every stored copy of every file, so it is being built
             carefully. Until it is here, download your export first.

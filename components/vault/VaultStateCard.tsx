@@ -11,7 +11,7 @@ interface VaultStateCardProps {
 export function VaultStateCard({
   title,
   description,
-  badge = "Research Vault",
+  badge,
   actions,
 }: VaultStateCardProps) {
   return (

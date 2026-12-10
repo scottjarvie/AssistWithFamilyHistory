@@ -65,7 +65,7 @@ export default async function AppLayout({
       {isClerkEnabled() && !localPublicAuthEnabled() && <GuestVaultMigrationGate />}
       {/* Binds a friend or tester Pro pass given by email to this account. */}
       {accessContext.mode === "user" && <ProPassClaimGate accountId={accessContext.vaultOwnerId} />}
-      <main className="min-h-screen min-w-0 overflow-x-clip transition-all duration-300 md:ml-64">
+      <main className="min-h-screen min-w-0 overflow-x-clip md:ml-64">
         <AppTopBar clerkEnabled={isClerkEnabled()} />
         {children}
         <div className="pb-[env(safe-area-inset-bottom)]"><AppFamilyRow signedIn={accessContext.mode === "user"} /><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">

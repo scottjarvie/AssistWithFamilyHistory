@@ -114,7 +114,7 @@ export function ExportPromptDialog({
           <TabsContent value="prompt" className="mt-4">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-stone-700">
+                <span className="text-sm font-medium text-foreground">
                   Stage: {stageLabels[stage]}
                 </span>
                 <div className="flex gap-2">

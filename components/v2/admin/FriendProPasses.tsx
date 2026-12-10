@@ -167,7 +167,7 @@ export function FriendProPasses() {
   return (
     <>
       {state.error ? (
-        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-700 dark:text-red-400">
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-destructive">
           <p>{state.stale ? `${state.error} The list may be out of date.` : state.error}</p>
           {state.loadFailed || state.stale ? (
             <button
@@ -181,7 +181,7 @@ export function FriendProPasses() {
         </div>
       ) : null}
       {state.search.trim() && state.counts ? (
-        <p aria-live="polite" className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+        <p aria-live="polite" className="mb-3 text-sm text-muted-foreground">
           {proPassSearchSummary(state.counts, filter, state.search.trim())}
         </p>
       ) : null}

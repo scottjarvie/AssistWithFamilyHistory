@@ -17,7 +17,7 @@ export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields &
   const [voice, setVoice] = useState(saved?.storyVoice ?? "");
 
   return (
-    <Card id="instructions" className="scroll-mt-20 border-stone-200 bg-white">
+    <Card id="instructions" className="scroll-mt-20 border-border bg-card">
       <CardHeader>
         <CardTitle>Personal AI instructions</CardTitle>
         <CardDescription>Your connected AIs see these when they open the workspace brief.</CardDescription>
@@ -29,7 +29,7 @@ export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields &
               Starting FamilySearch PID (Home person)
               <Input name="homePersonFsId" maxLength={INSTRUCTION_LIMITS.homePersonFsId} placeholder="e.g. KWCJ-RN4"
                 value={homePersonFsId} onChange={event => setHomePersonFsId(event.target.value)} />
-              <span className="font-normal text-stone-600">Optional. Connected AIs read this in the workspace brief so they know where to start harvesting your tree.</span>
+              <span className="font-normal text-muted-foreground">Optional. Connected AIs read this in the workspace brief so they know where to start harvesting your tree.</span>
             </label>
             <label className="grid gap-1 text-sm font-medium md:col-span-2">
               Research instructions
@@ -50,13 +50,13 @@ export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields &
               Priority family lines
               <Textarea name="priorityLines" rows={3} maxLength={INSTRUCTION_LIMITS.priorityLines * (INSTRUCTION_LIMITS.priorityLine + 1)}
                 value={priorities} onChange={event => setPriorities(event.target.value)} />
-              <span className="font-normal text-stone-600">One family line or research priority per line.</span>
+              <span className="font-normal text-muted-foreground">One family line or research priority per line.</span>
             </label>
           </fieldset>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save instructions"}</Button>
             {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p>
-              : <p role="status" className="text-sm text-stone-700">{state.message}</p>}
+              : <p role="status" className="text-sm text-foreground">{state.message}</p>}
           </div>
         </form>
       </CardContent>

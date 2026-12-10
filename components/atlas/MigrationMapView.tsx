@@ -1093,7 +1093,7 @@ export function MigrationMapView({
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-border/60">
                             <div
-                              className="h-full rounded-full transition-all"
+                              className="h-full rounded-full transition-[width] duration-300"
                               style={{
                                 width: `${pct}%`,
                                 backgroundColor: BUCKET_HEAT_COLOR[row.bucket],
@@ -1398,7 +1398,7 @@ export function MigrationMapView({
 
           {/* Un-geocoded Places Notice (never silently dropped!) */}
           <details open={heatmap.ungeocoded.length > 0} className="folio-tray p-3">
-            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium text-foreground">
+            <summary className="disclosure flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
               Places without coordinates
               <span className="font-mono text-xs text-muted-foreground">{heatmap.ungeocoded.length}</span>
             </summary>

@@ -147,14 +147,14 @@ export function ImportResultsDialog({
           />
 
           {validationError && (
-            <div className="flex items-start gap-2 text-red-600 text-sm bg-red-50 p-3 rounded-lg">
+            <div className="flex items-start gap-2 text-destructive text-sm bg-destructive/10 p-3 rounded-lg">
               <AlertTriangle className="w-4 h-4 mt-0.5" />
               <span>{validationError}</span>
             </div>
           )}
 
           {isValid && (
-            <div className="flex items-center gap-2 text-green-600 text-sm bg-green-50 p-3 rounded-lg">
+            <div className="flex items-center gap-2 text-evidence text-sm bg-evidence-surface p-3 rounded-lg">
               <Check className="w-4 h-4" />
               <span>JSON is valid and matches expected schema</span>
             </div>
@@ -167,7 +167,7 @@ export function ImportResultsDialog({
             <Button
               onClick={handleImport}
               disabled={!jsonInput.trim()}
-              className="bg-amber-700 hover:bg-amber-800"
+             
             >
               <Upload className="w-4 h-4 mr-2" />
               Import Results

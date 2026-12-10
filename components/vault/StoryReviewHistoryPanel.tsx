@@ -114,7 +114,7 @@ export function StoryReviewHistoryPanel({ events, initialLimit }: { events: Stor
             ) : null}
             {event.readinessSnapshot ? (
               <details className="mt-3 border border-border bg-card/70 px-3 py-3">
-                <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <summary className="disclosure flex cursor-pointer items-center gap-2 text-sm font-medium">
                   <SectionGlyph kind="review"/>
                   Publish preview snapshot
                 </summary>
