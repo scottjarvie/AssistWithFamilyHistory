@@ -789,6 +789,28 @@ test("the dossier names relatives by true role and pencils in proposed links", (
   assert.match(dossier, />Husband<\/span><span[^>]*>Dan Other</);
   assert.match(dossier, />Adopted son<\/span><span[^>]*>Ed Other</);
   assert.doesNotMatch(dossier, /Proposed relationship|Parent\/child/);
+
+  // Duplicate rows: an accepted row must win over an earlier proposed row for the same pair.
+  const duplicateSnap = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("kid", "Ann", "Role", { sex: "female", birthYear: 1920, deathYear: 1990 }),
+      person("pa", "Bob", "Role", { sex: "male", birthYear: 1890, deathYear: 1960 }),
+      person("hub", "Dan", "Other", { sex: "male", birthYear: 1918, deathYear: 1985 }),
+    ],
+    relationships: [
+      { id: "r1-prop", type: "ParentChild", person1: "pa", person2: "kid", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      { id: "r1-acc", type: "ParentChild", person1: "pa", person2: "kid", childRelationType: "Adopted", reviewStatus: "accepted", facts: [] },
+      { id: "r2-prop", type: "Couple", person1: "hub", person2: "kid", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      { id: "r2-acc", type: "Couple", person1: "hub", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+    ],
+  }, {}, 1);
+  const dupMarkup = renderToStaticMarkup(<VisualAtlas snapshot={duplicateSnap} initialView="family" initialPersonId="kid" />);
+  const dupDossier = dupMarkup.match(/<aside aria-label="Dossier for Ann Role"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  assert.match(dupDossier, />Adoptive father<\/span><span[^>]*>Bob Role</, "accepted row preserves childRelationType over earlier proposed row");
+  assert.match(dupDossier, />Husband<\/span><span[^>]*>Dan Other</);
+  assert.doesNotMatch(dupDossier, />Proposed<\/span>/, "established links never display as Proposed when a duplicate proposed row exists");
+  assert.doesNotMatch(dupDossier, /border-dashed border-annotation\/70/);
 });
 
 test("chart export controls are one compact icon strip that keeps living people hidden by default", () => {

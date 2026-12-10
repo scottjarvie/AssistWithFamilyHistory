@@ -19,6 +19,7 @@ import {
   buildAtlasHeatmap,
   HEATMAP_LAYERS,
   parsePlaceRegion,
+  resolveFullPlaceText,
   type AtlasHeatmapResult,
   type HeatmapDensityBucket,
   type HeatmapLayer,
@@ -248,7 +249,6 @@ function descendantPlaceIds(placeChildren: Map<string, string[]>, rootId: string
 export function MigrationMapView({
   snapshot,
   focusId,
-  selectedId,
   includeProposed = false,
   initialPlaceId = null,
   initialLayer = "all",
@@ -347,18 +347,37 @@ export function MigrationMapView({
     );
   }, [scope, focusId, maxGenerations, index, snapshot, includeProposed]);
 
-  const heatmap = useMemo(
+  // Base (pre-era) heatmap gives exact scoped yearBounds synchronously with zero effect-based state syncing.
+  const baseHeatmap = useMemo(
     () =>
       buildAtlasHeatmap(snapshot, {
         personIds,
         includeProposed,
         layer,
-        fromYear,
-        toYear,
         regionFilter: regionFilter?.key ?? null,
       }),
-    [snapshot, personIds, includeProposed, layer, fromYear, toYear, regionFilter],
+    [snapshot, personIds, includeProposed, layer, regionFilter],
   );
+
+  const boundsMin = baseHeatmap.yearBounds?.minYear ?? 1700;
+  const boundsMax = baseHeatmap.yearBounds?.maxYear ?? 2025;
+  const hasYearSpan = Boolean(baseHeatmap.yearBounds && boundsMax > boundsMin);
+  const clampedFrom = Math.min(boundsMax, Math.max(boundsMin, fromYear ?? boundsMin));
+  const clampedTo = Math.min(boundsMax, Math.max(clampedFrom, toYear ?? boundsMax));
+  const effectiveFrom = eraChoice === "custom" ? clampedFrom : (fromYear ?? boundsMin);
+  const effectiveTo = eraChoice === "custom" ? clampedTo : (toYear ?? boundsMax);
+
+  const heatmap = useMemo(() => {
+    if (eraChoice === "all") return baseHeatmap;
+    return buildAtlasHeatmap(snapshot, {
+      personIds,
+      includeProposed,
+      layer,
+      fromYear: eraChoice === "custom" ? clampedFrom : fromYear,
+      toYear: eraChoice === "custom" ? clampedTo : toYear,
+      regionFilter: regionFilter?.key ?? null,
+    });
+  }, [baseHeatmap, eraChoice, snapshot, personIds, includeProposed, layer, clampedFrom, clampedTo, fromYear, toYear, regionFilter]);
 
   const colorByPerson = useMemo(() => {
     const ids = [...new Set(heatmap.arcs.map((arc) => arc.personId))].sort();
@@ -543,25 +562,13 @@ export function MigrationMapView({
   const activeLayerMeta = HEATMAP_LAYERS.find((l) => l.id === layer) ?? HEATMAP_LAYERS[0];
 
   const hasUsStateHeat = Object.keys(heatmap.usStateHeat).length > 0;
-  const boundsMin = heatmap.yearBounds?.minYear ?? 1700;
-  const boundsMax = heatmap.yearBounds?.maxYear ?? 2025;
-  const hasYearSpan = Boolean(heatmap.yearBounds && boundsMax > boundsMin);
-  const clampedFrom = Math.min(boundsMax, Math.max(boundsMin, fromYear ?? boundsMin));
-  const clampedTo = Math.min(boundsMax, Math.max(clampedFrom, toYear ?? boundsMax));
-  const effectiveFrom = eraChoice === "custom" ? clampedFrom : (fromYear ?? boundsMin);
-  const effectiveTo = eraChoice === "custom" ? clampedTo : (toYear ?? boundsMax);
-
-  useEffect(() => {
-    if (eraChoice !== "custom") return;
-    if (fromYear !== clampedFrom) setFromYear(clampedFrom);
-    if (toYear !== clampedTo) setToYear(clampedTo);
-  }, [eraChoice, fromYear, toYear, clampedFrom, clampedTo]);
 
   const shadedUngeocodedCount = useMemo(() => {
     if (!showHeatmap) return 0;
     let count = 0;
     for (const row of heatmap.ungeocoded) {
-      const parsed = parsePlaceRegion(row.name);
+      const fullPlace = resolveFullPlaceText(index, row.placeId, row.name);
+      const parsed = parsePlaceRegion(fullPlace);
       const shadedState = Boolean(
         parsed.mapUsState && statePolygonSet.has(parsed.mapUsState) && heatmap.usStateHeat[parsed.mapUsState],
       );
@@ -571,7 +578,7 @@ export function MigrationMapView({
       if (shadedState || shadedCountry) count += 1;
     }
     return count;
-  }, [showHeatmap, heatmap.ungeocoded, heatmap.usStateHeat, heatmap.countryHeat, statePolygonSet, countryPolygonSet]);
+  }, [showHeatmap, index, heatmap.ungeocoded, heatmap.usStateHeat, heatmap.countryHeat, statePolygonSet, countryPolygonSet]);
 
   const filterCategories = useMemo(
     () =>
@@ -724,6 +731,7 @@ export function MigrationMapView({
           ...highlightedPersonIds.filter((id) => !removedSet.has(id)),
           ...added,
         ]);
+        if (added.length > 0) onSelect(added[0]!);
       }
     }
   };

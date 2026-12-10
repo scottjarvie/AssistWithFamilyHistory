@@ -382,6 +382,33 @@ test("Wave 2D audit regressions: min-w-0 overflow guard, honest unresolved-regio
   assert.doesNotMatch(unknownHeat, /Already shaded by region and country/);
   assert.match(unknownHeat, /Not shaded on the heat map/);
 
+  // Short place name whose parent place supplies the state/country ("Greenville" -> "Utah, United States")
+  // is already shaded on the heat map and must be disclosed honestly as already shaded.
+  const inheritedPlaceSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [person("p1", "Ada", "Reed", { birthYear: 1890, birthPlaceId: "greenville" })],
+      places: [
+        { id: "utah", name: "Utah", fullName: "Utah, United States", type: "state", latitude: null, longitude: null, parentId: null },
+        { id: "greenville", name: "Greenville", fullName: "Greenville", type: "town", latitude: null, longitude: null, parentId: "utah" },
+      ],
+    },
+    {},
+    1,
+  );
+  const inheritedHeat = renderToStaticMarkup(
+    <MigrationMapView
+      snapshot={inheritedPlaceSnap}
+      focusId="p1"
+      selectedId="p1"
+      initialHeatmapMode
+      onSelect={noop}
+      onFocus={noop}
+    />,
+  );
+  assert.match(inheritedHeat, /Included in shaded regions on the heat map/);
+  assert.doesNotMatch(inheritedHeat, /Not shaded on the heat map/);
+
   // Migration & Pins mode renders the compact person-to-color route key when travelers have distinct colors.
   const migrationHtml = renderToStaticMarkup(
     <MigrationMapView

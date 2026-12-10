@@ -1,3 +1,10 @@
+import {
+  proposedRelationshipPage,
+  recordOwnerRelationshipPromotion,
+  RELATIONSHIP_PROMOTION_PAGE_SIZE,
+  reviewProposedRelationship,
+  undoOwnerRelationshipPromotion,
+} from "./lib/evidenceDecisions";
 import { evidenceDecisionPage, resolveEvidenceDecision as resolveDecision, undoEvidenceAcceptance } from "./lib/evidenceDecisionQueue";
 import { mutation as evidenceMutation } from "./searchServer";
 import {queueIdentity,suggestionWithinPeople} from "../lib/queue/identity";
@@ -1784,6 +1791,47 @@ export const listEvidenceDecisions = mutation({
   handler: async (ctx, args) => {
     const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.listEvidenceDecisions", args.vaultOwnerId);
     return evidenceDecisionPage(ctx, owner, args.view, args.paginationOpts);
+  },
+});
+
+export const promoteSourcedProposedRelationships = evidenceMutation({
+  args: { vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
+    const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.promoteSourcedProposedRelationships", args.vaultOwnerId);
+    const { page, isDone, continueCursor } = await proposedRelationshipPage(ctx, owner, args.cursor ?? null);
+    const promotionDecisionIds: Id<"evidenceDecisions">[] = [];
+    let skippedConflictCount = 0;
+    let skippedUnsourcedCount = 0;
+    let skippedReviewCount = 0;
+    for (const edge of page) {
+      const review = await reviewProposedRelationship(ctx, owner, edge, true);
+      if (review.reason === "supported") {
+        promotionDecisionIds.push(await recordOwnerRelationshipPromotion(ctx, owner, edge, review.evidenceIds ?? []));
+      } else if (review.reason === "conflict") {
+        skippedConflictCount++;
+      } else if (review.reason === "missing_evidence") {
+        skippedUnsourcedCount++;
+      } else {
+        skippedReviewCount++;
+      }
+    }
+    return {
+      promotedCount: promotionDecisionIds.length, skippedConflictCount, skippedUnsourcedCount, skippedReviewCount,
+      promotionDecisionIds, hasMore: !isDone, nextCursor: isDone ? null : continueCursor,
+    };
+  },
+});
+
+export const undoSourcedRelationshipPromotions = evidenceMutation({
+  args: { vaultOwnerId: v.string(), decisionIds: v.array(v.id("evidenceDecisions")) },
+  handler: async (ctx, args) => {
+    const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.undoSourcedRelationshipPromotions", args.vaultOwnerId);
+    if (args.decisionIds.length > RELATIONSHIP_PROMOTION_PAGE_SIZE) throw new Error("Undo one page of promotions at a time.");
+    let undoneCount = 0;
+    for (const id of new Set(args.decisionIds)) {
+      if (await undoOwnerRelationshipPromotion(ctx, owner, id)) undoneCount++;
+    }
+    return { undoneCount };
   },
 });
 
