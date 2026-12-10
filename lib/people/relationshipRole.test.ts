@@ -73,7 +73,8 @@ describe("couple roles", () => {
     ["female", undefined, "Wife"], ["f", "Marriage", "Wife"],
     ["unknown", undefined, "Spouse"], [undefined, null, "Spouse"],
     ["male", "unmarried", "Partner"], ["female", "Partner", "Partner"], [undefined, "domestic partnership", "Partner"],
-    ["female", "Not Married", "Partner"], ["male", "never married", "Partner"], ["F", "non-marital", "Partner"], ["male", "lived together", "Partner"],
+    ["female", "Not Married", "Partner"], ["female", "not  married", "Partner"], ["female", "unwed", "Partner"],
+    ["male", "never married", "Partner"], ["F", "non-marital", "Partner"], ["male", "lived together", "Partner"],
     ["female", "common-law", "Partner"], ["male", "Civil union", "Partner"], ["female", "cohabiting", "Partner"],
   ])("%s · %s → %s", (sex, coupleType, expected) => {
     const role = relationshipRole({ kind: "Couple", relatedSex: sex, coupleType });

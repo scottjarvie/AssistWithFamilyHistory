@@ -45,7 +45,6 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       }}
       onMouseLeave={() => {
         setHovered(false);
-        setDismissed(false);
       }}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement | null;

@@ -1,10 +1,11 @@
 "use client";
 
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 import { LayoutGrid, List, Table2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type DefaultViewValue = "list" | "grid" | "table";
+export type ViewSwitchIcon = ReactElement;
 
 export type ViewSwitchOption<V extends string = string> = V extends DefaultViewValue
   ? {
@@ -12,14 +13,14 @@ export type ViewSwitchOption<V extends string = string> = V extends DefaultViewV
       /** The word is always shown next to the icon, at every width. */
       label: string;
       /** Defaults to the List / Grid / Table icon for those values. */
-      icon?: ReactNode;
+      icon?: ViewSwitchIcon;
     }
   : {
       value: V;
       /** The word is always shown next to the icon, at every width. */
       label: string;
       /** Required for custom views so an option never renders without an icon. */
-      icon: ReactNode;
+      icon: ViewSwitchIcon;
     };
 
 export type ViewSwitchProps<V extends string = string> = {
@@ -31,11 +32,18 @@ export type ViewSwitchProps<V extends string = string> = {
   className?: string;
 };
 
-const DEFAULT_ICONS: Record<string, ReactNode> = {
-  list: <List />,
-  grid: <LayoutGrid />,
-  table: <Table2 />,
-};
+const DEFAULT_ICONS = new Map<string, ReactNode>([
+  ["list", <List key="list" />],
+  ["grid", <LayoutGrid key="grid" />],
+  ["table", <Table2 key="table" />],
+]);
+
+function resolveViewIcon(option: { value: string; icon?: unknown }): ReactNode {
+  if (option.icon !== undefined && option.icon !== null && typeof option.icon !== "boolean" && option.icon !== "") {
+    return option.icon as ReactNode;
+  }
+  return DEFAULT_ICONS.get(option.value) ?? <LayoutGrid />;
+}
 
 export const LIST_GRID_TABLE: readonly ViewSwitchOption<"list" | "grid" | "table">[] = [
   { value: "list", label: "List" },
@@ -95,7 +103,7 @@ export function ViewSwitch<V extends string>({ options, value, onChange, label =
               checked ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
-            <span aria-hidden="true" className="inline-flex">{option.icon ?? DEFAULT_ICONS[option.value] ?? <LayoutGrid />}</span>
+            <span aria-hidden="true" className="inline-flex">{resolveViewIcon(option)}</span>
             <span>{option.label}</span>
           </button>
         );

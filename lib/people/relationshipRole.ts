@@ -129,10 +129,11 @@ function parentChildLabel(position: RelatedPosition, qualifier: ChildQualifier, 
   }
 }
 
-const UNMARRIED = /\b(unmarried|not[- ]?married|never[- ]?married|non[- ]?marital|nonmarital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engaged|fianc\w*)\b/i;
+const UNMARRIED = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|nonmarital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engaged|fianc\w*)\b/i;
 
 function coupleLabel(coupleType: string | null | undefined, sex: RoleSex): string {
-  if (coupleType && UNMARRIED.test(coupleType)) return "Partner";
+  const normalized = coupleType?.trim().replace(/\s+/g, " ");
+  if (normalized && UNMARRIED.test(normalized)) return "Partner";
   return pick(sex, "Husband", "Wife", "Spouse");
 }
 

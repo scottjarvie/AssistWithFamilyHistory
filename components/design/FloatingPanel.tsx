@@ -53,6 +53,7 @@ export function FloatingPanel({
       const vh = window.innerHeight;
       const maxWidth = Math.max(160, vw - VIEWPORT_MARGIN * 2);
       panel.style.maxWidth = `${maxWidth}px`;
+      panel.style.maxHeight = "";
       const panelRect = panel.getBoundingClientRect();
       const width = Math.min(panelRect.width || maxWidth, maxWidth);
       const height = panelRect.height || 120;
@@ -61,14 +62,26 @@ export function FloatingPanel({
       const maxLeft = Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN);
       const left = Math.min(Math.max(preferredLeft, VIEWPORT_MARGIN), maxLeft);
 
-      const spaceBelow = vh - triggerRect.bottom - PANEL_GAP - VIEWPORT_MARGIN;
-      const spaceAbove = triggerRect.top - PANEL_GAP - VIEWPORT_MARGIN;
+      const maxViewportHeight = Math.max(120, vh - VIEWPORT_MARGIN * 2);
+      const spaceBelow = Math.min(
+        maxViewportHeight,
+        vh - Math.max(triggerRect.bottom, VIEWPORT_MARGIN - PANEL_GAP) - PANEL_GAP - VIEWPORT_MARGIN,
+      );
+      const spaceAbove = Math.min(
+        maxViewportHeight,
+        Math.min(triggerRect.top, vh - VIEWPORT_MARGIN + PANEL_GAP) - PANEL_GAP - VIEWPORT_MARGIN,
+      );
       const openAbove = spaceBelow < height && spaceAbove > spaceBelow;
-      const availableHeight = Math.max(120, Math.floor(openAbove ? spaceAbove : spaceBelow));
+      const availableHeight = Math.max(
+        120,
+        Math.min(maxViewportHeight, Math.floor(openAbove ? spaceAbove : spaceBelow)),
+      );
       const clampedHeight = Math.min(height, availableHeight);
-      const top = openAbove
-        ? Math.max(VIEWPORT_MARGIN, triggerRect.top - clampedHeight - PANEL_GAP)
-        : Math.max(VIEWPORT_MARGIN, Math.min(triggerRect.bottom + PANEL_GAP, vh - VIEWPORT_MARGIN - Math.min(clampedHeight, 120)));
+      const rawTop = openAbove
+        ? triggerRect.top - clampedHeight - PANEL_GAP
+        : triggerRect.bottom + PANEL_GAP;
+      const maxTop = Math.max(VIEWPORT_MARGIN, vh - clampedHeight - VIEWPORT_MARGIN);
+      const top = Math.min(Math.max(rawTop, VIEWPORT_MARGIN), maxTop);
 
       panel.style.top = `${Math.round(top)}px`;
       panel.style.left = `${Math.round(left)}px`;

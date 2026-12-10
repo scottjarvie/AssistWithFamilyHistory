@@ -120,9 +120,19 @@ test("ViewSwitch always shows icon AND word with radio semantics", () => {
   assert.match(markup, /role="radio" aria-checked="true" tabindex="0"[^>]*>[^]*?Grid/);
   assert.equal(count(markup, /aria-checked="false" tabindex="-1"/), 2);
   assert.doesNotMatch(markup, /sr-only/, "words are never hidden");
-  // Runtime fallback guarantees custom options never render an empty icon slot.
-  const custom = html(<ViewSwitch options={[{ value: "cards", label: "Cards" } as unknown as { value: "cards"; label: string; icon: React.ReactNode }]} value="cards" onChange={noop} />);
+  // Runtime fallback guarantees custom options (even false/prototype keys) never render an empty icon slot.
+  const custom = html(
+    <ViewSwitch
+      options={[
+        { value: "cards", label: "Cards", icon: false } as unknown as { value: "cards"; label: string; icon: React.ReactElement },
+        { value: "constructor", label: "Builder" } as unknown as { value: "constructor"; label: string; icon: React.ReactElement },
+      ]}
+      value="cards"
+      onChange={noop}
+    />
+  );
   assert.match(custom, /<svg[^]*?<\/svg><\/span><span>Cards<\/span>/);
+  assert.match(custom, /<svg[^]*?<\/svg><\/span><span>Builder<\/span>/);
 });
 
 test("ViewSwitch keyboard: arrows wrap, Home/End jump", () => {
