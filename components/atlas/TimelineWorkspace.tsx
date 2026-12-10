@@ -101,14 +101,14 @@ export function TimelineWorkspace({
               className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
                 includeProposed
                   ? "border-annotation bg-annotation-surface text-foreground"
-                  : "border-border bg-card text-foreground hover:bg-muted"
+                  : "border-edge bg-card text-foreground hover:bg-muted"
               }`}
             >
               {includeProposed ? "Showing proposed links" : "Include proposed links"}
               <span className="font-mono text-xs text-muted-foreground">{proposedRelationships.toLocaleString("en-US")}</span>
             </button>
           )}
-          <SafeLink href={fullAtlasHref} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-medium text-primary hover:bg-muted">
+          <SafeLink href={fullAtlasHref} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-edge bg-card px-4 text-sm font-medium text-primary hover:bg-muted">
             <Compass className="size-4" aria-hidden="true" /> Open the full Visual Atlas
           </SafeLink>
         </div>

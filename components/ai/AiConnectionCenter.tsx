@@ -462,8 +462,8 @@ function ApprovalForm({
               className={cn(
                 "min-h-11 rounded-lg border px-4 text-sm font-medium",
                 expiresInDays === choice.days
-                  ? "border-primary bg-primary text-white"
-                  : "border-border bg-card text-muted-foreground hover:border-primary/60",
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-edge bg-card text-muted-foreground hover:border-primary/60",
               )}
             >
               {choice.label}
@@ -559,7 +559,7 @@ function ExpiryControls({ busy, onSave }: { busy: boolean; onSave: (days?: numbe
       <Label>End date (optional)</Label>
       <p className="text-sm text-muted-foreground">No end date by default. A date you choose stays until you change or remove it.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Connection end date" value={days} disabled={busy} onChange={(event) => setDays(Number(event.target.value))} className="min-h-11 rounded border border-border bg-card px-3 text-sm">
+        <select aria-label="Connection end date" value={days} disabled={busy} onChange={(event) => setDays(Number(event.target.value))} className="min-h-11 rounded border border-edge bg-card px-3 text-sm">
           {EXPIRY_CHOICES.map((choice) => <option key={choice.days} value={choice.days}>{choice.label}</option>)}
         </select>
         <Button type="button" variant="outline" disabled={busy} onClick={() => onSave(days || undefined)} className="min-h-11">

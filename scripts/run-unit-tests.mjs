@@ -23,6 +23,7 @@ const tests = [
   "test-people-collection-dto.ts",
   "test-collection-row-projections.ts",
   "test-collection-filters.ts",
+  "test-person-lifespan.ts",
   "test-audit-records.ts",
   "test-local-auth.ts",
   "test-usage-limits-copy.ts",

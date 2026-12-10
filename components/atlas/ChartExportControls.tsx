@@ -75,7 +75,7 @@ export function ChartExportControls({
         type="button"
         onClick={onDownloadSvg}
         title={`Download ${chartLabel} as a standalone SVG file`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-edge bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
       >
         <Download className="size-4 shrink-0" aria-hidden="true" />
         <span>Download SVG</span>
@@ -84,7 +84,7 @@ export function ChartExportControls({
         type="button"
         onClick={onPrint}
         title={`Print ${chartLabel}`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-edge bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
       >
         <Printer className="size-4 shrink-0" aria-hidden="true" />
         <span>Print</span>

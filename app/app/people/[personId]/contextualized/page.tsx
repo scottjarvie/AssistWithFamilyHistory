@@ -115,7 +115,7 @@ export default function ContextualizedPage({ params }: PageProps) {
               </Button>
             )}
             <Button asChild variant="outline">
-              <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
+              <Link href={`/app/people/${personId}`}>Back to person workspace</Link>
             </Button>
           </CardContent>
         </Card>

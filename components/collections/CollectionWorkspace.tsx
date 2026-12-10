@@ -11,7 +11,7 @@ import { resolveCollectionColumns } from "@/lib/collections/columnPreferences";
 import { canonicalFilters, applyCollectionFilters } from "@/lib/collections/viewFilters";
 import type { CollectionColumn, CollectionGroup, BuiltInCollectionView } from "./types";
 export type { CollectionColumn, CollectionGroup } from "./types";
-import { useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
+import { SINGLE_DENSITY, useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
 const viewOptions = [{ value: "table", label: "Table", Icon: Table2 }, { value: "list", label: "List", Icon: List }, { value: "grid", label: "Grid", Icon: LayoutGrid }] as const;
 
@@ -43,7 +43,6 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const [narrow, setNarrow] = useState(false);
   useEffect(() => { const media = window.matchMedia("(max-width: 639px)"); const sync = () => setNarrow(media.matches); sync(); media.addEventListener("change", sync); return () => media.removeEventListener("change", sync); }, []);
   const shownView = view === "auto" ? (narrow ? "list" : "table") : view;
-  const compact = settings.compact ?? compactPanel;
   const availableColumns = columns.filter((c) => !c.sortOnly);
   const visibleKeys = resolveCollectionColumns(availableColumns, settings.columns, settings.columnVersion);
   const visibleColumns = availableColumns.filter((column) => visibleKeys.includes(column.key));
@@ -53,11 +52,11 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const saved = allSaved.filter(value => !viewScope || value.filters?.[viewScope.key] === viewScope.value);
   const activeView = saved.some(value => value.id === settings.activeViewId) ? settings.activeViewId! : null;
   const active = saved.find((v) => v.id === activeView);
-  const current = { view, compact, columns: visibleKeys, group: group?.key || "", sort: sort?.key || "", descending: Boolean(settings.descending), query, status, filters: canonicalFilters(filters || {q:query,status}) };
-  const edited = Boolean(active && JSON.stringify(current) !== JSON.stringify({ view: active.view, compact: active.compact, columns: resolveCollectionColumns(availableColumns, active.columns, active.columnVersion), group: active.group, sort: active.sort, descending: active.descending, query: active.query, status: active.status, filters: canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,canonicalFilters(active.filters || {q:active.query,status:active.status})[key] || ""]))) }));
+  const current = { view, columns: visibleKeys, group: group?.key || "", sort: sort?.key || "", descending: Boolean(settings.descending), query, status, filters: canonicalFilters(filters || {q:query,status}) };
+  const edited = Boolean(active && JSON.stringify(current) !== JSON.stringify({ view: active.view, columns: resolveCollectionColumns(availableColumns, active.columns, active.columnVersion), group: active.group, sort: active.sort, descending: active.descending, query: active.query, status: active.status, filters: canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,canonicalFilters(active.filters || {q:active.query,status:active.status})[key] || ""]))) }));
   const update = (patch: Partial<typeof settings>) => { if (!saveSettings({ ...settings, columns: visibleKeys, columnVersion, ...patch })) setMessage("Browser storage is unavailable. This view could not be remembered."); };
   const applyView = (value: typeof saved[number]) => {
-    update({ view: value.view, compact: value.compact, columns: resolveCollectionColumns(availableColumns,value.columns,value.columnVersion), group: value.group, sort: value.sort, descending: value.descending, activeViewId: value.id });
+    update({ view: value.view, columns: resolveCollectionColumns(availableColumns,value.columns,value.columnVersion), group: value.group, sort: value.sort, descending: value.descending, activeViewId: value.id });
     const savedFilters: Record<string, string> = value.filters || {q:value.query,status:value.status};
     const controlled = canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,savedFilters[key] || ""])));
     if (JSON.stringify(controlled) !== JSON.stringify(current.filters)) {if(onApplyFilters)onApplyFilters(controlled);else window.location.assign(applyCollectionFilters(window.location.href,current.filters,controlled));}
@@ -80,7 +79,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const allSelected = rows.length > 0 && rows.every((row) => selected.includes(rowKey(row)));
   const toggle = (row: Row) => setSelected((previous) => previous.includes(rowKey(row)) ? previous.filter((key) => key !== rowKey(row)) : [...previous, rowKey(row)]);
   const select = (row: Row) => <label className="flex min-h-11 w-11 items-center justify-center"><input type="checkbox" checked={selected.includes(rowKey(row))} onChange={() => toggle(row)} aria-label={`Select ${rowTitle(row)}`} className="h-4 w-4 accent-primary" /></label>;
-  const control = "min-h-11 min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm text-foreground";
+  const control = "min-h-11 min-w-0 max-w-full rounded-md border border-edge bg-card px-3 text-sm text-foreground";
   return <div className="collection-workspace min-w-0">
     {(!compactPanel || saved.length > 0) && <div aria-label="Saved views" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-2">
       {!compactPanel && (!builtInViews.length || (activeView && edited)) && <Button variant={activeView ? "ghost" : "secondary"} className="min-h-11" onClick={() => { setActiveView(null); setOnlySelected(false); }}>{builtInViews.length ? "Unsaved arrangement" : `All loaded ${noun}`}</Button>}
@@ -107,9 +106,8 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
           <label className="mt-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allSelected} onChange={()=>setSelected(allSelected?[]:rows.map(rowKey))}/>Select all loaded</label>
         </>}
         <Button className={compactPanel?"min-h-11":"min-h-11 sm:hidden"} variant="ghost" onClick={event => {modalOrigin.current=event.currentTarget;setManageOpen(true);}}>Manage views</Button>
-        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={compact} onChange={() => update({ compact: !compact })} />Compact density</label>
         <fieldset><legend className="mt-2 text-sm font-semibold">Columns · identity always visible</legend>{availableColumns.map((column) => <label key={column.key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={visibleKeys.includes(column.key)} onChange={() => update({ columns: visibleKeys.includes(column.key) ? visibleKeys.filter((key) => key !== column.key) : [...visibleKeys, column.key] })} />{column.label}</label>)}</fieldset>
-        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: availableColumns.map((c) => c.key), compact: false })}>Show all columns</Button>
+        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: availableColumns.map((c) => c.key) })}>Show all columns</Button>
       </div></details>
     </div>
     </div>
@@ -118,13 +116,13 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       {selected.length > 0 && <><span role="status">{selected.length} selected</span><Button variant="outline" className="min-h-11" aria-pressed={onlySelected} onClick={() => setOnlySelected(!onlySelected)}>{onlySelected ? "Show all loaded" : "Show selected"}</Button><Button variant="ghost" className="min-h-11" onClick={() => { setSelected([]); setOnlySelected(false); }}>Clear selection</Button></>}
     </div>
     {message && <p role="status" className="mb-3 text-sm text-annotation [overflow-wrap:anywhere]">{message}</p>}
-    {rows.length === 0 ? emptyState : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} compact={compact} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
+    {rows.length === 0 ? emptyState : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
     {/* One purposeful count. Group, sort and selection always describe the loaded rows. */}
     <p className={compactPanel?"mt-2 text-xs text-muted-foreground":"mt-4 text-sm text-muted-foreground"} aria-live="polite"><span className="figure text-foreground">{visibleRows.length === rows.length ? rows.length : `${visibleRows.length} of ${rows.length}`}</span> loaded {noun}{onlySelected ? ` · ${rows.length - visibleRows.length} hidden by selection` : ""}{(loadMoreHref || onLoadMore) ? " · group, sort and selection cover these; load more to include the next page" : ""}.</p>
     {onLoadMore && <div className="mt-4"><Button variant="outline" className="min-h-11" onClick={onLoadMore}>Load more {noun}</Button></div>}
     {loadMoreHref && <div className="mt-4"><Button asChild variant="outline" className="min-h-11"><SafeLink href={loadMoreHref}>Load more {noun}</SafeLink></Button></div>}
     <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();modalOrigin.current?.focus();}}><DialogHeader><DialogTitle>Save a view</DialogTitle><DialogDescription>Remember these filters and presentation in this browser, for this account. Saved search text stays here after sign-out until you remove the view. No record objects are copied.</DialogDescription></DialogHeader>
-      <form onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; const value = { ...current, columnVersion, id: createViewId(), name: newName.trim() }; const persisted = saveSettings({ ...settings, activeViewId: value.id, saved: [...allSaved, value] }); setSaveOpen(false); setMessage(persisted ? `Saved view “${value.name}” in this browser.` : "View available for this session only. Browser storage is unavailable; it will not survive reload."); }} className="space-y-4">
+      <form onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; const value = { ...current, compact: SINGLE_DENSITY, columnVersion, id: createViewId(), name: newName.trim() }; const persisted = saveSettings({ ...settings, activeViewId: value.id, saved: [...allSaved, value] }); setSaveOpen(false); setMessage(persisted ? `Saved view “${value.name}” in this browser.` : "View available for this session only. Browser storage is unavailable; it will not survive reload."); }} className="space-y-4">
         <label htmlFor={`${id}-name`} className="block text-sm font-medium">View name</label><Input id={`${id}-name`} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} required autoFocus /><Button type="submit" className="min-h-11">Save view</Button>
       </form>
     </DialogContent></Dialog>

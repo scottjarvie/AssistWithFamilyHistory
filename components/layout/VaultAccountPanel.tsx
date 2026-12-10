@@ -97,7 +97,7 @@ export function VaultAccountPanel({
 
   if (collapsed) {
     return (
-      <div className="flex justify-center text-brass">
+      <div className="flex justify-center text-gold">
         <UserRound className="h-5 w-5" />
       </div>
     );

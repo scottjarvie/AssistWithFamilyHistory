@@ -491,7 +491,7 @@ export function VisualAtlas({
             className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
               includeProposed
                 ? "border-annotation bg-annotation-surface text-foreground"
-                : "border-border bg-card text-foreground hover:bg-muted"
+                : "border-edge bg-card text-foreground hover:bg-muted"
             }`}
           >
             {includeProposed ? "Showing proposed links" : "Include proposed links"}
@@ -612,7 +612,7 @@ export function VisualAtlas({
                     onClick={() => chooseView(row.id)}
                     onKeyDown={(event) => handleTabListKeyDown(event, LAB_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
                     className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-primary sm:px-4 ${
-                      active ? "border-annotation bg-annotation-surface text-foreground" : "border-border bg-card text-foreground hover:bg-muted"
+                      active ? "border-annotation bg-annotation-surface text-foreground" : "border-edge bg-card text-foreground hover:bg-muted"
                     }`}
                   >
                     <Icon className="size-3.5 shrink-0" aria-hidden={true} />

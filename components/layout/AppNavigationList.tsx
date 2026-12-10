@@ -56,13 +56,13 @@ export function AppNavigationList({
                   ? cn(
                       "flex items-center gap-3 rounded-lg px-3 py-2.5",
                       isNavItemActive(pathname, item.href, item.exact)
-                        ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-brass)]"
+                        ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
                         : "text-rail-muted hover:bg-rail-raised hover:text-rail-foreground"
                     )
                   : cn(
                       "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
                       isNavItemActive(pathname, item.href, item.exact)
-                        ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-brass)]"
+                        ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
                         : "text-rail-muted hover:text-rail-foreground hover:bg-rail-raised",
                       collapsed && "justify-center px-2"
                     )

@@ -72,13 +72,13 @@ export function ZoomPanSvg({
   return (
     <div className={`relative overflow-hidden rounded-lg border border-border bg-card ${className}`}>
       <div className="absolute right-2 top-2 z-10 flex flex-col gap-1 print:hidden">
-        <button type="button" onClick={() => zoomAround(1.3)} aria-label="Zoom in" className="grid size-11 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+        <button type="button" onClick={() => zoomAround(1.3)} aria-label="Zoom in" className="grid size-11 place-items-center rounded-md border border-edge bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
           <Plus className="size-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={() => zoomAround(1 / 1.3)} aria-label="Zoom out" className="grid size-11 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+        <button type="button" onClick={() => zoomAround(1 / 1.3)} aria-label="Zoom out" className="grid size-11 place-items-center rounded-md border border-edge bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
           <Minus className="size-4" aria-hidden="true" />
         </button>
-        <button type="button" onClick={() => setViewBox(initialViewBox)} aria-label="Fit to view" className="grid size-11 place-items-center rounded-md border border-border bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+        <button type="button" onClick={() => setViewBox(initialViewBox)} aria-label="Fit to view" className="grid size-11 place-items-center rounded-md border border-edge bg-card/95 text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
           <Maximize2 className="size-4" aria-hidden="true" />
         </button>
         {toolbar}

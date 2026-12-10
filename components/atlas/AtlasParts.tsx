@@ -225,7 +225,7 @@ function RelativeButtons({ people, onSelect, label }: { people: AtlasPerson[]; o
       <ul className="mt-1 flex flex-wrap gap-1">
         {people.map((person) => (
           <li key={person.id}>
-            <button type="button" onClick={() => onSelect(person.id)} className="min-h-9 rounded-md border border-border bg-card px-2 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+            <button type="button" onClick={() => onSelect(person.id)} className="min-h-11 rounded-md border border-edge bg-card px-2 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
               {personName(person)} <span className="font-mono text-muted-foreground">{lifespanLabel(person)}</span>
             </button>
           </li>
@@ -327,7 +327,7 @@ export function PersonDossier({
             <Crosshair className="size-4" aria-hidden="true" /> Recentre here
           </button>
         )}
-        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-border px-3 text-sm font-medium text-primary hover:bg-muted">
+        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-edge px-3 text-sm font-medium text-primary hover:bg-muted">
           Open person <span aria-hidden="true" className="ml-1">→</span>
         </SafeLink>
       </div>
@@ -352,7 +352,7 @@ export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: st
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <SafeLink href="/app/people/new" className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Add a person</SafeLink>
-            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
+            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-edge px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
           </div>
         </div>
         <ArchiveIllustration className="mx-auto h-32 w-auto text-muted-foreground" />

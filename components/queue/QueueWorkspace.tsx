@@ -247,7 +247,7 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
               id="queue-priority"
               value={priority}
               onChange={(event) => setPriority(event.target.value as QueuePriority)}
-              className="mt-2 h-11 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:h-10 md:pointer-fine:text-sm"
+              className="mt-2 h-11 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:h-10 md:pointer-fine:text-sm"
             >
               <option value="normal">Normal</option>
               <option value="high">High</option>
