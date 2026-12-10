@@ -16,6 +16,12 @@ const paths:Record<string,string>={
   stories:"M2 3c3-1 4 0 6 1 2-1 3-2 6-1v10c-3-1-4 0-6 1-2-1-3-2-6-1z M8 4v10",
   research:"M11 6a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M10 9l4 5 M5 6h4 M7 4v4",
   imports:"M2 9h3l1 3h4l1-3h3v5H2z M8 1v8 M5 6l3 3 3-3",
+  // Dossier controls. Atlas view drawings live in AtlasGlyph.
+  atlas:"M14 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M10.5 5.5 9 9l-3.5 1.5L7 7z",
+  ai:"M3 3h10v8H8l-3 3v-3H3z M6 6h.01 M10 6h.01 M6 8.5c1 1 3 1 4 0",
+  download:"M8 2v8 M5 7l3 3 3-3 M2 11v3h12v-3",
+  json:"M5 2c-2 0-2 1-2 3s-1 3-2 3c1 0 2 1 2 3s0 3 2 3 M11 2c2 0 2 1 2 3s1 3 2 3c-1 0-2 1-2 3s0 3-2 3",
+  coverage:"M14 8a6 6 0 1 1-6-6 M8 2v6h6",
 };
 /** Handwritten section/kind glyphs; visible names always supply the meaning. */
 export function SectionGlyph({kind,...props}:ComponentProps<"svg">&{kind:string}) {
