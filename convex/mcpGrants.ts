@@ -1039,6 +1039,7 @@ function describeConnection(row: Doc<"mcpGrants"> | null) {
     heldBack, endsAt: row ? effectiveExpiry(row) ?? null : null, pausedAt: row?.pausedAt ?? null,
     changedAt: !row ? null : state === "revoked" || state === "denied" ? row.revokedAt ?? row.updatedAt : state === "paused" ? row.pausedAt : state === "expired" ? effectiveExpiry(row) : row.updatedAt,
     reason: !row ? "No connection record" : state === "revoked" || state === "denied" ? row.revokedReason ?? `Connection ${state}` : state === "paused" ? "Connection paused" : state === "expired" ? "The chosen end date has passed" : state === "pending" ? "An earlier connection has saved choices awaiting review" : "Connection active",
+    familySearchAccess: "browser_required" as const,
     settingsUrl: AI_SETTINGS_URL };
 }
 export const describeCallingConnection = internalQuery({

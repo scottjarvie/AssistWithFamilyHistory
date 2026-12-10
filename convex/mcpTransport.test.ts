@@ -196,6 +196,9 @@ describe("stateless Family History MCP transport", () => {
     const schemaDigests: Record<string, string> = {};
     for (const tool of tools) {
       expect(tool.description.length).toBeLessThanOrEqual(1_024);
+      // Every tool must expose a top-level object schema (never bare oneOf) so generic MCP clients render its properties.
+      expect(tool.inputSchema.type).toBe("object");
+      expect(tool.inputSchema.properties).toBeDefined();
       expect(tool.annotations).toEqual({
         readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
         destructiveHint: false,
@@ -230,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("36508864282aa6e02b22a9653aad8ffd68811ede844a135d7d7cb1a81dec1f21");
+      .toBe("4cc3ab17a7af858a175b5606a15048a2083b96cee18ade4b92fba1039b6bf1c8");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1984,4 +1987,121 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
     partNumber: 1,
   });
   expect(retriedRelay?.multipartUploadId).toBe("mp-test-1");
+});
+
+test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAccess, queue object schemas, and Gap Radar hint", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const token = await accessToken();
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await (await t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: args }, name))).json()).result;
+
+  // 1. Connection & empty-vault brief surface explicit onboarding and browser_required FamilySearch status.
+  const conn = await call("family_history_connection", {});
+  expect(conn.isError).not.toBe(true);
+  expect(conn.structuredContent.familySearchAccess).toBe("browser_required");
+
+  const emptyBrief = await call("family_history_get_brief", {});
+  expect(emptyBrief.isError).not.toBe(true);
+  expect(emptyBrief.structuredContent).toMatchObject({
+    emptyVault: true,
+    homePerson: null,
+    familySearchAccess: "browser_required",
+    nextRecommendedTool: "family_history_get_playbooks",
+    onboarding: {
+      status: "empty_vault",
+      homePersonConfigured: false,
+      recommendedPlaybookId: "import-whole-tree",
+      familySearchAccess: "browser_required",
+    },
+  });
+  expect(emptyBrief.structuredContent.onboarding.askPerson.length).toBeGreaterThanOrEqual(2);
+  expect(emptyBrief.structuredContent.onboarding.familySearchNote).toContain("RootsMagic");
+
+  // 2. Empty-vault Gap Radar returns an actionable hint under 2,048 bytes.
+  const emptyRadar = await call("family_history_get_gap_radar", {});
+  expect(emptyRadar.isError).not.toBe(true);
+  expect(emptyRadar.structuredContent).toMatchObject({
+    emptyVault: true,
+    nextRecommendedTool: "family_history_get_playbooks",
+    priorities: [],
+  });
+  expect(emptyRadar.structuredContent.hint).toContain("import-whole-tree");
+  expect(new TextEncoder().encode(JSON.stringify(emptyRadar.structuredContent)).byteLength).toBeLessThanOrEqual(2_048);
+
+  // 3. Configuring Home Person PID updates brief before and after that person is imported.
+  const owner = t.withIdentity({ subject: SUBJECT });
+  const badPid = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: SUBJECT, homePersonFsId: "bad pid with spaces!",
+    instructionsMarkdown: "", citationStyle: "", priorityLines: [], storyVoice: "", expectedUpdatedAt: null,
+  });
+  expect(badPid.ok).toBe(false);
+  const savedPid = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: SUBJECT, homePersonFsId: "kwcj-rn4",
+    instructionsMarkdown: "Focus on 4 generations first.", citationStyle: "", priorityLines: [], storyVoice: "", expectedUpdatedAt: null,
+  });
+  expect(savedPid.ok).toBe(true);
+
+  const briefWithHomePid = await call("family_history_get_brief", {});
+  expect(briefWithHomePid.structuredContent).toMatchObject({
+    emptyVault: true,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: null },
+    onboarding: { homePersonConfigured: true },
+  });
+  expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(1);
+
+  // Add the home person as living -> brief resolves vaultPersonId & leaves emptyVault, while Gap Radar hints living-only.
+  const createdHome = await call("family_history_save_person", {
+    operationId: "home-person-create",
+    mode: "create",
+    createKey: "home-person-create",
+    fsId: "KWCJ-RN4",
+    name: { given: "Morgan", surname: "Reed" },
+    sex: "unknown",
+    living: true,
+  });
+  expect(createdHome.isError).not.toBe(true);
+  const homeId = createdHome.structuredContent.person.id;
+
+  const briefPopulated = await call("family_history_get_brief", {});
+  expect(briefPopulated.structuredContent).toMatchObject({
+    emptyVault: false,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: homeId },
+    nextRecommendedTool: "family_history_search",
+  });
+  expect(briefPopulated.structuredContent.onboarding).toBeUndefined();
+
+  const livingOnlyRadar = await call("family_history_get_gap_radar", {});
+  expect(livingOnlyRadar.structuredContent.emptyVault).toBeUndefined();
+  expect(livingOnlyRadar.structuredContent.hint).toContain("living");
+
+  // 4. Queue tools expose top-level type: "object" with action enums in tools/list and enforce strict branch rules.
+  const listed = await (await t.fetch("/mcp", modernRequest("tools/list", token))).json();
+  const tools = listed.result.tools as Array<{ name: string; inputSchema: Record<string, unknown> }>;
+  const getQueueTool = tools.find(tool => tool.name === "family_history_get_queue")!;
+  const updateQueueTool = tools.find(tool => tool.name === "family_history_update_queue")!;
+  expect(getQueueTool.inputSchema).toMatchObject({
+    type: "object",
+    required: ["action"],
+    properties: { action: { enum: ["list", "detail"] } },
+  });
+  expect(updateQueueTool.inputSchema).toMatchObject({
+    type: "object",
+    required: expect.arrayContaining(["action", "operationId", "queueItemId", "expectedVersion"]),
+    properties: { action: { enum: expect.arrayContaining(["archive", "restore", "claim", "checkpoint", "request_user_action", "complete", "fail"]) } },
+  });
+
+  // Valid list without explicit limit succeeds using default 25; list with limit > 50 or foreign queueItemId fails; empty {} fails.
+  const queueOk = await call("family_history_get_queue", { action: "list" });
+  expect(queueOk.isError).not.toBe(true);
+  const queueEmpty = await call("family_history_get_queue", {});
+  expect(queueEmpty.isError).toBe(true);
+  const queueBadLimit = await call("family_history_get_queue", { action: "list", limit: 60 });
+  expect(queueBadLimit.isError).toBe(true);
+  const queueWrongField = await call("family_history_get_queue", { action: "list", queueItemId: homeId });
+  expect(queueWrongField.isError).toBe(true);
+  // Playbook text spells out browser requirement and RootsMagic/Ancestral Quest GEDCOM fallback.
+  const playbook = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
+  expect(playbook.structuredContent.playbook.text).toContain("familySearchAccess");
+  expect(playbook.structuredContent.playbook.text).toContain("RootsMagic");
 });

@@ -16,7 +16,7 @@ import { EXPORT_TABLES, type ExportTable } from "../lib/vault/exportTables";
 import { readConnections } from "./mcpGrants";
 import { countsReady, ownerTableCounter } from "./vaultCounts";
 import { storageTotalsFor } from "./usageLimits";
-import { INSTRUCTION_LIMITS } from "../lib/vault/instructions";
+import { INSTRUCTION_LIMITS, normalizeHomePersonFsId } from "../lib/vault/instructions";
 
 const self = (internal as unknown as {
   yourData: {
@@ -142,6 +142,7 @@ async function readLibraryShelves(ctx: QueryCtx, owner: string) {
   ]);
   return {
     instructions: instructions ? {
+      ...(instructions.homePersonFsId ? { homePersonFsId: instructions.homePersonFsId } : {}),
       instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
       priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
     } : null,
@@ -244,6 +245,7 @@ export const getLibraryShelves = action({
 export const saveVaultInstructions = mutation({
   args: {
     vaultOwnerId: v.string(),
+    homePersonFsId: v.optional(v.string()),
     instructionsMarkdown: v.string(), citationStyle: v.string(),
     priorityLines: v.array(v.string()), storyVoice: v.string(),
     expectedUpdatedAt: v.union(v.number(), v.null()),
@@ -253,6 +255,10 @@ export const saveVaultInstructions = mutation({
     const decision = await authorizeTenantMutation(ctx, "yourData.saveVaultInstructions", args.vaultOwnerId);
     if (!decision.allowed || decision.owner !== person.subject || args.vaultOwnerId !== person.subject) {
       throw new Error("Only the vault owner can save research instructions.");
+    }
+    const homePid = args.homePersonFsId !== undefined ? normalizeHomePersonFsId(args.homePersonFsId) : null;
+    if (homePid?.error) {
+      return { ok: false as const, error: homePid.error };
     }
     const priorityLines = args.priorityLines.map(line => line.trim()).filter(Boolean);
     const fields = {
@@ -269,9 +275,10 @@ export const saveVaultInstructions = mutation({
     if ((existing?.updatedAt ?? null) !== args.expectedUpdatedAt) {
       return { ok: false as const, error: "Your instructions changed in another tab. Copy your edits before reloading." };
     }
+    const homePersonFsId = homePid !== null ? homePid.value : existing?.homePersonFsId;
     const updatedAt = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1);
-    if (existing) await ctx.db.patch(existing._id, { ...fields, updatedAt });
-    else await ctx.db.insert("vaultInstructions", { vaultOwnerId: decision.owner, ...fields, updatedAt });
+    if (existing) await ctx.db.patch(existing._id, { ...fields, homePersonFsId, updatedAt });
+    else await ctx.db.insert("vaultInstructions", { vaultOwnerId: decision.owner, ...fields, ...(homePersonFsId ? { homePersonFsId } : {}), updatedAt });
     return { ok: true as const, updatedAt };
   },
 });

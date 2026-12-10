@@ -82,7 +82,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "vaultCountMembers 827d4e840452077f0e0b7d46b445b9c0f8b6bd5557eab17b7d12c8f418ae47cf",
     "vaultCounterShards d6adaa4eb8df681e5a530463e87b1de87eca5025fcc9ac396331cdcf67c48ec7",
     "vaultCounts 832eca3000c5163113e82a2b7bd98ef163177cf29348b5370370d66a498efee3",
-    "vaultInstructions a2caabb197951d774cfebfbbd4ae3a1e786a081d686d8a17da7424fb71c41f47",
+    "vaultInstructions 064f50c185eab7145f4a7a86a827ab7506b7a204ba312a073e3dc00d72c5ff2f",
   ],
 }
 `;

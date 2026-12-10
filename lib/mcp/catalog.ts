@@ -437,7 +437,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get Queue",
     description:
-      "List a bounded page of Queue directives assigned to a chosen AI, or hydrate one item and its attributable activity. Queue context does not grant domain-record authority.",
+      "List a bounded page of Queue directives assigned to a chosen AI (action: \"list\"), or hydrate one item and its attributable activity (action: \"detail\" with queueItemId). Queue context does not grant domain-record authority.",
     implementedBy: "convex/queue.agentListQueueItems",
     sunsetNote: ALIAS_SUNSET,
   },
@@ -448,7 +448,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Update Queue",
     description:
-      "Claim, checkpoint, pause for the person, complete, or report failure for work assigned to the OAuth chosen-AI identity. Needs your input is a flag: asking keeps the state and releases your claim and lease; only the person can answer or clear it, including after Answered. Archive/restore also require the existing archive power; you cannot archive any flagged item. Requires the exact current version and a replay-safe operation ID. When completing saved work, include signed-in product paths such as /app/people/{id} and /app/stories/{id} in resultRefs.",
+      "Update assigned Queue work (action: \"claim\" | \"checkpoint\" | \"request_user_action\" | \"complete\" | \"fail\" | \"archive\" | \"restore\") for the OAuth chosen-AI identity. Needs your input is a flag: asking keeps the state and releases your claim and lease; only the person can answer or clear it, including after Answered. Archive/restore also require archive power; flagged items cannot be archived. Requires expectedVersion and operationId. Include signed-in paths like /app/people/{id} in resultRefs.",
     implementedBy: "convex/queue.agentClaimQueueItem",
     sunsetNote: ALIAS_SUNSET,
   },

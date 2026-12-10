@@ -1657,15 +1657,45 @@ export const getBrief = internalQuery({
       ...(person.proofLevel ? { proofLevel: person.proofLevel } : {}),
       updatedAt: person.updatedAt,
     });
+    const homePerson = wholeWorkspace && suggestionPersonIds === undefined && instructions?.homePersonFsId
+      ? await (async () => {
+        const matches = await ctx.db.query("persons")
+          .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", instructions.homePersonFsId!))
+          .take(8);
+        const active = matches
+          .filter(row => row.archivedAt === undefined)
+          .sort((a, b) => b.updatedAt - a.updatedAt || String(a._id).localeCompare(String(b._id)))[0];
+        return { fsId: instructions.homePersonFsId!, vaultPersonId: active ? active._id : null };
+      })()
+      : null;
+    const emptyVault = people.length === 0;
+    const familySearchAccess = "browser_required" as const;
     return {
       storage,
       uploadFileCaps,
       batchLimits,
       ...(vaultCounts ? { vaultCounts } : {}),
+      homePerson,
+      emptyVault,
+      familySearchAccess,
       ...(instructions ? { vaultInstructions: {
+        ...(instructions.homePersonFsId ? { homePersonFsId: instructions.homePersonFsId } : {}),
         instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
         priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
       } } : {}),
+      ...(emptyVault ? {
+        onboarding: {
+          status: "empty_vault" as const,
+          homePersonConfigured: Boolean(homePerson?.fsId),
+          recommendedPlaybookId: "import-whole-tree",
+          familySearchAccess,
+          familySearchNote: "Assist With Family History does not proxy the FamilySearch API yet. Read FamilySearch through the person's signed-in browser (or extension capture), or ask them to sync FamilySearch via RootsMagic Essentials / Ancestral Quest Free to export a GEDCOM 5.5.1/7.0 file and upload it with family_history_import_gedcom.",
+          askPerson: [
+            ...(!homePerson?.fsId ? ["What is your starting FamilySearch PID (for example KWCJ-RN4)? You can also save it once under Library -> Personal AI instructions."] : []),
+            "How would you like me to read FamilySearch right now: through your signed-in browser, or by importing a GEDCOM exported via RootsMagic or Ancestral Quest?",
+          ],
+        },
+      } : {}),
       workspace: "Assist With Family History",
       privacy: "Private owner vault. Living-person notes and unreviewed private context are not returned in broad discovery.",
       recentPeople: people.slice(0, limit).map(personSummary),
@@ -1676,7 +1706,7 @@ export const getBrief = internalQuery({
       queueAvailable:queueRead!==false,
       questionsForPerson:queueView.questions.map(item=>({id:item._id,state:item.state,question:item.needsInput!.question,url:`/app/queue?item=${encodeURIComponent(item._id)}`,personActions:["Answer","Archive"]})),
       truncated: queueView.truncated || people.length > limit || stories.length > limit || tasks.filter((task) => task.status !== "done").length > limit || tasks.length > researchScan || findings.length > limit,
-      nextRecommendedTool: "family_history_search",
+      nextRecommendedTool: emptyVault ? "family_history_get_playbooks" : "family_history_search",
     };
   },
 });
@@ -2882,10 +2912,23 @@ export const getGapRadar = internalQuery({
       rank: candidates[index].researchPriority ?? 0, id: result.subject.id, name: "name" in result.subject ? result.subject.name : "",
       proofLevel: result.proofLevel, gaps: result.gaps, conflicts: result.conflicts,
     }] : []).sort((a, b) => b.rank - a.rank || b.conflicts.length - a.conflicts.length || b.gaps.length - a.gaps.length);
+    const emptyVault = !selected && candidates.length === 0
+      ? (await ctx.db.query("persons").withIndex("by_owner_living_priority", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).take(1)).length === 0
+      : false;
+    const emptyHint = emptyVault
+      ? {
+        emptyVault: true as const,
+        nextRecommendedTool: "family_history_get_playbooks",
+        hint: "No people yet: check family_history_get_brief for homePerson.fsId (or ask for the starting FamilySearch PID), then run family_history_get_playbooks (import-whole-tree) or family_history_import_gedcom.",
+      }
+      : priorities.length === 0 && candidates.length === 0
+        ? { hint: "No deceased people with open gaps yet; living or unknown-status people stay redacted in broad Gap Radar." }
+        : {};
     return packGapRadar({
       subject: { kind: selected ? "selected_people" : "vault" },
       priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, conflicts }) => ({ id, name, proofLevel, gaps, conflicts })),
       ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
+      ...emptyHint,
     });
   },
 });

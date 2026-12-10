@@ -2314,6 +2314,7 @@ export default defineSchema({
 
   vaultInstructions: defineTable({
     vaultOwnerId: v.string(),
+    homePersonFsId: v.optional(v.string()),
     instructionsMarkdown: v.string(),
     citationStyle: v.string(),
     priorityLines: v.array(v.string()),

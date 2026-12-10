@@ -64,20 +64,41 @@ test("instructions are owner-only, exportable, and visible in the connected work
   const t = convexTest(schema, modules);
   const owner = t.withIdentity({ subject: OWNER });
   const input = {
-    vaultOwnerId: OWNER, instructionsMarkdown: "Prefer images of civil registers.", citationStyle: "Full citations",
+    vaultOwnerId: OWNER, homePersonFsId: "kwcj-rn4", instructionsMarkdown: "Prefer images of civil registers.", citationStyle: "Full citations",
     priorityLines: ["Line A", "Line B"], storyVoice: "Plain English", expectedUpdatedAt: null,
   };
   await expect(t.withIdentity({ subject: "other" }).mutation(api.yourData.saveVaultInstructions, input))
     .rejects.toThrow(/Trust boundary denied|vault owner/);
-  await expect(owner.mutation(api.yourData.saveVaultInstructions, input)).resolves.toMatchObject({ ok: true });
+  const saved = await owner.mutation(api.yourData.saveVaultInstructions, input);
+  expect(saved).toMatchObject({ ok: true });
   await expect(owner.mutation(api.yourData.saveVaultInstructions, input)).resolves.toMatchObject({ ok: false });
   await expect(owner.action(api.yourData.getLibraryShelves, { vaultOwnerId: OWNER }))
-    .resolves.toMatchObject({ instructions: { citationStyle: "Full citations" } });
+    .resolves.toMatchObject({ instructions: { homePersonFsId: "KWCJ-RN4", citationStyle: "Full citations" } });
   await expect(owner.action(api.yourData.exportPage, { vaultOwnerId: OWNER, table: "vaultInstructions", cursor: null }))
-    .resolves.toMatchObject({ rows: [{ instructionsMarkdown: input.instructionsMarkdown }] });
+    .resolves.toMatchObject({ rows: [{ homePersonFsId: "KWCJ-RN4", instructionsMarkdown: input.instructionsMarkdown }] });
   await expect(t.query(internal.mcpFamilyHistory.getBrief, {
     principal: { subject: OWNER, issuer: "https://synthetic.example", clientId: "test-client", scopes: [] },
-  })).resolves.toMatchObject({ vaultInstructions: { priorityLines: ["Line A", "Line B"], storyVoice: "Plain English" } });
+  })).resolves.toMatchObject({
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: null },
+    vaultInstructions: { homePersonFsId: "KWCJ-RN4", priorityLines: ["Line A", "Line B"], storyVoice: "Plain English" },
+  });
+  // Omitting homePersonFsId preserves the existing value; empty string clears it.
+  if (!saved.ok) throw new Error("expected ok");
+  const preserved = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: OWNER, instructionsMarkdown: input.instructionsMarkdown, citationStyle: input.citationStyle,
+    priorityLines: input.priorityLines, storyVoice: input.storyVoice, expectedUpdatedAt: saved.updatedAt,
+  });
+  expect(preserved).toMatchObject({ ok: true });
+  await expect(owner.action(api.yourData.getLibraryShelves, { vaultOwnerId: OWNER }))
+    .resolves.toMatchObject({ instructions: { homePersonFsId: "KWCJ-RN4" } });
+  if (!preserved.ok) throw new Error("expected ok");
+  const cleared = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: OWNER, homePersonFsId: "", instructionsMarkdown: input.instructionsMarkdown, citationStyle: input.citationStyle,
+    priorityLines: input.priorityLines, storyVoice: input.storyVoice, expectedUpdatedAt: preserved.updatedAt,
+  });
+  expect(cleared).toMatchObject({ ok: true });
+  const afterClear = await owner.action(api.yourData.getLibraryShelves, { vaultOwnerId: OWNER });
+  expect(afterClear.instructions?.homePersonFsId).toBeUndefined();
 });
 
 test("footprint uses numeric counters and the configured storage cap", async () => {
