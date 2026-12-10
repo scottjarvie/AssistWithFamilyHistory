@@ -358,7 +358,7 @@ export function ZoomPanSvg({
         aria-label={label}
         viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
         preserveAspectRatio="xMidYMid meet"
-        className="block w-full cursor-grab touch-none select-none active:cursor-grabbing"
+        className="block min-h-[180px] w-full cursor-grab touch-none select-none active:cursor-grabbing"
         style={sizeStyle}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

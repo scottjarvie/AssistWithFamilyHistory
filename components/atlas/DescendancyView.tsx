@@ -1,10 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Heart } from "lucide-react";
+import { ChevronDown, ChevronRight, Heart, Users } from "lucide-react";
+import { HelpToggle, IconTip, TRUST_STATUS_LABELS, TrustGlyph, type TrustStatus } from "@/components/design";
 import { buildDescendancyTree, buildPedigreeTree, type DescendancyNode } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
-import { ProofBadge, Segmented, type AtlasViewProps } from "./AtlasParts";
+import type { AtlasPerson } from "@/lib/atlas/types";
+import { Segmented, type AtlasViewProps } from "./AtlasParts";
+import { hasConflict, treeTrust } from "./palette";
+import { treeLegend } from "./PedigreeView";
 
 const GENERATION_OPTIONS = [2, 3, 4, 5, 6].map((value) => ({ value, label: String(value) }));
 
@@ -15,8 +19,45 @@ function collectIds(node: DescendancyNode | null, out: Set<string> = new Set()):
   return out;
 }
 
+/** "1 child" / "5 children": the accessible name behind the compact count. */
+export function childCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "child" : "children"}`;
+}
+
+/** Compact child count: a number and a quiet children glyph, with the full words for assistive tech and a tip. */
+function ChildCount({ count }: { count: number }) {
+  const label = childCountLabel(count);
+  return (
+    <IconTip label={label}>
+      <span role="img" aria-label={label} data-child-count={count} className="inline-flex items-center gap-0.5 rounded px-1 font-mono text-xs tabular-nums text-muted-foreground">
+        <span aria-hidden="true">{count}</span>
+        <Users className="size-3.5" aria-hidden="true" />
+      </span>
+    </IconTip>
+  );
+}
+
+function trustStatus(person: AtlasPerson, proposed: boolean): TrustStatus {
+  if (hasConflict(person)) return "conflict";
+  return treeTrust(person, proposed) === "ink" ? "sourced" : "unsourced";
+}
+
+/** One quiet Ink & Pencil mark beside a name instead of a proof pill. */
+function TrustNote({ person, proposed }: { person: AtlasPerson; proposed: boolean }) {
+  const status = trustStatus(person, proposed);
+  const label = [proposed ? "Proposed relationship, pending review" : null, status === "conflict" || !proposed ? TRUST_STATUS_LABELS[status] : null].filter(Boolean).join(" · ");
+  return (
+    <IconTip label={label}>
+      <span role="img" aria-label={label} data-trust-mark={status} className="inline-flex size-5 items-center justify-center">
+        <TrustGlyph status={status} />
+      </span>
+    </IconTip>
+  );
+}
+
 function PersonLine({ node, selectedId, onSelect, onFocus }: { node: DescendancyNode } & Pick<AtlasViewProps, "selectedId" | "onSelect" | "onFocus">) {
   const selected = node.person.id === selectedId;
+  const pencil = treeTrust(node.person, node.edgeProposed) === "pencil";
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
       <button
@@ -24,13 +65,14 @@ function PersonLine({ node, selectedId, onSelect, onFocus }: { node: Descendancy
         onClick={() => onSelect(node.person.id)}
         onDoubleClick={() => onFocus(node.person.id)}
         aria-pressed={selected}
+        data-trust={pencil ? "pencil" : "ink"}
         className={`min-h-11 rounded-md px-2 text-left font-medium focus-visible:outline-2 focus-visible:outline-primary ${selected ? "bg-secondary text-foreground ring-1 ring-primary" : "text-foreground hover:bg-muted"}`}
       >
-        {personName(node.person)}
+        <span className={pencil ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(node.person)}</span>
         <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(node.person)}</span>
+        {node.edgeProposed && <span className="sr-only"> · proposed relationship</span>}
       </button>
-      <ProofBadge state={node.person.proofState} />
-      {node.edgeProposed && <span className="rounded-full border border-dashed border-annotation/70 bg-annotation-surface px-2 py-0.5 font-mono text-[11px] text-annotation">Proposed</span>}
+      <TrustNote person={node.person} proposed={Boolean(node.edgeProposed)} />
       {node.cyclic && <span className="text-xs text-destructive">Cycle stopped</span>}
       {!node.cyclic && node.repeated && <span className="text-xs text-muted-foreground">Appears in another branch</span>}
       {node.truncated && <span className="text-xs text-annotation">More descendants beyond this view</span>}
@@ -62,19 +104,34 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
           <PersonLine node={node} {...props} />
           {node.families.map((family, i) => (
             (family.spouse || family.children.length > 0) && (
-              <div key={family.spouse?.id ?? `unknown-${i}`} className="ml-2 mt-1 border-l border-border pl-3">
+              <div key={family.spouse?.id ?? `unknown-${i}`} className={`ml-2 mt-1 border-l pl-3 ${family.spouseProposed ? "border-dashed border-pencil-stroke" : "border-border"}`}>
                 <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Heart className="size-3.5 text-annotation" aria-hidden="true" />
                   {family.spouse ? (
-                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="min-h-11 rounded px-1 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
-                      {personName(family.spouse)} <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(family.spouse)}</span>
+                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="inline-flex min-h-11 items-center gap-1 rounded px-1 text-left text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-9">
+                      <span className={family.spouseProposed ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(family.spouse)}</span>{" "}
+                      <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(family.spouse)}</span>
+                      {family.spouseProposed && <span className="sr-only"> · proposed relationship</span>}
                     </button>
                   ) : (
                     <span>Other parent not recorded</span>
                   )}
                   {family.marriageYear && <span className="font-mono text-xs">m. {family.marriageYear}</span>}
-                  {family.spouseProposed && <span className="rounded-full border border-dashed border-annotation/70 bg-annotation-surface px-2 py-0.5 font-mono text-[10px] text-annotation">Proposed</span>}
-                  <span className="font-mono text-xs">{family.children.length} {family.children.length === 1 ? "child" : "children"}</span>
+                  {family.spouse && hasConflict(family.spouse) && (
+                    <IconTip label="Competing claims on this person">
+                      <span role="img" aria-label="Competing claims" data-conflict-mark="" className="inline-flex size-5 items-center justify-center">
+                        <TrustGlyph status="conflict" />
+                      </span>
+                    </IconTip>
+                  )}
+                  {family.spouseProposed && (
+                    <IconTip label="Proposed relationship, pending review">
+                      <span role="img" aria-label="Proposed relationship, pending review" data-trust-mark="unsourced" className="inline-flex size-5 items-center justify-center">
+                        <TrustGlyph status="unsourced" />
+                      </span>
+                    </IconTip>
+                  )}
+                  <ChildCount count={family.children.length} />
                 </p>
                 {open && family.children.length > 0 && (
                   <ul className="mt-1 grid gap-1">
@@ -113,23 +170,16 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
   };
 
   return (
-    <section aria-labelledby="descendancy-heading" className="grid gap-3">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 id="descendancy-heading" className="font-display text-2xl font-semibold text-foreground">Descendancy</h2>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-mono tabular-nums text-foreground">{tree.totalDescendants}</span> recorded descendants within {generations} generations, grouped by each spouse and in birth order.
-          </p>
-        </div>
+    <section aria-labelledby="descendancy-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <h2 id="descendancy-heading" className="sr-only">Descendancy</h2>
+      <div data-tree-controls="descendancy" className="flex flex-wrap items-center gap-2">
         <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
-      </header>
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="descendancy-anchor" className="text-sm text-muted-foreground">Start from</label>
+        <label htmlFor="descendancy-anchor" className="sr-only">Start from</label>
         <select
           id="descendancy-anchor"
           value={anchorId}
           onChange={(event) => setAnchorChoice(event.target.value)}
-          className="min-h-11 max-w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          className="min-h-11 min-w-0 max-w-full flex-1 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary sm:max-w-xs sm:flex-none"
         >
           {ancestors.map((node) => (
             <option key={node.ahnentafel} value={node.person!.id}>
@@ -138,10 +188,19 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
             </option>
           ))}
         </select>
-        <button type="button" onClick={() => setExpanded({ key, ids: new Set(allIds) })} className="min-h-11 rounded-md border border-edge px-3 text-sm text-foreground hover:bg-muted">Expand all</button>
-        <button type="button" onClick={() => setExpanded({ key, ids: new Set() })} className="min-h-11 rounded-md border border-edge px-3 text-sm text-foreground hover:bg-muted">Collapse all</button>
+        <p className="font-mono text-xs text-muted-foreground">
+          <span className="tabular-nums text-foreground">{tree.totalDescendants}</span> descendants
+        </p>
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={() => setExpanded({ key, ids: new Set(allIds) })} className="min-h-11 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11">Expand all</button>
+          <button type="button" onClick={() => setExpanded({ key, ids: new Set() })} className="min-h-11 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11">Collapse all</button>
+          <HelpToggle label="How to read the descendancy" title="Reading the descendancy" legend={treeLegend()}>
+            <p>Descendants are grouped under each spouse, in birth order. Use Start from to begin at an ancestor.</p>
+            <p>Click a name to inspect; double-click to recentre the Atlas on them.</p>
+          </HelpToggle>
+        </div>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-border bg-card p-3">
+      <div className="overflow-x-auto rounded-lg border border-border-subtle bg-card p-2">
         {tree.root ? (
           <ul className="grid min-w-[520px] gap-1">
             <Branch node={tree.root} expanded={expanded} toggle={toggle} selectedId={selectedId} onSelect={onSelect} onFocus={onFocus} />

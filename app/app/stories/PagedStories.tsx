@@ -19,8 +19,8 @@ export function PagedStories({initial, owner, ...props}: {initial: Page; owner: 
     finally {setPending(false);}
   }
   return <><StoriesCollectionView {...props} stories={state.page} loadedOnly/>
-    <div className="px-6 pb-8"><p className="mb-3 text-sm text-muted-foreground">{state.page.length} stories loaded. Search, filters, counts and sorting cover loaded stories.</p>
+    <div className="px-6 pb-8">
       {error && <p role="alert">{error}</p>}
-      {!state.isDone && <Button disabled={pending} onClick={() => void more()}>{pending ? "Loading…" : "Load more stories"}</Button>}
+      {!state.isDone && <Button className="min-h-11 md:pointer-fine:min-h-9" disabled={pending} onClick={() => void more()}>{pending ? "Loading…" : "Load more stories"}</Button>}
     </div></>;
 }

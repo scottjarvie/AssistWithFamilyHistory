@@ -3,7 +3,7 @@
  * Folio semantic variables, so light and dark mode share one meaning. Colour
  * is never the only signal: every swatch ships with a text label.
  */
-import type { AtlasProofState } from "@/lib/atlas/types";
+import type { AtlasPerson, AtlasProofState } from "@/lib/atlas/types";
 
 export type Swatch = { fill: string; opacity: number; dashed?: boolean };
 
@@ -67,3 +67,89 @@ export const PROOF_TONE: Record<AtlasProofState, string> = {
 export function personColor(index: number): string {
   return CATEGORICAL[index % CATEGORICAL.length];
 }
+
+/* ------------------------------------------------------------------------ */
+/* Lineage hues: the four grandparental lines.                               */
+/* ------------------------------------------------------------------------ */
+
+export type LineageBranch = "pat-pat" | "pat-mat" | "mat-pat" | "mat-mat";
+
+export type LineageInfo = {
+  key: LineageBranch;
+  /** Plain-words label; colour never stands alone. */
+  label: string;
+  /** Short label for compact legends. */
+  short: string;
+  /** Theme-aware fill (resolves in light and dark mode). */
+  cssVar: string;
+  /** Light-mode archival hex, for print and SVG export where CSS variables cannot resolve. */
+  hex: string;
+};
+
+/** Ahnentafel 4–7 (the grandparents) head the four lineage branches, in this order. */
+export const LINEAGE_BRANCHES: readonly LineageInfo[] = [
+  { key: "pat-pat", label: "Father's father's line", short: "Paternal grandfather", cssVar: "var(--line-pat-pat)", hex: "#2f6b4f" },
+  { key: "pat-mat", label: "Father's mother's line", short: "Paternal grandmother", cssVar: "var(--line-pat-mat)", hex: "#7c5210" },
+  { key: "mat-pat", label: "Mother's father's line", short: "Maternal grandfather", cssVar: "var(--line-mat-pat)", hex: "#3d5f88" },
+  { key: "mat-mat", label: "Mother's mother's line", short: "Maternal grandmother", cssVar: "var(--line-mat-mat)", hex: "#963c38" },
+];
+
+/**
+ * Which grandparental line an Ahnentafel number belongs to, or null for the
+ * focus person (1) and parents (2, 3), who sit above the split.
+ */
+export function lineageOf(ahnentafel: number): LineageInfo | null {
+  if (!Number.isInteger(ahnentafel) || ahnentafel < 4) return null;
+  let n = ahnentafel;
+  while (n > 7) n = Math.floor(n / 2);
+  return LINEAGE_BRANCHES[n - 4] ?? null;
+}
+
+/**
+ * Generation-lens swatch that tints each wedge by its grandparental line and
+ * fades it outward by generation. Falls back to `lensSwatch` above the split.
+ * Pass `forExport` to get a concrete hex for print/SVG output.
+ */
+export function lineageSwatch(ahnentafel: number, generation: number, options: { forExport?: boolean } = {}): Swatch | null {
+  const line = lineageOf(ahnentafel);
+  if (!line) return null;
+  return {
+    fill: options.forExport ? line.hex : line.cssVar,
+    opacity: Math.max(0.16, 0.5 - Math.max(0, generation - 2) * 0.08),
+  };
+}
+
+/* ------------------------------------------------------------------------ */
+/* Ink & Pencil: how trust is drawn on tree nodes and connectors.            */
+/* ------------------------------------------------------------------------ */
+
+export type TreeTrust = "ink" | "pencil";
+
+export type TrustStroke = { kind: TreeTrust; stroke: string; strokeWidth: number; dasharray?: string };
+
+type TrustPerson = Pick<AtlasPerson, "sourceCount" | "proofState">;
+
+const INKED_PROOF: ReadonlySet<AtlasProofState> = new Set(["proof_ready", "accepted", "audited"]);
+
+/**
+ * Sourced or accepted people (and established links) are drawn in ink;
+ * unsourced people and proposed links are pencilled in.
+ */
+export function treeTrust(person: TrustPerson | null | undefined, edgeProposed = false): TreeTrust {
+  if (!person || edgeProposed) return "pencil";
+  return person.sourceCount > 0 || INKED_PROOF.has(person.proofState) ? "ink" : "pencil";
+}
+
+/** People whose sources disagree get the red-pencil ≠. */
+export function hasConflict(person: Pick<AtlasPerson, "conflictCount" | "proofState"> | null | undefined): boolean {
+  return Boolean(person && (person.conflictCount > 0 || person.proofState === "conflicted"));
+}
+
+/** Stroke for a node outline or connector under the Ink & Pencil grammar. */
+export function trustStroke(kind: TreeTrust, options: { forExport?: boolean } = {}): TrustStroke {
+  if (kind === "ink") return { kind, stroke: options.forExport ? "#1c2633" : "var(--ink)", strokeWidth: 1.25 };
+  return { kind, stroke: options.forExport ? "#74766f" : "var(--pencil-stroke)", strokeWidth: 1, dasharray: "4 3" };
+}
+
+/** Red-pencil colour for the conflict mark. */
+export const RED_PENCIL = { cssVar: "var(--red-pencil)", hex: "#a8322a" } as const;
