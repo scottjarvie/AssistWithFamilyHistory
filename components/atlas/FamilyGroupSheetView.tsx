@@ -52,7 +52,7 @@ function PersonPanel({ title, row, proposed = false, onSelect, selectedId }: { t
       <p className="font-mono text-[11px] text-muted-foreground">
         {title}{proposed ? <span className="ml-1.5 text-annotation">· Proposed</span> : null}
       </p>
-      <button type="button" onClick={() => onSelect(person.id)} className="mt-0.5 min-h-9 text-left font-display text-xl font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+      <button type="button" onClick={() => onSelect(person.id)} className="mt-0.5 min-h-11 text-left font-display text-xl font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary">
         {personName(person)}
       </button>
       <dl className="mt-1">
@@ -100,7 +100,7 @@ export function FamilyGroupSheetView({ snapshot, focusId, selectedId, includePro
           <h2 id="sheet-heading" className="font-display text-2xl font-semibold text-foreground">Family Group Sheet</h2>
           <p className="text-sm text-muted-foreground">One archival sheet for {personName(sheet.focus.person)}: established parents, each marriage, every child in birth order and the citations behind them.</p>
         </div>
-        <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted">
+        <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-edge bg-card px-3 text-sm font-medium text-foreground hover:bg-muted">
           <Printer className="size-4" aria-hidden="true" /> Print sheet
         </button>
       </header>

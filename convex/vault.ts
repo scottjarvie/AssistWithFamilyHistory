@@ -1,3 +1,4 @@
+import { claimExcerpt } from "../lib/atlas/snapshot";
 import { countsReady } from "./vaultCounts";
 import { readDashboard, dashboardFromSnapshot, withFirstAiSetup, type DashboardSummary } from "./dashboard";
 import {buildAuditRecordPage} from "../lib/audit/records";
@@ -938,7 +939,10 @@ export function assemblePersonWorkspaceFromSnapshot(
     ),
     importRuns: operations.relatedImportRuns,
     sources: sourceRecords.groupedSources,
-    sourceFacts: sortByTimestampDesc(operations.relatedSourceFacts),
+    sourceFacts: sortByTimestampDesc(operations.relatedSourceFacts).map(fact => ({
+      ...fact,
+      originalText: claimExcerpt(fact.originalText, person),
+    })),
     citations: sourceRecords.citations,
     events: operations.relatedEvents,
     timeline: [...operations.relatedEvents].sort(

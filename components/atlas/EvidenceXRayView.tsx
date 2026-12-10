@@ -11,7 +11,7 @@ const STATUS_TONE: Record<AtlasClaim["status"], string> = {
   accepted: "border-evidence/40 bg-evidence-surface text-evidence",
   ai_accepted: "border-evidence/40 bg-evidence-surface text-evidence",
   candidate: "border-accent/50 bg-annotation-surface text-annotation",
-  conflict: "border-destructive/50 bg-destructive/10 text-destructive",
+  conflict: "border-destructive/50 bg-destructive-surface text-destructive",
   rejected: "border-border bg-muted text-muted-foreground line-through",
 };
 const STATUS_LABEL: Record<AtlasClaim["status"], string> = { accepted: "Accepted", ai_accepted: "Accepted by AI", candidate: "Candidate", conflict: "Conflict", rejected: "Rejected" };
@@ -118,7 +118,7 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
                 <ul className="mt-2 grid gap-3">
                   {selected.competing.map((group) => (
                     <li key={`${group.personId}-${group.factType}`}>
-                      <button type="button" onClick={() => onSelect(group.personId)} className="min-h-9 text-left text-sm font-medium text-foreground hover:underline">{group.personName} · {group.factType.replaceAll("_", " ")}</button>
+                      <button type="button" onClick={() => onSelect(group.personId)} className="min-h-11 text-left text-sm font-medium text-foreground hover:underline">{group.personName} · {group.factType.replaceAll("_", " ")}</button>
                       <ul className="mt-1 grid gap-1">
                         {group.claims.map((claim) => (
                           <li key={claim.id} className={`flex flex-wrap items-center gap-2 rounded-md border px-2 py-1 text-sm ${claim.sourceId === selected.source.id ? "border-primary/50" : "border-border"}`}>
@@ -141,7 +141,7 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
                 <ul className="mt-2 grid gap-2">
                   {selected.people.map(({ person, claims }) => (
                     <li key={person.id} className={`rounded-md border p-2 ${person.id === selectedId ? "border-primary" : "border-border"}`}>
-                      <button type="button" onClick={() => onSelect(person.id)} className="min-h-9 text-left text-sm font-medium text-foreground hover:underline">{personName(person)} <span className="font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(person)}</span></button>
+                      <button type="button" onClick={() => onSelect(person.id)} className="min-h-11 text-left text-sm font-medium text-foreground hover:underline">{personName(person)} <span className="font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(person)}</span></button>
                       {claims.length > 0 ? (
                         <div className="overflow-x-auto">
                           <table className="mt-1 w-full min-w-[420px] text-sm">

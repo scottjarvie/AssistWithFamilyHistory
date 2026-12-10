@@ -181,7 +181,7 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
             <ul className="mt-1 grid gap-1">
               {machine.people.map(({ person, touches }) => (
                 <li key={person.id}>
-                  <button type="button" onClick={() => onSelect(person.id)} className={`min-h-9 text-left text-sm hover:underline ${person.id === selectedId ? "font-semibold text-foreground" : "text-foreground"}`}>{personName(person)} <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(person)}</span></button>
+                  <button type="button" onClick={() => onSelect(person.id)} className={`min-h-11 text-left text-sm hover:underline ${person.id === selectedId ? "font-semibold text-foreground" : "text-foreground"}`}>{personName(person)} <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(person)}</span></button>
                   <p className="text-xs text-muted-foreground">{touches.join(" · ")}</p>
                 </li>
               ))}

@@ -35,7 +35,7 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
           {board.conflicts.map((row) => (
             <article key={`${row.personId}-${row.factType}`} className={card(row.personId)}>
               <p className="flex flex-wrap items-baseline justify-between gap-2">
-                <button type="button" onClick={() => onSelect(row.personId)} className="min-h-9 text-left font-medium text-foreground hover:underline">{personName(row.person)}</button>
+                <button type="button" onClick={() => onSelect(row.personId)} className="min-h-11 text-left font-medium text-foreground hover:underline">{personName(row.person)}</button>
                 <span className="font-mono text-[11px] text-muted-foreground">{row.factType.replaceAll("_", " ")}</span>
               </p>
               <ul className="mt-1 grid gap-1 text-sm">
@@ -56,7 +56,7 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
               <ul className="mt-1 grid gap-1">
                 {[row.a, row.b].map((person) => (
                   <li key={person.id} className="flex flex-wrap items-baseline gap-2">
-                    <button type="button" onClick={() => onSelect(person.id)} className="min-h-9 text-left font-medium text-foreground hover:underline">{personName(person)}</button>
+                    <button type="button" onClick={() => onSelect(person.id)} className="min-h-11 text-left font-medium text-foreground hover:underline">{personName(person)}</button>
                     <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(person)}{person.fsId ? ` · ${person.fsId}` : ""}</span>
                   </li>
                 ))}
@@ -69,7 +69,7 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
           {board.missing.map((row) => (
             <article key={row.person.id} className={card(row.person.id)}>
               <p className="flex flex-wrap items-baseline justify-between gap-2">
-                <button type="button" onClick={() => onSelect(row.person.id)} onDoubleClick={() => onFocus(row.person.id)} className="min-h-9 text-left font-medium text-foreground hover:underline">{personName(row.person)}</button>
+                <button type="button" onClick={() => onSelect(row.person.id)} onDoubleClick={() => onFocus(row.person.id)} className="min-h-11 text-left font-medium text-foreground hover:underline">{personName(row.person)}</button>
                 <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(row.person)}</span>
               </p>
               <ul className="mt-1 flex flex-wrap gap-1">
@@ -77,7 +77,7 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
                   <li key={gap} className="rounded-full border border-accent/50 bg-annotation-surface px-2 py-0.5 text-[11px] text-annotation">{gap}</li>
                 ))}
               </ul>
-              <SafeLink href={personHref(row.person.id)} className="mt-1 inline-flex min-h-9 items-center text-xs font-medium text-primary hover:underline">Open person →</SafeLink>
+              <SafeLink href={personHref(row.person.id)} className="mt-1 inline-flex min-h-11 items-center text-xs font-medium text-primary hover:underline">Open person →</SafeLink>
             </article>
           ))}
         </Column>
