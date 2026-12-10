@@ -55,7 +55,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
   };
 
   const handlePrint = () => {
-    printSvgMarkup(buildCurrentSvg(), printTitle);
+    printSvgMarkup(buildCurrentSvg(), printTitle, { redactLiving });
   };
 
   return (

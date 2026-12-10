@@ -152,6 +152,13 @@ function handleTabListKeyDown<T extends string>(
   refs.get(target.id)?.focus();
 }
 
+function requestedPersonExists(snapshot: AtlasSnapshot, requested: string | null): boolean {
+  if (!requested) return false;
+  if (indexAtlas(snapshot).people.has(requested)) return true;
+  const lower = requested.toLowerCase();
+  return snapshot.people.some((person) => Boolean(person.fsId && person.fsId.toLowerCase() === lower));
+}
+
 export function VisualAtlas({
   snapshot,
   initialView,
@@ -176,6 +183,8 @@ export function VisualAtlas({
   const initialSafeSourceId = initialView === "xray" ? sanitizeAtlasSourceParam(initialSourceId) : null;
   const initialSafeLayer: HeatmapLayer = initialView === "map" ? initialLayer : "all";
   const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialSafeSourceId ?? ""}|${initialSafeLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
+  const initialPersonFound = requestedPersonExists(snapshot, initialPersonId);
+  const initialMissingPerson = Boolean(initialPersonId && !initialPersonFound);
   const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
   const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
   const [nav, setNav] = useState(() => ({
@@ -189,7 +198,8 @@ export function VisualAtlas({
     heatmapMode: initialView === "map" && initialHeatmapMode,
     labOpen: defaultLabOpen,
     includeProposed: initialIncludeProposed,
-    explicitPerson: Boolean(initialPersonId),
+    explicitPerson: initialPersonFound,
+    missingRequestedPerson: initialMissingPerson,
   }));
   const current =
     nav.propKey === propKey
@@ -205,9 +215,10 @@ export function VisualAtlas({
           heatmapMode: initialView === "map" && initialHeatmapMode,
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
-          explicitPerson: Boolean(initialPersonId),
+          explicitPerson: initialPersonFound,
+          missingRequestedPerson: initialMissingPerson,
         };
-  const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed } = current;
+  const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed, missingRequestedPerson } = current;
   const index = indexAtlas(snapshot, includeProposed);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
 
@@ -219,6 +230,7 @@ export function VisualAtlas({
       const nextView = parseAtlasView(rawView);
       const nextProposed = params.get("proposed") === "1";
       const requestedPerson = params.get("person");
+      const found = requestedPersonExists(snapshot, requestedPerson);
       const resolved = resolveInitialPerson(snapshot, requestedPerson, nextProposed);
       setNav((prev) => ({
         propKey,
@@ -231,7 +243,8 @@ export function VisualAtlas({
         heatmapMode: nextView === "map" && isHeatmapViewAlias(rawView),
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
         includeProposed: nextProposed,
-        explicitPerson: Boolean(requestedPerson),
+        explicitPerson: found,
+        missingRequestedPerson: Boolean(requestedPerson && !found),
       }));
     };
     window.addEventListener("popstate", onPopState);
@@ -376,7 +389,14 @@ export function VisualAtlas({
     }
   };
   const focus = (personId: string) => {
-    const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true };
+    const nextState = {
+      ...current,
+      propKey,
+      focusId: personId,
+      selectedId: personId,
+      explicitPerson: true,
+      missingRequestedPerson: false,
+    };
     setNav(nextState);
     writeUrl(
       {
@@ -479,6 +499,14 @@ export function VisualAtlas({
       {includeProposed && proposedRelationships > 0 && (
         <p role="status" className="rounded-lg border border-dashed border-annotation/70 bg-annotation-surface px-4 py-2.5 text-sm text-foreground print:hidden">
           Viewing proposed links alongside established family. Every proposed relationship is marked <span className="font-mono text-xs text-annotation">Proposed</span> until you review and accept it.
+        </p>
+      )}
+
+      {missingRequestedPerson && (
+        <p role="status" className="rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
+          The linked person is not in this loaded Atlas snapshot
+          {snapshot.limits.persons.capped ? " (people hit the Atlas snapshot cap)" : ""}. Showing{" "}
+          <span className="font-medium">{personName(index.people.get(focusId))}</span> instead.
         </p>
       )}
 

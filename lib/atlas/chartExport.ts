@@ -45,10 +45,38 @@ export function resolveExportColor(color: string): string {
   return CSS_VAR_MAP[color] ?? color;
 }
 
+/** Strip all XML 1.0-forbidden characters (control chars, U+FFFE/U+FFFF, and lone UTF-16 surrogates). */
+function stripInvalidXmlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += value[i] + value[i + 1];
+        i += 1;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f ||
+      code === 0xfffe ||
+      code === 0xffff
+    ) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
+}
+
 export function escapeXml(value: string): string {
-  // Strip XML 1.0-forbidden control characters before escaping punctuation.
-  return value
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+  return stripInvalidXmlChars(value)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -425,9 +453,16 @@ export function downloadSvgFile(svgMarkup: string, filename: string): void {
  * Prints standalone SVG markup from a privacy-safe `about:blank` iframe so
  * browser print headers/footers never disclose the parent Atlas URL (which can
  * carry a living person's FamilySearch ID in `?person=`).
+ * When `redactLiving` is true, fails closed instead of falling back to
+ * `window.print()` on the parent URL.
  */
-export function printSvgMarkup(svgMarkup: string, documentTitle: string): void {
-  if (typeof window === "undefined" || typeof document === "undefined") return;
+export function printSvgMarkup(
+  svgMarkup: string,
+  documentTitle: string,
+  options: { redactLiving?: boolean } = {},
+): boolean {
+  const failClosed = options.redactLiving !== false;
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");
   iframe.style.position = "fixed";
@@ -448,11 +483,11 @@ export function printSvgMarkup(svgMarkup: string, documentTitle: string): void {
     const frameWin = iframe.contentWindow;
     if (!frameDoc || !frameWin) {
       cleanup();
-      window.print();
-      return;
+      if (!failClosed) window.print();
+      return false;
     }
 
-    frameDoc.title = documentTitle;
+    frameDoc.title = stripInvalidXmlChars(documentTitle);
     const style = frameDoc.createElement("style");
     style.textContent =
       "@page { margin: 12mm; } html, body { margin: 0; padding: 0; background: #fff; color: #1d212a; } svg { display: block; width: 100%; height: auto; max-height: 95vh; }";
@@ -460,10 +495,10 @@ export function printSvgMarkup(svgMarkup: string, documentTitle: string): void {
 
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgRoot = parsed.documentElement;
-    if (!svgRoot || svgRoot.tagName.toLowerCase() !== "svg") {
+    if (!svgRoot || svgRoot.tagName.toLowerCase() !== "svg" || parsed.querySelector("parsererror")) {
       cleanup();
-      window.print();
-      return;
+      if (!failClosed) window.print();
+      return false;
     }
     frameDoc.body.appendChild(frameDoc.importNode(svgRoot, true));
 
@@ -471,8 +506,10 @@ export function printSvgMarkup(svgMarkup: string, documentTitle: string): void {
     frameWin.focus();
     frameWin.print();
     setTimeout(cleanup, 60_000);
+    return true;
   } catch {
     cleanup();
-    window.print();
+    if (!failClosed) window.print();
+    return false;
   }
 }

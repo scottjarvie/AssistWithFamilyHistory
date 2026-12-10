@@ -342,11 +342,11 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
   assert.match(placeMarkup, /<option value="leeds" selected=""/);
   assert.match(placeMarkup, /href="\/app\/places\/leeds"/);
 
-  // Parent place ("mass") with activity only in child place ("boston") opens directly instead of falling back.
+  // Parent place ("mass") with activity only in child place ("boston") opens directly with real descendant activity count.
   const parentPlaceMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="place" initialPersonId="ada" initialPlaceId="mass" />,
   );
-  assert.match(parentPlaceMarkup, /<option value="mass" selected=""/);
+  assert.match(parentPlaceMarkup, /<option value="mass" selected=""[^>]*>Massachusetts, United States \([1-9]\d*\)<\/option>/);
   assert.match(parentPlaceMarkup, /href="\/app\/places\/mass"/);
   assert.doesNotMatch(parentPlaceMarkup, /The linked place is not in this loaded Atlas snapshot/);
 
@@ -356,17 +356,56 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
   );
   assert.match(missingPlaceMarkup, /The linked place is not in this loaded Atlas snapshot/);
 
+  // Unavailable person ID surfaces an honest status notice instead of silently pretending the fallback is requested.
+  const missingPersonMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="pedigree" initialPersonId="missing-person-id" />,
+  );
+  assert.match(missingPersonMarkup, /The linked person is not in this loaded Atlas snapshot/);
+
+  // Map/Heat Map deep-linked place frames on the requested place, supports parent places ("mass"), and flags missing places.
+  const generalHeatMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode />,
+  );
+  const bostonHeatMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="boston" />,
+  );
+  const generalViewBox = generalHeatMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  const bostonViewBox = bostonHeatMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  assert.ok(generalViewBox && bostonViewBox && generalViewBox !== bostonViewBox, "Boston deep-link frames differently from general heat map");
+
+  const massHeatMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="mass" />,
+  );
+  assert.match(massHeatMap, /Massachusetts, United States/);
+  assert.match(massHeatMap, /across places within this region/);
+  assert.match(massHeatMap, /href="\/app\/places\/mass"/);
+
+  const missingMapPlace = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="missing-place-id" />,
+  );
+  assert.match(missingMapPlace, /The linked place is not in this loaded Atlas snapshot/);
+
   const xrayMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="xray" initialPersonId="ada" initialSourceId="s2" />,
   );
   assert.match(xrayMarkup, /<h3[^>]*>Invented parish register<\/h3>/);
   assert.doesNotMatch(xrayMarkup, /The linked source is not in this loaded Atlas snapshot/);
 
-  // Unavailable source ID surfaces an honest status notice.
+  // Unavailable source ID surfaces an honest status notice both with sources and when snapshot has 0 sources.
   const missingSourceMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="xray" initialPersonId="ada" initialSourceId="missing-source-id" />,
   );
   assert.match(missingSourceMarkup, /The linked source is not in this loaded Atlas snapshot/);
+
+  const zeroSourceSnap = assembleAtlasSnapshot(
+    { ...emptySlices(), persons: [person("p1", "Only", "Person", { birthYear: 1890 })] },
+    {},
+    1,
+  );
+  const missingSourceEmptyMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={zeroSourceSnap} initialView="xray" initialPersonId="p1" initialSourceId="missing-source-id" />,
+  );
+  assert.match(missingSourceEmptyMarkup, /The linked source is not in this loaded Atlas snapshot/);
 });
 
 test("Pedigree and Fan Chart SVG export and print redact living and livingStatusUnknown across all evidence lenses, strip control chars, and scope print CSS", () => {
@@ -422,8 +461,8 @@ test("Pedigree and Fan Chart SVG export and print redact living and livingStatus
     1,
   );
 
-  // XML 1.0 forbidden control characters are stripped cleanly.
-  assert.equal(escapeXml("Hello\u0001\u0008 & <World>"), "Hello &amp; &lt;World&gt;");
+  // XML 1.0 forbidden control characters, U+FFFE/U+FFFF, and lone surrogates are stripped cleanly.
+  assert.equal(escapeXml("Hello\u0001\u0008\uFFFE\uFFFF\uD800 & <World>"), "Hello &amp; &lt;World&gt;");
 
   const tree = buildPedigreeTree(snap, "living-focus", 3);
   const layout = layoutPedigree(tree, { nodeWidth: 200, nodeHeight: 60 });

@@ -77,7 +77,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
   };
 
   const handlePrint = () => {
-    printSvgMarkup(buildCurrentSvg(), printTitle);
+    printSvgMarkup(buildCurrentSvg(), printTitle, { redactLiving });
   };
 
   return (

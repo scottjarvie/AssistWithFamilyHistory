@@ -37,6 +37,11 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
   if (!xray.sources.length) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
+        {missingRequestedSource && (
+          <p role="status" className="mb-2 text-annotation">
+            The linked source is not in this loaded Atlas snapshot{snapshot.limits.sources.capped ? " (sources hit the Atlas snapshot cap)" : ""}.
+          </p>
+        )}
         {snapshot.limits.sources.capped ? (
           <p role="status">
             No sources are loaded in this snapshot because the sources table hit the Atlas read or size cap. Open Sources or People to inspect every record.

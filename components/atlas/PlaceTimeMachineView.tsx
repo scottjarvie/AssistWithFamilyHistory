@@ -16,21 +16,45 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
   const baseOptions = useMemo(() => placeOptions(snapshot), [snapshot]);
   const index = indexAtlas(snapshot);
   const options = useMemo(() => {
-    if (!initialPlaceId || baseOptions.some((row) => row.placeId === initialPlaceId)) return baseOptions;
-    const cataloguedPlace = index.places.get(initialPlaceId);
-    if (!cataloguedPlace) return baseOptions;
-    return [
-      {
-        placeId: cataloguedPlace.id,
-        name: cataloguedPlace.fullName,
-        catalogued: true,
-        activity: 0,
-        firstYear: null,
-        lastYear: null,
-      },
-      ...baseOptions,
-    ];
-  }, [baseOptions, index.places, initialPlaceId]);
+    const byId = new Map(baseOptions.map((row) => [row.placeId, row]));
+    const extras: typeof baseOptions = [];
+    // Include catalogued ancestor places (e.g. a state or county) that have descendant activity
+    // so parent-place links show real descendant totals and stay selectable after switching places.
+    for (const place of snapshot.places) {
+      if (byId.has(place.id)) continue;
+      const seen = new Set<string>([place.id]);
+      const queue = [...(index.placeChildren.get(place.id) ?? [])];
+      let activity = 0;
+      let firstYear: number | null = null;
+      let lastYear: number | null = null;
+      while (queue.length) {
+        const nextId = queue.shift()!;
+        if (seen.has(nextId)) continue;
+        seen.add(nextId);
+        const childOpt = byId.get(nextId);
+        if (childOpt) {
+          activity += childOpt.activity;
+          if (childOpt.firstYear !== null) firstYear = firstYear === null ? childOpt.firstYear : Math.min(firstYear, childOpt.firstYear);
+          if (childOpt.lastYear !== null) lastYear = lastYear === null ? childOpt.lastYear : Math.max(lastYear, childOpt.lastYear);
+        }
+        for (const grand of index.placeChildren.get(nextId) ?? []) queue.push(grand);
+      }
+      if (activity > 0 || place.id === initialPlaceId) {
+        extras.push({
+          placeId: place.id,
+          name: place.fullName,
+          catalogued: true,
+          activity,
+          firstYear,
+          lastYear,
+        });
+      }
+    }
+    if (!extras.length) return baseOptions;
+    return [...baseOptions, ...extras].sort(
+      (a, b) => Number(b.catalogued) - Number(a.catalogued) || b.activity - a.activity || a.name.localeCompare(b.name),
+    );
+  }, [baseOptions, snapshot.places, index.placeChildren, initialPlaceId]);
   const requestedFound = Boolean(initialPlaceId && options.some((row) => row.placeId === initialPlaceId));
   const missingRequestedPlace = Boolean(initialPlaceId && !requestedFound);
   const { preferred, focusBirthYear } = useMemo(() => {
