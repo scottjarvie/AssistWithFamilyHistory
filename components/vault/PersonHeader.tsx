@@ -24,7 +24,7 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
     <section className="rounded-lg border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3"><ArchiveIllustration className="h-16 w-16 shrink-0 rounded bg-muted text-primary"/>{showHistory && <PersonHistory key={person._id} personId={person._id} />}</div>
       {/* The name takes the full dossier width so the hero stays big in the narrow column. */}
-      <h1 className="mt-3 text-4xl font-semibold leading-[1.1] [overflow-wrap:anywhere]">{person.displayName}</h1>
+      <h1 className="mt-3 text-4xl font-bold leading-[1.1] [overflow-wrap:anywhere]">{person.displayName}</h1>
       <p className="figure mt-2 text-sm text-muted-foreground">{lifespanLabel(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}<span aria-hidden="true"> · </span>{person.fsId || "Research subject"} · {person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</p>
       {person.creationProvenance?.evidenceStatus === "unsourced" && <Badge variant="outline" className="mt-3 border-annotation/40 bg-annotation-surface text-annotation">Starting statement · needs a source</Badge>}
       <dl className="mt-4 grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">

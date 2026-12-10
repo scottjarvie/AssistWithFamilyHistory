@@ -164,7 +164,7 @@ export default function ExperimentalToolsPage() {
       <section className="border border-border bg-card px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
           <div>
-            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold leading-tight text-foreground sm:text-5xl">
+            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-bold leading-tight text-foreground sm:text-5xl">
               Try prototypes without turning them into promises.
             </h1>
             <p className="mt-3 max-w-3xl text-muted-foreground">

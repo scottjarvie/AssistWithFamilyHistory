@@ -30,7 +30,7 @@ export function AdminMenuLink({
     <Link
       href="/admin"
       className={cn(
-        "inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+        "inline-flex min-h-11 items-center gap-2 rounded-[4px] px-3 text-sm font-medium transition-colors",
         surface === "rail"
           ? "text-rail-foreground hover:bg-rail-raised"
           : "text-card-foreground hover:bg-muted",
