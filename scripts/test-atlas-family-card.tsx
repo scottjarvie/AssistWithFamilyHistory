@@ -496,3 +496,118 @@ test("helper URLs and FamilySheetLoading skeleton match archival tokens and rout
   assert.match(skeleton, /bg-surface-2/);
   assert.match(skeleton, /border-border-subtle/);
 });
+
+test("Wave 2F audit regressions: shared/witness citation redaction, proposed marriage scoping, duplicate accepted child, engagement/divorce facts, 44px targets, recorded events, and capped snapshot notice", () => {
+  // 1 & 2. Shared citation touching an unknown-status child + witness on a marriage event + proposed marriage event excluded when includeProposed=false.
+  const auditSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("p-ada", "Ada", "Reed", { sex: "female", birthYear: 1895, deathYear: 1970 }),
+        person("p-ben", "Ben", "Hall", { sex: "male", birthYear: 1893, deathYear: 1965 }),
+        person("p-unk-kid", "Sam", "Hall", { sex: "male", living: false, livingStatusUnknown: true, birthYear: 1930 }),
+        person("p-unk-wit", "Pat", "Witness", { sex: "male", living: false, livingStatusUnknown: true, birthYear: 1932 }),
+        person("p-prop-sp", "Hugh", "Proposed", { sex: "male", birthYear: 1894, deathYear: 1960 }),
+        person("p-kid-dup", "Dora", "Hall", { sex: "female", birthYear: 1924, deathYear: 1998 }),
+      ],
+      relationships: [
+        { id: "rel-couple", type: "Couple", person1: "p-ada", person2: "p-ben", childRelationType: null, reviewStatus: "accepted", facts: [{ type: "Engaged", year: 1921, date: "1921", placeId: null, placeName: "Boston" }] },
+        { id: "rel-unk-child", type: "ParentChild", person1: "p-ada", person2: "p-unk-kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "rel-prop-sp", type: "Couple", person1: "p-ada", person2: "p-prop-sp", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        // Duplicate child rows: older proposed Step + newer accepted Adopted.
+        { id: "rel-dup-prop", type: "ParentChild", person1: "p-ada", person2: "p-kid-dup", childRelationType: "Step", reviewStatus: "proposed", facts: [] },
+        { id: "rel-dup-acc", type: "ParentChild", person1: "p-ada", person2: "p-kid-dup", childRelationType: "Adopted", reviewStatus: "accepted", facts: [] },
+      ],
+      events: [
+        { id: "ev-witness-marr", type: "marriage", label: "Marriage", year: 1922, date: "1922", endYear: null, placeId: null, placeName: "Boston", description: null },
+        { id: "ev-prop-marr", type: "marriage", label: "Proposed Marriage", year: 1925, date: "1925", endYear: null, placeId: null, placeName: "Salem", description: null },
+        { id: "ev-census", type: "census", label: "1930 U.S. Census", year: 1930, date: "1930", endYear: null, placeId: null, placeName: "Boston", description: null },
+      ],
+      personEvents: [
+        { personId: "p-ada", eventId: "ev-witness-marr", role: "primary" },
+        { personId: "p-ben", eventId: "ev-witness-marr", role: "primary" },
+        { personId: "p-unk-wit", eventId: "ev-witness-marr", role: "witness" },
+        { personId: "p-ada", eventId: "ev-prop-marr", role: "primary" },
+        { personId: "p-prop-sp", eventId: "ev-prop-marr", role: "primary" },
+        { personId: "p-ada", eventId: "ev-census", role: "primary" },
+      ],
+      sources: [
+        { id: "src-shared", title: "Shared Couple & Unknown Child Ledger", type: "vital_record", repository: "State Archives", recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+        { id: "src-witness", title: "Marriage Cert Naming Unknown Witness", type: "vital_record", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+        { id: "src-prop-marr", title: "Proposed Marriage Register 1925", type: "vital_record", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+      ],
+      citations: [
+        { id: "cit-shared", sourceId: "src-shared", page: "p. 12", confidence: "high", isEvidence: true, conflictsWith: [] },
+        { id: "cit-witness", sourceId: "src-witness", page: "p. 34", confidence: "high", isEvidence: true, conflictsWith: [] },
+        { id: "cit-prop-marr", sourceId: "src-prop-marr", page: "p. 56", confidence: "high", isEvidence: true, conflictsWith: [] },
+      ],
+      citationLinks: [
+        { citationId: "cit-shared", targetType: "relationship", targetId: "rel-couple" },
+        { citationId: "cit-shared", targetType: "relationship", targetId: "rel-unk-child" },
+        { citationId: "cit-witness", targetType: "event", targetId: "ev-witness-marr" },
+        { citationId: "cit-prop-marr", targetType: "event", targetId: "ev-prop-marr" },
+      ],
+    },
+    {},
+    1,
+  );
+
+  // Sheet with default redactLiving=true and includeProposed=false must withhold shared & witness citations AND exclude proposed marriage citation.
+  const sheetHtml = renderToStaticMarkup(<FamilySheetPage snapshot={auditSnap} focusId="p-ada" />);
+  assert.doesNotMatch(sheetHtml, /Shared Couple &amp; Unknown Child Ledger/);
+  assert.doesNotMatch(sheetHtml, /State Archives/);
+  assert.doesNotMatch(sheetHtml, /Marriage Cert Naming Unknown Witness/);
+  assert.doesNotMatch(sheetHtml, /Proposed Marriage Register 1925/);
+  // Recorded events render on the dedicated sheet (census kept, witness-tainted marriage event withheld).
+  assert.match(sheetHtml, /Recorded events/);
+  assert.match(sheetHtml, /1930 U\.S\. Census/);
+
+  // Card: duplicate accepted Adopted daughter must NOT appear under Pending review; recorded events appear; 44px touch targets present.
+  const cardHtml = renderToStaticMarkup(
+    <FamilyGroupSheetView snapshot={auditSnap} focusId="p-ada" selectedId="p-ada" onSelect={noop} onFocus={noop} />,
+  );
+  assert.match(cardHtml, />Adopted daughter</);
+  const pendingSection = cardHtml.match(/Pending review \(excluded above\):[\s\S]*?<\/div>/)?.[0] ?? "";
+  assert.doesNotMatch(pendingSection, /Dora Hall/, "accepted child is never also listed under Pending review");
+  assert.match(cardHtml, /Recorded events/);
+  assert.match(cardHtml, /1930 U\.S\. Census/);
+  assert.match(cardHtml, /min-h-11 w-full items-center/, "person-select button meets 44px touch target");
+
+  // 4. Engagement-only couple prints Partner + Engaged (never Wife or Married with engagement date); divorce-only prints Divorced without duplicating as Married.
+  const unionFactsSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("u-focus", "Leo", "Stone", { sex: "male", birthYear: 1900, deathYear: 1975 }),
+        person("u-eng", "Nora", "Vane", { sex: "female", birthYear: 1902, deathYear: 1980 }),
+        person("u-div", "Vera", "Hale", { sex: "female", birthYear: 1901, deathYear: 1979 }),
+      ],
+      relationships: [
+        { id: "r-eng", type: "Couple", person1: "u-focus", person2: "u-eng", childRelationType: null, reviewStatus: "accepted", facts: [{ type: "Engaged", year: 1923, date: "Jun 1923", placeId: null, placeName: "Denver" }] },
+        { id: "r-div", type: "Couple", person1: "u-focus", person2: "u-div", childRelationType: null, reviewStatus: "accepted", facts: [{ type: "Divorce", year: 1939, date: "May 1939", placeId: null, placeName: "Reno" }] },
+      ],
+    },
+    {},
+    1,
+  );
+  const unionHtml = renderToStaticMarkup(<FamilySheetPage snapshot={unionFactsSnap} focusId="u-focus" />);
+  assert.match(unionHtml, />Partner</, "engagement-only couple renders as Partner, not Wife");
+  assert.match(unionHtml, />Engaged<\/dt><dd[^>]*>Jun 1923 · Denver/);
+  assert.doesNotMatch(unionHtml, />Married<\/dt><dd[^>]*>Jun 1923/, "engagement date never prints under Married");
+  assert.match(unionHtml, />Divorced<\/dt><dd[^>]*>May 1939 · Reno/);
+  assert.doesNotMatch(unionHtml, />Married<\/dt><dd[^>]*>May 1939/, "divorce date never prints under Married");
+
+  // 7. Capped snapshot shows honest Partial snapshot notice instead of claiming no spouse/children are recorded.
+  const cappedSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [person("c-focus", "Solo", "Capped", { birthYear: 1880, deathYear: 1950 })],
+    },
+    { relationships: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const cappedHtml = renderToStaticMarkup(<FamilySheetPage snapshot={cappedSnap} focusId="c-focus" />);
+  assert.match(cappedHtml, /Partial snapshot:/);
+  assert.match(cappedHtml, /No spouse or children appear in this partial snapshot/);
+  assert.doesNotMatch(cappedHtml, /No spouse or children are recorded\./);
+});

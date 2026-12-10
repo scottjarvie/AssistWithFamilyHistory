@@ -132,7 +132,7 @@ function FamilyMemberCard({
         aria-pressed={isSelected}
         onClick={() => onSelect(person.id)}
         onDoubleClick={() => onFocus(person.id)}
-        className={`mt-0.5 block w-full text-left font-display font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary ${
+        className={`mt-0.5 flex min-h-11 w-full items-center py-1 text-left font-display font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:py-0 ${
           isFocus ? "text-xl" : "text-lg"
         }`}
       >
@@ -147,7 +147,7 @@ function FamilyMemberCard({
         <div className="mt-2 pt-1.5 border-t border-border-subtle/70">
           <SafeLink
             href={personSourcesHref(person.id)}
-            className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            className="inline-flex min-h-11 items-center gap-1 font-mono text-[11px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
           >
             <span>{plural(person.sourceCount, "source")}</span>
             <span aria-hidden="true">→</span>
@@ -216,7 +216,7 @@ function ChildRowCard({
           <div className="mt-0.5 flex items-baseline gap-1.5">
             <SafeLink
               href={personHref(person.id)}
-              className="pointer-events-auto relative z-10 inline-flex items-center gap-1 font-display text-base font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              className="pointer-events-auto relative z-10 inline-flex min-h-11 items-center gap-1 py-1 font-display text-base font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:py-0"
             >
               <span>{name}</span>
               <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -232,7 +232,7 @@ function ChildRowCard({
           {person.sourceCount > 0 && (
             <SafeLink
               href={personSourcesHref(person.id)}
-              className="font-mono text-[10px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex min-h-11 items-center font-mono text-[10px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
             >
               {person.sourceCount} src
             </SafeLink>
@@ -298,11 +298,15 @@ export function FamilyGroupSheetView({
     allChildrenCount > 0 &&
     sheet.families.every((family) => family.children.every((child) => child.proposed));
 
+  const establishedParentIds = new Set(sheet.parents.map((p) => p.person.id));
+  const establishedSpouseIds = new Set(sheet.families.flatMap((f) => (f.spouse ? [f.spouse.person.id] : [])));
+  const establishedChildIds = new Set(sheet.families.flatMap((f) => f.children.map((c) => c.person.id)));
+  const pendingParents = sheet.proposedRelatives.parents.filter((p) => !establishedParentIds.has(p.id));
+  const pendingSpouses = sheet.proposedRelatives.spouses.filter((p) => !establishedSpouseIds.has(p.id));
+  const pendingChildren = sheet.proposedRelatives.children.filter((p) => !establishedChildIds.has(p.id));
   const hasPendingProposed =
-    !includeProposed &&
-    (sheet.proposedRelatives.parents.length > 0 ||
-      sheet.proposedRelatives.spouses.length > 0 ||
-      sheet.proposedRelatives.children.length > 0);
+    !includeProposed && (pendingParents.length > 0 || pendingSpouses.length > 0 || pendingChildren.length > 0);
+  const partialRelationships = snapshot.limits.relationships.capped || snapshot.limits.persons.capped;
 
   return (
     <section aria-labelledby="family-heading" className="grid gap-3">
@@ -397,8 +401,12 @@ export function FamilyGroupSheetView({
             const facts = coupleFactsFor(index, spouseRel, focus.id, spouse.person.id, family.marriage);
             const marriageFact = facts.find((f) => f.kind === "marriage") ?? null;
             const divorceFact = facts.find((f) => f.kind === "divorce") ?? null;
+            const otherFact = facts.find((f) => f.kind === "other") ?? null;
             const marriageSummary = marriageFact
               ? [marriageFact.date, marriageFact.place].filter(Boolean).join(" · ")
+              : null;
+            const otherSummary = otherFact
+              ? [otherFact.label, otherFact.date, otherFact.place].filter(Boolean).join(" · ")
               : null;
 
             return (
@@ -421,10 +429,14 @@ export function FamilyGroupSheetView({
                   <div className="text-center font-mono text-[11px] leading-snug text-muted-foreground">
                     {marriageSummary ? (
                       <span>m. {marriageSummary}</span>
+                    ) : otherSummary ? (
+                      <span>{otherSummary}</span>
+                    ) : divorceFact ? (
+                      <span>{divorceFact.label}{divorceFact.date ? ` ${divorceFact.date}` : ""}</span>
                     ) : (
                       <span>{spouseRole.label === "Partner" ? "Partner" : "Married"}</span>
                     )}
-                    {divorceFact?.date && <span className="block">div. {divorceFact.date}</span>}
+                    {(marriageSummary || otherSummary) && divorceFact?.date && <span className="block">div. {divorceFact.date}</span>}
                   </div>
                   <span
                     aria-hidden="true"
@@ -463,15 +475,23 @@ export function FamilyGroupSheetView({
                   const facts = coupleFactsFor(index, spouseRel, focus.id, spouse.person.id, family.marriage);
                   const marriageFact = facts.find((f) => f.kind === "marriage") ?? null;
                   const divorceFact = facts.find((f) => f.kind === "divorce") ?? null;
+                  const otherFact = facts.find((f) => f.kind === "other") ?? null;
                   const marriageParts = [
                     marriageFact ? `m. ${[marriageFact.date, marriageFact.place].filter(Boolean).join(" · ") || "date unrecorded"}` : null,
+                    !marriageFact && otherFact ? [otherFact.label, otherFact.date, otherFact.place].filter(Boolean).join(" · ") : null,
                     divorceFact?.date ? `div. ${divorceFact.date}` : null,
                   ].filter(Boolean);
                   return (
                     <div key={spouse.person.id} className="grid gap-1">
                       <FamilyMemberCard
                         roleLabel={spouseRole.label}
-                        metaLine={marriageParts.length > 0 ? marriageParts.join(" · ") : `Marriage ${idx + 1}`}
+                        metaLine={
+                          marriageParts.length > 0
+                            ? marriageParts.join(" · ")
+                            : spouseRole.label === "Partner"
+                              ? `Partnership ${idx + 1}`
+                              : `Marriage ${idx + 1}`
+                        }
                         row={spouse}
                         proposed={family.spouseProposed}
                         isSelected={spouse.person.id === selectedId}
@@ -497,7 +517,7 @@ export function FamilyGroupSheetView({
                       type="button"
                       onClick={() => onSelect(sibling.id)}
                       onDoubleClick={() => onFocus(sibling.id)}
-                      className="text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                      className="inline-flex min-h-11 items-center text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
                     >
                       {personName(sibling)}
                     </button>{" "}
@@ -555,8 +575,30 @@ export function FamilyGroupSheetView({
           </>
         ) : (
           <p className="mt-4 text-center text-xs text-muted-foreground">
-            {spouseFamilies.length === 0 ? "No spouse or children recorded." : "No children recorded for this couple."}
+            {spouseFamilies.length === 0
+              ? partialRelationships
+                ? "No spouse or children appear in this partial snapshot."
+                : "No spouse or children recorded."
+              : "No children recorded for this couple."}
           </p>
+        )}
+
+        {/* Compact recorded events for the focus person */}
+        {sheet.events.length > 0 && (
+          <section aria-label="Recorded events" className="mt-5 border-t border-border-subtle pt-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Recorded events</p>
+            <ul className="grid gap-1 text-xs sm:grid-cols-2">
+              {sheet.events.map((event) => (
+                <li key={event.id} className="flex gap-2">
+                  <span className="w-12 shrink-0 font-mono tabular-nums text-muted-foreground">{event.year ?? "—"}</span>
+                  <span className="min-w-0 text-foreground">
+                    {event.label}
+                    {event.placeName ? ` · ${event.placeName}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {/* Quiet proposed-links hint when excluded */}
@@ -566,39 +608,39 @@ export function FamilyGroupSheetView({
               <span aria-hidden="true">✎ </span>Pending review (excluded above):
             </span>{" "}
             {[
-              sheet.proposedRelatives.parents.length > 0 && (
+              pendingParents.length > 0 && (
                 <span key="p">
                   Parents:{" "}
-                  {sheet.proposedRelatives.parents.map((p, i) => (
+                  {pendingParents.map((p, i) => (
                     <span key={p.id}>
                       {i > 0 && ", "}
-                      <button type="button" onClick={() => onSelect(p.id)} className="text-foreground hover:underline">
+                      <button type="button" onClick={() => onSelect(p.id)} className="inline-flex min-h-11 items-center text-foreground hover:underline pointer-fine:min-h-0">
                         {personName(p)}
                       </button>
                     </span>
                   ))}
                 </span>
               ),
-              sheet.proposedRelatives.spouses.length > 0 && (
+              pendingSpouses.length > 0 && (
                 <span key="s">
                   Spouses:{" "}
-                  {sheet.proposedRelatives.spouses.map((p, i) => (
+                  {pendingSpouses.map((p, i) => (
                     <span key={p.id}>
                       {i > 0 && ", "}
-                      <button type="button" onClick={() => onSelect(p.id)} className="text-foreground hover:underline">
+                      <button type="button" onClick={() => onSelect(p.id)} className="inline-flex min-h-11 items-center text-foreground hover:underline pointer-fine:min-h-0">
                         {personName(p)}
                       </button>
                     </span>
                   ))}
                 </span>
               ),
-              sheet.proposedRelatives.children.length > 0 && (
+              pendingChildren.length > 0 && (
                 <span key="c">
                   Children:{" "}
-                  {sheet.proposedRelatives.children.map((p, i) => (
+                  {pendingChildren.map((p, i) => (
                     <span key={p.id}>
                       {i > 0 && ", "}
-                      <button type="button" onClick={() => onSelect(p.id)} className="text-foreground hover:underline">
+                      <button type="button" onClick={() => onSelect(p.id)} className="inline-flex min-h-11 items-center text-foreground hover:underline pointer-fine:min-h-0">
                         {personName(p)}
                       </button>
                     </span>
@@ -625,13 +667,13 @@ export function FamilyGroupSheetView({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <SafeLink
               href={personSourcesHref(focus.id)}
-              className="font-medium text-muted-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex min-h-11 items-center font-medium text-muted-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
             >
               Person citations
             </SafeLink>
             <SafeLink
               href={sheetLinkHref}
-              className="font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              className="inline-flex min-h-11 items-center font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
             >
               Printable sheet &amp; marriage citations <span aria-hidden="true">→</span>
             </SafeLink>

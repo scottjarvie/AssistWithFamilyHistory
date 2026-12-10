@@ -124,7 +124,7 @@ export function placeParentsInSlots(parents: ParentSlotRow[]): {
   return { leftParent, rightParent, additionalParents };
 }
 
-const UNMARRIED_FACT_RE = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together)\b/i;
+const UNMARRIED_FACT_RE = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engag\w*|fianc\w*|betroth\w*|banns)\b/i;
 
 export function findRelationshipById(snapshot: AtlasSnapshot): Map<string, AtlasRelationship> {
   return new Map(snapshot.relationships.map((row) => [row.id, row]));
@@ -153,11 +153,12 @@ export function resolveSpouseRole(
   spouse: AtlasPerson,
   proposed: boolean,
 ): RelationshipRole {
-  const unmarriedFact = rel?.facts.find((fact) => UNMARRIED_FACT_RE.test(fact.type));
+  const hasMarriageFact = (rel?.facts ?? []).some((fact) => /marri/i.test(fact.type));
+  const unmarriedFact = hasMarriageFact ? undefined : rel?.facts.find((fact) => UNMARRIED_FACT_RE.test(fact.type));
   return relationshipRole({
     kind: "Couple",
     relatedSex: spouse.sex,
-    coupleType: unmarriedFact?.type ?? null,
+    coupleType: unmarriedFact ? "unmarried" : null,
     reviewStatus: rel?.reviewStatus ?? (proposed ? "proposed" : null),
   });
 }
@@ -226,11 +227,36 @@ export function coupleFactsFor(
     out.push({ kind, label, date, place });
   };
 
-  for (const fact of rel?.facts ?? []) addFact(fact);
+  const relFacts = rel?.facts ?? [];
+  for (const fact of relFacts) addFact(fact);
 
-  if (!out.some((row) => row.kind === "marriage") && fallbackMarriage) {
-    const date = fallbackMarriage.date ?? (fallbackMarriage.year !== null ? String(fallbackMarriage.year) : null);
-    out.push({ kind: "marriage", label: "Married", date, place: fallbackMarriage.place });
+  if (!out.some((row) => row.kind === "marriage")) {
+    // Check for a genuine shared primary marriage event before falling back.
+    let sharedMarriage: { date: string | null; place: string | null } | null = null;
+    if (spouseId) {
+      const matches = (index.eventsByPerson.get(focusId) ?? [])
+        .filter(
+          (link) =>
+            link.role === "primary" &&
+            /^marriage$/i.test(link.event.type.trim()) &&
+            (index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === spouseId && row.role === "primary"),
+        )
+        .map((link) => link.event)
+        .sort((a, b) => (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id));
+      const match = matches[0];
+      if (match) {
+        sharedMarriage = {
+          date: match.date ?? (match.year !== null ? String(match.year) : null),
+          place: placeLabel(index, match.placeId, match.placeName),
+        };
+      }
+    }
+    if (sharedMarriage) {
+      out.push({ kind: "marriage", label: "Married", date: sharedMarriage.date, place: sharedMarriage.place });
+    } else if (relFacts.length === 0 && fallbackMarriage) {
+      const date = fallbackMarriage.date ?? (fallbackMarriage.year !== null ? String(fallbackMarriage.year) : null);
+      out.push({ kind: "marriage", label: "Married", date, place: fallbackMarriage.place });
+    }
   }
 
   // Also check for shared primary divorce events when not embedded in relationship facts.
@@ -283,14 +309,43 @@ export function collectFamilyCitations(
   const includeProposed = options.includeProposed === true;
   const redactLiving = options.redactLiving === true;
   const index = indexAtlas(snapshot, includeProposed);
+  const relById = findRelationshipById(snapshot);
   const focus = sheet.focus.person;
   const supports = new Map<string, Set<string>>();
   const withheldIds = new Set<string>();
 
+  // Any citation linked anywhere in the snapshot to a living or unknown-status person
+  // (directly, via a relationship, via ANY event participant/witness, or via a source fact)
+  // is globally withheld whenever `redactLiving` is enabled.
+  const taintedCitations = new Set<string>();
+  if (redactLiving) {
+    for (const link of snapshot.citationLinks) {
+      if (link.targetType === "person") {
+        if (isPrivacyGatedPerson(index.people.get(link.targetId))) taintedCitations.add(link.citationId);
+      } else if (link.targetType === "relationship") {
+        const rel = relById.get(link.targetId);
+        if (rel && (isPrivacyGatedPerson(index.people.get(rel.person1)) || isPrivacyGatedPerson(index.people.get(rel.person2)))) {
+          taintedCitations.add(link.citationId);
+        }
+      } else if (link.targetType === "event") {
+        const participants = index.peopleByEvent.get(link.targetId) ?? [];
+        if (participants.some((row) => isPrivacyGatedPerson(index.people.get(row.personId)))) {
+          taintedCitations.add(link.citationId);
+        }
+      }
+    }
+    for (const claim of snapshot.claims) {
+      if (claim.citationId && isPrivacyGatedPerson(index.people.get(claim.personId))) {
+        taintedCitations.add(claim.citationId);
+      }
+    }
+  }
+
   const note = (citationId: string, label: string, gated: boolean) => {
     if (!index.citations.has(citationId)) return;
-    if (redactLiving && gated) {
+    if (redactLiving && (gated || taintedCitations.has(citationId) || withheldIds.has(citationId))) {
       withheldIds.add(citationId);
+      supports.delete(citationId);
       return;
     }
     const set = supports.get(citationId) ?? new Set<string>();
@@ -299,22 +354,34 @@ export function collectFamilyCitations(
   };
 
   // 1. Focus couple / marriage relationship citations.
+  const establishedSpouseIds = new Set<string>();
   for (const { person: spouse, link } of spousesOf(index, focus.id)) {
+    establishedSpouseIds.add(spouse.id);
     const gated = isPrivacyGatedPerson(focus) || isPrivacyGatedPerson(spouse);
     const label = `Marriage · ${personName(focus)} & ${personName(spouse)}`;
     for (const citationId of index.citationIdsByTarget.get(targetKey("relationship", link.relationshipId)) ?? []) {
       note(citationId, label, gated);
     }
   }
+  const proposedOnlySpouseIds = new Set(
+    (index.proposedSpouses.get(focus.id) ?? [])
+      .map((link) => link.spouseId)
+      .filter((id) => !establishedSpouseIds.has(id)),
+  );
 
   // 2. Shared marriage / divorce / engagement event citations involving focus.
   for (const link of index.eventsByPerson.get(focus.id) ?? []) {
     if (link.role !== "primary" || !FAMILY_EVENT_RE.test(link.event.type)) continue;
-    const primaryParticipants = (index.peopleByEvent.get(link.event.id) ?? [])
-      .filter((row) => row.role === "primary")
+    const allEventLinks = index.peopleByEvent.get(link.event.id) ?? [];
+    const otherPrimaryIds = allEventLinks
+      .filter((row) => row.role === "primary" && row.personId !== focus.id)
+      .map((row) => row.personId);
+    // Do not leak proposed-couple marriage/engagement evidence onto an established-only sheet.
+    if (!includeProposed && otherPrimaryIds.some((id) => proposedOnlySpouseIds.has(id))) continue;
+    const allParticipants = allEventLinks
       .map((row) => index.people.get(row.personId))
       .filter((p): p is AtlasPerson => Boolean(p));
-    const gated = isPrivacyGatedPerson(focus) || primaryParticipants.some((p) => isPrivacyGatedPerson(p));
+    const gated = isPrivacyGatedPerson(focus) || allParticipants.some((p) => isPrivacyGatedPerson(p));
     const label = `${link.event.label}${link.event.year !== null ? ` (${link.event.year})` : ""}`;
     for (const citationId of index.citationIdsByTarget.get(targetKey("event", link.event.id)) ?? []) {
       note(citationId, label, gated);
@@ -369,6 +436,8 @@ export function collectFamilyCitations(
     }
   }
 
+  for (const id of withheldIds) supports.delete(id);
+
   const citations: FamilyCitationRow[] = [...supports.entries()]
     .map(([citationId, labels]) => {
       const citation = index.citations.get(citationId);
@@ -385,11 +454,7 @@ export function collectFamilyCitations(
     .filter((row): row is FamilyCitationRow => row !== null)
     .sort((a, b) => a.sourceTitle.localeCompare(b.sourceTitle) || a.citation.id.localeCompare(b.citation.id));
 
-  // Count only citations that were completely excluded due to living privacy.
-  let redactedCount = 0;
-  for (const id of withheldIds) {
-    if (!supports.has(id)) redactedCount += 1;
-  }
+  const redactedCount = withheldIds.size;
 
   return { citations, redactedCount };
 }
@@ -702,6 +767,22 @@ export function FamilySheetPage({
           </p>
         </header>
 
+        {(() => {
+          const cappedTables = (Object.entries(snapshot.limits) as [string, { capped: boolean }][])
+            .filter(([, state]) => state.capped)
+            .map(([table]) => table);
+          if (cappedTables.length === 0) return null;
+          return (
+            <p
+              role="status"
+              className="print-surface mt-4 rounded-md border border-dashed border-annotation/70 bg-annotation-surface/50 px-3.5 py-2.5 text-xs text-foreground"
+            >
+              <strong className="font-semibold">Partial snapshot:</strong> this vault exceeded the Atlas read limit for{" "}
+              <span className="font-mono">{cappedTables.join(", ")}</span>, so some relatives, events or citations may be omitted from this sheet.
+            </p>
+          );
+        })()}
+
         {/* Parents */}
         <section aria-labelledby="sheet-parents-heading" className="mt-6 break-inside-avoid">
           <h2 id="sheet-parents-heading" className="border-b border-border-subtle pb-1.5 font-display text-xl font-semibold text-foreground">
@@ -780,7 +861,11 @@ export function FamilySheetPage({
           </h2>
 
           {sheet.families.length === 0 && (
-            <p className="print-muted mt-3 text-sm text-muted-foreground">No spouse or children are recorded.</p>
+            <p className="print-muted mt-3 text-sm text-muted-foreground">
+              {snapshot.limits.relationships.capped || snapshot.limits.persons.capped
+                ? "No spouse or children appear in this partial snapshot (loaded records were capped)."
+                : "No spouse or children are recorded."}
+            </p>
           )}
 
           {sheet.families.map((family, i) => {
@@ -923,6 +1008,54 @@ export function FamilySheetPage({
             );
           })}
         </section>
+
+        {/* Recorded events for the principal */}
+        {sheet.events.length > 0 && (() => {
+          const visibleEvents = focusRedacted
+            ? []
+            : redactLiving
+              ? sheet.events.filter((event) => {
+                  const participants = index.peopleByEvent.get(event.id) ?? [];
+                  return !participants.some((row) => isPrivacyGatedPerson(index.people.get(row.personId)));
+                })
+              : sheet.events;
+          const withheldEventsCount = sheet.events.length - visibleEvents.length;
+          return (
+            <section aria-labelledby="sheet-events-heading" className="mt-6 break-inside-avoid">
+              <h2 id="sheet-events-heading" className="border-b border-border-subtle pb-1.5 font-display text-xl font-semibold text-foreground">
+                Recorded events
+              </h2>
+              {focusRedacted ? (
+                <p className="print-muted mt-2.5 text-sm text-muted-foreground">
+                  Recorded events are withheld while living details are hidden.
+                </p>
+              ) : (
+                <>
+                  {visibleEvents.length > 0 && (
+                    <ul className="mt-2.5 grid gap-1.5 text-sm sm:grid-cols-2">
+                      {visibleEvents.map((event) => (
+                        <li key={event.id} className="flex gap-2">
+                          <span className="print-muted w-14 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                            {event.date ?? (event.year !== null ? String(event.year) : "—")}
+                          </span>
+                          <span className="min-w-0 text-foreground">
+                            {event.label}
+                            {event.placeName ? ` · ${event.placeName}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {withheldEventsCount > 0 && (
+                    <p className="print-muted mt-2 font-mono text-xs text-muted-foreground">
+                      {withheldEventsCount} recorded {withheldEventsCount === 1 ? "event" : "events"} involving living relatives withheld.
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Family & Marriage Citations (strictly couple, marriage/divorce & parent-child citations) */}
         <section aria-labelledby="sheet-citations-heading" className="mt-7 break-inside-avoid">
