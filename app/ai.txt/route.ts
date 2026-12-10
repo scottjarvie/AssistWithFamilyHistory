@@ -1,4 +1,4 @@
-import { MCP_AUTHORITY_INSTRUCTIONS } from "@/lib/mcp/accessCopy";
+import { CONNECTION_IDENTITY_GUIDANCE, MCP_AUTHORITY_INSTRUCTIONS } from "@/lib/mcp/accessCopy";
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
   FAMILY_HISTORY_DISCOVERY_TOOLS,
@@ -18,9 +18,10 @@ export function GET() {
     `Support: ${SUPPORT_EMAIL}`,
     "",
     "## Access and safety",
-    "Use only tools/list for this connection. Ask the provider for identity scopes, never family_history:* OAuth scopes. The server derives the owner from verified OAuth.",
+    "Use tools/list. Request OAuth identity scopes only. OAuth verifies the owner.",
     MCP_AUTHORITY_INSTRUCTIONS,
-    "Call family_history_connection for actual powers, limits and revision. GRANT_REQUIRED, GRANT_EXPIRED, GRANT_REVOKED, SCOPE_NOT_GRANTED and OUTSIDE_GRANT_BOUNDARY are refusals. Stop that operation and explain it.",
+    "Call family_history_connection for powers, limits and revision. On GRANT_REQUIRED, GRANT_EXPIRED, GRANT_REVOKED, SCOPE_NOT_GRANTED or OUTSIDE_GRANT_BOUNDARY, stop the operation and explain the refusal.",
+    CONNECTION_IDENTITY_GUIDANCE,
     "",
     "## Work with records",
     "1. Start with family_history_get_brief if listed. Use family_history_get_gap_radar for an overview or pass a personId.",

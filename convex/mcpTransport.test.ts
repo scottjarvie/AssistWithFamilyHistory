@@ -15,6 +15,7 @@ import { SITE_BRIEF } from "../lib/mcp/siteBrief";
 import { assertConnectorContract } from "./lib/mcpConnector/contract";
 import { hasEmbeddedImageMetadata } from "../lib/media/evidenceStandard";
 import { AI_COPY_MAX_BYTES } from "./lib/mcpConnector/mediaRead";
+import { proPassAccountHash } from "./lib/proPassAccess";
 import sharp from "sharp";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -64,8 +65,8 @@ function modernRequest(
   };
 }
 
-async function accessToken(clientId = "synthetic-client", audience = RESOURCE, subject = SUBJECT) {
-  return new SignJWT({ scope: "family_history:read family_history:write", client_id: clientId })
+async function accessToken(clientId = "synthetic-client", audience = RESOURCE, subject = SUBJECT, scope = "family_history:read family_history:write") {
+  return new SignJWT({ scope, client_id: clientId })
     .setProtectedHeader({ alg: "RS256", kid: "synthetic-key", typ: "at+jwt" })
     .setIssuer(ISSUER)
     .setSubject(subject)
@@ -106,6 +107,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.stubEnv("MCP_RESOURCE_URL", RESOURCE);
   vi.stubEnv("MCP_AUTH_SERVER_URL", ISSUER);
+  vi.stubEnv("CLERK_SECRET_KEY", "");
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (url !== `${ISSUER}/.well-known/jwks.json`) throw new Error(`Unexpected external fetch: ${url}`);
@@ -1659,6 +1661,118 @@ describe("AWL-0015 controls through the authenticated wire", () => {
     expect((await call("family_history_connection", {})).structuredContent.state).toBe("revoked");
     const selfRestore = await call("family_history_limit_connection", { action: "restore", revision: 3, opId: "wire-self-restore" });
     expect(selfRestore?.isError).toBe(true);
+  });
+});
+
+describe("signed-in owner identity on the connection check", () => {
+  const name = "family_history_connection";
+  const profile = {
+    id: SUBJECT,
+    first_name: "Synthetic",
+    last_name: "Owner",
+    primary_email_address_id: "primary",
+    email_addresses: [
+      { id: "secondary", email_address: "secondary@example.test" },
+      { id: "primary", email_address: "owner@example.test" },
+    ],
+  };
+  const identityKeys = ["email", "displayName", "siteUserId", "note"];
+
+  function mockClerkProfile(read: () => Response | Promise<Response> = () => Response.json(profile)) {
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_synthetic_connection_profile");
+    const fetchJwks = fetch;
+    const fetchProfile = vi.fn(read);
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      if (input !== `https://api.clerk.com/v1/users/${SUBJECT}`) return fetchJwks(input, init);
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer sk_test_synthetic_connection_profile");
+      return fetchProfile();
+    }));
+    return fetchProfile;
+  }
+
+  const connection = (t: ReturnType<typeof convexTest>, token?: string) =>
+    t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: {} }, name));
+
+  test.each([
+    { stored: profile, email: "owner@example.test", displayName: "Synthetic Owner" },
+    { stored: { id: SUBJECT, primary_email_address_id: null, first_name: null, last_name: null }, email: null, displayName: null },
+  ])("reports the active owner with email $email", async ({ stored, email, displayName }) => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const fetchProfile = mockClerkProfile(() => Response.json(stored));
+    const response = await connection(t, await accessToken());
+    const { result } = await response.json();
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      state: "active", revision: 0, settingsUrl: "https://assistwithfamilyhistory.com/settings/ai",
+      email, displayName, siteUserId: SUBJECT, note: "Each Assist With site uses its own separate login ID.",
+    });
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(fetchProfile).toHaveBeenCalledTimes(1);
+  });
+
+  test("reads the OAuth profile without a Clerk backend key", async () => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const token = await accessToken(CLIENT_ID, RESOURCE, SUBJECT, "openid email profile");
+    const fetchJwks = fetch;
+    const fetchUserInfo = vi.fn(() => Response.json({ sub: SUBJECT, email: "owner@example.test", name: "Synthetic Owner" }));
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      if (input.toString() !== `${ISSUER}/oauth/userinfo`) return fetchJwks(input, init);
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${token}`);
+      return fetchUserInfo();
+    }));
+    const { result } = await (await connection(t, token)).json();
+    expect(result.structuredContent).toMatchObject({ state: "active", siteUserId: SUBJECT, email: "owner@example.test", displayName: "Synthetic Owner" });
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(fetchUserInfo).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["paused", "revoked"] as const)("withholds identity on a %s connection", async state => {
+    const t = convexTest(schema, modules);
+    const grantId = await approvedConnection(t);
+    await t.run(ctx => ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!,
+      state === "paused" ? { pausedAt: Date.now() } : { status: "revoked" }));
+    const fetchProfile = mockClerkProfile();
+    const { result } = await (await connection(t, await accessToken())).json();
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent.state).toBe(state);
+    for (const key of identityKeys) expect(result.structuredContent).not.toHaveProperty(key);
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(fetchProfile).not.toHaveBeenCalled();
+  });
+
+  test("refuses a connection check without a bearer", async () => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const fetchProfile = mockClerkProfile();
+    const response = await connection(t);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: "invalid_token", error_description: "A valid Family History OAuth token is required.",
+    });
+    expect(fetchProfile).not.toHaveBeenCalled();
+  });
+
+  test.each(["erasure recorded", "erasure during lookup", "Clerk account missing"])("denies identity when %s", async scenario => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const userIdHash = await proPassAccountHash(SUBJECT);
+    const startErasure = () => t.run(ctx => ctx.db.insert("proPassDeletedAccounts", { userIdHash, deletedAt: Date.now() }));
+    const fetchProfile = mockClerkProfile(() => {
+      if (scenario === "erasure during lookup") return startErasure().then(() => Response.json(profile));
+      return scenario === "Clerk account missing" ? new Response(null, { status: 404 }) : Response.json(profile);
+    });
+    if (scenario === "erasure recorded") await startErasure();
+
+    const { result } = await (await connection(t, await accessToken())).json();
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toEqual({ error: {
+      code: "FORBIDDEN", message: "This Family History account is unavailable.", recovery: "Sign in with an active Family History account.",
+    } });
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent.error);
+    expect(fetchProfile).toHaveBeenCalledTimes(scenario === "erasure recorded" ? 0 : 1);
   });
 });
 

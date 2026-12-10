@@ -11,7 +11,7 @@
  * the grant leaves `active` — we never wait for the JWT to expire.
  */
 import { GRANT_USE_TOUCH_DEBOUNCE_MS, hashMcpInput } from "../lib/mcp/contract";
-import { AI_SETTINGS_URL } from "../lib/mcp/accessCopy";
+import { AI_SETTINGS_URL, CONNECTION_ACCOUNT_UNAVAILABLE } from "../lib/mcp/accessCopy";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -23,6 +23,7 @@ import {
 } from "./_generated/server";
 import { authorizeTenantAction, authorizeTenantMutation, type TrustBoundaryShadowEntry } from "./access";
 import { internal } from "./_generated/api";
+import { isDeletedProPassAccount } from "./lib/proPassAccess";
 import {
   FAMILY_HISTORY_SCOPES,
   FAMILY_HISTORY_TOOLS,
@@ -1022,7 +1023,7 @@ async function callingGrant(ctx: QueryCtx | MutationCtx, args: { subject: string
 }
 function describeConnection(row: Doc<"mcpGrants"> | null) {
   const state = !row ? "absent" : row.status === "revoked" || row.status === "denied" || row.status === "pending" ? row.status
-    : row.pausedAt ? "paused" : isGrantExpired(row, Date.now()) ? "expired" : "active";
+    : row.pausedAt !== undefined ? "paused" : isGrantExpired(row, Date.now()) ? "expired" : "active";
   const scopes = row ? effectiveScopes(row) : [];
   const heldBack = FAMILY_HISTORY_TOOLS.filter(tool =>
     !row
@@ -1045,6 +1046,10 @@ function describeConnection(row: Doc<"mcpGrants"> | null) {
 export const describeCallingConnection = internalQuery({
   args: callingIdentityArgs,
   handler: async (ctx, args) => {
+    if (await isDeletedProPassAccount(ctx, args.subject)) {
+      const { code, message, recovery } = CONNECTION_ACCOUNT_UNAVAILABLE;
+      machineError(code, message, recovery);
+    }
     const carried = await carriedForOwner(ctx, args.subject);
     const row = await callingGrant(ctx, args);
     const result = describeConnection(row && carried?.ready ? projectCarriedAccess(row, carried) : row);
