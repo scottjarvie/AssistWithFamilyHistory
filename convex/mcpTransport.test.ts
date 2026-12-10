@@ -230,7 +230,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("a3c561ddfba37ac8c989af1d9fa676d674afa7d29f363ebfb23355cd9b4c6656");
+      .toBe("a47abda498eb462fdaf2c831b8e3fb6d98013e7e1d21ff8d2d1f6130a367d436");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1819,25 +1819,86 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
   expect(martha.fsId).toBe("KWCJ-RN4");
   expect(nora.proofLevel).toBe("harvested");
 
-  // 4. AI can record spellingVariants and promote harvested -> audited, but cannot set accepted or downgrade human-accepted.
+  // 4. AI can record spellingVariants and promote harvested -> audited ONLY with a proofAuditNote,
+  // records personHistory for proof/spelling edits, and cannot set accepted or downgrade human-accepted.
+  const missingNote = await call("family_history_save_person", {
+    operationId: "audit-nora-no-note",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: nora.updatedAt,
+    proofLevel: "audited",
+  });
+  expect(missingNote.isError).toBe(true);
+  expect(missingNote.structuredContent.error.code).toBe("VALIDATION_ERROR");
+
+  const harvestedWithNote = await call("family_history_save_person", {
+    operationId: "audit-nora-harvested-note",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: nora.updatedAt,
+    proofLevel: "harvested",
+    proofAuditNote: "Should not be accepted on harvested",
+  });
+  expect(harvestedWithNote.isError).toBe(true);
+  expect(harvestedWithNote.structuredContent.error.code).toBe("VALIDATION_ERROR");
+
   const promoted = await call("family_history_save_person", {
     operationId: "audit-nora-1",
     mode: "update",
     personId: nora.id,
     expectedUpdatedAt: nora.updatedAt,
     proofLevel: "audited",
+    proofAuditNote: "Cross-checked 1900 US Census and 1952 Utah death certificate; birth year matches within 1 year.",
     spellingVariants: [{ variant: "Allcott", note: "1900 US Census" }],
   });
   expect(promoted.isError).not.toBe(true);
   const afterAudit = await call("family_history_search", { query: "Nora Alcott", kinds: ["person"] });
   expect(afterAudit.structuredContent.results[0].proofLevel).toBe("audited");
+  const noraDoc = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("persons", nora.id)!));
+  expect(noraDoc?.proofProvenance?.whyLeading).toContain("1900 US Census");
+  const noraHistory1 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory1).toHaveLength(1);
+  expect(noraHistory1[0].fields).toEqual(expect.arrayContaining(["proofLevel", "proofProvenance", "spellingVariants"]));
+
+  // Updating spellingVariants alone also writes personHistory.
+  const spellingOnly = await call("family_history_save_person", {
+    operationId: "spelling-nora-2",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: promoted.structuredContent.person.updatedAt,
+    spellingVariants: [{ variant: "Allcott", note: "1900 US Census" }, { variant: "Alcot", note: "1910 US Census" }],
+  });
+  expect(spellingOnly.isError).not.toBe(true);
+  const noraHistory2 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory2).toHaveLength(2);
+  expect(noraHistory2[1].fields).toEqual(["spellingVariants"]);
+
+  // Updating proofAuditNote on an already-audited person writes personHistory for proofProvenance.
+  const noteRefresh = await call("family_history_save_person", {
+    operationId: "audit-note-nora-3",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: spellingOnly.structuredContent.person.updatedAt,
+    proofLevel: "audited",
+    proofAuditNote: "Added 1910 and 1920 census cross-checks confirming Alcot spelling variant.",
+  });
+  expect(noteRefresh.isError).not.toBe(true);
+  const noraHistory3 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory3).toHaveLength(3);
+  expect(noraHistory3[2].fields).toEqual(["proofProvenance"]);
 
   // Refuses human-only proof rungs.
   const badRung = await call("family_history_save_person", {
     operationId: "audit-nora-bad",
     mode: "update",
     personId: nora.id,
-    expectedUpdatedAt: promoted.structuredContent.person.updatedAt,
+    expectedUpdatedAt: noteRefresh.structuredContent.person.updatedAt,
     proofLevel: "accepted",
   });
   expect(badRung.isError).toBe(true);
@@ -1850,13 +1911,15 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
     operationId: "audit-nora-locked",
     mode: "update",
     personId: nora.id,
-    expectedUpdatedAt: promoted.structuredContent.person.updatedAt,
+    expectedUpdatedAt: noteRefresh.structuredContent.person.updatedAt,
     proofLevel: "audited",
+    proofAuditNote: "Attempting to alter a human-accepted person must be forbidden.",
   });
   expect(locked.isError).toBe(true);
   expect(locked.structuredContent.error.code).toBe("FORBIDDEN");
 
-  // 5. Multi-person evidence upload links multiple household people in one upload and respects selected_people boundaries.
+  // 5. Multi-person evidence upload links multiple household people in one upload, enforces selected_people
+  // boundaries at transport entry, and refuses completion if any attached person is archived mid-flight.
   const multiUpload = await call("family_history_begin_evidence_upload", {
     operationId: "census-household-upload-1",
     personId: nora.id,
@@ -1871,7 +1934,7 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
   const session = await t.run(ctx => ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", SUBJECT).eq("operationId", "census-household-upload-1")).unique());
   expect(session?.personIds.map(String)).toEqual([nora.id, caleb.id]);
 
-  // Narrow grant permitting ONLY Nora refuses additionalPersonIds containing Caleb.
+  // Narrow grant permitting ONLY Nora refuses additionalPersonIds containing Caleb before creating any session.
   await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: "narrow-media-client", boundary: { kind: "selected_people", personIds: [nora.id] } });
   const narrowToken = await accessToken("narrow-media-client");
   const blockedUpload = await call("family_history_begin_evidence_upload", {
@@ -1886,4 +1949,17 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
   }, narrowToken);
   expect(blockedUpload.isError).toBe(true);
   expect(blockedUpload.structuredContent.error.code).toBe("OUTSIDE_GRANT_BOUNDARY");
+  const blockedSession = await t.run(ctx => ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", SUBJECT).eq("operationId", "census-household-blocked-1")).unique());
+  expect(blockedSession).toBeNull();
+
+  // If an additional attached person is archived mid-upload, finish refuses with NOT_FOUND.
+  await t.run(async ctx => {
+    await ctx.db.patch(ctx.db.normalizeId("persons", caleb.id)!, { archivedAt: Date.now() });
+  });
+  const archivedFinish = await call("family_history_finish_evidence_upload", {
+    operationId: "census-household-upload-1",
+    uploadRef: session!.ref,
+  });
+  expect(archivedFinish.isError).toBe(true);
+  expect(archivedFinish.structuredContent.error.code).toBe("NOT_FOUND");
 });

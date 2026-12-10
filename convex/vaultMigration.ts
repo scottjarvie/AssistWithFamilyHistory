@@ -49,7 +49,7 @@ const OWNED_TABLES = [
   "connections",
   "media",
   "contextItems",
-  "treeImports", "treeImportBatches", "gedcomUploadParts", "vaultInstructions",
+  "treeImports", "treeImportBatches", "gedcomImports", "gedcomUploadParts", "vaultInstructions",
   "importRuns",
   "familySearchSync",
   "researchTasks",

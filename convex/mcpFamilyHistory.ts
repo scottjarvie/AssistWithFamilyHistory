@@ -72,14 +72,40 @@ function cleanKey(value: unknown, label: string): string {
   return cleanText(value, label, FAMILY_HISTORY_MCP_LIMITS.recordKey, true)!;
 }
 
-function cleanAiProofLevel(value: unknown): "harvested" | "audited" | undefined {
-  if (value === undefined) return undefined;
-  if (value === "harvested" || value === "audited") return value;
-  machineError(
-    "VALIDATION_ERROR",
-    "MCP connections may set proofLevel only to harvested or audited.",
-    "Use harvested or audited; only the person can accept a record or mark it proof_ready.",
-  );
+function cleanAiProofLevel(value: unknown, auditNote?: unknown): { proofLevel: "harvested" | "audited"; auditNote?: string } | undefined {
+  if (value === undefined) {
+    if (auditNote !== undefined) {
+      machineError(
+        "VALIDATION_ERROR",
+        "proofAuditNote requires proofLevel: \"audited\".",
+        "Pass proofLevel: \"audited\" alongside proofAuditNote, or omit proofAuditNote.",
+      );
+    }
+    return undefined;
+  }
+  if (value !== "harvested" && value !== "audited") {
+    machineError(
+      "VALIDATION_ERROR",
+      "MCP connections may set proofLevel only to harvested or audited.",
+      "Use harvested or audited; only the person can accept a record or mark it proof_ready.",
+    );
+  }
+  const cleanedNote = cleanText(auditNote, "proofAuditNote", 1_000, false);
+  if (value === "audited" && (!cleanedNote || cleanedNote.length < 8)) {
+    machineError(
+      "VALIDATION_ERROR",
+      "Marking a person audited requires a proofAuditNote (at least 8 characters) summarizing what evidence was cross-checked.",
+      "Include proofAuditNote explaining the sources compared and any remaining conflicts.",
+    );
+  }
+  if (value === "harvested" && cleanedNote) {
+    machineError(
+      "VALIDATION_ERROR",
+      "proofAuditNote applies only when setting proofLevel to audited.",
+      "Omit proofAuditNote for harvested records, or set proofLevel to audited.",
+    );
+  }
+  return { proofLevel: value, ...(cleanedNote ? { auditNote: cleanedNote } : {}) };
 }
 
 function cleanSpellingVariants(value: unknown): { variant: string; note?: string }[] | undefined {
@@ -569,7 +595,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       machineError("VALIDATION_ERROR", "A person requires given and surname fields.", "Provide the person's name and retry.");
     }
     const grantRow = await ctx.db.get(grantId);
-    const proofLevel = cleanAiProofLevel(input.proofLevel);
+    const proofUpdate = cleanAiProofLevel(input.proofLevel, input.proofAuditNote);
     const spellingVariants = cleanSpellingVariants(input.spellingVariants);
     const id = await ctx.db.insert("persons", {
       vaultOwnerId: owner,
@@ -585,9 +611,14 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       notes: cleanText(input.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes),
       tags: input.tags,
       ...(spellingVariants !== undefined ? { spellingVariants } : {}),
-      ...(proofLevel !== undefined ? {
-        proofLevel,
-        proofProvenance: { actorKind: "ai" as const, clientName: grantRow?.label, recordedAt: now },
+      ...(proofUpdate !== undefined ? {
+        proofLevel: proofUpdate.proofLevel,
+        proofProvenance: {
+          actorKind: "ai" as const,
+          clientName: grantRow?.label,
+          ...(proofUpdate.auditNote ? { whyLeading: proofUpdate.auditNote } : {}),
+          recordedAt: now,
+        },
       } : {}),
       // The stamp that makes an AI-created person visibly an AI-created person.
       // Without it, telling the two apart meant joining through mcpRecordKeys —
@@ -619,8 +650,8 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   ]);
   if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes);
   if (input.spellingVariants !== undefined) patch.spellingVariants = cleanSpellingVariants(input.spellingVariants);
-  if (input.proofLevel !== undefined) {
-    const nextProof = cleanAiProofLevel(input.proofLevel);
+  if (input.proofLevel !== undefined || input.proofAuditNote !== undefined) {
+    const nextProof = cleanAiProofLevel(input.proofLevel, input.proofAuditNote)!;
     if (row.proofLevel === "accepted" || row.proofLevel === "proof_ready") {
       machineError(
         "FORBIDDEN",
@@ -629,8 +660,13 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       );
     }
     const grantRow = await ctx.db.get(grantId);
-    patch.proofLevel = nextProof;
-    patch.proofProvenance = { actorKind: "ai" as const, clientName: grantRow?.label, recordedAt: now };
+    patch.proofLevel = nextProof.proofLevel;
+    patch.proofProvenance = {
+      actorKind: "ai" as const,
+      clientName: grantRow?.label,
+      ...(nextProof.auditNote ? { whyLeading: nextProof.auditNote } : {}),
+      recordedAt: now,
+    };
   }
   await ctx.db.patch(row._id, { ...patch, updatedAt: now });
   await appendPersonHistory(ctx, {

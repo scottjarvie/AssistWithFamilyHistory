@@ -299,6 +299,7 @@ const personFields = {
   researchStatus: z.enum(["not_started", "basic", "in_progress", "thorough", "complete"]).optional(),
   researchPriority: z.number().int().min(1).max(10).optional(),
   proofLevel: z.enum(["harvested", "audited"]).optional(),
+  proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
   spellingVariants: z.array(z.object({ variant: z.string().trim().min(1).max(160), note: z.string().trim().max(500).optional() }).strict()).max(30).optional(),
   notes: optionalNotes,
   tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
@@ -1153,11 +1154,20 @@ export function createFamilyHistoryServer(
       inferredHistoricalEventDate: z.string().datetime().optional(),
     }).strict(),
     annotations: writeSafe,
-  }, (input: any) => writeAction(
-    "family_history_begin_evidence_upload",
-    mediaEvidence.beginMcpEvidenceUpload,
-    input,
-  ));
+  }, (input: any) => {
+    const decision = decideToolAccess({
+      toolName: "family_history_begin_evidence_upload",
+      resolution,
+      now: Date.now(),
+      input,
+    });
+    if (!decision.allowed) return Promise.resolve(refusalResult(decision));
+    return writeAction(
+      "family_history_begin_evidence_upload",
+      mediaEvidence.beginMcpEvidenceUpload,
+      input,
+    );
+  });
 
   registerTool("family_history_finish_evidence_upload", {
     inputSchema: z.object({

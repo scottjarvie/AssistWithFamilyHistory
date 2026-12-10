@@ -2243,6 +2243,28 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_import_batch", ["importId", "batchIndex"]),
 
+  gedcomImports: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    importKey: v.string(),
+    state: v.union(v.literal("staging"), v.literal("importing"), v.literal("imported"), v.literal("failed")),
+    totalParts: v.number(),
+    partHashes: v.optional(v.array(v.string())),
+    result: v.optional(v.object({
+      version: v.string(),
+      ignoredReferences: v.number(),
+      shortenedFields: v.number(),
+      added: v.object({ person: v.number(), relationship: v.number(), event: v.number(), source: v.number() }),
+      skipped: v.number(),
+      existing: v.number(),
+    })),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_key", ["vaultOwnerId", "importKey"])
+    .index("by_owner_grant_state", ["vaultOwnerId", "grantId", "state"]),
+
   gedcomUploadParts: defineTable({
     vaultOwnerId: v.string(),
     grantId: v.id("mcpGrants"),
@@ -2250,6 +2272,7 @@ export default defineSchema({
     partIndex: v.number(),
     totalParts: v.number(),
     text: v.string(),
+    textHash: v.string(),
     byteLength: v.number(),
     updatedAt: v.number(),
     expiresAt: v.number(),

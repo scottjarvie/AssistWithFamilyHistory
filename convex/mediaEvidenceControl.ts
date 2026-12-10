@@ -66,7 +66,7 @@ function machineError(code: string, message: string, recovery: string): never {
 async function ownedPerson(ctx: any, owner: string, personId: string): Promise<Doc<"persons">> {
   const id = ctx.db.normalizeId("persons", personId);
   const row = id ? await ctx.db.get(id) : null;
-  if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) {
+  if (!row || row.archivedAt !== undefined || !matchesVaultOwner(row.vaultOwnerId, owner)) {
     machineError("NOT_FOUND", "The evidence target was not found.", "Use a person ID returned by Family History context.");
   }
   return row;
@@ -102,6 +102,12 @@ export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, arg
       ...(session!.personIds.length > 1 ? { additionalPersonIds: session!.personIds.slice(1).map(String) } : {}),
     },
   });
+  if (session && !args.input) {
+    const owner = principal.subject.trim();
+    for (const pid of session.personIds) {
+      await ownedPerson(ctx, owner, String(pid));
+    }
+  }
   return { session, grant: grant! };
 }
 

@@ -6,7 +6,7 @@ export const IMPORT_TREE_BATCH_TOOL = "family_history_import_tree_batch";
 export const GET_TREE_IMPORT_TOOL = "family_history_get_tree_import";
 export const IMPORT_GEDCOM_TOOL = "family_history_import_gedcom";
 export const GEDCOM_MCP_MAX_PART_BYTES = 200_000;
-export const GEDCOM_MCP_MAX_PARTS = 20;
+export const GEDCOM_MCP_MAX_PARTS = 16;
 
 const importKey = z.string().trim().min(1).max(100);
 const personFsId = z.string().trim().min(1).max(32).regex(/^[a-z0-9-]+$/i).toUpperCase();

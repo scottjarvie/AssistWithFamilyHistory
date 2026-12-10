@@ -339,34 +339,90 @@ export function planGedcomImport(text: string, fileKey: string) {
   }
 
   if (!people.length && !sources.size) throw new GedcomError("The GEDCOM contains no people or sources to import.");
-  function* batches() {
-    const size = 32;
-    for (let i = 0; i < people.length; i += size) yield { people: people.slice(i, i + size) };
-    for (let i = 0; i < relationships.length; i += size) yield { relationships: relationships.slice(i, i + size) };
-    for (let i = 0; i < events.length; i += size) yield { events: events.slice(i, i + size) };
+  function* chunkByLimit<K extends "people" | "relationships" | "events", T>(
+    key: K,
+    rows: readonly T[],
+    maxItems: number,
+    maxBytes?: number,
+  ) {
+    if (!maxBytes) {
+      for (let i = 0; i < rows.length; i += maxItems) yield { [key]: rows.slice(i, i + maxItems) } as Record<K, T[]>;
+      return;
+    }
+    const encoder = new TextEncoder();
+    let bucket: T[] = [];
+    for (const row of rows) {
+      if (bucket.length >= maxItems) {
+        yield { [key]: bucket } as Record<K, T[]>;
+        bucket = [];
+      }
+      const next = [...bucket, row];
+      if (bucket.length && encoder.encode(JSON.stringify({ [key]: next })).byteLength > maxBytes) {
+        yield { [key]: bucket } as Record<K, T[]>;
+        bucket = [row];
+      } else {
+        bucket = next;
+      }
+    }
+    if (bucket.length) yield { [key]: bucket } as Record<K, T[]>;
+  }
+  function* batches(options?: { maxItems?: number; maxBytes?: number }) {
+    const size = Math.max(1, Math.min(32, Number.isFinite(options?.maxItems) ? Math.floor(options!.maxItems!) : 32));
+    const maxBytes = Number.isFinite(options?.maxBytes) && options!.maxBytes! > 0 ? Math.floor(options!.maxBytes!) : undefined;
+    const encoder = maxBytes ? new TextEncoder() : null;
+    yield* chunkByLimit("people", people, size, maxBytes);
+    yield* chunkByLimit("relationships", relationships, size, maxBytes);
+    yield* chunkByLimit("events", events, size, maxBytes);
     let smallSources: Source[] = [];
-    let citationCount = 0;
+    let smallItems = 0;
+    const perSourceChildren = Math.max(1, Math.min(6, size - 1));
     for (const source of sources.values()) {
       const { citations = [], sourceContents = [], ...base } = source;
-      if (!sourceContents.length && citations.length <= 12) {
-        if (smallSources.length + citationCount + citations.length >= size) {
+      const singleSize = 1 + citations.length + sourceContents.length;
+      const entry = { ...base, citations };
+      const singleFitsBytes = !encoder || !maxBytes || encoder.encode(JSON.stringify({ sources: [entry] })).byteLength <= maxBytes;
+      if (!sourceContents.length && citations.length <= 12 && singleSize <= size && singleFitsBytes) {
+        const exceedsBytes = Boolean(
+          encoder && maxBytes && smallSources.length
+            && encoder.encode(JSON.stringify({ sources: [...smallSources, entry] })).byteLength > maxBytes,
+        );
+        if (smallSources.length && (smallItems + singleSize > size || exceedsBytes)) {
           yield { sources: smallSources };
           smallSources = [];
-          citationCount = 0;
+          smallItems = 0;
         }
-        smallSources.push({ ...base, citations });
-        citationCount += citations.length;
+        smallSources.push(entry);
+        smallItems += singleSize;
         continue;
       }
       if (smallSources.length) {
         yield { sources: smallSources };
         smallSources = [];
-        citationCount = 0;
+        smallItems = 0;
       }
-      for (let i = 0; i < Math.max(1, citations.length, sourceContents.length); i += 6) {
-        yield { sources: [{
-          ...base, citations: citations.slice(i, i + 6), sourceContents: sourceContents.slice(i, i + 6),
-        }] };
+      if (!citations.length && !sourceContents.length) {
+        yield { sources: [{ ...base, citations: [], sourceContents: [] }] };
+        continue;
+      }
+      if (size <= 2) {
+        for (const citation of citations) yield { sources: [{ ...base, citations: [citation], sourceContents: [] }] };
+        for (const content of sourceContents) yield { sources: [{ ...base, citations: [], sourceContents: [content] }] };
+        continue;
+      }
+      const step = Math.max(1, Math.min(perSourceChildren, Math.floor((size - 1) / (citations.length && sourceContents.length ? 2 : 1))));
+      for (let i = 0; i < Math.max(1, citations.length, sourceContents.length); i += step) {
+        const sliceCitations = citations.slice(i, i + step);
+        const sliceContents = sourceContents.slice(i, i + step);
+        const chunk = { sources: [{ ...base, citations: sliceCitations, sourceContents: sliceContents }] };
+        if (
+          encoder && maxBytes && (sliceCitations.length + sliceContents.length > 1)
+          && encoder.encode(JSON.stringify(chunk)).byteLength > maxBytes
+        ) {
+          for (const citation of sliceCitations) yield { sources: [{ ...base, citations: [citation], sourceContents: [] }] };
+          for (const content of sliceContents) yield { sources: [{ ...base, citations: [], sourceContents: [content] }] };
+        } else {
+          yield chunk;
+        }
       }
     }
     if (smallSources.length) yield { sources: smallSources };
