@@ -31,26 +31,26 @@ export default function AiSetupPage() {
   return (
     <MarketingPage>
       <main id="main-content" tabIndex={-1} className="pt-[4.5rem]">
-        <section className="border-b border-border bg-[#172b25] text-[#fffaf2]">
-          <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:px-10 lg:py-24">
+        <section className="border-b border-border-subtle">
+          <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:py-20">
             <div>
-              <h1 className="max-w-4xl font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.94] sm:text-6xl lg:text-7xl">
+              <h1 className="max-w-4xl font-display text-4xl font-semibold leading-[1.02] text-foreground sm:text-5xl lg:text-6xl">
                 Connect your AI to your family history.
               </h1>
-              <p className="mt-6 max-w-xl text-lg leading-8 text-[#d8e1da]">
+              <p className="mt-6 max-w-xl text-lg leading-8 text-muted-foreground">
                 Give the AI you choose a place to pick up your research, find the evidence,
                 and save what you decide to keep.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
-                <SafeLink href="#setup" className="inline-flex min-h-11 items-center rounded-full bg-[#d8b16d] px-5 font-semibold text-[#172b25]">
+                <SafeLink href="#setup" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 font-semibold text-primary-foreground">
                   See setup steps
                 </SafeLink>
-                <SafeLink href="/ai.txt" className="inline-flex min-h-11 items-center rounded-full border border-[#c6d3c9]/50 px-5">
+                <SafeLink href="/ai.txt" className="inline-flex min-h-11 items-center rounded-full border border-border-strong px-5 font-medium text-foreground">
                   Open the tool guide
                 </SafeLink>
               </div>
             </div>
-            <aside className="min-w-0 rounded-2xl border border-border bg-card p-5 text-foreground sm:p-7" aria-label="Connection address">
+            <aside className="min-w-0 rounded-lg border border-border bg-card p-5 text-foreground sm:p-6" aria-label="Connection address">
               <CopyConnectionText label="MCP connection address" value={MCP_CONNECTION_URL} />
               <p className="mt-4 text-sm text-muted-foreground">Remote MCP over Streamable HTTP, with OAuth sign-in.</p>
             </aside>
@@ -59,9 +59,9 @@ export default function AiSetupPage() {
 
         <div className="mx-auto max-w-5xl space-y-12 px-5 py-12 sm:px-8">
           <section id="setup" className="scroll-mt-24 space-y-4" aria-labelledby="setup-title">
-            <h2 id="setup-title" className="text-4xl font-semibold">Set up a connection</h2>
-            <div className="rounded-xl border border-border bg-card p-5 sm:p-7">
-              <h3 className="text-2xl font-semibold">Claude</h3>
+            <h2 id="setup-title" className="font-display text-3xl font-semibold sm:text-4xl">Set up a connection</h2>
+            <div className="border-t border-border pt-5">
+              <h3 className="font-display text-2xl font-semibold">Claude</h3>
               <ol className="mt-4 list-decimal space-y-3 pl-6 text-muted-foreground">
                 <li>
                   Open <SafeAnchor className="inline-flex min-h-6 items-center text-primary underline" href="https://claude.ai/plugins">Plugins</SafeAnchor> in
@@ -76,32 +76,32 @@ export default function AiSetupPage() {
                 A full Family History lifecycle in Claude has not been verified.
               </p>
               <p className="mt-2 flex flex-wrap gap-x-4 text-sm">
-                <SafeAnchor href={CLAUDE_PLUGINS_HELP} className="inline-flex min-h-8 items-center text-primary underline">Plugins rollout</SafeAnchor>
-                <SafeAnchor href={CLAUDE_REMOTE_HELP} className="inline-flex min-h-8 items-center text-primary underline">Custom connector instructions</SafeAnchor>
+                <SafeAnchor href={CLAUDE_PLUGINS_HELP} className="inline-flex min-h-11 items-center text-primary underline">Plugins rollout</SafeAnchor>
+                <SafeAnchor href={CLAUDE_REMOTE_HELP} className="inline-flex min-h-11 items-center text-primary underline">Custom connector instructions</SafeAnchor>
               </p>
             </div>
-            <details className="rounded-xl border border-border bg-card px-5">
-              <summary className="cursor-pointer py-4 font-semibold">Other AI apps</summary>
+            <details className="border-y border-border">
+              <summary className="cursor-pointer py-3 font-semibold">Other AI apps</summary>
               <p className="pb-4 text-muted-foreground">
                 Look for custom remote MCP over Streamable HTTP with OAuth. Use the address above and sign in
                 when prompted. Menu names and connector availability vary by app.
               </p>
             </details>
-            <div className="rounded-xl border border-border bg-evidence-surface p-5">
-              <h3 className="text-xl font-semibold">Try a first prompt</h3>
+            <div className="border-l-2 border-evidence pl-4">
+              <h3 className="font-display text-xl font-semibold">Try a first prompt</h3>
               <p className="mt-2 text-muted-foreground">“{AI_FIRST_PROMPT}”</p>
             </div>
           </section>
 
           <section aria-labelledby="permissions-title" className="space-y-4">
-            <h2 id="permissions-title" className="text-3xl font-semibold">What the connection can do</h2>
+            <h2 id="permissions-title" className="font-display text-3xl font-semibold">What the connection can do</h2>
             <p className="text-muted-foreground">{AI_SIGN_IN_SUMMARY}</p>
             <p id="site-brief" className="text-muted-foreground">{SITE_BRIEF}</p>
             <SafeAnchor href={AI_SETTINGS_URL} className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
               Manage AI connections
             </SafeAnchor>
-            <details className="rounded-xl border border-border bg-card px-5">
-              <summary className="cursor-pointer py-4 font-semibold">
+            <details className="border-y border-border">
+              <summary className="cursor-pointer py-3 font-semibold">
                 Access details · {FAMILY_HISTORY_SCOPE_INFO.length} permissions · {FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} tools
               </summary>
               <dl className="space-y-4 pb-4 text-sm">
