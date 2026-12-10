@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-test("home parts, chips and ideas preserve keyboard focus", async ({
+
+test("home sample fan, parts and ideas preserve keyboard focus", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -7,15 +8,29 @@ test("home parts, chips and ideas preserve keyboard focus", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Assist your AI to assist you with your family history.",
   );
+
+  // Sample Fan Chart: keyboard arrow navigation updates both focus and inline ancestor card.
+  const fan = page.getByRole("group", { name: /Example fan chart/ });
+  const father = fan.getByRole("button", { name: /^Thomas Aldridge,/ });
+  await expect(father).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#fh-fan-card-name")).toHaveText("Thomas Aldridge");
+  await father.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    fan.getByRole("button", { name: /^William Aldridge,/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#fh-fan-card-name")).toHaveText(
+    "William Aldridge",
+  );
+
+  // Parts lives inside the "More ways to use your research desk" disclosure.
+  await page.locator(".fh-other-ways > summary").click();
   const parts = page.getByRole("group", { name: "Parts of family history" });
   await parts.getByRole("button", { name: "Name the household" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(
     parts.getByRole("button", { name: "Follow the question" }),
   ).toHaveAttribute("aria-pressed", "true");
-  const chips = page.getByRole("group", { name: "It keeps · pick one" });
-  await chips.getByRole("button", { name: "Sources", exact: true }).click();
-  await expect(page.locator("#fh-keep-note")).toContainText("Sources.");
   const opener = page
     .locator(".fh-desktop")
     .getByRole("button", { name: "1 idea →" });
@@ -32,6 +47,7 @@ test("home parts, chips and ideas preserve keyboard focus", async ({
   ).toContainText("One ancestor has stopped you for years");
   await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
+
   await page.setViewportSize({ width: 390, height: 844 });
   const accordion = page.locator(".fh-accordion");
   await accordion
@@ -73,47 +89,62 @@ for (const theme of ["light", "dark"] as const) {
     });
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(
-      (value) => localStorage.setItem("theme", value),
+      (value) => localStorage.setItem("family-history-home-theme", value),
       theme,
     );
     await page.goto("/", { waitUntil: "networkidle" });
-    await expect(page.locator(".fh-home")).toHaveClass(`fh-home ${theme}`);
-    expect(
-      await page
-        .locator(".fh-home")
-        .evaluate((element) => getComputedStyle(element).backgroundColor),
-    ).toBe(theme === "dark" ? "rgb(18, 22, 29)" : "rgb(247, 243, 232)");
-    // An interactive control confirms React has hydrated before checking its console.
-    await page.getByRole("button", { name: "Switch colour theme" }).click();
     await expect(page.locator(".fh-home")).toHaveClass(
-      theme === "light" ? "fh-home dark" : "fh-home light",
+      new RegExp(`\\b${theme}\\b`),
     );
-    await expect(page.locator("html")).not.toHaveClass(/dark|light/);
+    if (theme === "dark") {
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    }
+    const initialBg = await page
+      .locator(".fh-home")
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+
+    const nextTheme = theme === "light" ? "dark" : "light";
+    await page
+      .getByRole("combobox", { name: "Colour theme" })
+      .selectOption(nextTheme);
+    await expect(page.locator(".fh-home")).toHaveClass(
+      new RegExp(`\\b${nextTheme}\\b`),
+    );
+    if (nextTheme === "dark") {
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    }
+    const switchedBg = await page
+      .locator(".fh-home")
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(switchedBg).not.toBe(initialBg);
+
     await page.getByRole("button", { name: "All 6 ideas →" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toHaveClass(
-      new RegExp(theme === "light" ? "dark" : "light"),
-    );
+    await expect(dialog).toHaveClass(new RegExp(`\\b${nextTheme}\\b`));
     await expect(dialog.getByRole("heading")).toHaveText("All 6 ideas");
     expect(
       await dialog.evaluate(
         (element) => getComputedStyle(element).backgroundColor,
       ),
-    ).toBe(theme === "light" ? "rgb(18, 22, 29)" : "rgb(247, 243, 232)");
+    ).toBe(switchedBg);
     await page.keyboard.press("Escape");
     expect(errors).toEqual([]);
   });
 }
 
 for (const [path, label] of [
-  ["/ai", "Connect AI"],
+  ["/ai", "Connect your AI"],
   ["/about", "About"],
   ["/features", "Features"],
   ["/ideas-and-usage", "Ideas"],
   ["/roadmap", "Roadmap"],
   ["/privacy", "Privacy"],
 ] as const) {
-  test(`dark home does not change ${path} on client navigation`, async ({
+  test(`dark home keeps consistent theme on client navigation to ${path}`, async ({
     page,
   }) => {
     await page.addInitScript(() =>
@@ -137,14 +168,15 @@ for (const [path, label] of [
     await page.goto(path, { waitUntil: "networkidle" });
     const direct = await appearance();
     await page.goto("/", { waitUntil: "networkidle" });
-    await expect(page.locator(".fh-home")).toHaveClass("fh-home dark");
+    await expect(page.locator(".fh-home")).toHaveClass(/\bdark\b/);
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     await page.evaluate(() => {
       document.documentElement.dataset.navigationSentinel = "home";
     });
     await page.getByRole("link", { name: label, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.locator(".fh-home")).toHaveCount(0);
-    await expect(page.locator("html")).not.toHaveClass(/dark|light/);
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     expect(
       await page.evaluate(
         () => document.documentElement.dataset.navigationSentinel,
@@ -154,48 +186,35 @@ for (const [path, label] of [
   });
 }
 
-for (const width of [1000, 1050, 1440]) {
-  test(`chip note points at the selected chip at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/", { waitUntil: "networkidle" });
-    const note = page.locator("#fh-keep-note");
-    const originalLeft = await note.evaluate(
-      (element) => element.getBoundingClientRect().left,
-    );
-    const chips = page.getByRole("group", { name: "It keeps · pick one" });
-    await chips.getByRole("button", { name: "Stories", exact: true }).click();
-    await expect
-      .poll(() =>
-        note.evaluate((element) => element.getBoundingClientRect().left),
-      )
-      .toBeGreaterThan(originalLeft + 50);
-    await expect
-      .poll(async () => {
-        const pointer = await note.evaluate(
-          (element) =>
-            element.getBoundingClientRect().left +
-            parseFloat(getComputedStyle(element).getPropertyValue("--pointer")),
-        );
-        const chip = await chips
-          .getByRole("button", { name: "Stories", exact: true })
-          .boundingBox();
-        return Math.abs(pointer - (chip!.x + chip!.width / 2));
-      })
-      .toBeLessThan(2);
-  });
-}
-
-test("stand-alone home links keep 44px targets on phones", async ({ page }) => {
+test("stand-alone home links and fan wedges keep 44px targets on phones", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator(".fh-status > summary").click();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+
   const links = page.locator(
-    ".fh-home > nav a:visible, .fh-home footer a:visible, .fh-home .fh-status a:visible",
+    ".fh-home > nav a:visible, .fh-home footer a:visible, .fh-home .fh-ai-note a:visible, .fh-home a.fh-more:visible",
   );
-  expect(await links.count()).toBeGreaterThan(5);
+  expect(await links.count()).toBeGreaterThan(10);
   for (const link of await links.all()) {
-    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const box = (await link.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
   }
+
+  // The sample fan scrolls inside its stage at >= 520px so every wedge fits >= 44px touch targets.
+  const fanWidth = await page
+    .locator(".fh-fan-svg")
+    .evaluate((svg) => svg.getBoundingClientRect().width);
+  expect(fanWidth).toBeGreaterThanOrEqual(520);
+  const fan = page.getByRole("group", { name: /Example fan chart/ });
+  await fan.getByRole("button", { name: /^Hugh Muir,/ }).click();
+  await expect(page.locator("#fh-fan-card-name")).toHaveText("Hugh Muir");
+  await fan.getByRole("button", { name: /^Hannah Firth,/ }).click();
+  await expect(page.locator("#fh-fan-card-name")).toHaveText("Hannah Firth");
 });

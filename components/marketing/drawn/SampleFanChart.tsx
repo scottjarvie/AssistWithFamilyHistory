@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { TrustGlyph, trustSummary } from "@/components/design";
 import {
   SAMPLE_ANCESTORS,
@@ -137,8 +137,16 @@ function nextId(id: number, key: string): number | null {
 export function SampleFanChart({ initialId = 2 }: { initialId?: number }) {
   const [selectedId, setSelectedId] = useState(byId.has(initialId) ? initialId : 1);
   const wedges = useRef(new Map<number, SVGGElement>());
+  const scrollRef = useRef<HTMLDivElement>(null);
   const selected = byId.get(selectedId) ?? SAMPLE_ANCESTORS[0];
   const line = sampleLine(selected.id);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node && node.scrollWidth > node.clientWidth) {
+      node.scrollLeft = Math.round((node.scrollWidth - node.clientWidth) / 2);
+    }
+  }, []);
 
   function onKeyDown(event: KeyboardEvent<SVGGElement>, id: number) {
     if (event.key === "Enter" || event.key === " ") {
@@ -150,7 +158,9 @@ export function SampleFanChart({ initialId = 2 }: { initialId?: number }) {
     if (next === null) return;
     event.preventDefault();
     setSelectedId(next);
-    wedges.current.get(next)?.focus();
+    const target = wedges.current.get(next);
+    target?.focus();
+    target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }
 
   return (
@@ -161,37 +171,39 @@ export function SampleFanChart({ initialId = 2 }: { initialId?: number }) {
       </figcaption>
       <div className="fh-fan-layout">
         <div className="fh-fan-stage">
-          <svg viewBox="0 0 400 216" className="fh-fan-svg" role="group" aria-label="Example fan chart: four generations. Choose an ancestor to see their record.">
-            {SAMPLE_ANCESTORS.map(person => {
-              const lineage = sampleLine(person.id);
-              const isSelected = person.id === selectedId;
-              return (
-                <g
-                  key={person.id}
-                  ref={node => {
-                    if (node) wedges.current.set(person.id, node);
-                    else wedges.current.delete(person.id);
-                  }}
-                  role="button"
-                  tabIndex={isSelected ? 0 : -1}
-                  aria-pressed={isSelected}
-                  aria-label={accessibleName(person)}
-                  data-status={person.status}
-                  data-line={lineage ?? "core"}
-                  className="fh-fan-wedge"
-                  onClick={() => setSelectedId(person.id)}
-                  onKeyDown={event => onKeyDown(event, person.id)}
-                >
-                  <path d={wedgePath(person.id)} className="fh-fan-fill" />
-                  {lineage && generationOf(person.id) === 3 ? <path d={outerArc(person.id)} className="fh-fan-band" /> : null}
-                  <WedgeLabel person={person} />
-                </g>
-              );
-            })}
-            {SAMPLE_ANCESTORS.filter(person => person.status === "conflict").map(person => (
-              <ConflictMark key={person.id} id={person.id} />
-            ))}
-          </svg>
+          <div ref={scrollRef} className="fh-fan-scroll">
+            <svg viewBox="0 0 400 216" className="fh-fan-svg" role="group" aria-label="Example fan chart: four generations. Choose an ancestor to see their record.">
+              {SAMPLE_ANCESTORS.map(person => {
+                const lineage = sampleLine(person.id);
+                const isSelected = person.id === selectedId;
+                return (
+                  <g
+                    key={person.id}
+                    ref={node => {
+                      if (node) wedges.current.set(person.id, node);
+                      else wedges.current.delete(person.id);
+                    }}
+                    role="button"
+                    tabIndex={isSelected ? 0 : -1}
+                    aria-pressed={isSelected}
+                    aria-label={accessibleName(person)}
+                    data-status={person.status}
+                    data-line={lineage ?? "core"}
+                    className="fh-fan-wedge"
+                    onClick={() => setSelectedId(person.id)}
+                    onKeyDown={event => onKeyDown(event, person.id)}
+                  >
+                    <path d={wedgePath(person.id)} className="fh-fan-fill" />
+                    {lineage && generationOf(person.id) === 3 ? <path d={outerArc(person.id)} className="fh-fan-band" /> : null}
+                    <WedgeLabel person={person} />
+                  </g>
+                );
+              })}
+              {SAMPLE_ANCESTORS.filter(person => person.status === "conflict").map(person => (
+                <ConflictMark key={person.id} id={person.id} />
+              ))}
+            </svg>
+          </div>
           <ul className="fh-fan-legend" aria-label="How to read the chart">
             <li><TrustGlyph status="sourced" /> Inked: a source supports it</li>
             <li><TrustGlyph status="unsourced" /> Pencilled: a hypothesis, no source yet</li>

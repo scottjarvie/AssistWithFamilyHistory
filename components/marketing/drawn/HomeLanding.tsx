@@ -154,7 +154,7 @@ export function HomeLanding() {
                 can return to the same source before drafting a story.
               </p>
             </details>
-            <SafeLink href="/roadmap" className="fh-more inline-flex min-h-6 items-center">See the roadmap →</SafeLink>
+            <SafeLink href="/roadmap" className="fh-more inline-flex min-h-11 items-center md:pointer-fine:min-h-6">See the roadmap →</SafeLink>
             <IdeasButton />
           </section>
           <Faq />

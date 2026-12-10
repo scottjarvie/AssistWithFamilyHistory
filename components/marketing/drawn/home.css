@@ -423,9 +423,17 @@
 }
 .fh-ai-note a {
   display: inline-flex;
-  min-height: 24px;
+  min-height: 44px;
+  min-width: 44px;
   align-items: center;
+  justify-content: center;
   text-decoration: underline;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  .fh-ai-note a {
+    min-height: 24px;
+    min-width: 0;
+  }
 }
 .fh-dialog {
   max-height: 90dvh !important;
@@ -664,10 +672,6 @@
   stroke-linecap: round;
 }
 
-/* Stand-alone links keep a full target. */
-.fh-home > nav a,
-.fh-home footer a,
-
 /* Homes pattern: records first, compact portability, then evidence-backed prompts. */
 .fh-record-map { margin-top: 26px; }
 .fh-record-map ul { list-style: none; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px 12px; }
@@ -779,12 +783,24 @@
     align-items: start;
   }
 }
+.fh-fan-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-block: 4px;
+}
 .fh-fan-svg {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
   touch-action: manipulation;
+}
+@media (max-width: 560px), (pointer: coarse) {
+  .fh-fan-svg {
+    min-width: 520px;
+  }
 }
 .fh-fan-wedge {
   cursor: pointer;

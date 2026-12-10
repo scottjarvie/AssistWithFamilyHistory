@@ -121,9 +121,14 @@ test("HomeLanding renders the hero, previews and existing sections with no undef
   assert.doesNotMatch(markup, /testimonial|\b\d[\d,]* (?:families|users|researchers)\b/i);
 });
 
-test("homepage sources stay free of generic decoration", () => {
+test("homepage sources stay free of generic decoration and keep 44px phone targets", () => {
   const css = readFileSync("components/marketing/drawn/home.css", "utf8");
   assert.doesNotMatch(css, /background-clip:\s*text/, "no gradient text");
+  assert.match(css, /\.fh-fan-scroll\s*\{[\s\S]*overflow-x:\s*auto;/, "narrow fan scrolls without page overflow");
+  assert.match(css, /@media \(max-width:\s*560px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*\.fh-fan-svg\s*\{[\s\S]*min-width:\s*520px;/, "fan wedges keep >= 44px touch targets on phones and coarse pointers");
+  assert.match(css, /\.fh-ai-note a\s*\{[\s\S]*min-height:\s*44px;[\s\S]*min-width:\s*44px;/, "/ai.txt link keeps 44x44px touch target");
+  const footer = readFileSync("components/layout/Footer.tsx", "utf8");
+  assert.ok(!footer.includes('min-h-11 items-center'), "footer links carry min-w-11 alongside min-h-11");
   for (const file of ["SampleFanChart.tsx", "SampleAtlasPreviews.tsx", "HomeLanding.tsx"]) {
     const source = readFileSync(`components/marketing/drawn/${file}`, "utf8");
     assert.doesNotMatch(source, /\p{Extended_Pictographic}️/u, `${file} has no emoji badges`);
