@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
-import { findUnguardedExports, isAdminForbidden } from "./lib/adminCommandCenter/convex-guard";
+import { findUnguardedExports, isAdminForbidden } from "./lib/adminCommandCenter/convexGuard";
 import { proPassAccountHash } from "./lib/proPassAccess";
 import { eventRows, isAccountOwner } from "./adminRollups";
 

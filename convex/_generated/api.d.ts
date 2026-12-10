@@ -31,7 +31,7 @@ import type * as httpRoutes_evidenceUpload from "../httpRoutes/evidenceUpload.js
 import type * as httpRoutes_mcp from "../httpRoutes/mcp.js";
 import type * as importRuns from "../importRuns.js";
 import type * as lib_adminCommandCenter_contract from "../lib/adminCommandCenter/contract.js";
-import type * as lib_adminCommandCenter_convex_guard from "../lib/adminCommandCenter/convex-guard.js";
+import type * as lib_adminCommandCenter_convexGuard from "../lib/adminCommandCenter/convexGuard.js";
 import type * as lib_adminGuard from "../lib/adminGuard.js";
 import type * as lib_evidenceDecisionQueue from "../lib/evidenceDecisionQueue.js";
 import type * as lib_evidenceDecisions from "../lib/evidenceDecisions.js";
@@ -127,7 +127,7 @@ declare const fullApi: ApiFromModules<{
   "httpRoutes/mcp": typeof httpRoutes_mcp;
   importRuns: typeof importRuns;
   "lib/adminCommandCenter/contract": typeof lib_adminCommandCenter_contract;
-  "lib/adminCommandCenter/convex-guard": typeof lib_adminCommandCenter_convex_guard;
+  "lib/adminCommandCenter/convexGuard": typeof lib_adminCommandCenter_convexGuard;
   "lib/adminGuard": typeof lib_adminGuard;
   "lib/evidenceDecisionQueue": typeof lib_evidenceDecisionQueue;
   "lib/evidenceDecisions": typeof lib_evidenceDecisions;

@@ -15,7 +15,7 @@
 import { query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/adminGuard";
-import { ADMIN_DAY_MS, mergeDailyRollupRows, utcDayKey, utcDayRange } from "./lib/adminCommandCenter/convex-guard";
+import { ADMIN_DAY_MS, mergeDailyRollupRows, utcDayKey, utcDayRange } from "./lib/adminCommandCenter/convexGuard";
 import {
   evaluateAdminRoster,
   type AdminActivityItem,

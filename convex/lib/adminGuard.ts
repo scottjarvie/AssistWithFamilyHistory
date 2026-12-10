@@ -1,6 +1,6 @@
 /**
  * The one admin guard for the Admin Command Center (shared kit, see
- * convex/lib/adminCommandCenter/convex-guard.ts). It wraps Family History's
+ * convex/lib/adminCommandCenter/convexGuard.ts). It wraps Family History's
  * existing control-plane admin check: a website person session whose Clerk
  * subject is in TRUST_BOUNDARY_SUPER_ADMIN_IDS and whose account was not
  * deleted (proPassDeletedAccounts), exactly as convex/proPasses.ts checks it.
@@ -12,7 +12,7 @@
 import { ConvexError } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import { requireProPassAdmin } from "../proPasses";
-import { createAdminGuard } from "./adminCommandCenter/convex-guard";
+import { createAdminGuard } from "./adminCommandCenter/convexGuard";
 
 export type AdminGuardCtx = Pick<QueryCtx, "auth" | "db">;
 

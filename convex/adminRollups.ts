@@ -22,7 +22,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
-import { ADMIN_DAY_MS, adminDailyExpiredBefore, utcDayKey } from "./lib/adminCommandCenter/convex-guard";
+import { ADMIN_DAY_MS, adminDailyExpiredBefore, utcDayKey } from "./lib/adminCommandCenter/convexGuard";
 import { limitsFor } from "./usageLimits";
 import { COUNT_TABLES } from "./vaultCounts";
 
