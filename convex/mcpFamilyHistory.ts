@@ -606,7 +606,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       living: input.living,
       birth: input.birth,
       death: input.death,
-      fsId: input.fsId,
+      fsId: typeof input.fsId === "string" && input.fsId.trim() ? input.fsId.trim().toUpperCase() : undefined,
       researchStatus: input.researchStatus ?? "basic",
       researchPriority: input.researchPriority,
       notes: cleanText(input.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes),
@@ -1677,7 +1677,11 @@ export const getBrief = internalQuery({
         ];
         const indexedMatches = (await Promise.all(queries)).flat();
         const fallbackMatches = indexedMatches.length === 0
-          ? people.filter(row => row.fsId?.trim().toUpperCase() === targetUpper)
+          ? (await ctx.db.query("persons")
+            .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).gt("fsId", ""))
+            .filter(q => q.eq(q.field("archivedAt"), undefined))
+            .take(500))
+            .filter(row => row.fsId?.trim().toUpperCase() === targetUpper)
           : [];
         const active = [...indexedMatches, ...fallbackMatches]
           .sort((a, b) => b.updatedAt - a.updatedAt || String(a._id).localeCompare(String(b._id)))[0];

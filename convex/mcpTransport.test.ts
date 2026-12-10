@@ -2050,16 +2050,35 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   });
   expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(1);
 
-  // Add 9 older archived rows with KWCJ-RN4 plus one active person saved with lowercase kwcj-rn4:
-  // homePerson lookup must skip archived duplicates and resolve the active profile case-insensitively.
-  await t.run(async ctx => {
+  // Legacy mixed-case fsId buried behind 15 newer profiles + 9 archived duplicates still resolves homePerson.
+  const legacyMixedId = await t.run(async ctx => {
     for (let i = 0; i < 9; i++) {
       await ctx.db.insert("persons", {
         vaultOwnerId: SUBJECT, fsId: "KWCJ-RN4", name: { given: `Archived ${i}`, surname: "Reed" },
         sex: "unknown", living: false, researchStatus: "basic", archivedAt: 100 + i, createdAt: 100 + i, updatedAt: 100 + i,
       });
     }
+    const id = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT, fsId: "KwCj-Rn4", name: { given: "Morgan", surname: "Reed" },
+      sex: "unknown", living: true, researchStatus: "basic", createdAt: 200, updatedAt: 200,
+    });
+    for (let i = 0; i < 15; i++) {
+      await ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT, name: { given: `Newer ${i}`, surname: "Reed" },
+        sex: "unknown", living: true, researchStatus: "basic", createdAt: 300 + i, updatedAt: 300 + i,
+      });
+    }
+    return id;
   });
+  const briefLegacyMixed = await call("family_history_get_brief", {});
+  expect(briefLegacyMixed.structuredContent).toMatchObject({
+    emptyVault: false,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: String(legacyMixedId) },
+    nextRecommendedTool: "family_history_search",
+  });
+  expect(briefLegacyMixed.structuredContent.onboarding).toBeUndefined();
+
+  // Saving a newer person with lowercase fsId normalizes to uppercase and takes precedence by updatedAt.
   const createdHome = await call("family_history_save_person", {
     operationId: "home-person-create",
     mode: "create",
@@ -2071,6 +2090,8 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   });
   expect(createdHome.isError).not.toBe(true);
   const homeId = createdHome.structuredContent.person.id;
+  const savedHomeDoc = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("persons", homeId)!));
+  expect(savedHomeDoc?.fsId).toBe("KWCJ-RN4");
 
   const briefPopulated = await call("family_history_get_brief", {});
   expect(briefPopulated.structuredContent).toMatchObject({
