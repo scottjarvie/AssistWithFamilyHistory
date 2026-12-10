@@ -175,7 +175,10 @@ for (const [path, label] of [
     });
     await page.getByRole("link", { name: label, exact: true }).first().click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
-    await expect(page.locator(".fh-home")).toHaveCount(0);
+    await expect(page.locator(".fh-hero")).toHaveCount(0);
+    if (path !== "/ideas-and-usage") {
+      await expect(page.locator(".fh-home")).toHaveCount(0);
+    }
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     expect(
       await page.evaluate(

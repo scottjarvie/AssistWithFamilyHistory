@@ -742,8 +742,8 @@
 }
 @media (min-width: 1000px) {
   .fh-hero {
-    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
-    gap: 48px;
+    grid-template-columns: minmax(0, 0.65fr) minmax(0, 1.35fr);
+    gap: 40px;
     align-items: center;
     padding-top: 8px;
   }
@@ -776,9 +776,12 @@
   gap: 14px;
   margin-top: 12px;
 }
-@container (min-width: 620px) {
+.fh-fan-stage {
+  min-width: 0;
+}
+@container (min-width: 720px) {
   .fh-fan-layout {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-columns: minmax(490px, 1.65fr) minmax(240px, 1fr);
     gap: 24px;
     align-items: start;
   }
