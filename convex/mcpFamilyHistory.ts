@@ -1,4 +1,7 @@
 import { activeDeadEnd, GAP_FACETS, packGapRadar, unverifiedFacets, type Facets, type FacetStatus } from "../lib/mcp/gapRadar";
+import { availableLibraryPrompts } from "../lib/library/prompts";
+import { GENEALOGY_SKILLS } from "../lib/library/skills";
+import { ARCHIVE_DIRECTORY } from "../lib/library/archiveDirectory";
 import { searchText, type SearchTable } from "./searchWrites";
 import { searchRows, type SearchRowCoverage } from "./searchRows";
 import { summaryFor, limitsFor, assertWriteBatch, fileCapsFor } from "./usageLimits";
@@ -67,6 +70,32 @@ function cleanText(value: unknown, label: string, max: number, required = false)
 
 function cleanKey(value: unknown, label: string): string {
   return cleanText(value, label, FAMILY_HISTORY_MCP_LIMITS.recordKey, true)!;
+}
+
+function cleanAiProofLevel(value: unknown): "harvested" | "audited" | undefined {
+  if (value === undefined) return undefined;
+  if (value === "harvested" || value === "audited") return value;
+  machineError(
+    "VALIDATION_ERROR",
+    "MCP connections may set proofLevel only to harvested or audited.",
+    "Use harvested or audited; only the person can accept a record or mark it proof_ready.",
+  );
+}
+
+function cleanSpellingVariants(value: unknown): { variant: string; note?: string }[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 30) {
+    machineError("VALIDATION_ERROR", "spellingVariants must be an array of at most 30 entries.", "Provide up to 30 { variant, note? } items.");
+  }
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object") {
+      machineError("VALIDATION_ERROR", `spellingVariants[${index}] must be an object.`, "Provide { variant, note? }.");
+    }
+    const row = entry as Record<string, unknown>;
+    const variant = cleanText(row.variant, `spellingVariants[${index}].variant`, 160, true)!;
+    const note = cleanText(row.note, `spellingVariants[${index}].note`, 500);
+    return note ? { variant, note } : { variant };
+  });
 }
 
 function pickDefined(input: Record<string, unknown>, keys: string[]) {
@@ -539,6 +568,9 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     if (!input.name || typeof input.name.given !== "string" || typeof input.name.surname !== "string") {
       machineError("VALIDATION_ERROR", "A person requires given and surname fields.", "Provide the person's name and retry.");
     }
+    const grantRow = await ctx.db.get(grantId);
+    const proofLevel = cleanAiProofLevel(input.proofLevel);
+    const spellingVariants = cleanSpellingVariants(input.spellingVariants);
     const id = await ctx.db.insert("persons", {
       vaultOwnerId: owner,
       name: input.name,
@@ -552,6 +584,11 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       researchPriority: input.researchPriority,
       notes: cleanText(input.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes),
       tags: input.tags,
+      ...(spellingVariants !== undefined ? { spellingVariants } : {}),
+      ...(proofLevel !== undefined ? {
+        proofLevel,
+        proofProvenance: { actorKind: "ai" as const, clientName: grantRow?.label, recordedAt: now },
+      } : {}),
       // The stamp that makes an AI-created person visibly an AI-created person.
       // Without it, telling the two apart meant joining through mcpRecordKeys —
       // so a person row was, on its own, silent about where it came from. Every
@@ -574,13 +611,27 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     machineError(
       "FORBIDDEN",
       `Only the person can change ${identityChanges.join(", ")} on a person they entered or imported.`,
-      "Propose the correction as a candidate source fact with family_history_save_source_evidence, or record it as a research finding. Research status, priority, notes and tags can still be updated.",
+      "Propose the correction as a candidate source fact with family_history_save_source_evidence, or record it as a research finding. Research status, priority, notes, tags, spelling variants and harvested/audited proof level can still be updated.",
     );
   }
   const patch = pickDefined(input, [
     "name", "alternateNames", "sex", "living", "birth", "death", "researchStatus", "researchPriority", "notes", "tags",
   ]);
   if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes);
+  if (input.spellingVariants !== undefined) patch.spellingVariants = cleanSpellingVariants(input.spellingVariants);
+  if (input.proofLevel !== undefined) {
+    const nextProof = cleanAiProofLevel(input.proofLevel);
+    if (row.proofLevel === "accepted" || row.proofLevel === "proof_ready") {
+      machineError(
+        "FORBIDDEN",
+        "Only the person can change proofLevel once a person is accepted or proof_ready.",
+        "Record additional evidence or audit notes via family_history_save_research_work instead of changing proofLevel.",
+      );
+    }
+    const grantRow = await ctx.db.get(grantId);
+    patch.proofLevel = nextProof;
+    patch.proofProvenance = { actorKind: "ai" as const, clientName: grantRow?.label, recordedAt: now };
+  }
   await ctx.db.patch(row._id, { ...patch, updatedAt: now });
   await appendPersonHistory(ctx, {
     vaultOwnerId: owner, personId: row._id, at: now, operation: "edit",
@@ -1515,12 +1566,12 @@ async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: st
 }
 
 export const getBrief = internalQuery({
-  args: { principal: principalValidator,queueRead:v.optional(v.boolean()),queueItemIds:v.optional(v.array(v.id("queueItems"))),suggestionPersonIds:v.optional(v.array(v.string())) },
-  handler: async (ctx, { principal,queueRead=false,queueItemIds,suggestionPersonIds }) => {
+  args: { principal: principalValidator, queueRead: v.optional(v.boolean()), queueItemIds: v.optional(v.array(v.id("queueItems"))), suggestionPersonIds: v.optional(v.array(v.string())), wholeWorkspace: v.optional(v.boolean()) },
+  handler: async (ctx, { principal, queueRead = false, queueItemIds, suggestionPersonIds, wholeWorkspace = true }) => {
     const owner = ownerFromPrincipal(principal);
     const limit = FAMILY_HISTORY_MCP_LIMITS.briefRows;
     const researchScan = FAMILY_HISTORY_MCP_LIMITS.searchScanPerType;
-    const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits, instructions] = await Promise.all([
+    const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits, instructions, vaultCounts] = await Promise.all([
       ctx.db.query("persons").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("stories").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(limit + 1),
       ctx.db.query("researchTasks").withIndex("by_owner", (q) => q.eq("vaultOwnerId", owner)).order("desc").filter(q => q.eq(q.field("archivedAt"), undefined)).take(researchScan + 1),
@@ -1545,19 +1596,36 @@ export const getBrief = internalQuery({
       fileCapsFor(ctx,owner),
       limitsFor(ctx,owner).then(({limits})=>({maxItems:limits.mcpBatchMaxItems,maxBytes:limits.mcpBatchMaxBytes})),
       ctx.db.query("vaultInstructions").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).unique(),
+      (async () => {
+        if (!wholeWorkspace || suggestionPersonIds !== undefined || !(await countsReady(ctx))) return undefined;
+        const tables = ["persons", "relationships", "sources", "events", "places", "stories", "media"] as const;
+        const counters = await Promise.all(tables.map(table => ownerTableCounter(ctx, owner, table)));
+        return {
+          people: counters[0].counts.active ?? 0,
+          relationships: counters[1].counts.active ?? 0,
+          sources: counters[2].counts.active ?? 0,
+          events: counters[3].counts.active ?? 0,
+          places: counters[4].counts.active ?? 0,
+          stories: counters[5].counts.active ?? 0,
+          media: counters[6].counts.active ?? 0,
+        };
+      })(),
     ]);
     const personSummary = (person: Doc<"persons">) => ({
       id: person._id,
+      ...(person.fsId ? { fsId: person.fsId } : {}),
       name: [person.name.given, person.name.surname].filter(Boolean).join(" "),
       living: person.living,
       lifespan: `${person.birth?.date?.original ?? "?"} – ${person.death?.date?.original ?? (person.living ? "living" : "?")}`,
       researchStatus: person.researchStatus,
+      ...(person.proofLevel ? { proofLevel: person.proofLevel } : {}),
       updatedAt: person.updatedAt,
     });
     return {
       storage,
       uploadFileCaps,
       batchLimits,
+      ...(vaultCounts ? { vaultCounts } : {}),
       ...(instructions ? { vaultInstructions: {
         instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
         priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
@@ -1577,6 +1645,53 @@ export const getBrief = internalQuery({
   },
 });
 
+export const getPlaybooks = internalQuery({
+  args: {
+    principal: principalValidator,
+    grantId: v.optional(v.string()),
+    playbookId: v.optional(v.string()),
+    includeArchives: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const owner = ownerFromPrincipal(args.principal);
+    await assertGrantPermits(ctx, {
+      owner, principal: args.principal, grantId: args.grantId,
+      toolName: "family_history_get_playbooks", input: {},
+    });
+    const all = [
+      ...availableLibraryPrompts().map(item => ({ ...item, kind: "playbook" as const })),
+      ...GENEALOGY_SKILLS.map(item => ({ ...item, kind: "skill" as const })),
+    ];
+    if (args.playbookId) {
+      const found = all.find(item => item.id === args.playbookId);
+      if (!found) {
+        machineError(
+          "NOT_FOUND",
+          `Playbook "${args.playbookId}" was not found.`,
+          `Choose one of: ${all.map(item => item.id).join(", ")}.`,
+        );
+      }
+      return {
+        playbook: {
+          id: found.id,
+          kind: found.kind,
+          title: found.title,
+          useWhen: found.useWhen,
+          tools: [...found.tools],
+          text: found.text,
+        },
+        ...(args.includeArchives ? { archives: ARCHIVE_DIRECTORY } : {}),
+      };
+    }
+    return {
+      playbooks: all.map(({ id, kind, title, useWhen, tools }) => ({ id, kind, title, useWhen, tools: [...tools] })),
+      totalCount: all.length,
+      archiveRegionCount: ARCHIVE_DIRECTORY.length,
+      ...(args.includeArchives ? { archives: ARCHIVE_DIRECTORY } : {}),
+    };
+  },
+});
+
 const SEARCH_ORDER = ["person", "source", "story", "research_task", "research_finding", "event", "place", "topic"] as const;
 type SearchKind = typeof SEARCH_ORDER[number];
 const SEARCH_TABLE: Record<SearchKind, SearchTable & CountTable> = {
@@ -1584,7 +1699,15 @@ const SEARCH_TABLE: Record<SearchKind, SearchTable & CountTable> = {
   research_finding: "researchLog", event: "events", place: "places", topic: "topics",
 };
 const SEARCH_SUMMARY: Record<SearchKind, (row: any) => Record<string, unknown>> = {
-  person: (row) => ({ id: row._id, name: `${row.name.given} ${row.name.surname}`.trim(), living: row.living, researchStatus: row.researchStatus, updatedAt: row.updatedAt }),
+  person: (row) => ({
+    id: row._id,
+    ...(row.fsId ? { fsId: row.fsId } : {}),
+    name: `${row.name.given} ${row.name.surname}`.trim(),
+    living: row.living,
+    researchStatus: row.researchStatus,
+    ...(row.proofLevel ? { proofLevel: row.proofLevel } : {}),
+    updatedAt: row.updatedAt,
+  }),
   source: (row) => ({ id: row._id, title: row.title, type: row.type, repository: row.repository, updatedAt: row.updatedAt }),
   story: (row) => ({ id: row._id, title: row.title, type: row.type, status: row.status, personId: row.personId, updatedAt: row.updatedAt }),
   research_task: (row) => ({ id: row._id, title: row.title, status: row.status, priority: row.priority, personId: row.personId, updatedAt: row.updatedAt }),

@@ -4,6 +4,9 @@ import { EVIDENCE_VALUATIONS, PROOF_LEVELS } from "../vault/proofLadder";
 export const TREE_IMPORT_LIMIT = 500;
 export const IMPORT_TREE_BATCH_TOOL = "family_history_import_tree_batch";
 export const GET_TREE_IMPORT_TOOL = "family_history_get_tree_import";
+export const IMPORT_GEDCOM_TOOL = "family_history_import_gedcom";
+export const GEDCOM_MCP_MAX_PART_BYTES = 200_000;
+export const GEDCOM_MCP_MAX_PARTS = 20;
 
 const importKey = z.string().trim().min(1).max(100);
 const personFsId = z.string().trim().min(1).max(32).regex(/^[a-z0-9-]+$/i).toUpperCase();
@@ -138,3 +141,28 @@ export function treeImportItemCount(input: ImportRows) {
 }
 
 export type TreeImportBatch = z.infer<typeof treeImportBatchSchema>;
+
+export const gedcomImportInputSchema = z.object({
+  importKey: z.string().trim().min(3).max(120),
+  text: z.string().min(1).max(GEDCOM_MCP_MAX_PART_BYTES),
+  partIndex: z.number().int().min(0).max(GEDCOM_MCP_MAX_PARTS - 1).optional(),
+  totalParts: z.number().int().min(1).max(GEDCOM_MCP_MAX_PARTS).optional(),
+}).strict().superRefine((value, ctx) => {
+  const hasPart = value.partIndex !== undefined;
+  const hasTotal = value.totalParts !== undefined;
+  if (hasPart !== hasTotal) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Provide both partIndex and totalParts together, or omit both for a single-call import.",
+      path: ["partIndex"],
+    });
+  } else if (hasPart && hasTotal && value.partIndex! >= value.totalParts!) {
+    ctx.addIssue({
+      code: "custom",
+      message: "partIndex must be less than totalParts.",
+      path: ["partIndex"],
+    });
+  }
+});
+
+export type GedcomImportInput = z.infer<typeof gedcomImportInputSchema>;

@@ -2243,6 +2243,21 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_import_batch", ["importId", "batchIndex"]),
 
+  gedcomUploadParts: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    importKey: v.string(),
+    partIndex: v.number(),
+    totalParts: v.number(),
+    text: v.string(),
+    byteLength: v.number(),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_key", ["vaultOwnerId", "importKey"])
+    .index("by_owner_key_part", ["vaultOwnerId", "importKey", "partIndex"]),
+
   /**
    * MCP OPERATION RECEIPTS
    *

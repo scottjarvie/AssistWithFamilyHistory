@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { localPublicAuthEnabled, verifyLocalSession, verifyLocalConvexToken, LOCAL_CONVEX_COOKIE } from "@/lib/localLiveAuth";
 import { ConvexHttpClient } from "convex/browser";
@@ -38,9 +39,7 @@ export function getConvexClient(): ConvexHttpClient {
 // be measured. REQUIRE_AUTH still requires a signed-in Clerk session, even
 // before the Convex JWT issuer is configured. Enforce mode additionally requires
 // a Convex JWT: an unauthenticated request would fail farther downstream.
-export async function getAuthedConvexClient(options?: {
-  requireAuthentication?: boolean;
-}): Promise<ConvexHttpClient> {
+const getCachedAuthedConvexClient = cache(async (explicitRequireAuth: boolean): Promise<ConvexHttpClient> => {
   const client = getConvexClient();
   if (localPublicAuthEnabled()) {
     const cookieStore=await cookies();
@@ -51,7 +50,7 @@ export async function getAuthedConvexClient(options?: {
     return client;
   }
   const enforcing = getTrustBoundaryMode() === "enforce";
-  const requireAuthentication = options?.requireAuthentication === true || enforcing;
+  const requireAuthentication = explicitRequireAuth || enforcing;
   const requireSession = process.env.REQUIRE_AUTH === "true";
 
   if (!isClerkEnabled()) {
@@ -103,6 +102,12 @@ export async function getAuthedConvexClient(options?: {
   }
 
   return client;
+});
+
+export async function getAuthedConvexClient(options?: {
+  requireAuthentication?: boolean;
+}): Promise<ConvexHttpClient> {
+  return getCachedAuthedConvexClient(options?.requireAuthentication === true);
 }
 
 export function getConvexReadyStatus(): ConvexRuntimeIssue {

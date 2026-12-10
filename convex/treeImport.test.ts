@@ -262,3 +262,85 @@ test("rejects age-based death, human proof rungs, and oversized nested imports",
     sources: [{ importKey: "source", title: "Sample", citations: [{ importKey: "cite" }] }],
   }).success).toBe(false);
 });
+
+test("imports GEDCOM 5.5.1 in one call or out-of-order parts via MCP with grant isolation and replay safety", async () => {
+  const { t, identity } = await setup();
+  const sampleGedcom = [
+    "0 HEAD",
+    "1 GEDC",
+    "2 VERS 5.5.1",
+    "1 CHAR UTF-8",
+    "0 @I1@ INDI",
+    "1 NAME Clara /Mercer/",
+    "1 SEX F",
+    "1 BIRT",
+    "2 DATE 1890",
+    "2 PLAC Logan, Utah",
+    "1 DEAT",
+    "2 DATE 1965",
+    "0 @I2@ INDI",
+    "1 NAME Henry /Mercer/",
+    "1 SEX M",
+    "1 BIRT",
+    "2 DATE 1860",
+    "1 DEAT",
+    "2 DATE 1930",
+    "0 @F1@ FAM",
+    "1 HUSB @I2@",
+    "1 CHIL @I1@",
+    "0 TRLR",
+  ].join("\n");
+
+  const runGedcom = (input: Record<string, unknown>, customGrant = identity.grantId, customPrincipal = identity.principal) =>
+    t.action(internal.treeImport.importGedcom, { principal: customPrincipal, grantId: customGrant, input });
+
+  // Single-call import creates people + vital events + proposed ParentChild relationship attributed to chosen_ai.
+  const single = await runGedcom({ importKey: "ged-single", text: sampleGedcom });
+  expect(single).toMatchObject({
+    status: "imported",
+    importKey: "ged-single",
+    version: "5.5.1",
+    added: { person: 2, relationship: 1, event: 4, source: 0 },
+    skipped: 0,
+    nextRecommendedTool: "family_history_get_gap_radar",
+  });
+  const people = await t.run(ctx => ctx.db.query("persons").collect());
+  expect(people).toHaveLength(2);
+  expect(people.every(p => p.creationProvenance?.actorKind === "chosen_ai" && p.creationProvenance?.method === "import")).toBe(true);
+  const rels = await t.run(ctx => ctx.db.query("relationships").collect());
+  expect(rels).toHaveLength(1);
+  expect(rels[0]).toMatchObject({ type: "ParentChild", reviewStatus: "proposed" });
+
+  // Replay-safe: re-importing the same GEDCOM adds zero duplicates.
+  const replay = await runGedcom({ importKey: "ged-single-replay", text: sampleGedcom });
+  expect(replay).toMatchObject({ status: "imported", added: { person: 0, relationship: 0, event: 0, source: 0 } });
+
+  // Multi-part out-of-order import: send part 2, then part 0, then part 1 -> imports and cleans up staged parts.
+  const cut1 = Math.floor(sampleGedcom.length / 3);
+  const cut2 = Math.floor((sampleGedcom.length * 2) / 3);
+  const parts = [sampleGedcom.slice(0, cut1), sampleGedcom.slice(cut1, cut2), sampleGedcom.slice(cut2)];
+  const p2 = await runGedcom({ importKey: "ged-multi", partIndex: 2, totalParts: 3, text: parts[2] });
+  expect(p2).toEqual({ status: "part_stored", importKey: "ged-multi", partIndex: 2, totalParts: 3, receivedParts: [2], missingParts: [0, 1] });
+
+  // Different grant cannot touch an active importKey.
+  const otherGrant = await seedGrant(t, { vaultOwnerId: owner, clientId: "other-ai" });
+  await expect(runGedcom({ importKey: "ged-multi", partIndex: 0, totalParts: 3, text: parts[0] }, otherGrant, { ...principal, clientId: "other-ai" })).rejects.toThrow(/NOT_FOUND/);
+
+  // Mismatched totalParts is rejected.
+  await expect(runGedcom({ importKey: "ged-multi", partIndex: 0, totalParts: 2, text: parts[0] })).rejects.toThrow(/VALIDATION_ERROR/);
+
+  const p0 = await runGedcom({ importKey: "ged-multi", partIndex: 0, totalParts: 3, text: parts[0] });
+  expect(p0).toEqual({ status: "part_stored", importKey: "ged-multi", partIndex: 0, totalParts: 3, receivedParts: [0, 2], missingParts: [1] });
+  const p1 = await runGedcom({ importKey: "ged-multi", partIndex: 1, totalParts: 3, text: parts[1] });
+  expect(p1).toMatchObject({ status: "imported", importKey: "ged-multi", version: "5.5.1" });
+  expect(await t.run(ctx => ctx.db.query("gedcomUploadParts").collect())).toHaveLength(0);
+
+  // Selected-people grant is refused for whole-workspace GEDCOM import.
+  const narrowGrant = await seedGrant(t, { vaultOwnerId: owner, clientId: "narrow-ai", boundary: { kind: "selected_people", personIds: [String(people[0]._id)] } });
+  await expect(runGedcom({ importKey: "ged-narrow", text: sampleGedcom }, narrowGrant, { ...principal, clientId: "narrow-ai" })).rejects.toThrow(/OUTSIDE_GRANT_BOUNDARY/);
+
+  // Corrupt multi-part GEDCOM returns VALIDATION_ERROR and cleans up staged parts.
+  await runGedcom({ importKey: "ged-bad", partIndex: 0, totalParts: 2, text: "0 HEAD\n" });
+  await expect(runGedcom({ importKey: "ged-bad", partIndex: 1, totalParts: 2, text: "GARBAGE" })).rejects.toThrow(/VALIDATION_ERROR/);
+  expect(await t.run(ctx => ctx.db.query("gedcomUploadParts").collect())).toHaveLength(0);
+});
