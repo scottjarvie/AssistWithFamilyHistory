@@ -83,9 +83,10 @@ async function placeSummaryForPreview(place?: ResolvedPlace): Promise<{ placeSta
   if (!place) return { placeState: "none" };
   if (place.placeId) return { placeState: "linked" };
   const normalized = place.original.trim().toLowerCase();
-  return normalized
-    ? { placeState: "unlinked", unlinkedPlaceHash: await hashMcpInput(normalized) }
-    : { placeState: "none" };
+  return {
+    placeState: "unlinked",
+    ...(normalized ? { unlinkedPlaceHash: await hashMcpInput(normalized) } : {}),
+  };
 }
 
 async function canAttachPlaceIdToEventPreview(

@@ -712,6 +712,32 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
   expect(ev2Doc?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
   expect(evUnmatchedDoc?.place).toEqual({ original: "Unmatched Hamlet" });
 
+  // A stored event with a blank whitespace-only place object is preserved verbatim (never treated as missing).
+  const blankEvId = await t.run(async ctx => {
+    const eid = await ctx.db.insert("events", {
+      vaultOwnerId: owner, importKey: "ev-res-blank", type: "residence",
+      place: { original: "   " }, proofLevel: "harvested", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("personEvents", {
+      vaultOwnerId: owner, personId: batch0.results[0].personId as Id<"persons">, eventId: eid, role: "primary", createdAt: 1,
+    });
+    return eid;
+  });
+  const blankDry = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 2,
+    dryRun: true,
+    events: [{ importKey: "ev-res-blank", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) }],
+  });
+  expect(blankDry.results[0].status).toBe("unchanged");
+  const blankWrite = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 2,
+    events: [{ importKey: "ev-res-blank", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) }],
+  });
+  expect(blankWrite.results[0].status).toBe("unchanged");
+  expect((await t.run(ctx => ctx.db.get(blankEvId)))?.place).toEqual({ original: "   " });
+
   // Pre-release batch receipt stored without recordId still hydrates personId + recordId on replay.
   await t.run(async ctx => {
     const receipts = await ctx.db.query("treeImportBatches").collect();
