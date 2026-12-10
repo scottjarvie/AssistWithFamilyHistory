@@ -31,6 +31,7 @@ const tests = [
   "test-home-drawn.ts",
   "test-source-guards.ts",
   "test-atlas-views.ts",
+  "test-atlas-heatmap.ts",
   "test-atlas-render.tsx",
   "local-development.test.mjs",
 ];
