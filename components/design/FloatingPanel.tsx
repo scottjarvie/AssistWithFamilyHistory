@@ -59,10 +59,10 @@ export function FloatingPanel({
       const height = panelRect.height || 120;
 
       const preferredLeft = align === "end" ? triggerRect.right - width : triggerRect.left;
-      const maxLeft = Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN);
-      const left = Math.min(Math.max(preferredLeft, VIEWPORT_MARGIN), maxLeft);
+      const maxLeft = Math.max(VIEWPORT_MARGIN, Math.floor(vw - Math.ceil(width) - VIEWPORT_MARGIN));
+      const left = Math.min(Math.max(Math.floor(preferredLeft), VIEWPORT_MARGIN), maxLeft);
 
-      const maxViewportHeight = Math.max(120, vh - VIEWPORT_MARGIN * 2);
+      const maxViewportHeight = Math.max(120, Math.floor(vh - VIEWPORT_MARGIN * 2));
       const spaceBelow = Math.min(
         maxViewportHeight,
         vh - Math.max(triggerRect.bottom, VIEWPORT_MARGIN - PANEL_GAP) - PANEL_GAP - VIEWPORT_MARGIN,
@@ -80,11 +80,11 @@ export function FloatingPanel({
       const rawTop = openAbove
         ? triggerRect.top - clampedHeight - PANEL_GAP
         : triggerRect.bottom + PANEL_GAP;
-      const maxTop = Math.max(VIEWPORT_MARGIN, vh - clampedHeight - VIEWPORT_MARGIN);
-      const top = Math.min(Math.max(rawTop, VIEWPORT_MARGIN), maxTop);
+      const maxTop = Math.max(VIEWPORT_MARGIN, Math.floor(vh - Math.ceil(clampedHeight) - VIEWPORT_MARGIN));
+      const top = Math.min(Math.max(Math.floor(rawTop), VIEWPORT_MARGIN), maxTop);
 
-      panel.style.top = `${Math.round(top)}px`;
-      panel.style.left = `${Math.round(left)}px`;
+      panel.style.top = `${top}px`;
+      panel.style.left = `${left}px`;
       panel.style.maxHeight = `${availableHeight}px`;
     };
 

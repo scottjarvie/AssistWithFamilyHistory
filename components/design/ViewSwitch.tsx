@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import { Fragment, isValidElement, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { LayoutGrid, List, Table2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -39,8 +39,8 @@ const DEFAULT_ICONS = new Map<string, ReactNode>([
 ]);
 
 function resolveViewIcon(option: { value: string; icon?: unknown }): ReactNode {
-  if (option.icon !== undefined && option.icon !== null && typeof option.icon !== "boolean" && option.icon !== "") {
-    return option.icon as ReactNode;
+  if (isValidElement(option.icon) && option.icon.type !== Fragment) {
+    return option.icon;
   }
   return DEFAULT_ICONS.get(option.value) ?? <LayoutGrid />;
 }

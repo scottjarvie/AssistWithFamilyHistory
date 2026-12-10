@@ -120,19 +120,23 @@ test("ViewSwitch always shows icon AND word with radio semantics", () => {
   assert.match(markup, /role="radio" aria-checked="true" tabindex="0"[^>]*>[^]*?Grid/);
   assert.equal(count(markup, /aria-checked="false" tabindex="-1"/), 2);
   assert.doesNotMatch(markup, /sr-only/, "words are never hidden");
-  // Runtime fallback guarantees custom options (even false/prototype keys) never render an empty icon slot.
+  // Runtime fallback guarantees custom options (even false/empty/plain-object/prototype keys) never render an empty slot or throw.
   const custom = html(
     <ViewSwitch
       options={[
         { value: "cards", label: "Cards", icon: false } as unknown as { value: "cards"; label: string; icon: React.ReactElement },
         { value: "constructor", label: "Builder" } as unknown as { value: "constructor"; label: string; icon: React.ReactElement },
+        { value: "emptyArr", label: "EmptyArr", icon: [] } as unknown as { value: "emptyArr"; label: string; icon: React.ReactElement },
+        { value: "emptyFrag", label: "EmptyFrag", icon: <></> } as unknown as { value: "emptyFrag"; label: string; icon: React.ReactElement },
+        { value: "plainObj", label: "PlainObj", icon: {} } as unknown as { value: "plainObj"; label: string; icon: React.ReactElement },
       ]}
       value="cards"
       onChange={noop}
     />
   );
-  assert.match(custom, /<svg[^]*?<\/svg><\/span><span>Cards<\/span>/);
-  assert.match(custom, /<svg[^]*?<\/svg><\/span><span>Builder<\/span>/);
+  for (const label of ["Cards", "Builder", "EmptyArr", "EmptyFrag", "PlainObj"]) {
+    assert.match(custom, new RegExp(`<svg[^]*?</svg></span><span>${label}</span>`));
+  }
 });
 
 test("ViewSwitch keyboard: arrows wrap, Home/End jump", () => {
