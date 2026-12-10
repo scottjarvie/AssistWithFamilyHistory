@@ -14,7 +14,7 @@ import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
 import { gedcomImportInputSchema, treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
-import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
+import { CONNECTION_ACCOUNT_UNAVAILABLE, MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS, SITE_LOGIN_ID_NOTE } from "../../lib/mcp/accessCopy";
 import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../../lib/mcp/catalog";
 import { SITE_BRIEF } from "../../lib/mcp/siteBrief";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
@@ -803,11 +803,54 @@ function projectRecordContext(full: Record<string, unknown>, wanted: Set<string>
 
 /* ------------------------------------------------------------------- server */
 
+const clerkConnectionProfile = z.object({
+  id: z.string(),
+  first_name: z.string().nullish(),
+  last_name: z.string().nullish(),
+  primary_email_address_id: z.string().nullish(),
+  email_addresses: z.array(z.object({ id: z.string(), email_address: z.string() })).optional(),
+});
+
+async function readClerkConnectionProfile(subject: string, key: string) {
+  const response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(subject)}`, {
+    headers: { Authorization: `Bearer ${key}` },
+    redirect: "error",
+  });
+  if (response.status === 404) {
+    const { code, message, recovery } = CONNECTION_ACCOUNT_UNAVAILABLE;
+    machineFailure(code, message, recovery);
+  }
+  if (!response.ok) throw new Error("Could not read the Family History account from Clerk.");
+  const profile = clerkConnectionProfile.parse(await response.json());
+  if (profile.id !== subject) throw new Error("Clerk returned a different Family History account.");
+  const primaryEmail = profile.email_addresses?.find(address => address.id === profile.primary_email_address_id);
+  return {
+    email: primaryEmail?.email_address ?? null,
+    displayName: [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim() || null,
+  };
+}
+
+async function readClerkUserInfo(principal: VerifiedPrincipal, token: string) {
+  const response = await fetch(new URL("/oauth/userinfo", principal.issuer), {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+  });
+  if (response.status === 401 || response.status === 404) {
+    const { code, message, recovery } = CONNECTION_ACCOUNT_UNAVAILABLE;
+    machineFailure(code, message, recovery);
+  }
+  if (!response.ok) throw new Error("Could not read the Family History OAuth profile.");
+  const profile = z.object({ sub: z.string(), email: z.string().nullish(), name: z.string().nullish() }).parse(await response.json());
+  if (profile.sub !== principal.subject) throw new Error("Clerk returned a different Family History account.");
+  return { email: profile.email ?? null, displayName: profile.name ?? null };
+}
+
 export function createFamilyHistoryServer(
   actionCtx: ActionCtx,
   principal: VerifiedPrincipal,
   resolution: GrantResolution,
   includeSiteBrief = false,
+  oauthToken?: string,
 ) {
   const permitted = permittedTools(resolution, Date.now());
   const permittedNames = new Set(permitted.map((tool) => tool.name));
@@ -935,6 +978,21 @@ export function createFamilyHistoryServer(
     action: z.enum(["limit", "pause", "revoke"]), revision: z.number().int().nonnegative(), opId: z.string().min(1).max(160),
     removeScopes: z.array(z.string()).optional(), endsAt: z.number().optional(), reason: z.string().max(300).optional(),
   }).strict();
+  const describeConnection = async () => {
+    const describe = () => actionCtx.runQuery(grants.describeCallingConnection, identity);
+    const report = await describe();
+    if (resolution.state !== "active" || report.state !== "active") return report;
+
+    const key = process.env.CLERK_SECRET_KEY?.trim();
+    const canReadUserInfo = oauthToken && principal.scopes.some(scope => scope === "email" || scope === "profile");
+    const profile = key ? await readClerkConnectionProfile(principal.subject, key)
+      : canReadUserInfo ? await readClerkUserInfo(principal, oauthToken)
+      : null;
+    // A pause, revocation or erasure during the external read takes effect before returning identity.
+    const current = profile ? await describe() : report;
+    if (current.state !== "active") return current;
+    return { ...current, email: profile?.email ?? null, displayName: profile?.displayName ?? null, siteUserId: principal.subject, note: SITE_LOGIN_ID_NOTE };
+  };
   /** Connection and discovery tools, described by family_history_describe_tools too. */
   const connectionTools = new Map<string, { title: string; description: string; power: string; writes: boolean }>();
   for (const tool of FAMILY_HISTORY_CONTROL_TOOLS) {
@@ -946,7 +1004,7 @@ export function createFamilyHistoryServer(
     server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema, annotations,
     }, (async (input: Record<string, unknown>) => {
       try {
-        const result = isRead ? await actionCtx.runQuery(grants.describeCallingConnection, identity)
+        const result = isRead ? await describeConnection()
           : await actionCtx.runMutation(grants.limitCallingConnection, {
             ...identity,
             ...(input as z.infer<typeof limitConnectionInputSchema>),
@@ -1586,14 +1644,15 @@ const MCP_CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Access-Control-Expose-Headers": "www-authenticate,mcp-protocol-version,content-type",
 });
 
-function withMcpCors(response: Response) {
+function withMcpCors(response: Response, method: string) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(MCP_CORS_HEADERS)) headers.set(name, value);
+  if (method === "POST") headers.set("Cache-Control", "no-store");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 async function handleMcp(actionCtx: ActionCtx, request: Request) {
-  return withMcpCors(await handleMcpRequest(actionCtx, request));
+  return withMcpCors(await handleMcpRequest(actionCtx, request), request.method);
 }
 
 async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
@@ -1681,7 +1740,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
   const includeSiteBrief = call?.method === "server/discover" || call?.method === "initialize";
   const handler = createMcpHandler(
-    () => createFamilyHistoryServer(actionCtx, principal, resolution, includeSiteBrief),
+    () => createFamilyHistoryServer(actionCtx, principal, resolution, includeSiteBrief, auth.token),
     { legacy: "stateless", responseMode: "json", maxRequestBodySize: FAMILY_HISTORY_MCP_LIMITS.requestBytes, onerror: () => console.error("[MCP] Family History protocol error") },
   );
   // Old names are callable with the exact same schema, authorization, and

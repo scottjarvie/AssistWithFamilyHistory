@@ -1,5 +1,6 @@
 import { PLACE_REFERENCE_TOOL } from "../placeReference";
 import { GAP_RADAR_MAX_BYTES } from "./contract";
+import { CONNECTION_IDENTITY_GUIDANCE } from "./accessCopy";
 import { siteDefaults } from "../media/siteDefaults";
 import { EVIDENCE_RELAY_BODY_BYTES } from "../media/evidenceStandard";
 import { AI_STORAGE_NOTE, formatBytes } from "../../convex/lib/usageLimits/core";
@@ -587,6 +588,6 @@ export function assertFamilyHistoryCatalogContract(): void {
 
 /** Connection controls have no domain permission and remain available after shutdown. */
 export const FAMILY_HISTORY_CONTROL_TOOLS = [
-  { name: "family_history_connection", title: "Inspect this AI connection", description: "Shows this connection's state, revision, tools, withheld powers, end date and Settings link." },
+  { name: "family_history_connection", title: "Inspect this AI connection", description: `Shows this connection's state, revision, tools, withheld powers, end date and Settings link. ${CONNECTION_IDENTITY_GUIDANCE}` },
   { name: "family_history_limit_connection", title: "Limit this AI connection", description: "Removes powers, shortens an end date, pauses or revokes this connection. Never widens; requires revision and opId." },
 ] as const;

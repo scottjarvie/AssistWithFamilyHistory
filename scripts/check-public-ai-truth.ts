@@ -5,6 +5,7 @@ import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { CONNECTION_IDENTITY_GUIDANCE } from "../lib/mcp/accessCopy";
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
   FAMILY_HISTORY_DISCOVERY_TOOLS,
@@ -57,6 +58,9 @@ async function checkGeneratedGuides() {
       assert.ok(catalogNames.has(name), `Public guide advertises an unknown tool: ${name}`);
     }
   }
+  assert.ok(aiTxt.includes(CONNECTION_IDENTITY_GUIDANCE));
+  assert.ok(FAMILY_HISTORY_CONTROL_TOOLS[0].description.includes(CONNECTION_IDENTITY_GUIDANCE));
+  assert.match(llmsTxt, /\[Tool guide\]\(\/ai\.txt\).*family_history_connection identity/);
   assert.ok(aiTxt.includes("/settings/ai"), "The agent guide must retain the access settings link");
   assert.ok(llmsTxt.includes(`${catalogNames.size} canonical tools`));
 }

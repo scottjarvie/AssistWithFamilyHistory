@@ -39,5 +39,6 @@ test("connector tool listings and compatibility aliases", () => {
   expect({
     listed: [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_TOOLS].map(tool => tool.name),
     aliases: FAMILY_HISTORY_TOOLS.flatMap(tool => tool.alias ? [`${tool.alias} → ${tool.name}`] : []),
+    connectionDescription: FAMILY_HISTORY_CONTROL_TOOLS[0].description,
   }).toMatchSnapshot();
 });

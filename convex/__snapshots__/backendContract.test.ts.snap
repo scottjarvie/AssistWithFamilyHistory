@@ -111,6 +111,7 @@ exports[`connector tool listings and compatibility aliases 1`] = `
     "get_queue → family_history_get_queue",
     "update_queue → family_history_update_queue",
   ],
+  "connectionDescription": "Shows this connection's state, revision, tools, withheld powers, end date and Settings link. Active connections include the owner's email and displayName (both nullable), siteUserId, and note. Each Assist With site uses its own separate login ID. Inactive connections omit identity. Deleted accounts are refused.",
   "listed": [
     "family_history_connection",
     "family_history_limit_connection",

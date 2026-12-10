@@ -10,7 +10,7 @@ const body = [
   "",
   "## Start here",
   `- [Connect your AI](${AI_SETUP_PATH}): permissions and setup.`,
-  "- [Tool guide](/ai.txt): workflows, limits, and tools.",
+  `- [Tool guide](/ai.txt): limits, tools, and ${FAMILY_HISTORY_CONTROL_TOOLS[0].name} identity.`,
   "- [Context schema](/context-schema): record types.",
   "- [Privacy](/privacy): account, research, and publishing.",
   "",
