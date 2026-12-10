@@ -14,7 +14,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "documents 4a0a4376396d06dcb8726a0b42018289426723877a1f14d4e802562c380d8828",
     "events a3cbfedb535aa154803077cc02d53aee5a1a7b3e17464be37a90c9655eb89c27",
     "familySearchSync d5d5bf70e341de909e3431217c3e7103c662a4607913dfbb29a9f43f1c8cbba6",
-    "gedcomImports 0c94b035fd837f565c4097f4f759a5ecb7758e8fba3a0e0397cbb0a49e15f1ac",
+    "gedcomImports 9256aa241ca46880f35f0fb32a70e0557a86809190de0b3d56d8be4d7326d8b3",
     "gedcomUploadParts d30d2a139e857c7f30832e17f35f53eb1ff5b34d2b6d3e6bc6696acd3c077f11",
     "historicalContext 2119485d52885533eb7521e079b2fe55b2892799c1898960491dc63cfca6371e",
     "importRuns d3a43d73b0862b11fbbeb00b5e4f23bb351300991d7cca7a465ae9a1862e1142",

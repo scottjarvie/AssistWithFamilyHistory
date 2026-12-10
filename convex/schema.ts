@@ -2250,9 +2250,10 @@ export default defineSchema({
     state: v.union(v.literal("staging"), v.literal("importing"), v.literal("imported")),
     totalParts: v.number(),
     partHashes: v.optional(v.array(v.string())),
+    fileKey: v.optional(v.string()),
     cleanupJobId: v.optional(v.id("_scheduled_functions")),
     admittedLimits: v.optional(v.object({
-      enforcement: v.union(v.literal("off"), v.literal("log"), v.literal("warn"), v.literal("on")),
+      enforcement: v.union(v.literal("off"), v.literal("warn"), v.literal("on")),
       maxItems: v.number(),
       maxBytes: v.number(),
     })),

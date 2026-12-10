@@ -467,6 +467,7 @@ export const applyGedcomChunk = internalMutation({
       principal: args.principal,
       grantId: v.optional(v.string()),
       sessionId: v.id("gedcomImports"),
+      importKey: v.string(),
     })),
   },
   handler: async (ctx, { vaultOwnerId, fileKey, input, mcp }) => {
@@ -480,17 +481,12 @@ export const applyGedcomChunk = internalMutation({
       const session = await ctx.db.get(mcp.sessionId);
       if (
         !session || session.vaultOwnerId !== owner || session.grantId !== grant!._id
+        || session.importKey !== mcp.importKey || session.fileKey !== fileKey
         || session.state !== "importing" || session.expiresAt <= now
       ) {
         fail("STALE_VERSION", "This GEDCOM import session expired or was replaced.", "Retry the GEDCOM import.");
       }
-      if (session.admittedLimits?.enforcement === "on") {
-        const refusal = batchVerdict(
-          { items: itemCount, bytes: chunkBytes },
-          { mcpBatchMaxItems: session.admittedLimits.maxItems, mcpBatchMaxBytes: session.admittedLimits.maxBytes },
-        );
-        if (refusal) throw new Error(`MCP_FAMILY_HISTORY_ERROR:${JSON.stringify(refusal)}`);
-      }
+      await assertWriteBatch(ctx, owner, "gedcom_import", itemCount, chunkBytes, session.admittedLimits);
     } else {
       await assertWriteBatch(ctx, owner, "gedcom_import", itemCount, chunkBytes);
     }
@@ -626,15 +622,16 @@ export const claimOrStageGedcom = internalMutation({
         if (byteLength > GEDCOM_MAX_BYTES) {
           fail("VALIDATION_ERROR", "Choose a GEDCOM up to 3 MiB.", "Trim the GEDCOM to 3 MiB or split into smaller family exports.");
         }
+        const fileKey = `ged-${await hashMcpInput(text)}`;
         const sessionId = await ctx.db.insert("gedcomImports", {
           vaultOwnerId: owner, grantId: grant._id, importKey, state: "importing",
-          totalParts: 1, partHashes: [textHash], admittedLimits: batchLimits, updatedAt: now, expiresAt,
+          totalParts: 1, partHashes: [textHash], fileKey, admittedLimits: batchLimits, updatedAt: now, expiresAt,
         });
         const cleanupJobId = await ctx.scheduler.runAt(expiresAt + 60_000, internal.treeImport.cleanupExpiredGedcomParts, {
           vaultOwnerId: owner, sessionId, importKey, expectedExpiresAt: expiresAt,
         });
         await ctx.db.patch(sessionId, { cleanupJobId });
-        return { action: "import" as const, owner, grantId: grant._id, sessionId, assembledText: text, batchLimits };
+        return { action: "import" as const, owner, grantId: grant._id, sessionId, fileKey, assembledText: text, batchLimits };
       }
       const sessionId = await ctx.db.insert("gedcomImports", {
         vaultOwnerId: owner, grantId: grant._id, importKey, state: "staging",
@@ -690,6 +687,7 @@ export const claimOrStageGedcom = internalMutation({
       assembledText += entry.text;
       partHashes.push(entry.textHash);
     }
+    const fileKey = `ged-${await hashMcpInput(assembledText)}`;
     const nextExpiresAt = Math.max(session.expiresAt, now + 5 * 60_000);
     let nextCleanupJobId = session.cleanupJobId;
     if (nextExpiresAt > session.expiresAt) {
@@ -701,12 +699,13 @@ export const claimOrStageGedcom = internalMutation({
     await ctx.db.patch(session._id, {
       state: "importing",
       partHashes,
+      fileKey,
       admittedLimits: batchLimits,
       cleanupJobId: nextCleanupJobId,
       updatedAt: now,
       expiresAt: nextExpiresAt,
     });
-    return { action: "import" as const, owner, grantId: grant._id, sessionId: session._id, assembledText, batchLimits };
+    return { action: "import" as const, owner, grantId: grant._id, sessionId: session._id, fileKey, assembledText, batchLimits };
   },
 });
 
@@ -725,7 +724,8 @@ export const completeGedcomImport = internalMutation({
     const session = await ctx.db.get(sessionId);
     if (
       !session || session.vaultOwnerId !== owner || session.grantId !== grant._id
-      || session.importKey !== importKey || session.state !== "importing" || session.expiresAt <= now
+      || session.importKey !== importKey || session.fileKey !== fileKey
+      || session.state !== "importing" || session.expiresAt <= now
     ) {
       fail("STALE_VERSION", "This GEDCOM import session expired or was replaced.", "Retry the GEDCOM import.");
     }
@@ -780,21 +780,22 @@ export const cleanupExpiredGedcomParts = internalMutation({
   handler: async (ctx, { vaultOwnerId, sessionId, importKey, expectedExpiresAt }) => {
     const now = Date.now();
     const session = await ctx.db.get(sessionId);
-    if (!session || session.vaultOwnerId !== vaultOwnerId || session.importKey !== importKey || session.state === "imported") {
+    if (
+      !session || session.vaultOwnerId !== vaultOwnerId
+      || session.importKey !== importKey || session.state === "imported"
+      || session.expiresAt !== expectedExpiresAt
+    ) {
       return;
     }
     if (session.expiresAt > now) {
-      if (session.expiresAt <= expectedExpiresAt) {
-        await cancelCleanupJob(ctx, session.cleanupJobId);
-        const cleanupJobId = await ctx.scheduler.runAt(session.expiresAt + 60_000, internal.treeImport.cleanupExpiredGedcomParts, {
-          vaultOwnerId, sessionId, importKey, expectedExpiresAt: session.expiresAt,
-        });
-        await ctx.db.patch(session._id, { cleanupJobId });
-      }
+      await cancelCleanupJob(ctx, session.cleanupJobId);
+      const cleanupJobId = await ctx.scheduler.runAt(session.expiresAt + 60_000, internal.treeImport.cleanupExpiredGedcomParts, {
+        vaultOwnerId, sessionId, importKey, expectedExpiresAt: session.expiresAt,
+      });
+      await ctx.db.patch(session._id, { cleanupJobId });
       return;
     }
-    await deleteSessionParts(ctx, session._id);
-    await ctx.db.delete(session._id);
+    await purgeGedcomSession(ctx, session);
   },
 });
 
@@ -840,7 +841,7 @@ export const importGedcom = internalAction({
       if (new TextEncoder().encode(claimed.assembledText).byteLength > GEDCOM_MAX_BYTES) {
         fail("VALIDATION_ERROR", "Choose a GEDCOM up to 3 MiB.", "Trim the GEDCOM to 3 MiB or split into smaller family exports.");
       }
-      const fileKey = `ged-${await hashMcpInput(claimed.assembledText)}`;
+      const { fileKey } = claimed;
       let plan;
       try {
         plan = planGedcomImport(claimed.assembledText, fileKey);
@@ -880,7 +881,7 @@ export const importGedcom = internalAction({
           vaultOwnerId: claimed.owner,
           fileKey,
           input: batchInput,
-          mcp: { principal, grantId, sessionId: claimed.sessionId },
+          mcp: { principal, grantId, sessionId: claimed.sessionId, importKey: parsed.importKey },
         });
         for (const outcome of outcomes) {
           if (outcome.status === "created") result.added[outcome.kind]++;
