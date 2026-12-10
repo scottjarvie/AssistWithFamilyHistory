@@ -48,6 +48,7 @@ Traditional genealogy websites were designed around *one tree, one box, and one 
 
 Genealogy carries real consequences for real families. These rules hold everywhere—for every person, every import, and every connected AI.
 
+<a id="the-4-rung-proof-ladder-active-build--orthogonal-to-disposition-and-provenance"></a>
 ### The 4-Rung Proof Ladder *(Live schema, harvest/audit intake & Atlas display; owner promotion UI Target — orthogonal to Disposition and Provenance)*
 
 Aligned with the **Board for Certification of Genealogists (BCG)** and the 5-part **Genealogical Proof Standard (GPS)** (*reasonably exhaustive research, complete and accurate citations, thorough analysis and correlation, resolution of conflicts, and a soundly reasoned written conclusion*), without forcing approval paralysis during large harvests. On `main` today (`lib/vault/proofLadder.ts`), `proofLevel` and `proofProvenance` live on `persons`, `relationships`, `events`, `sources`, and `sourceFacts`; `family_history_import_tree_batch` writes `harvested` / `audited` (and refuses `accepted` / `proof_ready` from AI intake), GEDCOM import writes `harvested`, and both `family_history_get_gap_radar` and Visual Atlas read `proofLevel`. Dedicated owner UI flows to promote records to **Accepted** and **Proof-Ready** remain **Target**.
@@ -66,7 +67,7 @@ Never bake `"AI"` into a proof rung name, and never collapse disposition, proven
 - **Disposition:**
   - *Live (`sourceFacts`):* four states (`candidate`, `accepted`, `conflict`, `rejected`), plus `confidence`, `originalText`, `informationKind` (`primary | secondary | family_lore | undetermined`), the 4-rung `proofLevel` (`harvested | audited | accepted | proof_ready`), `proofProvenance`, `evidenceValuation` (`primary_original | primary_derivative | secondary | authored | family_lore`), `whyLeading`, and bounded append-only `auditTrail` (up to 24 entries).
   - *Target:* adds `superseded`, owner promotion workflows for `accepted` and `proof_ready`, splitting `evidenceValuation` into full 3-axis Evidence Analysis (`sourceType`, `informationQuality`, `evidenceRole`), and non-person claim subjects.
-- **Separate Provenance *(Live server provenance + Live `proofProvenance` & `auditTrail`)*:** Server-derived `creationProvenance` (`user`, `chosen_ai`, `first_party_ai`, `system`) stays authoritative; beside it, `proofProvenance` and `auditTrail` record `actorKind` (`human` vs. `ai`), exact timestamp (`recordedAt`), and—as an explicit unverified display hint—`clientName` and `model` (never trusted as an access-control decision).
+- **Separate Provenance *(Live server provenance + Live `proofProvenance` & `auditTrail`)*:** Server-derived `creationProvenance` (`user`, `chosen_ai`, `first_party_ai`, `system`) stays authoritative. Beside it, `proofProvenance` records `actorKind` (`human` vs. `ai`), exact timestamp (`recordedAt`), and—as explicit unverified display hints—`clientName` and `model` (never trusted for access control). On `sourceFacts`, harvest intake (`convex/lib/treeHarvest.ts`) seeds one initial `auditTrail` entry per newly created claim (skipping existing claims); `auditTrail` entries record `actorKind`, `recordedAt`, and optional `model` without a `clientName` field.
 - **Evidence Analysis *(Live `evidenceValuation` + `informationKind`; full 3-axis split Target, following Evidence Explained / BCG)*:** Live `sourceFacts` record `informationKind` and `evidenceValuation` (`primary_original | primary_derivative | secondary | authored | family_lore`). Target expands this into three explicit axes:
   1. **Source Type:** `original | derivative | authored | unknown`
   2. **Information Quality:** `primary | secondary | undetermined | family_lore`
@@ -124,10 +125,12 @@ A **building block** is a named kind of information the person and their AI can 
 
 ---
 
+<a id="multi-view-visual-atlas-active-build--tiered-visual-hierarchy"></a>
 ## Multi-View Visual Atlas *(Live on `/app/atlas` and `/app/timeline` — tiered visual hierarchy)*
 
 Different research questions call for different lenses over the same underlying vault records. The Visual Atlas (`/app/atlas`, backed by owner-gated bounded snapshots in `convex/atlasReads.ts` and registered in `components/atlas/atlasViews.ts`) establishes an intentional **two-tier visual hierarchy** so essential views lead cleanly while bold experimental views can prove their value, earn promotion, or be retired:
 
+<a id="primary-views-prominent-core-navigation"></a>
 ### Primary Views *(Live — Main URL-Synced Bar `?view=&person=`)*
 1. **Interactive Pedigree / Landscape Tree** — pan/zoom ancestor exploration with recenter, source depth, and Proof Ladder indicators.
 2. **Dynamic Color-Coded Fan Chart** — multi-generation radial chart with instant color lenses (*Generation*, *Birth Region*, *Source Count*, *Proof Status*, *Missing Evidence Heatmap*).
@@ -136,8 +139,9 @@ Different research questions call for different lenses over the same underlying 
 5. **Comparative Multi-Person Timeline** — stack a household or branch chronologically alongside overlapping historical context eras, highlighting multi-year source droughts (also available directly at `/app/timeline`).
 6. **Migration & Place Atlas Map** — interactive geographic map plotting life events, homesteads, and migration arcs over time.
 
+<a id="explorer-lab-views-secondary-tier--experiment-promote-or-retire"></a>
 ### Explorer Lab Views *(Live in Labelled Lab Drawer — Experiment, Promote, or Retire)*
-7. **Evidence & Document X-Ray** — split-pane view pairing scans and transcriptions with linked people, claims, and competing readings.
+7. **Evidence & Document X-Ray** — inspects linked people, citations, and competing claims (`EvidenceXRayView.tsx`, **Live**); pairing a side-by-side original scan and transcription pane remains **Target**.
 8. **FAN-Club Social Web** — radial cluster graph of Friends, Associates, and Neighbors (witnesses, shared-event participants, overlapping-era neighbors).
 9. **Detective Board *(Conflicts & Gaps Matrix)*** — triage board grouping disputed claims, possible duplicate matches, and missing critical records.
 10. **Place Time-Machine** — pick any town, church, or homestead and scrub a decade slider to see every ancestor, event, and context note from that era.
@@ -146,13 +150,15 @@ Different research questions call for different lenses over the same underlying 
 
 ## Multi-AI Continuity, `<2 KB` Gap Radars & The Library
 
+<a id="bounded-2-kb-gap-radar-active-build"></a>
 ### Bounded `<2 KB` Gap Radar *(Live via `family_history_get_gap_radar`)*
 Any connected AI—whether newly connected or returning months after a different model—needs instant situational awareness without scanning an entire tree. `family_history_get_gap_radar` (`lib/mcp/gapRadar.ts`, schema `family-history-gap-radar@1`) returns a deterministic **`<= 2,048` UTF-8 byte** structured JSON summary (measured over the final serialized JSON) for a single person (`personId`) or a top vault / selected-people priority slice (when `personId` is omitted). Living-person details are withheld (`redacted: true`):
 - **Core payload:** identity, `proofLevel`, and `provenance` → compact facet states (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources` as `ok | missing | contested | unverified`) → missing `gaps` and open `conflicts` → `spellingVariants` → active (unexpired) `activeDeadEnds`.
 - **Bounded overflow contract:** Variable-length strings are byte-bounded (`radarText`) before packing; if the serialized JSON still exceeds 2,048 UTF-8 bytes, `packGapRadar` sets `truncated: true` and deterministically trims entries (`spellingVariants` and `activeDeadEnds` on person radars; lowest-priority rows from `priorities` on overview radars) inside the 2,048-byte ceiling.
 
-### Search Outcomes & Expiring Retry Dates *(Live via `researchLog.negativeSearch`)*
-Record unsuccessful searches honestly beside proven results—distinguishing **negative evidence** (an expected, complete record set was thoroughly searched and the person was absent) from **unsuccessful/blocked lookups** (`not_found`, `paywalled`, `unavailable`) carrying an explicit `retryAfter` date via `family_history_save_research_work` so a paywall or undigitized collection is surfaced as an active dead end only until due and re-checked automatically once expired without repeating wasted searches every session.
+<a id="search-outcomes--expiring-retry-dates-active-build"></a>
+### Search Outcomes & Retry Dates *(Live via `researchLog.negativeSearch`)*
+Record unsuccessful searches honestly beside proven results—distinguishing **negative evidence** (an expected, complete record set was thoroughly searched and the person was absent) from **unsuccessful/blocked lookups** (`not_found`, `paywalled`, `unavailable`) with an optional `retryAfter` date via `family_history_save_research_work`. The log entry itself stays durable; once an optional `retryAfter` date passes, `family_history_get_gap_radar` drops the entry from `activeDeadEnds` (`lib/mcp/gapRadar.ts`) without triggering any automatic retry, letting the person or their AI decide whether to search again later.
 
 ### The Library (`/app/library`)
 - **Live today:** Six anchored shelves over workspace records and curated references—**AI instructions** (owner-editable `vaultInstructions`, surfaced automatically in `family_history_get_brief`), **Research** (findings and tasks), **AI playbooks** (prompts validated against the live tool catalog with one-click copy), **Genealogical research skills** (`lib/library/skills.ts`), **Archive directory** (`lib/library/archiveDirectory.ts` by region and era), and **Resources** (place-and-era research packs and topics), alongside a link to Archive (`/app/archive`).
@@ -224,6 +230,7 @@ The Queue carries explicit human directives to a connected AI, following the fam
 
 ---
 
+<a id="the-ai-connection-and-tools-live-contract--active-build-additions"></a>
 ## The AI Connection and Tools *(Live contract)*
 
 The site's `/mcp` server exposes `family_history_*` tools over Streamable HTTP + OAuth. Tools return stable IDs and links, support replay-safe `operationId` retries, and attribute every write to the verified grant.
@@ -274,8 +281,8 @@ Stories can load additional pages; its search, facets, grouping and sorting cove
 
 Implementation note (pending release): Operations summaries cover the whole vault before filters; Operations and Story Writer use paged maintained scores after the v6 migration. Handoff export is paged with continuation. See [score scaling](../operations/person-scores-scale.md); Audit remains on its legacy path.
 
-### Friend & Tester Pro Passes and storage caps *(Kit Live `#200`; Admin UI Active build `#204`)*
-- **Live on `main` (`#200`):** The canonical shared usage-limits and Pro Pass helpers are synced in `convex/lib/usageLimits/` (`core.ts` v2.0.1, `proGates.ts` v2.1.0, `proPasses.ts` v1.0.0) and wired into `convex/usageLimits.ts` via `defineProPlanConfig()`.
+### Friend & Tester Pro Passes and storage caps *(Kit Synced `#200`; Admin UI Active build `#204`)*
+- **Live on `main` (`#200`):** The canonical shared usage-limits and Pro Pass helpers are synced in `convex/lib/usageLimits/` (`core.ts` v2.0.1, `proGates.ts` v2.1.0, `proPasses.ts` v1.0.0), and `convex/usageLimits.ts` calls `defineProPlanConfig()` for plan defaults; live usage-limit callers do not yet pass a resolved Pro Pass.
 - **Active build (Open PR `#204` — NOT Live):** The `proPasses` Convex table, the Admin UI card on `/app/api/admin/pro-passes` (linked from `/app/api/admin`), `/api/usage-limits/pro-passes`, and `ProPassClaimGate` in `/app` layout are in open PR `#204` and must not be described as live until merged.
 
 ---
@@ -301,8 +308,9 @@ Adopted:       Three-way assistance & "your AI" (§1); shared Queue contract wit
                Core v1.26.0 storage allowance direction — Free 0–0.999 GB (under
                1 GB) / Pro 1–50 GB (50 GB) (§9, pending 4-generation benchmark);
                Core v1.26.0 zero "Coming" / "Coming soon" rule on all public
-               surfaces (§10, verified live via #205 and enforced by
-               check:public-ai-truth); support by email (§12); Family Folio light +
+               surfaces (§10, verified clean across app/, components/, and lib/ via
+               #205; check:public-ai-truth guards "Coming soon" across its fixed
+               list of public files); support by email (§12); Family Folio light +
                dark design floor & phone shell (§13); family rail via manifest (§15);
                Local Sandbox/Live split & localhost-first lean CI (§16.2, §16.5, §16.6).
 Active build / Gaps:
@@ -329,20 +337,25 @@ Active build / Gaps:
                  and /app/settings/data state this honestly with email support.
                - Real-client MCP lifecycle proof (§5): server & catalog are deployed
                  and test-verified; real external client receipts remain open
-                 (AWF-0043) and /ai states this explicitly.
+                 (AWF-0085) and /ai states this explicitly.
                - Living-person per-record review gate on family_history_get_context
                  ("full" view) and Target phases (multi-tree workspaces, Trusted /
                  Shared-Ancestor Lenses sharing [§8], owner Proof Ladder promotion UI,
-                 superseded claims & 3-axis evidence split, pinned Sources/Stories
-                 Library shelves [AWF-0075], Creations Studio, OHV-1 / GEDCOM export).
+                 superseded claims & 3-axis evidence split, Evidence X-Ray side-by-side
+                 scan/transcription pane, Queue "Add context" picker on creation form,
+                 pinned Sources/Stories Library shelves [AWF-0075], Creations Studio,
+                 OHV-1 / GEDCOM export).
 Differs:       - Signed-in workspace routes live under /app/* (/app/me, /app/library,
                  /app/queue, /app/settings, /app/settings/ai, /app/settings/data,
                  /app/atlas, /app/timeline, /app/imports, /app/api/admin) instead of
                  root /me, /library, /queue, /admin (public redirects exist at
                  /settings/ai, /suggestions, and /queue/suggestions).
-               - Queue "Add context" offers three domain groups: who or where,
-                 evidence, and work (§4).
-               - Archival terminology uses Claim (never "Fact") and exposes the
+               - Queue groups already-attached references into three domain groups:
+                 who or where, evidence, and work (§4; the creation form does not yet
+                 have an "Add context" picker control).
+               - Product UI and Site Guide terminology uses Claim (never "Fact"),
+                 though internal schema (sourceFacts) and parts of the MCP catalog
+                 (lib/mcp/catalog.ts) retain legacy "fact" wording; exposes the
                  10-view tiered Visual Atlas (/app/atlas) plus standalone /app/timeline.
                - Canonical Site Guide lives at docs/planning/site-guide.md (with
                  structured owner decisions in docs/planning/site-guide-content.json).
