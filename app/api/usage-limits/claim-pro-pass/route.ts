@@ -21,7 +21,8 @@ export async function POST() {
     const { mode } = await getVaultAccessContext();
     if (mode !== "user") return NextResponse.json({ claimed: false }, { headers });
     const client = await getAuthedConvexClient({ requireAuthentication: true });
-    const result = await client.mutation(api.proPasses.claimEmailProPass, {});
+    // Reads the caller's own account from Clerk when an invitation waits and no webhook has shown it yet.
+    const result = await client.action(api.proPasses.claimEmailProPassFromClerk, {});
     return NextResponse.json({ claimed: result.claimed === true }, { headers });
   } catch {
     return NextResponse.json({ claimed: false }, { status: 200, headers });

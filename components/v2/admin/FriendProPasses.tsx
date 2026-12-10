@@ -85,6 +85,8 @@ export function FriendProPasses() {
   }, [state]);
   const genRef = useRef(0);
   const seqRef = useRef(0);
+  // Bumped by "Try again" after the first page failed, to load this view again.
+  const [reloads, setReloads] = useState(0);
 
   const loadCounts = useCallback((gen: number, view: View) => {
     const seq = (seqRef.current += 1);
@@ -104,7 +106,7 @@ export function FriendProPasses() {
       (error) => dispatch({ type: "failed", gen, message: messageOf(error, "Pro passes could not load.") }),
     );
     loadCounts(gen, view);
-  }, [filter, search, loadCounts]);
+  }, [filter, search, reloads, loadCounts]);
 
   const loadMore = useCallback(() => {
     const current = stateRef.current;
@@ -131,8 +133,9 @@ export function FriendProPasses() {
     try {
       const pages = await rereadFromStart((cursor) => fetchPage(current, cursor), snapshot.length);
       dispatch({ type: "refresh_done", gen, seq, snapshotLength: snapshot.length, pages });
-    } catch {
-      // Keep the rows already shown; the next change or reload reads again.
+    } catch (error) {
+      // Keep the rows shown, but say they may be out of date, with Try again.
+      dispatch({ type: "refresh_failed", gen, seq, message: messageOf(error, "The list could not refresh, so it may be out of date.") });
     }
   }, [loadCounts]);
 
@@ -162,13 +165,27 @@ export function FriendProPasses() {
   const last = state.pages?.at(-1);
   return (
     <>
-      {state.error ? <p role="alert" className="mb-3 text-sm text-red-700 dark:text-red-400">{state.error}</p> : null}
+      {state.error ? (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm text-red-700 dark:text-red-400">
+          <p>{state.stale ? `${state.error} The list may be out of date.` : state.error}</p>
+          {state.loadFailed || state.stale ? (
+            <button
+              type="button"
+              className="rounded-md border border-current px-2 py-1 font-medium"
+              onClick={() => (state.loadFailed ? setReloads((count) => count + 1) : void refresh())}
+            >
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {state.search.trim() && state.counts ? (
         <p aria-live="polite" className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
           {proPassSearchSummary(state.counts, filter, state.search.trim())}
         </p>
       ) : null}
-      <ProPassAdminPanel
+      {/* After a failed first load the error above says so; the panel would only say "Loading". */}
+      {state.loadFailed ? null : <ProPassAdminPanel
         title="Give 1-Year Friend & Tester Pro Pass"
         passes={rows}
         hasMore={Boolean(last && !last.isDone)}
@@ -183,7 +200,7 @@ export function FriendProPasses() {
         onExtend={act("extend")}
         onRevoke={act("revoke")}
         onRegrant={act("regrant")}
-      />
+      />}
     </>
   );
 }

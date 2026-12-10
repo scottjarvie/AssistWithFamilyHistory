@@ -119,12 +119,27 @@ export default defineSchema({
   // which address (hash), when, and which of the account's passes the binding
   // replaced. A later signed Clerk event showing the account had already given
   // the address up, or that another account held it, undoes the binding.
+  // A "renew" record is an email-only grant that added time to a pass the
+  // account already had: undoing it takes that time back and gives it to the
+  // address's real owner as an invitation. After the account is deleted a
+  // record of a live pass names "deleted-account", keeps no email, and keeps
+  // when that account proved the address, so a late event can still move the
+  // pass to the real owner.
   proPassEmailBindings: defineTable({
     passId: v.string(),
     userId: v.string(),
     emailHash: v.string(),
     boundAt: v.number(),
     replaced: v.array(v.string()),
+    kind: v.optional(v.union(v.literal("bind"), v.literal("renew"))),
+    email: v.optional(v.string()),
+    durationDays: v.optional(v.number()),
+    beforeExpiresAt: v.optional(v.number()),
+    beforeRevokedAt: v.optional(v.union(v.number(), v.null())),
+    beforeRevokedReason: v.optional(v.union(v.string(), v.null())),
+    afterExpiresAt: v.optional(v.number()),
+    operationHash: v.optional(v.string()),
+    proofVerifiedAt: v.optional(v.number()),
   })
     .index("by_passId", ["passId"])
     .index("by_userId", ["userId"])
@@ -177,10 +192,11 @@ export default defineSchema({
     operationHash: v.string(),
     passId: v.string(),
     at: v.number(),
-    // SHA-256 of the request (recipient, length, note), so a reused operation
-    // id with a different request is refused instead of reported as done.
+    // SHA-256 of the request (a grant's recipient, length and note, or a row
+    // action and its arguments), so a reused operation id with a different
+    // request is refused instead of reported as done.
     requestHash: v.optional(v.string()),
-    // What the grant did (create, extend or regrant), returned on a retry.
+    // What the operation did (create, extend, regrant or revoke), returned on a retry.
     action: v.optional(v.string()),
   })
     .index("by_operationHash", ["operationHash"])

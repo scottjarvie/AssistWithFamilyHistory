@@ -33,6 +33,10 @@ export type ProPassPagesState = {
   /** The cursor "Show more" is loading from, or null when idle. */
   loadingFrom: string | null;
   error: string | null;
+  /** The first page of this view could not load: show the error and Try again, never "Loading". */
+  loadFailed: boolean;
+  /** The last re-read after a change failed: the rows shown may be out of date until Try again. */
+  stale: boolean;
   refreshSeq: number;
   countSeq: number;
 };
@@ -46,10 +50,11 @@ export type ProPassPagesAction =
   | { type: "failed"; gen: number; message: string }
   | { type: "refresh_start"; gen: number; seq: number }
   | { type: "refresh_done"; gen: number; seq: number; snapshotLength: number; pages: ProPassLoadedPage[] }
+  | { type: "refresh_failed"; gen: number; seq: number; message: string }
   | { type: "counts"; gen: number; seq: number; counts: ProPassCardCounts };
 
 export function initialProPassPages(gen = 0, filter: ProPassFilter = "all", search = ""): ProPassPagesState {
-  return { gen, filter, search, pages: undefined, counts: undefined, loadingFrom: null, error: null, refreshSeq: 0, countSeq: 0 };
+  return { gen, filter, search, pages: undefined, counts: undefined, loadingFrom: null, error: null, loadFailed: false, stale: false, refreshSeq: 0, countSeq: 0 };
 }
 
 export function proPassPagesReducer(state: ProPassPagesState, action: ProPassPagesAction): ProPassPagesState {
@@ -77,7 +82,7 @@ export function proPassPagesReducer(state: ProPassPagesState, action: ProPassPag
     case "more_failed":
       return state.loadingFrom === action.from ? { ...state, loadingFrom: null, error: action.message } : state;
     case "failed":
-      return { ...state, error: action.message };
+      return state.pages ? state : { ...state, error: action.message, loadFailed: true };
     case "refresh_start":
       return action.seq > state.refreshSeq ? { ...state, refreshSeq: action.seq } : state;
     case "refresh_done": {
@@ -88,8 +93,10 @@ export function proPassPagesReducer(state: ProPassPagesState, action: ProPassPag
       const appended = state.pages.slice(action.snapshotLength);
       const end = action.pages.at(-1);
       const lined = appended.length > 0 && end !== undefined && !end.isDone && appended[0].cursor === end.endCursor;
-      return { ...state, pages: lined ? [...action.pages, ...appended] : action.pages };
+      return { ...state, pages: lined ? [...action.pages, ...appended] : action.pages, stale: false, error: state.stale ? null : state.error };
     }
+    case "refresh_failed":
+      return action.seq === state.refreshSeq && state.pages ? { ...state, stale: true, error: action.message } : state;
     case "counts":
       return action.seq >= state.countSeq ? { ...state, counts: action.counts, countSeq: action.seq } : state;
     default:

@@ -249,7 +249,7 @@ test("same-millisecond grant and revoke resolve in order, and stale confirms are
   const retryId = opId();
   const extended = await as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: retryId, expectedRevision: again.pass.revision });
   const retried = await as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: retryId, expectedRevision: again.pass.revision });
-  expect(retried).toMatchObject({ action: "unchanged", pass: { expiresAt: extended.pass.expiresAt } });
+  expect(retried).toMatchObject({ action: "extend", pass: { expiresAt: extended.pass.expiresAt } });
 });
 
 test("a pass ends exactly at its end time and the account keeps working on the free plan", async () => {
@@ -823,4 +823,137 @@ test("a pass bound while a revoke is still finishing is never replaced by an old
   const live = (await passRows(t)).filter((row) => row.revokedAt === null);
   expect(live.map((row) => String(row._id))).toEqual([fresh.pass.id]);
   expect(await planOf(t, friend)).toBe("pro");
+});
+
+/** The friend's invitation bound from stale proof: the address really moved to the stranger at `handover`. */
+const HANDOVER_AGO = 30_000;
+const strangerHeldItEarlier = (t: T) => clerkUpdate(t, stranger, [friendEmail], Date.now() - HANDOVER_AGO, "msg_stranger_held_it");
+
+test("a late Clerk event never undoes an admin revoke by bringing back a replaced pass", async () => {
+  const t = webhookTest();
+  const own = await grant(t, { userId: friend, durationDays: 30 });
+  const invitation = await grant(t, { email: friendEmail });
+  await holds(t, friend, [friendEmail]);
+  expect(await rowOf(t, own.pass.id)).toMatchObject({ revokedReason: "Replaced by this person's other pass" });
+  await as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: invitation.pass.id, operationId: opId(), expectedRevision: await revisionOf(t, invitation.pass.id) });
+  expect(await planOf(t, friend)).toBe("free");
+  await strangerHeldItEarlier(t);
+  expect(await rowOf(t, own.pass.id)).toMatchObject({ revokedReason: "Replaced by this person's other pass" });
+  expect(await rowOf(t, invitation.pass.id)).toMatchObject({ userId: null });
+  expect((await rowOf(t, invitation.pass.id))?.revokedAt).not.toBeNull();
+  expect(await planOf(t, friend)).toBe("free");
+  expect(await planOf(t, stranger)).toBe("free");
+});
+
+test("correcting a stale binding brings back an invitation the wrong account's longer pass replaced", async () => {
+  const t = webhookTest();
+  const longer = await grant(t, { userId: friend, durationDays: 500 });
+  const invitation = await grant(t, { email: friendEmail, durationDays: 30 });
+  await holds(t, friend, [friendEmail]);
+  expect(await rowOf(t, invitation.pass.id)).toMatchObject({ userId: friend, revokedReason: "Replaced by this person's other pass" });
+  await strangerHeldItEarlier(t);
+  expect(await rowOf(t, invitation.pass.id)).toMatchObject({ userId: stranger, revokedAt: null, revokedReason: null });
+  expect(await rowOf(t, longer.pass.id)).toMatchObject({ userId: friend, revokedAt: null });
+  expect(await planOf(t, stranger)).toBe("pro");
+  expect(await planOf(t, friend)).toBe("pro");
+});
+
+test("a stale binding erased with a deleted account still reaches the address's real owner", async () => {
+  const t = webhookTest();
+  await holds(t, friend, [friendEmail]);
+  const given = await grant(t, { email: friendEmail });
+  expect(given.pass.userId).toBe(friend);
+  await signedDelete(t, friend);
+  const [erased] = await passRows(t);
+  expect(erased).toMatchObject({ userId: null, email: null });
+  const bindings = await t.run((ctx) => ctx.db.query("proPassEmailBindings").collect());
+  expect(JSON.stringify(bindings)).not.toContain(friend);
+  expect(JSON.stringify(bindings)).not.toContain(friendEmail);
+  await strangerHeldItEarlier(t);
+  expect(await rowOf(t, String(erased._id))).toMatchObject({ userId: stranger, revokedAt: null, expiresAt: given.pass.expiresAt });
+  expect(await planOf(t, stranger)).toBe("pro");
+});
+
+test("an explicit account grant settles a provisional binding, so a late event cannot detach it", async () => {
+  const t = webhookTest();
+  await holds(t, friend, [friendEmail]);
+  const byEmail = await grant(t, { email: friendEmail, durationDays: 30 });
+  const byAccount = await grant(t, { userId: friend, durationDays: 30 });
+  expect(byAccount).toMatchObject({ action: "extend", pass: { id: byEmail.pass.id } });
+  await strangerHeldItEarlier(t);
+  expect(await rowOf(t, byEmail.pass.id)).toMatchObject({ userId: friend, revokedAt: null });
+  expect(await planOf(t, friend)).toBe("pro");
+});
+
+test("an email grant that renewed the wrong account's pass from stale proof is moved to the real owner", async () => {
+  const t = webhookTest();
+  const own = await grant(t, { userId: friend, durationDays: 30 });
+  await holds(t, friend, [friendEmail]);
+  const operationId = "test-op-stale-renewal";
+  const renewed = await as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, durationDays: 30, operationId });
+  expect(renewed).toMatchObject({ action: "extend", pass: { id: own.pass.id, expiresAt: T0 + 60 * DAY_MS } });
+  await strangerHeldItEarlier(t);
+  // The friend keeps only their own 30 days; the stranger gets the 30 days the email grant gave.
+  expect(await rowOf(t, own.pass.id)).toMatchObject({ userId: friend, expiresAt: T0 + 30 * DAY_MS, revokedAt: null });
+  const strangers = (await passRows(t)).filter((row) => row.userId === stranger);
+  expect(strangers).toHaveLength(1);
+  expect(strangers[0]).toMatchObject({ email: friendEmail, revokedAt: null, expiresAt: T0 + 30 * DAY_MS });
+  expect(await planOf(t, stranger)).toBe("pro");
+  // A retry of that grant returns the pass that now carries it.
+  expect(await as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, durationDays: 30, operationId }))
+    .toMatchObject({ action: "create", pass: { id: String(strangers[0]._id) } });
+});
+
+test("an operation id is bound to its exact request, for grants and row actions alike", async () => {
+  const t = setup();
+  const operationId = "test-op-note";
+  await as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, operationId });
+  // Clearing the note is a different request from leaving it out.
+  await expect(as(t, admin).mutation(api.proPasses.grantFriendProPass, { email: friendEmail, note: null, operationId }))
+    .rejects.toMatchObject({ data: { code: "operation_reused" } });
+  const given = await grant(t, { userId: friend, durationDays: 30 });
+  const rowOp = "test-op-row";
+  const extended = await as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: rowOp, expectedRevision: given.pass.revision });
+  const changedRequests = [
+    as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: given.pass.id, operationId: rowOp, expectedRevision: extended.pass.revision }),
+    as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: rowOp, expectedRevision: extended.pass.revision, extraDays: 10 }),
+    as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: rowOp, expectedRevision: extended.pass.revision }),
+    as(t, admin).mutation(api.proPasses.grantFriendProPass, { userId: friend, operationId: rowOp }),
+  ];
+  for (const call of changedRequests) await expect(call).rejects.toMatchObject({ data: { code: "operation_reused" } });
+  expect(await as(t, admin).mutation(api.proPasses.extendFriendProPass, { passId: given.pass.id, operationId: rowOp, expectedRevision: given.pass.revision }))
+    .toMatchObject({ action: "extend", pass: { expiresAt: extended.pass.expiresAt } });
+  expect(await rowOf(t, given.pass.id)).toMatchObject({ revokedAt: null, expiresAt: extended.pass.expiresAt });
+});
+
+test("an account made before the Clerk webhook claims its invitation by reading its own Clerk account", async () => {
+  const t = webhookTest();
+  const invitation = await grant(t, { email: friendEmail });
+  const calls: string[] = [];
+  const clerkSays = (addresses: unknown[]) => vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ id: friend, email_addresses: addresses }), { status: 200 });
+  }));
+  try {
+    // No key on the deployment: nothing is read, and the invitation keeps waiting.
+    clerkSays([verifiedAddress(friendEmail)]);
+    expect(await verified(t, friend).action(api.proPasses.claimEmailProPassFromClerk, {})).toEqual({ claimed: false });
+    expect(calls).toEqual([]);
+    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_synthetic");
+    // Clerk shows the address unverified: nothing binds, and Clerk is not asked again for a while.
+    clerkSays([verifiedAddress(friendEmail, "unverified")]);
+    expect(await verified(t, friend).action(api.proPasses.claimEmailProPassFromClerk, {})).toEqual({ claimed: false });
+    expect(await verified(t, friend).action(api.proPasses.claimEmailProPassFromClerk, {})).toEqual({ claimed: false });
+    expect(calls).toEqual([`https://api.clerk.com/v1/users/${friend}`]);
+    // Later Clerk shows it verified: the invitation binds to this account only.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    clerkSays([verifiedAddress(friendEmail)]);
+    expect(await verified(t, friend).action(api.proPasses.claimEmailProPassFromClerk, {})).toEqual({ claimed: true });
+    expect(await rowOf(t, invitation.pass.id)).toMatchObject({ userId: friend });
+    expect(await planOf(t, friend)).toBe("pro");
+    // Another account with the same session email claim gets nothing.
+    expect(await verified(t, stranger).action(api.proPasses.claimEmailProPassFromClerk, {})).toEqual({ claimed: false });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

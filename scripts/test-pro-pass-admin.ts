@@ -229,3 +229,32 @@ test("/admin and /admin/pro-passes lead to the operator-gated admin pages", asyn
     assert.match(readFileSync(file, "utf8"), /isAdminUser\(/, file);
   }
 });
+
+test("a failed first load says so (never Loading) and Try again starts the view over", () => {
+  let state = run(initialProPassPages(), { type: "reset", gen: 1, filter: "all", search: "" }, { type: "failed", gen: 1, message: "Pro passes could not load." });
+  assert.equal(state.loadFailed, true);
+  assert.equal(state.error, "Pro passes could not load.");
+  // Try again: a new generation for the same view, then the page arrives.
+  state = run(state, { type: "reset", gen: 2, filter: "all", search: "" });
+  assert.equal(state.loadFailed, false);
+  assert.equal(state.error, null);
+  state = run(state, { type: "first", gen: 2, page: serverPage(["a"], "c1", true) });
+  assert.deepEqual(ids(state), ["a"]);
+  // A failure after rows are shown never hides them.
+  assert.equal(run(state, { type: "failed", gen: 2, message: "x" }).loadFailed, false);
+});
+
+test("a failed refresh after a change marks the rows out of date until a refresh succeeds", () => {
+  let state = run(initialProPassPages(), { type: "reset", gen: 1, filter: "all", search: "" }, { type: "first", gen: 1, page: serverPage(["a"], "c1", true) });
+  state = run(state, { type: "refresh_start", gen: 1, seq: 1 }, { type: "refresh_failed", gen: 1, seq: 1, message: "The list could not refresh." });
+  assert.equal(state.stale, true);
+  assert.equal(state.error, "The list could not refresh.");
+  assert.deepEqual(ids(state), ["a"]);
+  // An older refresh's failure is ignored once a newer one started.
+  state = run(state, { type: "refresh_start", gen: 1, seq: 2 }, { type: "refresh_failed", gen: 1, seq: 1, message: "old" });
+  assert.equal(state.error, "The list could not refresh.");
+  state = run(state, { type: "refresh_done", gen: 1, seq: 2, snapshotLength: 1, pages: [{ cursor: null, endCursor: "c1", rows: [row("b"), row("a")], isDone: true }] });
+  assert.equal(state.stale, false);
+  assert.equal(state.error, null);
+  assert.deepEqual(ids(state), ["b", "a"]);
+});
