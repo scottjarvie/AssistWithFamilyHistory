@@ -1,0 +1,15 @@
+{
+  "siteName": "Assist With Family History",
+  "repo": "scottjarvie/AssistWithFamilyHistory",
+  "mcpToolPattern": "name:\\s*\"(family_history_[a-z0-9_]+)\"",
+  "proGates": [
+    { "key": "storage", "label": "Stored evidence files", "free": "1 GB", "pro": "50 GB" },
+    { "key": "proPass", "label": "Friend and tester Pro pass", "free": "None", "pro": "1 year, complimentary" }
+  ],
+  "importExport": [
+    { "direction": "import", "format": "GEDCOM", "detail": "Through your AI (family_history_import_gedcom)" },
+    { "direction": "import", "format": "FamilySearch capture", "detail": "Browser extension, user-mediated" },
+    { "direction": "import", "format": "Tree batches", "detail": "Through your AI (family_history_import_tree_batch)" },
+    { "direction": "export", "format": "JSON", "detail": "Your data, from Settings" }
+  ]
+}

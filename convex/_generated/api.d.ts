@@ -9,6 +9,8 @@
  */
 
 import type * as access from "../access.js";
+import type * as adminCommandCenter from "../adminCommandCenter.js";
+import type * as adminRollups from "../adminRollups.js";
 import type * as apiKeys from "../apiKeys.js";
 import type * as atlasReads from "../atlasReads.js";
 import type * as auditMaintenance from "../auditMaintenance.js";
@@ -28,6 +30,9 @@ import type * as httpRoutes_evidenceOriginal from "../httpRoutes/evidenceOrigina
 import type * as httpRoutes_evidenceUpload from "../httpRoutes/evidenceUpload.js";
 import type * as httpRoutes_mcp from "../httpRoutes/mcp.js";
 import type * as importRuns from "../importRuns.js";
+import type * as lib_adminCommandCenter_contract from "../lib/adminCommandCenter/contract.js";
+import type * as lib_adminCommandCenter_convex_guard from "../lib/adminCommandCenter/convex-guard.js";
+import type * as lib_adminGuard from "../lib/adminGuard.js";
 import type * as lib_evidenceDecisionQueue from "../lib/evidenceDecisionQueue.js";
 import type * as lib_evidenceDecisions from "../lib/evidenceDecisions.js";
 import type * as lib_mcpConnector_contract from "../lib/mcpConnector/contract.js";
@@ -100,6 +105,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   access: typeof access;
+  adminCommandCenter: typeof adminCommandCenter;
+  adminRollups: typeof adminRollups;
   apiKeys: typeof apiKeys;
   atlasReads: typeof atlasReads;
   auditMaintenance: typeof auditMaintenance;
@@ -119,6 +126,9 @@ declare const fullApi: ApiFromModules<{
   "httpRoutes/evidenceUpload": typeof httpRoutes_evidenceUpload;
   "httpRoutes/mcp": typeof httpRoutes_mcp;
   importRuns: typeof importRuns;
+  "lib/adminCommandCenter/contract": typeof lib_adminCommandCenter_contract;
+  "lib/adminCommandCenter/convex-guard": typeof lib_adminCommandCenter_convex_guard;
+  "lib/adminGuard": typeof lib_adminGuard;
   "lib/evidenceDecisionQueue": typeof lib_evidenceDecisionQueue;
   "lib/evidenceDecisions": typeof lib_evidenceDecisions;
   "lib/mcpConnector/contract": typeof lib_mcpConnector_contract;
