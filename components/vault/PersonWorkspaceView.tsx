@@ -97,8 +97,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               )}
   </WorkspaceSection>;
   const firstConflict = sourceFacts.findIndex(fact => fact.status === "conflict");
-  const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="">
-          <div className="grid gap-4">
+  const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="min-w-0">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
             {workspace.sources.length > 0 && (
               <VisualizationLaunchBar
                 context="source"
@@ -249,7 +249,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 description="Place mentions from sources and memories become the context graph for migration, churches, residence, and historical research."
               />
             ) : (
-              <ul className="grid gap-x-6 border-t border-border md:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 border-t border-border md:grid-cols-2 xl:grid-cols-3">
               {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => (
                 <li key={place._id} className="border-b border-border">
                   <SafeLink href={`/app/places/${place._id}`} className="group flex min-h-11 items-center gap-3 py-3">
@@ -293,7 +293,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </WorkspaceSection>
         </div>},
 {id:"stories",label:"Stories",count:storyTab.ids.length,updatedAt:storyTab.updatedAt,content:<div className="">
-          <div className="grid gap-4">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
             <WorkspaceSection title="Story writer" description="Generate narrative drafts from this person&apos;s context pack, then save them back into the vault." action={<Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/story-writer`}>Open story writer</SafeLink></Button>}>
               <span className="sr-only">Stories for this person</span>
             </WorkspaceSection>
@@ -307,7 +307,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </div>
         </div>},
 {id:"research",label:"Research",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
-          <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <WorkspaceSection title="Research tasks" description="AI-suggested and human follow-up tasks anchored to this person.">
                 {workspace.researchTasks.length === 0 ? (
                   <EmptyWorkspaceState

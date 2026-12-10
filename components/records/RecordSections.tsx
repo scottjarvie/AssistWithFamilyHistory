@@ -69,7 +69,7 @@ export function RecordSections({ aside, overview, sections, aliases=[] }: { asid
     });
     return()=>cancelAnimationFrame(frame);
   },[fragment,active,id]);
-  return <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
     <aside className="min-w-0 self-stretch"><FitSticky>{aside}</FitSticky></aside>
     <div className="min-w-0">
       <div ref={bar} className="sticky top-0 z-20 mb-5 flex min-w-0 gap-2 border-b border-border bg-background/95 py-2 backdrop-blur">
