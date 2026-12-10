@@ -43,7 +43,7 @@ test("collection page headers render no kicker above the headline", () => {
 test("Clear all stays rendered with no facet pickers (PlaceCollectionView)", () => {
   const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
   assert.doesNotMatch(source, /\(pickers\.length > 0 \|\| anyActive\) &&/, "the Clear all row must not depend on pickers");
-  assert.match(source, /\n {4}<div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">/);
+  assert.match(source, /\n {6}<div className="[^"]*\bflex\b[^"]*" aria-label="Active filters and ordering">/);
   const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
@@ -83,14 +83,13 @@ test("older hard-coded light pages keep the light tokens inside the dark workspa
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /:root,\s*\.dark \.light-island \{/);
   assert.match(css, /\.light-island \{[^}]*background-color: var\(--background\);[^}]*color: var\(--foreground\);/);
-  for (const page of ["library", "me", "settings/data", "imports", "experiments"]) {
+  for (const page of ["settings/data", "experiments"]) {
     assert.match(readFileSync(`app/app/${page}/page.tsx`, "utf8"), /className="light-island /, page);
   }
 });
 
 const LIGHT_ISLAND_FILES = [
-  "app/app/library/page.tsx", "app/app/me/page.tsx", "app/app/settings/data/page.tsx", "app/app/imports/page.tsx",
-  "app/app/experiments/page.tsx", "app/app/people/[personId]/ai/page.tsx",
+  "app/app/settings/data/page.tsx", "app/app/experiments/page.tsx", "app/app/people/[personId]/ai/page.tsx",
   "app/app/people/[personId]/contextualized/page.tsx", "app/app/people/[personId]/raw/page.tsx",
   "app/app/people/[personId]/story-writer/page.tsx", "components/vault/StoryWriterStudio.tsx",
 ];
@@ -107,9 +106,13 @@ test("dark: utilities switch off inside light islands; dark-ready pages are not 
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /@custom-variant dark \(&:is\(\.dark \*\):not\(\.light-island, \.light-island \*\)\);/);
   assert.doesNotMatch(readFileSync("app/app/people/new/page.tsx", "utf8"), /light-island/);
-  // The live Timeline and Visual Atlas use theme tokens throughout.
-  for (const file of ["app/app/timeline/page.tsx", "app/app/atlas/page.tsx", "components/atlas/VisualAtlas.tsx", "components/atlas/TimelineWorkspace.tsx"]) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /light-island|text-stone-|bg-stone-/, file);
+  // The live Timeline, Visual Atlas, Library, Imports and Your stats use theme tokens throughout.
+  for (const file of [
+    "app/app/timeline/page.tsx", "app/app/atlas/page.tsx", "components/atlas/VisualAtlas.tsx", "components/atlas/TimelineWorkspace.tsx",
+    "app/app/library/page.tsx", "app/app/library/CopyPrompt.tsx", "app/app/library/InstructionsEditor.tsx",
+    "app/app/imports/page.tsx", "app/app/imports/GedcomImportCard.tsx", "app/app/me/page.tsx",
+  ]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /light-island|(?:text|bg|border|divide)-(?:stone|amber|emerald|red)-\d|bg-white\b/, file);
   }
 });
 
@@ -158,4 +161,30 @@ test("80-character saved-view names wrap in full inside the pill at 390px", () =
   // Manage views and the save confirmation wrap long unbroken names instead of overflowing.
   assert.match(source, /<span className="min-w-0 text-sm \[overflow-wrap:anywhere\]">\{value\.name\}<\/span>/);
   assert.match(source, /role="status" className="mb-3 text-sm text-annotation \[overflow-wrap:anywhere\]"/);
+});
+
+test("the search bar keeps a real GET form with an accessible inline submit", () => {
+  const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
+  assert.match(source, /<form role="search" aria-label=\{`Find \$\{noun\}`\}[^>]*action=\{path\} method="get">/);
+  assert.match(source, /<button type="submit" aria-label=\{searchLabel\} title=\{searchLabel\}/);
+  assert.match(source, /<Input ref=\{inputRef\} name="q" defaultValue=\{query\} aria-label=\{queryLabel\}/);
+  // No separate full-width Search button on phones.
+  assert.doesNotMatch(source, /<Button type="submit"/);
+});
+
+test("toolbar controls are icon-first with names, and keep every capability", () => {
+  const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
+  assert.match(source, /role="group" aria-label="View">\{viewOptions\.map/);
+  assert.match(source, /aria-pressed=\{shownView === option\} aria-label=\{label\} title=\{label\}/);
+  assert.match(source, /aria-label="Reverse sort direction" title=\{directionLabel\} aria-pressed=/);
+  for (const contract of ['aria-label="Group records"', 'aria-label="Sort loaded records"', "Compact density", "Manage views", "Show all columns", "Columns · identity always visible"]) {
+    assert.ok(source.includes(contract), contract);
+  }
+  // A standard search shares its rows with the presentation controls.
+  assert.match(source, /searchControls\.type === CollectionFilters/);
+});
+
+test("no selection chrome on an empty collection", () => {
+  const source = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
+  assert.match(source, /<div className=\{rows\.length===0\|\|\(compactPanel&&selected\.length===0\)\?"hidden":/);
 });

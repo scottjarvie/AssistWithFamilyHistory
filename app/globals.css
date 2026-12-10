@@ -293,6 +293,9 @@
 @media (min-width: 768px) and (pointer: fine) {
  .collection-workspace button, .collection-workspace select, .collection-workspace summary { min-height:36px; }
  .collection-workspace input:not([type=checkbox]):not([type=radio]), .collection-workspace select { height:36px; }
+ /* Controls drawn inside another control (search submit, view segments, select pills) size to their host. */
+ .collection-workspace .collection-inline-control { min-height:0; }
+ .collection-workspace select.collection-inline-control { height:34px; }
 }
 
 /* Research comparison keeps full cells; List/Grid disclose their detailed work. */
