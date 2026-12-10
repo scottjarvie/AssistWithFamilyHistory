@@ -1,6 +1,6 @@
 # Assist With Family History — Site Guide
 
-The canonical product North Star and operating guide for **Assist With Family History**. Written for the people and AIs who build, audit, and evolve the site. Git keeps history; the [tracker](../tracker/GUIDE.md) holds active work. Shared rules every Assist site follows (support, storage limits, URL map, launch and update rules, navigation, delivery) live in the family [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md); visual language lives in the [Family Folio design system](../design/family-folio-system.md); the draft AI-era interchange format lives in the [OpenHeritage Vault Standard](../product/openheritage-vault-standard.md); settled and open owner questions live in [`site-guide-content.json`](site-guide-content.json).
+The canonical product North Star and operating guide for **Assist With Family History**. Written for the people and AIs who build, audit, and evolve the site. Git keeps history; the [tracker](../tracker/GUIDE.md) holds active work. Shared rules every Assist site follows (support, storage limits, URL map, launch and update rules, navigation, delivery) live in the family [Core Philosophy](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md) (aligned to **v1.26.0**; see [Core Philosophy Alignment](#core-philosophy-alignment)); visual language lives in the [Family Folio design system](../design/family-folio-system.md); the draft AI-era interchange format lives in the [OpenHeritage Vault Standard](../product/openheritage-vault-standard.md); settled and open owner questions live in [`site-guide-content.json`](site-guide-content.json).
 
 > **How to read status labels in this guide:** Every capability states clearly whether it is **Live** (shipped on `main` today), **Active build** (in active engineering), or **Target** (approved direction not yet shipped). Never cite a Target capability as already live in public copy or AI tool instructions.
 
@@ -20,8 +20,8 @@ Traditional genealogy websites were designed around *one tree, one box, and one 
 
 1. **AI-scale depth; human-first hierarchy.** AIs can gather, cross-reference, and write far more evidence, transcriptions, alternate readings, and historical context than any human wants on one screen—so the vault stores generously while presenting what matters most first: current best understanding, key primary evidence, open conflicts, and clear visual hierarchy, with deeper layers one click away.
 2. **Preserve originals untouched so future AIs can out-read today's AIs.** Keep original scans, photographs, handwritten journals, book PDFs, audio recordings, and verbatim transcriptions intact in private storage, connected across every person, household, street, and town they touch. Never summarize an original away; future models will read faded cursive and correlate clues today's models miss.
-3. **Separate *proof strength*, *disposition*, and *provenance* *(Active build / Target)*.** Live claims (`sourceFacts`) track four disposition states (`candidate`, `accepted`, `conflict`, `rejected`) plus `confidence`, `originalText`, and `informationKind`; the active build expands every claim onto an honest 4-rung **Proof Ladder** (`Harvested → Audited → Accepted → Proof-Ready`) alongside `Superseded`, **separate Provenance** (human vs. AI, verified actor, client/model display hint, exact date), and 3-axis evidence analysis.
-4. **Zero lock-in, bold open standards.** Speak standard **GEDCOM** (5.5.1 and 7 / GEDZip) for compatibility with existing genealogy software *(Target)*, while advancing the open **[OpenHeritage Vault (OHV-1)](../product/openheritage-vault-standard.md)** draft specification *(Target)* for everything legacy formats cannot express: region/page anchors, competing claims, multi-AI audit history, expiring search logs, place/building dossiers, and bounded `<2 KB` AI Gap Radars.
+3. **Separate *proof strength*, *disposition*, and *provenance* *(Live schema, harvest & Atlas display; owner promotion UI, `superseded`, and 3-axis split Target)*.** Live claims (`sourceFacts`) track four disposition states (`candidate`, `accepted`, `conflict`, `rejected`) plus `confidence`, `originalText`, and `informationKind`, alongside the 4-rung **Proof Ladder** (`harvested | audited | accepted | proof_ready`), **separate Provenance** (`proofProvenance` recording `human` vs. `ai`, unverified client/model display hint, exact timestamp, and append-only `auditTrail`), `evidenceValuation`, and `whyLeading` (`lib/vault/proofLadder.ts`). Owner promotion UI (`Accepted` / `Proof-Ready`), `Superseded` disposition, full 3-axis evidence analysis, and non-person claim subjects remain **Target**.
+4. **Zero lock-in, bold open standards.** Manual **GEDCOM 5.5.1 / 7.0** `.ged` import is **Live** on `/app/imports`, while GEDCOM 7 / GEDZip & 5.5.1 export *(Target)* and the open **[OpenHeritage Vault (OHV-1)](../product/openheritage-vault-standard.md)** portable preservation bag *(Target)* extend compatibility to everything legacy formats cannot express—building on live vault capabilities (bounded `<2 KB` AI Gap Radars, expiring search logs, and claim audit trails) plus Target layers (region/page anchors and place/building dossiers).
 
 ### What Family History Is *Not*
 
@@ -48,9 +48,9 @@ Traditional genealogy websites were designed around *one tree, one box, and one 
 
 Genealogy carries real consequences for real families. These rules hold everywhere—for every person, every import, and every connected AI.
 
-### The 4-Rung Proof Ladder *(Active build — orthogonal to Disposition and Provenance)*
+### The 4-Rung Proof Ladder *(Live schema, harvest/audit intake & Atlas display; owner promotion UI Target — orthogonal to Disposition and Provenance)*
 
-Aligned with the **Board for Certification of Genealogists (BCG)** and the 5-part **Genealogical Proof Standard (GPS)** (*reasonably exhaustive research, complete and accurate citations, thorough analysis and correlation, resolution of conflicts, and a soundly reasoned written conclusion*), without forcing approval paralysis during large harvests:
+Aligned with the **Board for Certification of Genealogists (BCG)** and the 5-part **Genealogical Proof Standard (GPS)** (*reasonably exhaustive research, complete and accurate citations, thorough analysis and correlation, resolution of conflicts, and a soundly reasoned written conclusion*), without forcing approval paralysis during large harvests. On `main` today (`lib/vault/proofLadder.ts`), `proofLevel` and `proofProvenance` live on `persons`, `relationships`, `events`, `sources`, and `sourceFacts`; `family_history_import_tree_batch` writes `harvested` / `audited` (and refuses `accepted` / `proof_ready` from AI intake), GEDCOM import writes `harvested`, and both `family_history_get_gap_radar` and Visual Atlas read `proofLevel`. Dedicated owner UI flows to promote records to **Accepted** and **Proof-Ready** remain **Target**.
 
 | Proof Rung | Meaning | Who Can Promote |
 | --- | --- | --- |
@@ -64,14 +64,14 @@ Aligned with the **Board for Certification of Genealogists (BCG)** and the 5-par
 Never bake `"AI"` into a proof rung name, and never collapse disposition, provenance, or source quality into one field:
 
 - **Disposition:**
-  - *Live (`sourceFacts`):* four states (`candidate`, `accepted`, `conflict`, `rejected`), plus `confidence`, `originalText`, and a single `informationKind` field (`primary | secondary | family_lore | undetermined`).
-  - *Active build / Target:* adds `superseded`, the 4-rung **Proof Ladder** (`harvested | audited | accepted | proof_ready`), **3-axis Evidence Analysis** (`sourceType`, `informationQuality`, `evidenceRole`), `"whyLeading"`, and non-person claim subjects.
-- **Separate Provenance *(Live server provenance + Active build proof-transition log)*:** Server-derived origin (`user`, `chosen_ai`, `first_party_ai`, `system`) stays authoritative; beside it, proof transitions record `human` vs. `ai`, exact timestamp, method, and—as an explicit display hint—the client/model name (never trusted as an access-control decision).
-- **Three-Axis Evidence Analysis *(Active build, following Evidence Explained / BCG)*:**
+  - *Live (`sourceFacts`):* four states (`candidate`, `accepted`, `conflict`, `rejected`), plus `confidence`, `originalText`, `informationKind` (`primary | secondary | family_lore | undetermined`), the 4-rung `proofLevel` (`harvested | audited | accepted | proof_ready`), `proofProvenance`, `evidenceValuation` (`primary_original | primary_derivative | secondary | authored | family_lore`), `whyLeading`, and bounded append-only `auditTrail` (up to 24 entries).
+  - *Target:* adds `superseded`, owner promotion workflows for `accepted` and `proof_ready`, splitting `evidenceValuation` into full 3-axis Evidence Analysis (`sourceType`, `informationQuality`, `evidenceRole`), and non-person claim subjects.
+- **Separate Provenance *(Live server provenance + Live `proofProvenance` & `auditTrail`)*:** Server-derived `creationProvenance` (`user`, `chosen_ai`, `first_party_ai`, `system`) stays authoritative; beside it, `proofProvenance` and `auditTrail` record `actorKind` (`human` vs. `ai`), exact timestamp (`recordedAt`), and—as an explicit unverified display hint—`clientName` and `model` (never trusted as an access-control decision).
+- **Evidence Analysis *(Live `evidenceValuation` + `informationKind`; full 3-axis split Target, following Evidence Explained / BCG)*:** Live `sourceFacts` record `informationKind` and `evidenceValuation` (`primary_original | primary_derivative | secondary | authored | family_lore`). Target expands this into three explicit axes:
   1. **Source Type:** `original | derivative | authored | unknown`
   2. **Information Quality:** `primary | secondary | undetermined | family_lore`
   3. **Evidence Role:** `direct | indirect | negative`
-- **Reasoning ("The WHY") *(Active build)*:** Leading conclusions explain in plain English why one interpretation currently prevails over conflicting records.
+- **Reasoning ("The WHY") *(Live on `sourceFacts.whyLeading` via harvest intake; owner editor UI Target)*:** Leading conclusions explain in plain English why one interpretation currently prevails over conflicting records.
 
 ### Non-Negotiable Trust Rules *(Live)*
 
@@ -105,17 +105,17 @@ A **building block** is a named kind of information the person and their AI can 
 
 | Block | Status | What It Holds |
 | --- | --- | --- |
-| **Person** | Live (+ Active build spelling clusters & Proof Ladder) | Living or deceased individual: names over time (birth, married, anglicized, nicknames), **spelling-variant clusters** with handwriting/phonetic notes, sex, living/deceased status, life summary, external IDs (e.g., FamilySearch ID). Can be an ancestor, witness, neighbor, or uncertain identity. |
+| **Person** | Live (including `spellingVariants` & `proofLevel`/`proofProvenance`; owner Proof Ladder UI Target) | Living or deceased individual: names over time (birth, married, anglicized, nicknames), **spelling-variant clusters** with handwriting/phonetic notes, sex, living/deceased status, life summary, external IDs (e.g., FamilySearch ID). Can be an ancestor, witness, neighbor, or uncertain identity. |
 | **Source** | Live (+ Target page/region anchors) | Any record, photograph, letter, journal, headstone, county book, newspaper item, oral-history recording, or written family memory. Holds original files, repository/provenance, citation, append-only verbatim transcriptions/indexed fields/translations/AI readings (`sourceContents`), rights, and privacy. Preserved once and connected across every person, place, and event it mentions. |
 | **Place & Building** | Live (+ Target heritage/visiting dossiers) | Hierarchical, time-aware locations: country, county, parish, town, address, street, cemetery, church, temple, school, farm, house, building, workplace, ship. Tracks former names, border shifts over time, coordinates, linked media, and reusable historical context. |
 | **Topic** | Live | Subject connecting many lives—a war, migration, famine, religious movement, occupation, community, or ship—always labelled as historical context with sources and time/place scope. |
-| **Project & Question** | Live research tasks/log; nested Projects/Questions Target | Structured research work (*Trace the Scottish line*, *Who were Mary Kelly's parents?*), research plans, attributed research reports, **search-outcome logs** (distinguishing empty searches from paywalls/unavailable collections with `retryAfter` dates), and written proof conclusions. |
+| **Project & Question** | Live research tasks, findings & `negativeSearch` log; nested Projects/Questions Target | Structured research work (*Trace the Scottish line*, *Who were Mary Kelly's parents?*), research plans, attributed research reports, **search-outcome logs** (distinguishing empty searches from paywalls/unavailable collections with `retryAfter` dates), and written proof conclusions. |
 | **Story & Creations** | Live written Stories; Target multimedia Creations Studio | Narratives written to be read (life sketches, migration stories, family histories)—and, once deep research lands, stored AI-produced **audio episodes, illustrated books, and short documentaries**, each recording authorship, request, and frozen citations to underlying sources. |
 
 ### Unambiguous Authorship & Supporting Records
 
 - **Note** *(human-authored)* · **Research** *(AI-authored findings, audits, and search logs)* · **Story / Creations** *(co-authored; every version records author and request)*.
-- **Claim** *(Live via `sourceFacts`: person-scoped candidate/accepted/conflict/rejected claims with `originalText`, `confidence`, and `informationKind`; Active build / Target adds Proof Ladder rung, `superseded`, 3-axis Evidence Analysis, `"whyLeading"`, and non-person subjects)* — one statement a source makes about a subject. The product and AI tools say **Claim**, never "Fact."
+- **Claim** *(Live via `sourceFacts`: person-scoped candidate/accepted/conflict/rejected claims with `originalText`, `confidence`, `informationKind`, `proofLevel`, `proofProvenance`, `evidenceValuation`, `whyLeading`, and `auditTrail`; Target adds `superseded`, owner promotion UI, full 3-axis Evidence Analysis split, and non-person subjects)* — one statement a source makes about a subject. The product and AI tools say **Claim**, never "Fact."
 - **Record Persona** *(Live)* — a person exactly as one record writes them (`"Jno. Smyth, Head, 42, b. Ireland"`), never rewritten to fit a conclusion; its link to a canonical Person starts proposed.
 - **Relationship** *(Live)* — direct Person↔Person edges (`Couple`, `ParentChild` with lineage types, `Godparent`, `Guardian`, `Other`, plus social/FAN-club links via Connections) with dates, citations, and review state.
 - **Event** *(Live)* — dated, approximate, inferred, or range events with places and multi-person roles (`primary`, `witness`, `officiant`, `family`, `other`).
@@ -124,19 +124,19 @@ A **building block** is a named kind of information the person and their AI can 
 
 ---
 
-## Multi-View Visual Atlas *(Active build — tiered visual hierarchy)*
+## Multi-View Visual Atlas *(Live on `/app/atlas` and `/app/timeline` — tiered visual hierarchy)*
 
-Different research questions call for different lenses over the same underlying vault records. The Visual Atlas establishes an intentional **two-tier visual hierarchy** so essential views lead cleanly while bold experimental views can prove their value, earn promotion, or be retired:
+Different research questions call for different lenses over the same underlying vault records. The Visual Atlas (`/app/atlas`, backed by owner-gated bounded snapshots in `convex/atlasReads.ts` and registered in `components/atlas/atlasViews.ts`) establishes an intentional **two-tier visual hierarchy** so essential views lead cleanly while bold experimental views can prove their value, earn promotion, or be retired:
 
-### Primary Views *(Prominent Core Navigation)*
+### Primary Views *(Live — Main URL-Synced Bar `?view=&person=`)*
 1. **Interactive Pedigree / Landscape Tree** — pan/zoom ancestor exploration with recenter, source depth, and Proof Ladder indicators.
 2. **Dynamic Color-Coded Fan Chart** — multi-generation radial chart with instant color lenses (*Generation*, *Birth Region*, *Source Count*, *Proof Status*, *Missing Evidence Heatmap*).
 3. **Descendancy Explorer** — anchor on an ancestor and expand down through spouses, children, and cousin branches.
 4. **Classic Family Group Sheet** — clean archival folio sheet showing parents, marriage facts, every child in birth order, events, and citations.
-5. **Comparative Multi-Person Timeline** — stack a household or branch chronologically alongside overlapping historical context eras, highlighting multi-year source droughts.
+5. **Comparative Multi-Person Timeline** — stack a household or branch chronologically alongside overlapping historical context eras, highlighting multi-year source droughts (also available directly at `/app/timeline`).
 6. **Migration & Place Atlas Map** — interactive geographic map plotting life events, homesteads, and migration arcs over time.
 
-### Explorer Lab Views *(Secondary Tier — Experiment, Promote, or Retire)*
+### Explorer Lab Views *(Live in Labelled Lab Drawer — Experiment, Promote, or Retire)*
 7. **Evidence & Document X-Ray** — split-pane view pairing scans and transcriptions with linked people, claims, and competing readings.
 8. **FAN-Club Social Web** — radial cluster graph of Friends, Associates, and Neighbors (witnesses, shared-event participants, overlapping-era neighbors).
 9. **Detective Board *(Conflicts & Gaps Matrix)*** — triage board grouping disputed claims, possible duplicate matches, and missing critical records.
@@ -146,21 +146,21 @@ Different research questions call for different lenses over the same underlying 
 
 ## Multi-AI Continuity, `<2 KB` Gap Radars & The Library
 
-### Bounded `<2 KB` Gap Radar *(Active build)*
-Any connected AI—whether newly connected or returning months after a different model—needs instant situational awareness without scanning an entire tree. A Gap Radar returns a deterministic **`<= 2,048` UTF-8 byte** structured JSON summary (measured over the final serialized JSON including any overflow metadata) for a person or top vault priority slice:
-- **Deterministic priority order:** identity & proof rung → compact facet states (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources`) → top missing gaps & open conflicts → spelling variants → active (unexpired) search dead ends.
-- **Bounded overflow contract:** Optional arrays shed deterministically in reverse priority order (`activeDeadEnds` → `spellingVariants` → `conflicts` → `gaps` list truncation → compact facet codes → subject name truncation), always emitting explicit `overflow` metadata (`truncated: true`, omitted counts, and hydration hint) inside the 2,048-byte ceiling.
+### Bounded `<2 KB` Gap Radar *(Live via `family_history_get_gap_radar`)*
+Any connected AI—whether newly connected or returning months after a different model—needs instant situational awareness without scanning an entire tree. `family_history_get_gap_radar` (`lib/mcp/gapRadar.ts`, schema `family-history-gap-radar@1`) returns a deterministic **`<= 2,048` UTF-8 byte** structured JSON summary (measured over the final serialized JSON) for a single person (`personId`) or a top vault / selected-people priority slice (when `personId` is omitted). Living-person details are withheld (`redacted: true`):
+- **Core payload:** identity, `proofLevel`, and `provenance` → compact facet states (`birth`, `death`, `parents`, `spouses`, `census`, `burial`, `places`, `sources` as `ok | missing | contested | unverified`) → missing `gaps` and open `conflicts` → `spellingVariants` → active (unexpired) `activeDeadEnds`.
+- **Bounded overflow contract:** Variable-length strings are byte-bounded (`radarText`) before packing; if the serialized JSON still exceeds 2,048 UTF-8 bytes, `packGapRadar` sets `truncated: true` and deterministically trims entries (`spellingVariants` and `activeDeadEnds` on person radars; lowest-priority rows from `priorities` on overview radars) inside the 2,048-byte ceiling.
 
-### Search Outcomes & Expiring Retry Dates *(Active build)*
-Record unsuccessful searches honestly beside proven results—distinguishing **negative evidence** (an expected, complete record set was thoroughly searched and the person was absent) from **unsuccessful/blocked lookups** (`not_found`, `paywalled`, `unavailable`) carrying an explicit `retryAfter` date so a 2026 paywall or undigitized collection is re-checked automatically when due without repeating wasted searches every session.
+### Search Outcomes & Expiring Retry Dates *(Live via `researchLog.negativeSearch`)*
+Record unsuccessful searches honestly beside proven results—distinguishing **negative evidence** (an expected, complete record set was thoroughly searched and the person was absent) from **unsuccessful/blocked lookups** (`not_found`, `paywalled`, `unavailable`) carrying an explicit `retryAfter` date via `family_history_save_research_work` so a paywall or undigitized collection is surfaced as an active dead end only until due and re-checked automatically once expired without repeating wasted searches every session.
 
 ### The Library (`/app/library`)
-- **Live today:** Three shelves built over workspace records—**Research** (findings and tasks), **Prompts** (validated against the live tool catalog), and **Resources** (place-and-era research packs and topics).
-- **Target four-shelf model *(evolves `AWF-0075`)*:** **Research** (findings, tasks, search logs), **Sources** (pinned frequently used sources such as a family Bible or journal), **Instructions & Skills** (Active build: owner-editable Personal AI Instructions surfaced in `family_history_get_brief`, structured Genealogical Research Skills, and a Curated Archive & Site Directory by region and era), and **Stories** (pinned narratives/creations), while keeping Resources/Topics accessible beside Research.
+- **Live today:** Six anchored shelves over workspace records and curated references—**AI instructions** (owner-editable `vaultInstructions`, surfaced automatically in `family_history_get_brief`), **Research** (findings and tasks), **AI playbooks** (prompts validated against the live tool catalog with one-click copy), **Genealogical research skills** (`lib/library/skills.ts`), **Archive directory** (`lib/library/archiveDirectory.ts` by region and era), and **Resources** (place-and-era research packs and topics), alongside a link to Archive (`/app/archive`).
+- **Target shelf additions *(evolves `AWF-0075`)*:** Dedicated pinned **Sources** (frequently used sources such as a family Bible or journal) and pinned **Stories** shelves with direct per-record pinning links.
 
 ### Manual + AI Intake & The 4-Generation Real-World Benchmark
-- **Live today:** Resumable MCP FamilySearch people-and-relationship batches (`family_history_import_tree_batch`), rich batched evidence saves (`family_history_save_records`), private media uploads, and user-mediated capture imports.
-- **Active build:** Expand resumable batch intake to carry rich vitals, places, alternate names, spelling variants, events, sources, citations, and verbatim contents; add manual **GEDCOM 5.5.1 / 7.0** upload on `/app/imports`; and measure real storage and database weight on a permission-bounded **4-generation-plus-all-descendants** harvest benchmark (~1,000 people with attached sources, transcriptions, and scans) using owner-visible storage telemetry before finalizing Free vs. Pro limits.
+- **Live today:** Expanded resumable MCP FamilySearch harvest batches (`family_history_import_tree_batch`, `family_history_get_tree_import`, up to 500 combined rows per batch) carrying rich vitals, places, alternate names, `spellingVariants`, `events`, `sources`, `citations`, verbatim `sourceContents`, `sourceFacts` (`proofLevel`, `evidenceValuation`, `whyLeading`), and `proofProvenance`; rich batched evidence saves (`family_history_save_records`); manual **GEDCOM 5.5.1 / 7.0** upload (`.ged` up to 3 MiB on `/app/imports` via `POST /api/import/gedcom`, with ANSEL/UTF-8 decoding and idempotent re-import); private media uploads; user-mediated capture imports; and owner-visible **Vault footprint** storage telemetry plus a **1,000-ancestor benchmark** projection on `/app/me`.
+- **Target benchmark pass:** Run a permission-bounded **4-generation-plus-all-descendants** real-data harvest benchmark (~1,000 people with attached sources, transcriptions, and scans) using the live `/app/me` telemetry to confirm whether Family History keeps Core v1.26.0's Free `<1 GB` / Pro `50 GB` allowance or documents a Site Guide exception.
 
 ---
 
@@ -172,7 +172,7 @@ Privacy is a quiet, strict boundary: historical research mostly uses public reco
 - **Private by default *(Live)*:** Covers living people, unknown living status, private notes, correspondence, recent addresses, contributor details, restricted media, sensitive relationships, oral histories, and unreviewed family claims. Private does not mean hidden from the owner's own workspace.
 - **Living-person and private-memory review gate:**
   - *Product rule:* Records about living people and private memories stay unreadable to connected AIs until the person has reviewed them.
-  - *Live MCP enforcement today:* Connected-AI context reads withhold living-person private notes, living-person stories, and all unreviewed or AI-disallowed media and loose context; however, `family_history_get_context` (`view: "full"`) can still return structured living-person record fields (such as dates, relationships, or events) within an approved grant boundary without a per-record review flag. Closing that gap with explicit per-record living-person review gates is required hardening for new surfaces.
+  - *Live MCP enforcement today:* Connected-AI context reads withhold living-person private notes, living-person stories, and all unreviewed or AI-disallowed media and loose context, and `family_history_get_gap_radar` redacts living people (`redacted: true`); however, `family_history_get_context` (`view: "full"`) can still return structured living-person record fields (such as dates, relationships, or events) within an approved grant boundary without a per-record review flag. Closing that gap with explicit per-record living-person review gates is required hardening for new surfaces.
 - **Never infer death from age *(Live)*:** Deceased status comes only from the person's explicit statement or supporting death evidence, with provenance visible.
 - **Private, AI-readable, and public are separate states *(Live)*:** Something may be visible to the owner but not to the AI, or readable by the AI but never public/shared. Public historical context never makes linked family details public. A deceased label never makes linked living relatives, private notes, or sensitive relationships shareable.
 - **Guarded public stories *(Live)*:** Public stories pass a living-person and privacy check plus a batch sensitive-info check, and can be unpublished by the person or their AI. Publishing one story never exposes the people, sources, notes, or tree around it.
@@ -224,17 +224,17 @@ The Queue carries explicit human directives to a connected AI, following the fam
 
 ---
 
-## The AI Connection and Tools *(Live contract + Active build additions)*
+## The AI Connection and Tools *(Live contract)*
 
 The site's `/mcp` server exposes `family_history_*` tools over Streamable HTTP + OAuth. Tools return stable IDs and links, support replay-safe `operationId` retries, and attribute every write to the verified grant.
 
 - **Connecting & Restrictions *(Live — AWL-0015)*:** A first connection gets every current and future tool with no end date. Each new client ID starts with the narrowest unreleased limits in the person's durable restriction record across all connections; no name or app identity matching is used. Existing client IDs keep their own grants. Either the person or AI can narrow, pause, revoke, or shorten an end date; only a revision-checked person action can Restore, Resume, widen, change an end date, or Forget. The floor is read without history scans; legacy conversion pages through all records and fails closed while incomplete. Settings lists every current connection separately. Archive and restore are reversible. AI may publish or unpublish stories after one batch sensitive-info check (`acknowledgeContactDetails` covers contact details on the first call; secrets refuse; remove only the person's own private details while keeping legitimate business contacts). Media review, rights, and living-person protections stay.
 - **Hard Never-Permitted Boundary *(Live)*:** No AI can ever accept its own proposals, merge or split people, invite new people or change another person's access, permanently delete, **export the tree**, act on FamilySearch or any outside provider, or touch billing. No AI ever sees another owner's records, raw storage links, provider credentials, or raw database access. These are not grantable.
 - **Tool Jobs:**
-  1. **Orient *(Live + Active build Gap Radar & Instructions)*:** Workspace overview, counts, open research, Queue work, and *(Active build)* personal Library instructions plus bounded `<2 KB` Gap Radars.
+  1. **Orient *(Live)*:** Workspace overview (`family_history_get_brief`), counts, open research, Queue work, personal Library `vaultInstructions`, and bounded `<2 KB` Gap Radars (`family_history_get_gap_radar`).
   2. **Find & Read *(Live)*:** Server-side search across people (including alternate names, tags, and FamilySearch IDs), sources, places, topics, stories, research, and events; summary-first hydration with opt-in sections or full view.
   3. **Look at Evidence *(Live)*:** Inspect reviewed, AI-allowed images, scans, and audio through protected delivery.
-  4. **Save & Import *(Live + Active build rich batch intake)*:** Resumable FamilySearch tree batches (`family_history_import_tree_batch`), batched rich evidence/records (`family_history_save_records`, `family_history_add_source_content`), atomic result saves, and private B2 evidence uploads (`family_history_begin/finish_evidence_upload`).
+  4. **Save & Import *(Live)*:** Resumable FamilySearch harvest batches (`family_history_import_tree_batch`, `family_history_get_tree_import` — people, relationships, events, sources, citations, verbatim contents, candidate claims), batched rich evidence/records (`family_history_save_records`, `family_history_add_source_content`), atomic result saves, and private B2 evidence uploads (`family_history_begin/finish_evidence_upload`).
   5. **Work the Queue *(Live)*:** Read, claim, checkpoint, ask the person a question, complete, add requested items, and park AI suggestions.
 
 ---
@@ -254,7 +254,7 @@ The site's `/mcp` server exposes `family_history_*` tools over Streamable HTTP +
 
 Guidance reflected in `/ai`, `/ai.txt`, Library Skills, and tool descriptions (the person's own Preferences and Personal AI Instructions win wherever trust rules allow):
 
-- **Start oriented:** Read the workspace brief, personal instructions, and (when available) the subject's `<2 KB` Gap Radar before searching.
+- **Start oriented:** Read the workspace brief, personal instructions, and the subject's `<2 KB` Gap Radar before searching.
 - **Search before creating:** Reuse existing people, sources, places, and questions instead of duplicating.
 - **Preserve originals first:** Save verbatim indexed fields, transcriptions, citations, and original files before extracting claims.
 - **Propose and audit; never silently overwrite:** Record Proof Ladder status, separate attribution, evidence analysis, and `"why this leads"`; leave merges and acceptances to the person.
@@ -273,6 +273,87 @@ Every new AI connection starts at the person's narrowest unreleased restriction 
 Stories can load additional pages; its search, facets, grouping and sorting cover loaded stories. The private merge-target lookup uses the same paged People Explorer as the website, with Load more and server-side substring search. Public stories keep their existing publication/privacy/redaction gates while reading a story-scoped graph. Operational migration details and remaining page work are in [the scale runbook](../operations/vault-counts-scale.md#batch-b-scoped-reads-and-compatibility-changes-release-pending).
 
 Implementation note (pending release): Operations summaries cover the whole vault before filters; Operations and Story Writer use paged maintained scores after the v6 migration. Handoff export is paged with continuation. See [score scaling](../operations/person-scores-scale.md); Audit remains on its legacy path.
+
+### Friend & Tester Pro Passes and storage caps *(Kit Live `#200`; Admin UI Active build `#204`)*
+- **Live on `main` (`#200`):** The canonical shared usage-limits and Pro Pass helpers are synced in `convex/lib/usageLimits/` (`core.ts` v2.0.1, `proGates.ts` v2.1.0, `proPasses.ts` v1.0.0) and wired into `convex/usageLimits.ts` via `defineProPlanConfig()`.
+- **Active build (Open PR `#204` — NOT Live):** The `proPasses` Convex table, the Admin UI card on `/app/api/admin/pro-passes` (linked from `/app/api/admin`), `/api/usage-limits/pro-passes`, and `ProPassClaimGate` in `/app` layout are in open PR `#204` and must not be described as live until merged.
+
+---
+
+## Core Philosophy Alignment
+
+Alignment record per [Core Philosophy §17.5](https://github.com/scottjarvie/assistwithlife/blob/main/planning/assist-with-sites-core-philosophy.md#175-how-every-site-guide-cites-the-core):
+
+```text
+Document:      Assist With Family History — Site Guide
+Canonical:     docs/planning/site-guide.md
+Family Core:   Assist With Sites — Core Philosophy v1.26.0 (2026-12-09,
+               scottjarvie/assistwithlife/main @ 5cc5fd3)
+Aligned:       2026-12-09 — repository and public surfaces reviewed at
+               origin/main 97b91d18c9bc39ce000ef2cfba58f2e2639aab09
+Adopted:       Three-way assistance & "your AI" (§1); shared Queue contract with
+               Needs your input flag & off-by-default AI suggestions (§4); Library
+               with research, playbooks, skills, archives, resources & personal AI
+               instructions (§4b); product-native Streamable HTTP + OAuth /mcp with
+               AWL-0015 carried restriction floor (§5); catalog-generated /ai,
+               /ai.txt & /llms.txt with honest proof posture (§6); attributed
+               records, reversible archive & JSON export on /app/settings/data (§7);
+               Core v1.26.0 storage allowance direction — Free 0–0.999 GB (under
+               1 GB) / Pro 1–50 GB (50 GB) (§9, pending 4-generation benchmark);
+               Core v1.26.0 zero "Coming" / "Coming soon" rule on all public
+               surfaces (§10, verified live via #205 and enforced by
+               check:public-ai-truth); support by email (§12); Family Folio light +
+               dark design floor & phone shell (§13); family rail via manifest (§15);
+               Local Sandbox/Live split & localhost-first lean CI (§16.2, §16.5, §16.6).
+Active build / Gaps:
+               - Storage allowance code default vs. Core v1.26.0 (§9): synced kit in
+                 convex/lib/usageLimits/core.ts (v2.0.1) & proGates.ts (v2.1.0) still
+                 uses PRO_PLAN_STORED_BYTES_PRESETS.standard = { free: 1_000_000_000
+                 (1 GB), pro: 50_000_000_000 (50 GB) } (legacy DEFAULT_PLAN_STORED_BYTES
+                 is { free: 1 GB, pro: 10 GB }), and convex/usageLimits.ts calls
+                 defineProPlanConfig() (preset "standard", enforcement "warn", with
+                 effectiveLimits "off" when no usageLimitSettings row exists). Moving
+                 the Free code default under 1 GB (0–0.999 GB) awaits the upstream
+                 assistwithlife shared-kit sync.
+               - Friend & Tester Pro Pass admin UI (Active build — open PR #204, NOT
+                 Live): proPasses.ts v1.0.0 is synced (#200), but the proPasses table,
+                 /app/api/admin/pro-passes card, /api/usage-limits/pro-passes route,
+                 and ProPassClaimGate are unmerged in PR #204.
+               - Media storage convergence (§9): MCP uploads store byte-exact
+                 originals in private Backblaze B2 (lib/media/siteDefaults.ts defaults:
+                 image 20 MiB, original/audio 512 MiB, voicenote 10 MB / 600 s);
+                 browser /api/media/upload still writes to private Convex file storage
+                 (web 25 MiB default) pending unified B2 convergence.
+               - Self-service account deletion (§7): not built yet (AWF-0086,
+                 superseding AWF-0074; needs version-exact B2 delete); /delete-account
+                 and /app/settings/data state this honestly with email support.
+               - Real-client MCP lifecycle proof (§5): server & catalog are deployed
+                 and test-verified; real external client receipts remain open
+                 (AWF-0043) and /ai states this explicitly.
+               - Living-person per-record review gate on family_history_get_context
+                 ("full" view) and Target phases (multi-tree workspaces, Trusted /
+                 Shared-Ancestor Lenses sharing [§8], owner Proof Ladder promotion UI,
+                 superseded claims & 3-axis evidence split, pinned Sources/Stories
+                 Library shelves [AWF-0075], Creations Studio, OHV-1 / GEDCOM export).
+Differs:       - Signed-in workspace routes live under /app/* (/app/me, /app/library,
+                 /app/queue, /app/settings, /app/settings/ai, /app/settings/data,
+                 /app/atlas, /app/timeline, /app/imports, /app/api/admin) instead of
+                 root /me, /library, /queue, /admin (public redirects exist at
+                 /settings/ai, /suggestions, and /queue/suggestions).
+               - Queue "Add context" offers three domain groups: who or where,
+                 evidence, and work (§4).
+               - Archival terminology uses Claim (never "Fact") and exposes the
+                 10-view tiered Visual Atlas (/app/atlas) plus standalone /app/timeline.
+               - Canonical Site Guide lives at docs/planning/site-guide.md (with
+                 structured owner decisions in docs/planning/site-guide-content.json).
+Evidence:      origin/main 97b91d18c9bc39ce000ef2cfba58f2e2639aab09; merged PRs #200,
+               #201, #202, #203, #205; open PR #204; convex/schema.ts,
+               convex/usageLimits.ts, convex/lib/usageLimits/{core,proGates,proPasses}.ts,
+               lib/media/siteDefaults.ts, lib/mcp/{catalog,gapRadar,treeImport}.ts,
+               components/atlas/atlasViews.ts, app/roadmap/page.tsx,
+               app/delete-account/page.tsx, scripts/check-public-ai-truth.ts (0
+               "Coming" / "Coming soon" matches across app/, components/, lib/).
+```
 
 ---
 
@@ -295,3 +376,4 @@ Implementation note (pending release): Operations summaries cover the whole vaul
 | 2026-10-06 | Canonical Site Guide adopted; Projects + Questions, Claims (never "Facts"), multi-tree target model, Photos inside Sources, Topics for reusable context (scope open), sign-in approves AI. |
 | 2026-11-17 | Scott: the home leads with the family motto (`Assist your AI to assist you with your family history.`). The signed-out home uses the drawn family recipe, with six parts from the live ideas list and seven record-kind chips. |
 | 2026-12-08 | **Living Heritage Vault North Star adopted:** (1) 4-rung **Proof Ladder** (`Harvested → Audited → Accepted → Proof-Ready`) kept orthogonal to **Disposition** and **Provenance** (human vs. AI, exact model display hint, date) plus 3-axis evidence analysis; (2) **[OpenHeritage Vault (OHV-1)](../product/openheritage-vault-standard.md)** draft specification pairing archival BagIt/RO-Crate packaging + standalone GEDCOM 7/5.5.1 exports with AI-era proof, anchor, search-log, and bounded `<2 KB` Gap Radar layers; (3) **Tiered Visual Atlas** (Primary core views + Explorer Lab tier where experimental views earn promotion or retirement); (4) **Manual + AI Intake** benchmarked via a permission-bounded 4-generation-plus-descendants FamilySearch walk; (5) **Shared-Ancestor Lenses** *(Phase 2 Target, with strict mixed-record redaction and owner preview)* and **Stories/Audio Creations Studio** sequenced after deep research lands. |
+| 2026-12-09 | **Core Philosophy v1.26.0 alignment & post-PR `#201` status sync:** Recorded §17.5 alignment against Core Philosophy **v1.26.0** (`scottjarvie/assistwithlife/main` `5cc5fd3`) — adopting zero `"Coming"` / `"Coming soon"` feature labels on public surfaces (verified live via `#205` and enforced by `check:public-ai-truth`) and Free `0–0.999 GB` / Pro `1–50 GB` storage direction (with the synced kit's `1 GB` Free code default documented honestly as an upstream sync gap pending the 4-generation benchmark). Promoted `#200` (Pro Pass kit), `#202` (Proof Ladder schema & harvest/audit intake, `spellingVariants`, `negativeSearch`, `<2 KB` Gap Radar, GEDCOM 5.5.1/7.0 import, Library AI instructions/skills/archive directory, `/app/me` vault footprint & 1,000-ancestor benchmark), and `#203` (10-view Visual Atlas on `/app/atlas` and live `/app/timeline`) to **Live**, while keeping open PR `#204` (Pro Pass Admin UI) explicitly marked **Active build** (not live). |
