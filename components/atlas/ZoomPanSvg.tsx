@@ -169,7 +169,7 @@ export function ZoomPanSvg({
     let v = velocity;
     let last = performance.now();
     const tick = (now: number) => {
-      const elapsed = Math.min(64, now - last);
+      const elapsed = Math.min(64, Math.max(0, now - last));
       last = now;
       const box = rect();
       if (box) {
@@ -210,6 +210,22 @@ export function ZoomPanSvg({
     };
     const disengage = () => {
       engaged.current = false;
+      const state = gesture.current;
+      for (const id of [...state.pointers.keys()]) {
+        let captured = false;
+        try {
+          captured = svg.hasPointerCapture(id);
+        } catch {
+          captured = false;
+        }
+        if (!captured) state.pointers.delete(id);
+      }
+      if (state.pointers.size === 0) {
+        state.origin = null;
+        state.moved = false;
+        state.pinching = false;
+        state.velocity = { x: 0, y: 0 };
+      }
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     svg.addEventListener("pointerleave", disengage);
@@ -251,6 +267,10 @@ export function ZoomPanSvg({
     const state = gesture.current;
     const previous = state.pointers.get(event.pointerId);
     if (!previous) return;
+    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+      endPointer(event, true);
+      return;
+    }
     const next = { x: event.clientX, y: event.clientY };
 
     if (state.pointers.size >= 2) {
@@ -344,6 +364,7 @@ export function ZoomPanSvg({
         onPointerMove={onPointerMove}
         onPointerUp={(event) => endPointer(event, false)}
         onPointerCancel={(event) => endPointer(event, true)}
+        onLostPointerCapture={(event) => endPointer(event, true)}
       >
         {children(zoom)}
       </svg>
