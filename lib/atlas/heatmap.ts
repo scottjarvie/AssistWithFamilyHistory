@@ -8,34 +8,16 @@
  * country and region origin totals so nothing is silently dropped.
  */
 import { indexAtlas, personName, placeLabel, type AtlasIndex } from "./graph";
+import {
+  HEATMAP_LAYERS,
+  parseHeatmapLayer,
+  type HeatmapDensityBucket,
+  type HeatmapLayer,
+} from "./heatmapLayer";
 import type { AtlasPerson, AtlasPlace, AtlasSnapshot } from "./types";
-import { mercatorArcPath, projectMercator } from "./worldMap";
+import { lookupBundledCountry, mercatorArcPath, projectMercator } from "./worldMap";
 
-export const HEATMAP_LAYERS = [
-  { id: "all", label: "All Events", shortLabel: "All", description: "Every dated or placed life event in this scope." },
-  { id: "birth", label: "Origins / Births", shortLabel: "Origins", description: "Birthplaces and christening origins." },
-  { id: "death", label: "Deaths", shortLabel: "Deaths", description: "Recorded places of death." },
-  { id: "burial", label: "Burials", shortLabel: "Burials", description: "Burial, cemetery, funeral and cremation places." },
-  { id: "residence", label: "Residences & Censuses", shortLabel: "Residences", description: "Homes, censuses, land records and migrations." },
-  { id: "marriage", label: "Marriages", shortLabel: "Marriages", description: "Marriage events and couple relationship places." },
-] as const;
-
-export type HeatmapLayer = (typeof HEATMAP_LAYERS)[number]["id"];
-
-export type HeatmapDensityBucket = "low" | "medium" | "high" | "peak";
-
-const LAYER_SET = new Set<string>(HEATMAP_LAYERS.map((l) => l.id));
-
-export function parseHeatmapLayer(value: string | string[] | undefined | null): HeatmapLayer {
-  const raw = (Array.isArray(value) ? value[0] : value)?.trim().toLowerCase();
-  if (!raw) return "all";
-  if (raw === "origins" || raw === "births") return "birth";
-  if (raw === "deaths") return "death";
-  if (raw === "burials") return "burial";
-  if (raw === "residences" || raw === "census") return "residence";
-  if (raw === "marriages") return "marriage";
-  return LAYER_SET.has(raw) ? (raw as HeatmapLayer) : "all";
-}
+export { HEATMAP_LAYERS, parseHeatmapLayer, type HeatmapDensityBucket, type HeatmapLayer };
 
 export type ParsedPlaceRegion = {
   /** Top-level country (e.g., "United States", "United Kingdom", "Germany"). */
@@ -133,6 +115,77 @@ const CANADIAN_PROVINCES = new Map<string, string>([
   ["northwest territories", "Northwest Territories"],
 ]);
 
+/** Non-US ISO-2 codes (used when unambiguous or when coordinates are outside the US). */
+const ISO2_COUNTRY_CODES = new Map<string, string>([
+  ["gb", "United Kingdom"],
+  ["fr", "France"],
+  ["it", "Italy"],
+  ["es", "Spain"],
+  ["pt", "Portugal"],
+  ["nl", "Netherlands"],
+  ["be", "Belgium"],
+  ["se", "Sweden"],
+  ["no", "Norway"],
+  ["dk", "Denmark"],
+  ["fi", "Finland"],
+  ["is", "Iceland"],
+  ["ie", "Ireland"],
+  ["ch", "Switzerland"],
+  ["at", "Austria"],
+  ["pl", "Poland"],
+  ["cz", "Czech Republic"],
+  ["ru", "Russia"],
+  ["ua", "Ukraine"],
+  ["au", "Australia"],
+  ["nz", "New Zealand"],
+  ["mx", "Mexico"],
+  ["br", "Brazil"],
+  ["cl", "Chile"],
+  ["za", "South Africa"],
+  ["jp", "Japan"],
+  ["cn", "China"],
+  ["kr", "South Korea"],
+  ["gh", "Ghana"],
+  ["ke", "Kenya"],
+  ["ng", "Nigeria"],
+  ["eg", "Egypt"],
+  ["tr", "Turkey"],
+  ["gr", "Greece"],
+  ["hu", "Hungary"],
+  ["ro", "Romania"],
+  ["hr", "Croatia"],
+  ["de", "Germany"],
+  ["ca", "Canada"],
+  ["in", "India"],
+  ["id", "Indonesia"],
+  ["al", "Albania"],
+  ["ar", "Argentina"],
+  ["co", "Colombia"],
+  ["ga", "Gabon"],
+  ["il", "Israel"],
+  ["la", "Laos"],
+  ["md", "Moldova"],
+  ["me", "Montenegro"],
+  ["mt", "Malta"],
+  ["ne", "Niger"],
+  ["pa", "Panama"],
+  ["sd", "Sudan"],
+  ["tn", "Tunisia"],
+]);
+
+const COUNTRY_GEORGIA_HINTS = new Set([
+  "tbilisi", "batumi", "kutaisi", "rustavi", "gori", "zugdidi", "poti",
+  "sukhumi", "kakheti", "imereti", "adjara", "kartli", "samegrelo", "caucasus", "georgian ssr",
+]);
+
+const GERMANY_DE_HINTS = new Set([
+  "berlin", "munich", "münchen", "hamburg", "frankfurt", "cologne", "köln",
+  "stuttgart", "dresden", "leipzig", "nuremberg", "nürnberg", "hannover", "hanover",
+  "bremen", "düsseldorf", "dusseldorf", "dortmund", "essen", "bonn", "heidelberg",
+  "baden", "bavaria", "bayern", "saxony", "sachsen", "prussia", "preußen",
+  "hesse", "hessen", "rhineland", "württemberg", "wurttemberg", "westphalia", "schleswig", "holstein",
+]);
+
 const COUNTRY_ALIASES = new Map<string, string>([
   ["usa", "United States"],
   ["us", "United States"],
@@ -224,6 +277,24 @@ const COUNTRY_ALIASES = new Map<string, string>([
   ["venezuela", "Venezuela"],
 ]);
 
+function isLikelyUsCoordinates(coords?: { latitude: number | null; longitude: number | null }): boolean | null {
+  if (!coords || coords.latitude === null || coords.longitude === null) return null;
+  const { latitude: lat, longitude: lng } = coords;
+  // Contiguous US, Alaska, or Hawaii.
+  const inContiguous = lat >= 24 && lat <= 50 && lng >= -126 && lng <= -66;
+  const inAlaska = lat >= 51 && lat <= 72 && lng >= -179 && lng <= -129;
+  const inHawaii = lat >= 18.5 && lat <= 23 && lng >= -161 && lng <= -154;
+  return inContiguous || inAlaska || inHawaii;
+}
+
+function resolveCountryToken(tokenLower: string): string | null {
+  const aliased = COUNTRY_ALIASES.get(tokenLower);
+  if (aliased) return aliased;
+  // Avoid matching Georgia here so Georgia (country vs US state) gets explicit disambiguation.
+  if (tokenLower === "georgia") return null;
+  return lookupBundledCountry(tokenLower);
+}
+
 /** Build the full comma-separated hierarchy from a catalogued place + its parents. */
 function resolveFullPlaceText(index: AtlasIndex, placeId: string | null, fallbackName: string | null): string {
   const parts: string[] = [];
@@ -244,8 +315,12 @@ function resolveFullPlaceText(index: AtlasIndex, placeId: string | null, fallbac
 /**
  * Parse a free-text or hierarchical place name into normalized Country +
  * State/Region buckets suitable for origin rankings and map polygon matching.
+ * Explicit country context at the tail always wins before state/nation heuristics.
  */
-export function parsePlaceRegion(placeText: string | null | undefined): ParsedPlaceRegion {
+export function parsePlaceRegion(
+  placeText: string | null | undefined,
+  coords?: { latitude: number | null; longitude: number | null },
+): ParsedPlaceRegion {
   if (!placeText || !placeText.trim()) {
     return { country: "Unknown", region: "Unknown", mapCountry: null, mapUsState: null };
   }
@@ -257,20 +332,12 @@ export function parsePlaceRegion(placeText: string | null | undefined): ParsedPl
     return { country: "Unknown", region: "Unknown", mapCountry: null, mapUsState: null };
   }
 
-  // Scan from most-general (right) to most-specific (left) for recognized countries/subdivisions.
   const lastLower = tokens[tokens.length - 1].toLowerCase();
   const secondLastLower = tokens.length >= 2 ? tokens[tokens.length - 2].toLowerCase() : null;
+  const usCoords = isLikelyUsCoordinates(coords);
 
-  // 1. Check UK constituent nation explicitly (e.g. "Beaminster, Dorset, England" or "Leeds, England, United Kingdom").
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const ukNation = UK_NATION_LOOKUP.get(tokens[i].toLowerCase());
-    if (ukNation) {
-      return { country: "United Kingdom", region: ukNation, mapCountry: "United Kingdom", mapUsState: null };
-    }
-  }
-
-  // 2. Check explicit U.S. country tail + state, or U.S. state directly at the tail (e.g. "Cache, Utah", "Provo, UT").
-  const lastCountry = COUNTRY_ALIASES.get(lastLower) ?? null;
+  // 1. Explicit country at the tail takes precedence (e.g. "England, Arkansas, United States" -> Arkansas, US; "Accra, Ghana" -> Ghana).
+  const lastCountry = resolveCountryToken(lastLower);
   if (lastCountry === "United States") {
     for (let i = tokens.length - 2; i >= 0; i--) {
       const state = US_STATE_LOOKUP.get(tokens[i].toLowerCase());
@@ -280,14 +347,15 @@ export function parsePlaceRegion(placeText: string | null | undefined): ParsedPl
     }
     return { country: "United States", region: "United States", mapCountry: "United States", mapUsState: null };
   }
-
-  // Avoid mistaking "Georgia" (country) when alone, or 2-letter codes like "IN"/"OR"/"ME" unless preceded by a town.
-  const directState = US_STATE_LOOKUP.get(lastLower);
-  if (directState && !(lastLower === "georgia" && tokens.length === 1) && (lastLower.length > 2 || tokens.length >= 2)) {
-    return { country: "United States", region: directState, mapCountry: "United States", mapUsState: directState };
+  if (lastCountry === "United Kingdom") {
+    for (let i = tokens.length - 2; i >= 0; i--) {
+      const ukNation = UK_NATION_LOOKUP.get(tokens[i].toLowerCase());
+      if (ukNation) {
+        return { country: "United Kingdom", region: ukNation, mapCountry: "United Kingdom", mapUsState: null };
+      }
+    }
+    return { country: "United Kingdom", region: "United Kingdom", mapCountry: "United Kingdom", mapUsState: null };
   }
-
-  // 3. Check Canada + Canadian provinces.
   if (lastCountry === "Canada") {
     for (let i = tokens.length - 2; i >= 0; i--) {
       const prov = CANADIAN_PROVINCES.get(tokens[i].toLowerCase());
@@ -297,29 +365,74 @@ export function parsePlaceRegion(placeText: string | null | undefined): ParsedPl
     }
     return { country: "Canada", region: "Canada", mapCountry: "Canada", mapUsState: null };
   }
+  if (lastCountry) {
+    return { country: lastCountry, region: lastCountry, mapCountry: lastCountry, mapUsState: null };
+  }
+
+  // 2. Direct UK constituent nation at the tail (e.g. "Beaminster, Dorset, England", "Edinburgh, Scotland").
+  const tailUkNation = UK_NATION_LOOKUP.get(lastLower);
+  if (tailUkNation) {
+    return { country: "United Kingdom", region: tailUkNation, mapCountry: "United Kingdom", mapUsState: null };
+  }
+
+  // 3. Disambiguate "Georgia" (country vs U.S. state) using coordinates or known Georgian cities.
+  if (lastLower === "georgia") {
+    const hasGeorgianHint = tokens.slice(0, -1).some((tok) => COUNTRY_GEORGIA_HINTS.has(tok.toLowerCase()));
+    if (usCoords === false || hasGeorgianHint || tokens.length === 1) {
+      return { country: "Georgia", region: "Georgia", mapCountry: "Georgia", mapUsState: null };
+    }
+    return { country: "United States", region: "Georgia", mapCountry: "United States", mapUsState: "Georgia" };
+  }
+
+  // 4. Disambiguate 2-letter codes like "DE" (Germany vs Delaware) or ISO-2 countries.
+  if (lastLower.length === 2) {
+    const isoCountry = ISO2_COUNTRY_CODES.get(lastLower);
+    const usStateFromCode = US_STATE_LOOKUP.get(lastLower);
+    if (isoCountry && !usStateFromCode) {
+      return { country: isoCountry, region: isoCountry, mapCountry: isoCountry, mapUsState: null };
+    }
+    if (isoCountry && usStateFromCode) {
+      if (usCoords === false) {
+        return { country: isoCountry, region: isoCountry, mapCountry: isoCountry, mapUsState: null };
+      }
+      if (lastLower === "de" && tokens.slice(0, -1).some((tok) => GERMANY_DE_HINTS.has(tok.toLowerCase()))) {
+        return { country: "Germany", region: "Germany", mapCountry: "Germany", mapUsState: null };
+      }
+    }
+    if (usStateFromCode && tokens.length >= 2 && usCoords !== false) {
+      return { country: "United States", region: usStateFromCode, mapCountry: "United States", mapUsState: usStateFromCode };
+    }
+  }
+
+  // 5. Direct U.S. state name or abbreviation at the tail (e.g. "Cache, Utah", "Salt Lake City, Utah Territory").
+  const directState = US_STATE_LOOKUP.get(lastLower);
+  if (directState && lastLower.length > 2 && usCoords !== false) {
+    return { country: "United States", region: directState, mapCountry: "United States", mapUsState: directState };
+  }
+
+  // 6. Direct Canadian province at the tail.
   const directProv = CANADIAN_PROVINCES.get(lastLower);
   if (directProv) {
     return { country: "Canada", region: directProv, mapCountry: "Canada", mapUsState: null };
   }
 
-  // 4. Recognized country at the tail (e.g. "Germany", "Ireland", "Sweden", "United Kingdom").
-  if (lastCountry) {
-    return { country: lastCountry, region: lastCountry, mapCountry: lastCountry, mapUsState: null };
-  }
-
-  // 5. Fallback: check second-to-last token in case of trailing postal/note text.
+  // 7. Fallback: check second-to-last token in case of trailing postal/note text.
   if (secondLastLower) {
-    const prevCountry = COUNTRY_ALIASES.get(secondLastLower);
+    const prevCountry = resolveCountryToken(secondLastLower);
     if (prevCountry) {
       return { country: prevCountry, region: prevCountry, mapCountry: prevCountry, mapUsState: null };
     }
+    const prevUk = UK_NATION_LOOKUP.get(secondLastLower);
+    if (prevUk) {
+      return { country: "United Kingdom", region: prevUk, mapCountry: "United Kingdom", mapUsState: null };
+    }
     const prevState = US_STATE_LOOKUP.get(secondLastLower);
-    if (prevState && secondLastLower.length > 2) {
+    if (prevState && secondLastLower.length > 2 && usCoords !== false) {
       return { country: "United States", region: prevState, mapCountry: "United States", mapUsState: prevState };
     }
   }
 
-  // 6. Unclassified free-text place (e.g. "Unmapped Parish"): preserve honestly under its own label!
+  // 8. Unclassified free-text place (e.g. "Unmapped Parish"): preserve honestly under its own label.
   const fallback = tokens[tokens.length - 1];
   return { country: fallback, region: fallback, mapCountry: null, mapUsState: null };
 }
@@ -341,7 +454,7 @@ export function classifyEventCategory(eventType: string): OccurrenceCategory {
   ) {
     return "residence";
   }
-  if (normalized === "marriage" || normalized === "engagement") return "marriage";
+  if (normalized === "marriage") return "marriage";
   return "other";
 }
 
@@ -349,12 +462,15 @@ export type HeatmapEventRef = {
   label: string;
   category: OccurrenceCategory;
   year: number | null;
+  endYear: number | null;
+  proposed?: boolean;
 };
 
 export type HeatmapPersonEntry = {
   id: string;
   name: string;
   living: boolean;
+  livingStatusUnknown: boolean;
   events: HeatmapEventRef[];
 };
 
@@ -432,7 +548,9 @@ export type AtlasHeatmapResult = {
   layer: HeatmapLayer;
   hotspots: HeatmapHotspot[];
   ungeocoded: HeatmapUngeocodedPlace[];
+  /** Full layer-level region ranking (used for navigation and quick region jumping). */
   regions: HeatmapRegionSummary[];
+  /** Full layer-level country ranking (used for navigation and country choropleth). */
   countries: HeatmapRegionSummary[];
   arcs: HeatmapMigrationArc[];
   layerCounts: Record<HeatmapLayer, number>;
@@ -440,10 +558,14 @@ export type AtlasHeatmapResult = {
   countryHeat: Record<string, { count: number; geocodedCount: number; ungeocodedCount: number; intensity: number; bucket: HeatmapDensityBucket }>;
   /** Choropleth heat intensity by canonical US state name (includes ungeocoded!). */
   usStateHeat: Record<string, { count: number; geocodedCount: number; ungeocodedCount: number; intensity: number; bucket: HeatmapDensityBucket }>;
+  /** U.S. events without an identified state (so country-only activity stays visible). */
+  usCountryOnlyCount: number;
   totalEvents: number;
   geocodedEvents: number;
   ungeocodedEvents: number;
   peopleWithEvents: number;
+  /** Count of distinct regions present in the active (possibly region-filtered) stops. */
+  activeRegionCount: number;
   /** Observed year bounds across all scoped stops (before era filter) for slider limits. */
   yearBounds: { minYear: number; maxYear: number } | null;
 };
@@ -453,12 +575,14 @@ type RawStop = {
   category: OccurrenceCategory;
   eventLabel: string;
   year: number | null;
+  endYear: number | null;
   order: number;
   placeId: string | null;
   placeName: string;
   parsed: ParsedPlaceRegion;
   latitude: number | null;
   longitude: number | null;
+  proposed: boolean;
 };
 
 export function classifyDensityBucket(intensity: number): HeatmapDensityBucket {
@@ -484,6 +608,14 @@ function emptyLayerCounts(): Record<Exclude<HeatmapLayer, "all">, number> {
   return { birth: 0, death: 0, burial: 0, residence: 0, marriage: 0 };
 }
 
+function normalizePlaceKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9,\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
   const stops: RawStop[] = [];
   const makeStop = (
@@ -492,34 +624,32 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
     placeId: string | null,
     placeNameRaw: string | null,
     year: number | null,
+    endYear: number | null,
     order: number,
+    proposed = false,
   ): RawStop | null => {
     const label = placeLabel(index, placeId, placeNameRaw);
     if (!label) return null;
     const place = placeId ? index.places.get(placeId) : undefined;
     const fullHierarchy = resolveFullPlaceText(index, placeId, label);
-    const parsed = parsePlaceRegion(fullHierarchy || label);
+    const latitude = place?.latitude ?? null;
+    const longitude = place?.longitude ?? null;
+    const parsed = parsePlaceRegion(fullHierarchy || label, { latitude, longitude });
     return {
       person,
       category,
       eventLabel,
       year,
+      endYear,
       order,
       placeId,
       placeName: label,
       parsed,
-      latitude: place?.latitude ?? null,
-      longitude: place?.longitude ?? null,
+      latitude,
+      longitude,
+      proposed,
     };
   };
-
-  const hasPersonBirthPlace = Boolean(person.birthPlaceId || person.birthPlaceName);
-  const hasPersonDeathPlace = Boolean(person.deathPlaceId || person.deathPlaceName);
-
-  if (hasPersonBirthPlace) {
-    const s = makeStop("birth", "Birth", person.birthPlaceId, person.birthPlaceName, person.birthYear, 0);
-    if (s) stops.push(s);
-  }
 
   const primaryEvents = (index.eventsByPerson.get(person.id) ?? [])
     .filter((link) => link.role === "primary" && Boolean(link.event.placeId || link.event.placeName))
@@ -531,21 +661,55 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
         a.id.localeCompare(b.id),
     );
 
+  // Backfill missing vital year or catalogued placeId from a matching primary birth/death event
+  // so undated profile text never suppresses a dated or geocoded vital event.
+  const firstBirthEvent = primaryEvents.find((ev) => ev.type === "birth");
+  const firstDeathEvent = primaryEvents.find((ev) => ev.type === "death");
+
+  const hasPersonBirthPlace = Boolean(person.birthPlaceId || person.birthPlaceName);
+  const hasPersonDeathPlace = Boolean(person.deathPlaceId || person.deathPlaceName);
+
+  if (hasPersonBirthPlace) {
+    const resolvedBirthPlaceId = person.birthPlaceId ?? firstBirthEvent?.placeId ?? null;
+    const resolvedBirthYear = person.birthYear ?? firstBirthEvent?.year ?? null;
+    const s = makeStop("birth", "Birth", resolvedBirthPlaceId, person.birthPlaceName ?? firstBirthEvent?.placeName ?? null, resolvedBirthYear, null, 0);
+    if (s) stops.push(s);
+  }
+
   let addedEventBirth = false;
   let addedEventDeath = false;
   const seenMarriageKeys = new Set<string>();
+
+  const registerMarriageKeys = (placeId: string | null, label: string, year: number | null) => {
+    const yr = year ?? "";
+    const keys: string[] = [];
+    if (placeId) {
+      keys.push(`id:${placeId}|${yr}`);
+      const place = index.places.get(placeId);
+      if (place) {
+        if (place.fullName) keys.push(`name:${normalizePlaceKey(place.fullName)}|${yr}`);
+        if (place.name) keys.push(`short:${normalizePlaceKey(place.name)}|${yr}`);
+      }
+    }
+    const normLabel = normalizePlaceKey(label);
+    if (normLabel) {
+      keys.push(`name:${normLabel}|${yr}`);
+      const firstPart = normLabel.split(",")[0]?.trim();
+      if (firstPart) keys.push(`short:${firstPart}|${yr}`);
+    }
+    return keys;
+  };
 
   for (const event of primaryEvents) {
     const category = classifyEventCategory(event.type);
     if (event.type === "birth") {
       if (hasPersonBirthPlace || addedEventBirth) continue;
       addedEventBirth = true;
-      const s = makeStop("birth", event.label || "Birth", event.placeId, event.placeName, event.year ?? person.birthYear, 0);
+      const s = makeStop("birth", event.label || "Birth", event.placeId, event.placeName, event.year ?? person.birthYear, event.endYear, 0);
       if (s) stops.push(s);
       continue;
     }
     if ((event.type === "baptism" || event.type === "christening") && (hasPersonBirthPlace || addedEventBirth)) {
-      // Avoid double-counting christening as a second "birth" in the same town; keep if distinct place.
       const label = placeLabel(index, event.placeId, event.placeName)?.toLowerCase();
       const birthLabel = placeLabel(index, person.birthPlaceId, person.birthPlaceName)?.toLowerCase();
       if (label && birthLabel && label === birthLabel) continue;
@@ -553,21 +717,22 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
     if (event.type === "death") {
       if (hasPersonDeathPlace || addedEventDeath) continue;
       addedEventDeath = true;
-      const s = makeStop("death", event.label || "Death", event.placeId, event.placeName, event.year ?? person.deathYear, 2);
+      const s = makeStop("death", event.label || "Death", event.placeId, event.placeName, event.year ?? person.deathYear, event.endYear, 2);
       if (s) stops.push(s);
       continue;
     }
     const order = category === "burial" ? 3 : 1;
-    const s = makeStop(category, event.label || event.type, event.placeId, event.placeName, event.year, order);
+    const s = makeStop(category, event.label || event.type, event.placeId, event.placeName, event.year, event.endYear, order);
     if (s) {
       if (category === "marriage") {
-        seenMarriageKeys.add(`${s.placeId ?? s.placeName.toLowerCase()}|${s.year ?? ""}`);
+        for (const k of registerMarriageKeys(s.placeId, s.placeName, s.year)) seenMarriageKeys.add(k);
       }
       stops.push(s);
     }
   }
 
-  // Include Couple relationship marriage facts (respecting index.includeProposed via index.spouses!).
+  // Include Couple relationship marriage facts (respecting index.includeProposed via index.spouses!),
+  // deduplicated against both catalogued placeId and text-only place names, and preserving `proposed`.
   for (const spouseLink of index.spouses.get(person.id) ?? []) {
     for (const fact of spouseLink.facts) {
       if (!fact.placeId && !fact.placeName) continue;
@@ -575,16 +740,18 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
       if (!factType.includes("marriage") && !factType.includes("marry")) continue;
       const label = placeLabel(index, fact.placeId, fact.placeName);
       if (!label) continue;
-      const dedupeKey = `${fact.placeId ?? label.toLowerCase()}|${fact.year ?? ""}`;
-      if (seenMarriageKeys.has(dedupeKey)) continue;
-      seenMarriageKeys.add(dedupeKey);
-      const s = makeStop("marriage", "Marriage", fact.placeId, fact.placeName, fact.year, 1);
+      const candidateKeys = registerMarriageKeys(fact.placeId, label, fact.year);
+      if (candidateKeys.some((k) => seenMarriageKeys.has(k))) continue;
+      for (const k of candidateKeys) seenMarriageKeys.add(k);
+      const s = makeStop("marriage", "Marriage", fact.placeId, fact.placeName, fact.year, null, 1, spouseLink.proposed);
       if (s) stops.push(s);
     }
   }
 
   if (hasPersonDeathPlace) {
-    const s = makeStop("death", "Death", person.deathPlaceId, person.deathPlaceName, person.deathYear, 2);
+    const resolvedDeathPlaceId = person.deathPlaceId ?? firstDeathEvent?.placeId ?? null;
+    const resolvedDeathYear = person.deathYear ?? firstDeathEvent?.year ?? null;
+    const s = makeStop("death", "Death", resolvedDeathPlaceId, person.deathPlaceName ?? firstDeathEvent?.placeName ?? null, resolvedDeathYear, null, 2);
     if (s) stops.push(s);
   }
 
@@ -592,26 +759,63 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
 }
 
 /**
- * Spatial Gaussian kernel density accumulation over projected Mercator points.
- * Nearby hotspots reinforce each other so dense clusters rise into hotter bands.
+ * Cell-aggregated Gaussian kernel density over projected Mercator points.
+ * Aggregates hotspot weights into a fine spatial grid first so even 4,000+
+ * tightly clustered hotspots run in O(N + C) time (~5ms) instead of O(N²).
  */
 function applyKernelDensity(hotspots: HeatmapHotspot[], sigma = 18): void {
   if (!hotspots.length) return;
   const twoSigmaSq = 2 * sigma * sigma;
-  const scores = hotspots.map((a) => {
-    let acc = 0;
-    for (const b of hotspots) {
-      const dx = a.x - b.x;
-      const dy = a.y - b.y;
-      const distSq = dx * dx + dy * dy;
-      if (distSq > twoSigmaSq * 6) continue;
-      acc += b.count * Math.exp(-distSq / twoSigmaSq);
-    }
-    return acc;
-  });
-  const maxScore = scores.reduce((m, v) => Math.max(m, v), 1);
+  const cutoffSq = 9 * sigma * sigma; // 3*sigma radius (exp(-4.5) ≈ 0.011)
+  const cellSize = Math.max(4, sigma / 3); // 6 Mercator units -> 3*sigma = 9 cells
+  const cellRadius = Math.ceil((3 * sigma) / cellSize);
+
+  const cells = new Map<string, { gx: number; gy: number; cx: number; cy: number; weight: number }>();
+  const hotspotCellKeys: string[] = new Array(hotspots.length);
+
   for (let i = 0; i < hotspots.length; i++) {
-    const normalized = maxScore > 0 ? scores[i] / maxScore : 0;
+    const h = hotspots[i];
+    const gx = Math.floor(h.x / cellSize);
+    const gy = Math.floor(h.y / cellSize);
+    const key = `${gx},${gy}`;
+    hotspotCellKeys[i] = key;
+    const cell = cells.get(key);
+    if (cell) {
+      cell.weight += h.count;
+    } else {
+      cells.set(key, {
+        gx,
+        gy,
+        cx: (gx + 0.5) * cellSize,
+        cy: (gy + 0.5) * cellSize,
+        weight: h.count,
+      });
+    }
+  }
+
+  const cellScores = new Map<string, number>();
+  let maxScore = 1;
+
+  for (const [key, cell] of cells.entries()) {
+    let acc = 0;
+    for (let dxCell = -cellRadius; dxCell <= cellRadius; dxCell++) {
+      for (let dyCell = -cellRadius; dyCell <= cellRadius; dyCell++) {
+        const neighbor = cells.get(`${cell.gx + dxCell},${cell.gy + dyCell}`);
+        if (!neighbor) continue;
+        const dx = cell.cx - neighbor.cx;
+        const dy = cell.cy - neighbor.cy;
+        const distSq = dx * dx + dy * dy;
+        if (distSq > cutoffSq) continue;
+        acc += neighbor.weight * Math.exp(-distSq / twoSigmaSq);
+      }
+    }
+    cellScores.set(key, acc);
+    if (acc > maxScore) maxScore = acc;
+  }
+
+  for (let i = 0; i < hotspots.length; i++) {
+    const score = cellScores.get(hotspotCellKeys[i]) ?? 0;
+    const normalized = maxScore > 0 ? score / maxScore : 0;
     const intensity = Math.round(Math.max(0.15, Math.min(1, normalized)) * 1000) / 1000;
     hotspots[i].intensity = intensity;
     hotspots[i].bucket = classifyDensityBucket(intensity);
@@ -684,13 +888,22 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
   const layer: HeatmapLayer = filter.layer ?? "all";
   const index = indexAtlas(snapshot, includeProposed);
   const allowed = filter.personIds ? new Set(filter.personIds) : null;
-  const hasYearFilter = filter.fromYear != null || filter.toYear != null;
 
-  const inWindow = (year: number | null) => {
+  // Normalize era bounds defensively so reversed inputs still form a valid ordered interval.
+  let winFrom = filter.fromYear ?? null;
+  let winTo = filter.toYear ?? null;
+  if (winFrom !== null && winTo !== null && winFrom > winTo) {
+    [winFrom, winTo] = [winTo, winFrom];
+  }
+  const hasYearFilter = winFrom !== null || winTo !== null;
+
+  const overlapsWindow = (startYear: number | null, endYear: number | null) => {
     if (!hasYearFilter) return true;
-    if (year === null) return false;
-    if (filter.fromYear != null && year < filter.fromYear) return false;
-    if (filter.toYear != null && year > filter.toYear) return false;
+    if (startYear === null && endYear === null) return false;
+    const lo = startYear ?? endYear!;
+    const hi = Math.max(lo, endYear ?? lo);
+    if (winFrom !== null && hi < winFrom) return false;
+    if (winTo !== null && lo > winTo) return false;
     return true;
   };
 
@@ -710,8 +923,12 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
         if (stop.year < minYear) minYear = stop.year;
         if (stop.year > maxYear) maxYear = stop.year;
       }
+      if (stop.endYear !== null) {
+        if (stop.endYear < minYear) minYear = stop.endYear;
+        if (stop.endYear > maxYear) maxYear = stop.endYear;
+      }
     }
-    const windowed = rawStops.filter((stop) => inWindow(stop.year));
+    const windowed = rawStops.filter((stop) => overlapsWindow(stop.year, stop.endYear));
     if (windowed.length) {
       stopsByPerson.set(person.id, windowed);
       for (const stop of windowed) allWindowStops.push(stop);
@@ -773,8 +990,13 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
     };
   }
 
+  const usCountryOnlyCount = layerStops.filter(
+    (stop) => stop.parsed.country === "United States" && stop.parsed.mapUsState === null,
+  ).length;
+
   // Active stops after both layer and optional regionFilter.
   const activeStops = layerStops.filter((stop) => matchesRegion(stop.parsed, filter.regionFilter));
+  const activeRegionSet = new Set<string>();
 
   const hotspotMap = new Map<string, { hotspot: HeatmapHotspot; peopleById: Map<string, HeatmapPersonEntry> }>();
   const ungeocodedMap = new Map<string, { place: HeatmapUngeocodedPlace; peopleById: Map<string, HeatmapPersonEntry> }>();
@@ -784,7 +1006,14 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
 
   for (const stop of activeStops) {
     activePeopleIds.add(stop.person.id);
-    const eventRef: HeatmapEventRef = { label: stop.eventLabel, category: stop.category, year: stop.year };
+    activeRegionSet.add(stop.parsed.region.toLowerCase());
+    const eventRef: HeatmapEventRef = {
+      label: stop.eventLabel,
+      category: stop.category,
+      year: stop.year,
+      endYear: stop.endYear,
+      ...(stop.proposed ? { proposed: true } : {}),
+    };
 
     if (stop.placeId && stop.latitude !== null && stop.longitude !== null) {
       geocodedEvents += 1;
@@ -818,13 +1047,23 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
       }
       entry.hotspot.count += 1;
       if (stop.category !== "other") entry.hotspot.layerCounts[stop.category] += 1;
-      if (stop.year !== null) {
-        entry.hotspot.firstYear = entry.hotspot.firstYear === null ? stop.year : Math.min(entry.hotspot.firstYear, stop.year);
-        entry.hotspot.lastYear = entry.hotspot.lastYear === null ? stop.year : Math.max(entry.hotspot.lastYear, stop.year);
+      const stopLo = stop.year ?? stop.endYear;
+      const stopHi = stop.endYear ?? stop.year;
+      if (stopLo !== null) {
+        entry.hotspot.firstYear = entry.hotspot.firstYear === null ? stopLo : Math.min(entry.hotspot.firstYear, stopLo);
+      }
+      if (stopHi !== null) {
+        entry.hotspot.lastYear = entry.hotspot.lastYear === null ? stopHi : Math.max(entry.hotspot.lastYear, stopHi);
       }
       let pEntry = entry.peopleById.get(stop.person.id);
       if (!pEntry) {
-        pEntry = { id: stop.person.id, name: personName(stop.person), living: stop.person.living, events: [] };
+        pEntry = {
+          id: stop.person.id,
+          name: personName(stop.person),
+          living: stop.person.living,
+          livingStatusUnknown: stop.person.livingStatusUnknown,
+          events: [],
+        };
         entry.peopleById.set(stop.person.id, pEntry);
       }
       pEntry.events.push(eventRef);
@@ -852,13 +1091,23 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
       }
       entry.place.count += 1;
       if (!entry.place.personIds.includes(stop.person.id)) entry.place.personIds.push(stop.person.id);
-      if (stop.year !== null) {
-        entry.place.firstYear = entry.place.firstYear === null ? stop.year : Math.min(entry.place.firstYear, stop.year);
-        entry.place.lastYear = entry.place.lastYear === null ? stop.year : Math.max(entry.place.lastYear, stop.year);
+      const stopLo = stop.year ?? stop.endYear;
+      const stopHi = stop.endYear ?? stop.year;
+      if (stopLo !== null) {
+        entry.place.firstYear = entry.place.firstYear === null ? stopLo : Math.min(entry.place.firstYear, stopLo);
+      }
+      if (stopHi !== null) {
+        entry.place.lastYear = entry.place.lastYear === null ? stopHi : Math.max(entry.place.lastYear, stopHi);
       }
       let pEntry = entry.peopleById.get(stop.person.id);
       if (!pEntry) {
-        pEntry = { id: stop.person.id, name: personName(stop.person), living: stop.person.living, events: [] };
+        pEntry = {
+          id: stop.person.id,
+          name: personName(stop.person),
+          living: stop.person.living,
+          livingStatusUnknown: stop.person.livingStatusUnknown,
+          events: [],
+        };
         entry.peopleById.set(stop.person.id, pEntry);
       }
       pEntry.events.push(eventRef);
@@ -921,10 +1170,12 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
     layerCounts,
     countryHeat,
     usStateHeat,
+    usCountryOnlyCount,
     totalEvents: activeStops.length,
     geocodedEvents,
     ungeocodedEvents,
     peopleWithEvents: activePeopleIds.size,
+    activeRegionCount: activeRegionSet.size,
     yearBounds: Number.isFinite(minYear) && Number.isFinite(maxYear) ? { minYear, maxYear } : null,
   };
 }

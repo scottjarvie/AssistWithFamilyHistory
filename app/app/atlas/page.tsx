@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { VisualAtlas } from "@/components/atlas/VisualAtlas";
 import { isHeatmapViewAlias, parseAtlasView } from "@/components/atlas/atlasViews";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { parseHeatmapLayer } from "@/lib/atlas/heatmap";
+import { parseHeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import { createPageMetadata } from "@/lib/seo";
 import { getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
 import { firstParam, loadAtlasSnapshot } from "./loadAtlas";

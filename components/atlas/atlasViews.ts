@@ -24,7 +24,7 @@ export type AtlasViewDefinition = {
   summary: string;
 };
 
-import type { HeatmapLayer } from "@/lib/atlas/heatmap";
+import type { HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 
 export const ATLAS_VIEWS: readonly AtlasViewDefinition[] = [
   { id: "pedigree", label: "Pedigree", tier: "primary", summary: "Ancestor tree you can zoom, pan and recentre." },

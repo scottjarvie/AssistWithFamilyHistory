@@ -220,4 +220,41 @@ test("Geographic Heat Map renders real country/US state vector layers, event lay
   assert.match(markup, /href="\/app\/places"/);
   assert.match(markup, /Massachusetts/);
   assert.doesNotMatch(markup, /undefined|NaN/);
+
+  // Living status unknown and proposed marriages are labelled honestly in the map inspector.
+  const statusSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("u1", "Pat", "Unknown", { living: true, livingStatusUnknown: true, birthYear: 1955, birthPlaceId: "pl-u", birthPlaceName: "Logan, Utah" }),
+        person("u2", "Lee", "Spouse", { birthYear: 1954 }),
+      ],
+      places: [{ id: "pl-u", name: "Logan", fullName: "Logan, Cache, Utah", type: "city", latitude: 41.73, longitude: -111.83, parentId: null }],
+      relationships: [
+        {
+          id: "r-prop-m",
+          type: "Couple",
+          person1: "u1",
+          person2: "u2",
+          childRelationType: null,
+          reviewStatus: "proposed",
+          facts: [{ type: "Marriage", year: 1978, date: "1978", placeId: "pl-u", placeName: "Logan, Cache, Utah" }],
+        },
+      ],
+    },
+    {},
+    1,
+  );
+  const statusMarkup = renderToStaticMarkup(
+    <VisualAtlas
+      snapshot={statusSnap}
+      initialView="map"
+      initialPersonId="u1"
+      initialPlaceId="pl-u"
+      initialLayer="marriage"
+      initialIncludeProposed
+    />,
+  );
+  assert.match(statusMarkup, /Living status unknown/);
+  assert.match(statusMarkup, />Proposed</);
 });

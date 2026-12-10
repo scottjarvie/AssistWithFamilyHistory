@@ -20,6 +20,7 @@ import {
   regionZoomViewBox,
   WORLD_MAP_HEIGHT,
   WORLD_MAP_WIDTH,
+  worldPresetViewBox,
 } from "../lib/atlas/worldMap";
 import { assembleAtlasSnapshot, projectPersonBase, type PersonInput } from "../lib/atlas/snapshot";
 import { emptySlices, person } from "./lib/atlasFixture";
@@ -58,6 +59,20 @@ describe("worldMap bundled TopoJSON geometry", () => {
 
     const arc = mercatorArcPath(slc, projectMercator(-2.74, 50.81));
     assert.match(arc, /^M[\d.]+ [\d.]+Q[\d.]+ [\d.]+ [\d.]+ [\d.]+$/);
+
+    // Trans-Pacific arc wraps across the antimeridian in two edge-connected segments.
+    const transPac = mercatorArcPath(projectMercator(179, -18), projectMercator(-179, -18));
+    assert.equal((transPac.match(/M/g) ?? []).length, 2, "trans-Pacific arc wraps cleanly across map edges");
+
+    // World preset includes Suva, Fiji; U.S. States preset includes Honolulu and Anchorage.
+    const worldBox = worldPresetViewBox("world");
+    const suva = projectMercator(178.44, -18.14);
+    assert.ok(suva.x >= worldBox.x && suva.x <= worldBox.x + worldBox.width, "World preset includes Suva");
+    const usBox = worldPresetViewBox("us");
+    const honolulu = projectMercator(-157.86, 21.31);
+    const anchorage = projectMercator(-149.9, 61.22);
+    assert.ok(honolulu.x >= usBox.x && honolulu.x <= usBox.x + usBox.width && honolulu.y >= usBox.y && honolulu.y <= usBox.y + usBox.height, "US preset includes Honolulu");
+    assert.ok(anchorage.x >= usBox.x && anchorage.x <= usBox.x + usBox.width && anchorage.y >= usBox.y && anchorage.y <= usBox.y + usBox.height, "US preset includes Anchorage");
   });
 });
 
@@ -117,6 +132,43 @@ describe("place region & layer parsing", () => {
       mapCountry: null,
       mapUsState: null,
     });
+    // Ambiguous country/state disambiguation and bundled Natural Earth country lookup.
+    assert.deepEqual(parsePlaceRegion("Tbilisi, Georgia"), {
+      country: "Georgia",
+      region: "Georgia",
+      mapCountry: "Georgia",
+      mapUsState: null,
+    });
+    assert.deepEqual(parsePlaceRegion("Atlanta, Georgia"), {
+      country: "United States",
+      region: "Georgia",
+      mapCountry: "United States",
+      mapUsState: "Georgia",
+    });
+    assert.deepEqual(parsePlaceRegion("Berlin, DE"), {
+      country: "Germany",
+      region: "Germany",
+      mapCountry: "Germany",
+      mapUsState: null,
+    });
+    assert.deepEqual(parsePlaceRegion("Wilmington, DE"), {
+      country: "United States",
+      region: "Delaware",
+      mapCountry: "United States",
+      mapUsState: "Delaware",
+    });
+    assert.deepEqual(parsePlaceRegion("England, Arkansas, United States"), {
+      country: "United States",
+      region: "Arkansas",
+      mapCountry: "United States",
+      mapUsState: "Arkansas",
+    });
+    assert.deepEqual(parsePlaceRegion("Accra, Ghana"), {
+      country: "Ghana",
+      region: "Ghana",
+      mapCountry: "Ghana",
+      mapUsState: null,
+    });
   });
 
   test("parses heatmap layers and density buckets deterministically", () => {
@@ -134,6 +186,7 @@ describe("place region & layer parsing", () => {
     assert.equal(classifyEventCategory("census"), "residence");
     assert.equal(classifyEventCategory("land_record"), "residence");
     assert.equal(classifyEventCategory("marriage"), "marriage");
+    assert.equal(classifyEventCategory("engagement"), "other", "engagement never inflates or suppresses marriages");
 
     assert.equal(classifyDensityBucket(0.2), "low");
     assert.equal(classifyDensityBucket(0.45), "medium");
@@ -318,11 +371,111 @@ describe("buildAtlasHeatmap", () => {
 
     const utahOnly = buildAtlasHeatmap(snap, { layer: "birth", regionFilter: "Utah" });
     assert.equal(utahOnly.totalEvents, 2);
+    assert.equal(utahOnly.activeRegionCount, 1, "activeRegionCount reflects filtered region");
     assert.equal(utahOnly.hotspots.length, 1);
     assert.equal(utahOnly.ungeocoded.length, 1);
     assert.equal(utahOnly.ungeocoded[0].name, "Cache, Utah");
     // Full regions list remains populated so the user can switch regions in 1 click.
     assert.ok(utahOnly.regions.length >= 3);
+  });
+
+  test("reconciles linked marriage events with text-only facts, preserves proposed status, supports interval overlap and undated vital backfill", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("m1", "Morgan", "Reed", {
+            birthYear: null,
+            birthPlaceName: "Logan, Utah", // undated profile birth text
+            living: true,
+            livingStatusUnknown: true,
+          }),
+          person("m2", "Jordan", "Reed", { birthYear: 1880 }),
+        ],
+        places: [
+          { id: "pl-logan", name: "Logan", fullName: "Logan, Cache, Utah", type: "city", latitude: 41.73, longitude: -111.83, parentId: null },
+        ],
+        relationships: [
+          {
+            id: "r-acc",
+            type: "Couple",
+            person1: "m1",
+            person2: "m2",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            // Text-only marriage fact matching linked marriage event at Logan in 1905.
+            facts: [{ type: "Marriage", year: 1905, date: "1905", placeId: null, placeName: "Logan, Cache, Utah" }],
+          },
+          {
+            id: "r-prop",
+            type: "Couple",
+            person1: "m1",
+            person2: "m2",
+            childRelationType: null,
+            reviewStatus: "proposed",
+            facts: [{ type: "Marriage", year: 1908, date: "1908", placeId: "pl-logan", placeName: "Logan, Cache, Utah" }],
+          },
+        ],
+        events: [
+          // Dated primary birth event backfills undated profile birth.
+          { id: "e-b", type: "birth", label: "Birth", year: 1882, date: "1882", endYear: null, placeId: "pl-logan", placeName: "Logan, Cache, Utah", description: null },
+          // Linked marriage event matching text-only Couple fact.
+          { id: "e-m", type: "marriage", label: "Marriage", year: 1905, date: "1905", endYear: null, placeId: "pl-logan", placeName: "Logan, Cache, Utah", description: null },
+          // Engagement in 1904 must not suppress a 1905 marriage or count as marriage.
+          { id: "e-eng", type: "engagement", label: "Engagement", year: 1905, date: "1905", endYear: null, placeId: "pl-logan", placeName: "Logan, Cache, Utah", description: null },
+          // Multi-year residence 1900-1930 must overlap 1910-1920 window!
+          { id: "e-res", type: "residence", label: "Residence", year: 1900, date: "1900", endYear: 1930, placeId: "pl-logan", placeName: "Logan, Cache, Utah", description: null },
+        ],
+        personEvents: [
+          { personId: "m1", eventId: "e-b", role: "primary" },
+          { personId: "m1", eventId: "e-m", role: "primary" },
+          { personId: "m1", eventId: "e-eng", role: "primary" },
+          { personId: "m1", eventId: "e-res", role: "primary" },
+        ],
+      },
+      {},
+      1,
+    );
+
+    // Undated profile birth backfills year=1882 and placeId=pl-logan from primary birth event.
+    const birth1880s = buildAtlasHeatmap(snap, { layer: "birth", fromYear: 1880, toYear: 1890 });
+    assert.equal(birth1880s.totalEvents, 1);
+    assert.equal(birth1880s.hotspots[0].placeId, "pl-logan");
+    assert.equal(birth1880s.hotspots[0].people[0].livingStatusUnknown, true);
+
+    // Multi-year 1900-1930 residence matches both ordered and reversed 1910-1920 era bounds!
+    const resMid = buildAtlasHeatmap(snap, { layer: "residence", fromYear: 1920, toYear: 1910 });
+    assert.equal(resMid.totalEvents, 1);
+
+    // Linked marriage event + text-only Couple fact deduplicate cleanly for m1.
+    const marAcc = buildAtlasHeatmap(snap, { layer: "marriage", includeProposed: false });
+    const m1Events = marAcc.hotspots[0].people.find((p) => p.id === "m1")!.events;
+    assert.equal(m1Events.length, 1, "linked marriage event and text-only fact deduplicate to 1");
+    assert.equal(m1Events[0].proposed, undefined);
+
+    // Proposed Couple marriage fact keeps proposed=true when includeProposed is enabled (distinct couple).
+    const propSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [person("x1", "Alex", "One"), person("x2", "Casey", "Two")],
+        places: [{ id: "pl-logan", name: "Logan", fullName: "Logan, Cache, Utah", type: "city", latitude: 41.73, longitude: -111.83, parentId: null }],
+        relationships: [
+          {
+            id: "r-p",
+            type: "Couple",
+            person1: "x1",
+            person2: "x2",
+            childRelationType: null,
+            reviewStatus: "proposed",
+            facts: [{ type: "Marriage", year: 1910, date: "1910", placeId: "pl-logan", placeName: "Logan, Cache, Utah" }],
+          },
+        ],
+      },
+      {},
+      1,
+    );
+    const marProp = buildAtlasHeatmap(propSnap, { layer: "marriage", includeProposed: true });
+    assert.equal(marProp.hotspots[0].people[0].events[0].proposed, true);
   });
 
   test("respects era window, excludes living people when requested, and never leaks private fields", () => {

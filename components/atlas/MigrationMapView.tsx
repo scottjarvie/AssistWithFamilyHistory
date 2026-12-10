@@ -58,27 +58,23 @@ const BUCKET_LABEL: Record<HeatmapDensityBucket, string> = {
   peak: "Peak",
 };
 
-function syncMapUrlParams(updates: { layer?: HeatmapLayer; placeId?: string | null; heatmapMode?: boolean }) {
-  if (typeof window === "undefined") return;
-  const params = new URLSearchParams(window.location.search);
-  if (updates.heatmapMode !== undefined) {
-    params.set("view", updates.heatmapMode ? "heatmap" : "map");
-  }
-  if (updates.layer !== undefined) {
-    if (updates.layer === "all") params.delete("layer");
-    else params.set("layer", updates.layer);
-  }
-  if (updates.placeId !== undefined) {
-    if (updates.placeId) params.set("place", updates.placeId);
-    else params.delete("place");
-  }
-  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-}
-
 function heatFillOpacity(intensity: number, isState: boolean): number {
   const base = isState ? 0.24 : 0.18;
   const span = isState ? 0.56 : 0.44;
   return Math.round((base + intensity * span) * 100) / 100;
+}
+
+function livingBadgeText(entry: { living: boolean; livingStatusUnknown: boolean }): string | null {
+  if (entry.livingStatusUnknown) return "Living status unknown";
+  if (entry.living) return "Living";
+  return null;
+}
+
+function formatEventRef(ev: { label: string; year: number | null; endYear: number | null }): string {
+  if (ev.year !== null && ev.endYear !== null && ev.endYear !== ev.year) {
+    return `${ev.label} (${ev.year}–${ev.endYear})`;
+  }
+  return ev.year !== null ? `${ev.label} (${ev.year})` : ev.label;
 }
 
 export function MigrationMapView({
@@ -89,27 +85,25 @@ export function MigrationMapView({
   initialPlaceId = null,
   initialLayer = "all",
   initialHeatmapMode = false,
+  onMapRouteChange,
   onSelect,
 }: AtlasViewProps) {
   const svgPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const routePropKey = `${initialLayer}|${initialPlaceId ?? ""}|${initialHeatmapMode ? "1" : "0"}`;
-  const [syncedProps, setSyncedProps] = useState({
-    key: routePropKey,
-    layer: initialLayer,
-    activePlaceId: initialPlaceId,
-    showArcs: !initialHeatmapMode,
-  });
-  const routeState =
-    syncedProps.key === routePropKey
-      ? syncedProps
-      : {
-          key: routePropKey,
-          layer: initialLayer,
-          activePlaceId: initialPlaceId,
-          showArcs: !initialHeatmapMode,
-        };
-  const { layer, activePlaceId, showArcs } = routeState;
 
+  // When hosted inside VisualAtlas, VisualAtlas is the single owner of URL route state.
+  // Standalone fallback state keeps direct component renders working cleanly too.
+  const [localRoute, setLocalRoute] = useState({
+    layer: initialLayer,
+    placeId: initialPlaceId,
+    heatmapMode: initialHeatmapMode,
+  });
+  const layer = onMapRouteChange ? initialLayer : localRoute.layer;
+  const activePlaceId = onMapRouteChange ? initialPlaceId : localRoute.placeId;
+  const heatmapMode = onMapRouteChange ? initialHeatmapMode : localRoute.heatmapMode;
+  const showArcs = !heatmapMode;
+
+  // Text-only un-geocoded place selection stays strictly local (never leaked into the URL).
+  const [activeTextPlaceKey, setActiveTextPlaceKey] = useState<string | null>(null);
   const [scope, setScope] = useState<Scope>("everyone");
   const [maxGenerations, setMaxGenerations] = useState<number>(4);
   const [showHeatmap, setShowHeatmap] = useState<boolean>(true);
@@ -119,14 +113,23 @@ export function MigrationMapView({
   const [customCamera, setCustomCamera] = useState<{ key: string; box: MapBox } | null>(null);
   const [regionFilter, setRegionFilter] = useState<string | null>(null);
   const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>("regions");
+  const [showAllRegions, setShowAllRegions] = useState<boolean>(false);
   const [fromYear, setFromYear] = useState<number | null>(null);
   const [toYear, setToYear] = useState<number | null>(null);
   const [eraOpen, setEraOpen] = useState<boolean>(false);
   const layerButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const setLayerState = (next: HeatmapLayer) => setSyncedProps({ ...routeState, key: routePropKey, layer: next });
-  const setActivePlaceState = (next: string | null) => setSyncedProps({ ...routeState, key: routePropKey, activePlaceId: next });
-  const setShowArcsState = (next: boolean) => setSyncedProps({ ...routeState, key: routePropKey, showArcs: next });
+  const patchRoute = (patch: { layer?: HeatmapLayer; placeId?: string | null; heatmapMode?: boolean }) => {
+    if (onMapRouteChange) {
+      onMapRouteChange(patch);
+    } else {
+      setLocalRoute((prev) => ({
+        layer: patch.layer !== undefined ? patch.layer : prev.layer,
+        placeId: patch.placeId !== undefined ? patch.placeId : prev.placeId,
+        heatmapMode: patch.heatmapMode !== undefined ? patch.heatmapMode : prev.heatmapMode,
+      }));
+    }
+  };
 
   const index = indexAtlas(snapshot, includeProposed);
   const geometry = useMemo(() => getWorldMapGeometry(), []);
@@ -164,15 +167,17 @@ export function MigrationMapView({
     [heatmap.hotspots, activePlaceId],
   );
 
-  const activeUngeocoded = useMemo(
-    () =>
-      activePlaceId && !activeHotspot
-        ? heatmap.ungeocoded.find((u) => u.placeId === activePlaceId || u.key === activePlaceId) ?? null
-        : null,
-    [heatmap.ungeocoded, activePlaceId, activeHotspot],
-  );
+  const activeUngeocoded = useMemo(() => {
+    if (activeHotspot) return null;
+    if (activeTextPlaceKey) {
+      return heatmap.ungeocoded.find((u) => u.key === activeTextPlaceKey) ?? null;
+    }
+    if (activePlaceId) {
+      return heatmap.ungeocoded.find((u) => u.placeId === activePlaceId) ?? null;
+    }
+    return null;
+  }, [heatmap.ungeocoded, activeHotspot, activeTextPlaceKey, activePlaceId]);
 
-  // Determine the active camera viewBox: custom zoom (from region/place click), preset, or auto-fit.
   const { cameraBox, cameraKey } = useMemo(() => {
     if (customCamera) return { cameraBox: customCamera.box, cameraKey: customCamera.key };
     if (initialPlaceId && activePlaceId === initialPlaceId && activeHotspot && preset === "fit" && !regionFilter) {
@@ -186,7 +191,6 @@ export function MigrationMapView({
           cameraKey: `fit:${scope}:${layer}:${regionFilter ?? ""}:${heatmap.hotspots.length}:${fitNonce}`,
         };
       }
-      // If only ungeocoded regions exist, frame the top recognized region!
       const topRegion = heatmap.regions.find((r) => r.mapUsState || r.mapCountry);
       if (topRegion) {
         const box = regionZoomViewBox(topRegion.name, topRegion.mapCountry);
@@ -199,17 +203,22 @@ export function MigrationMapView({
 
   const maxHotspotCount = heatmap.hotspots.reduce((m, h) => Math.max(m, h.count), 1);
   const summaryRows = breakdownMode === "regions" ? heatmap.regions : heatmap.countries;
+  const visibleSummaryRows = showAllRegions ? summaryRows : summaryRows.slice(0, 24);
   const maxSummaryCount = summaryRows.reduce((m, r) => Math.max(m, r.count), 1);
   const activeLayerMeta = HEATMAP_LAYERS.find((l) => l.id === layer) ?? HEATMAP_LAYERS[0];
 
   const handleSelectLayer = (next: HeatmapLayer) => {
-    setLayerState(next);
-    syncMapUrlParams({ layer: next });
+    patchRoute({ layer: next });
   };
 
-  const handleSelectPlace = (placeId: string | null) => {
-    setActivePlaceState(placeId);
-    syncMapUrlParams({ placeId });
+  const handleSelectCatalogPlace = (placeId: string | null) => {
+    setActiveTextPlaceKey(null);
+    patchRoute({ placeId });
+  };
+
+  const handleSelectTextPlace = (key: string) => {
+    setActiveTextPlaceKey(key);
+    patchRoute({ placeId: null });
   };
 
   const handleSelectPreset = (next: WorldMapPreset) => {
@@ -225,7 +234,7 @@ export function MigrationMapView({
       return;
     }
     setRegionFilter(name);
-    handleSelectPlace(null);
+    handleSelectCatalogPlace(null);
     const zoomBox = regionZoomViewBox(name, countryName);
     if (zoomBox) {
       const nextNonce = fitNonce + 1;
@@ -253,6 +262,33 @@ export function MigrationMapView({
   const effectiveTo = toYear ?? boundsMax;
   const hasEraFilter = fromYear !== null || toYear !== null;
 
+  const handleFromYearChange = (nextFrom: number) => {
+    setFromYear(nextFrom);
+    if (toYear !== null && nextFrom > toYear) setToYear(nextFrom);
+  };
+
+  const handleToYearChange = (nextTo: number) => {
+    setToYear(nextTo);
+    if (fromYear !== null && nextTo < fromYear) setFromYear(nextTo);
+  };
+
+  const regionMatchesCountry = (countryCanonical: string) => {
+    if (!regionFilter) return true;
+    const f = regionFilter.toLowerCase();
+    if (countryCanonical.toLowerCase() === f) return true;
+    if (countryCanonical === "United Kingdom" && ["england", "scotland", "wales", "northern ireland"].includes(f)) {
+      return true;
+    }
+    if (countryCanonical === "United States" && geometry.usStateByName.has(f)) return true;
+    return false;
+  };
+
+  const regionMatchesUsState = (stateCanonical: string) => {
+    if (!regionFilter) return true;
+    const f = regionFilter.toLowerCase();
+    return stateCanonical.toLowerCase() === f || f === "united states";
+  };
+
   return (
     <section aria-labelledby="map-heading" className="grid gap-3">
       {/* Header & honest summary */}
@@ -271,10 +307,10 @@ export function MigrationMapView({
             <span className="font-mono tabular-nums text-foreground">{heatmap.hotspots.length}</span> mapped{" "}
             {heatmap.hotspots.length === 1 ? "place" : "places"},{" "}
             <span className="font-mono tabular-nums text-foreground">{heatmap.totalEvents}</span>{" "}
-            {activeLayerMeta.shortLabel.toLowerCase()} {heatmap.totalEvents === 1 ? "event" : "events"} across{" "}
-            <span className="font-mono tabular-nums text-foreground">{heatmap.regions.length}</span>{" "}
-            {heatmap.regions.length === 1 ? "region" : "regions"} ({heatmap.peopleWithEvents}{" "}
-            {heatmap.peopleWithEvents === 1 ? "person" : "people"}). Built-in Natural Earth &amp; U.S. map: zero tiles, zero tracking.
+            {activeLayerMeta.shortLabel.toLowerCase()} person-{heatmap.totalEvents === 1 ? "event" : "events"} across{" "}
+            <span className="font-mono tabular-nums text-foreground">{heatmap.activeRegionCount}</span>{" "}
+            {heatmap.activeRegionCount === 1 ? "region" : "regions"} ({heatmap.peopleWithEvents}{" "}
+            {heatmap.peopleWithEvents === 1 ? "person" : "people"}). Built-in Natural Earth &amp; U.S. map: zero external tiles or tracking.
           </p>
         </div>
 
@@ -349,11 +385,7 @@ export function MigrationMapView({
           <button
             type="button"
             aria-pressed={showHeatmap}
-            onClick={() => {
-              const next = !showHeatmap;
-              setShowHeatmap(next);
-              syncMapUrlParams({ heatmapMode: next && !showArcs });
-            }}
+            onClick={() => setShowHeatmap((v) => !v)}
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               showHeatmap
                 ? "border-accent/70 bg-annotation-surface text-foreground"
@@ -377,11 +409,7 @@ export function MigrationMapView({
           <button
             type="button"
             aria-pressed={showArcs}
-            onClick={() => {
-              const next = !showArcs;
-              setShowArcsState(next);
-              syncMapUrlParams({ heatmapMode: showHeatmap && !next });
-            }}
+            onClick={() => patchRoute({ heatmapMode: showArcs })}
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               showArcs
                 ? "border-primary/60 bg-primary/10 text-foreground"
@@ -418,75 +446,82 @@ export function MigrationMapView({
 
       {/* Collapsible Era Slider Bar */}
       {eraOpen && (
-        <div className="folio-tray flex flex-wrap items-center justify-between gap-3 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs text-muted-foreground">Era window</span>
-            <button
-              type="button"
-              onClick={() => applyEraPreset(null, null)}
-              className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                !hasEraFilter ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              All years
-            </button>
-            <button
-              type="button"
-              onClick={() => applyEraPreset(Math.min(boundsMin, 1600), 1849)}
-              className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                toYear === 1849 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Before 1850
-            </button>
-            <button
-              type="button"
-              onClick={() => applyEraPreset(1850, 1900)}
-              className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                fromYear === 1850 && toYear === 1900 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              1850–1900
-            </button>
-            <button
-              type="button"
-              onClick={() => applyEraPreset(1901, Math.max(boundsMax, 2026))}
-              className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                fromYear === 1901 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              1901+
-            </button>
-          </div>
-          {heatmap.yearBounds && boundsMax > boundsMin && (
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <label className="flex items-center gap-2">
-                <span className="font-mono text-muted-foreground">From</span>
-                <input
-                  type="range"
-                  min={boundsMin}
-                  max={boundsMax}
-                  value={Math.min(effectiveFrom, effectiveTo)}
-                  onChange={(e) => setFromYear(Number(e.target.value))}
-                  aria-label="Start year"
-                  className="w-28 accent-primary"
-                />
-                <span className="w-10 font-mono tabular-nums text-foreground">{effectiveFrom}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <span className="font-mono text-muted-foreground">To</span>
-                <input
-                  type="range"
-                  min={boundsMin}
-                  max={boundsMax}
-                  value={Math.max(effectiveTo, effectiveFrom)}
-                  onChange={(e) => setToYear(Number(e.target.value))}
-                  aria-label="End year"
-                  className="w-28 accent-primary"
-                />
-                <span className="w-10 font-mono tabular-nums text-foreground">{effectiveTo}</span>
-              </label>
+        <div className="folio-tray grid gap-2 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs text-muted-foreground">Era window</span>
+              <button
+                type="button"
+                onClick={() => applyEraPreset(null, null)}
+                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
+                  !hasEraFilter ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All years
+              </button>
+              <button
+                type="button"
+                onClick={() => applyEraPreset(Math.min(boundsMin, 1600), 1849)}
+                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
+                  toYear === 1849 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Before 1850
+              </button>
+              <button
+                type="button"
+                onClick={() => applyEraPreset(1850, 1900)}
+                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
+                  fromYear === 1850 && toYear === 1900 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                1850–1900
+              </button>
+              <button
+                type="button"
+                onClick={() => applyEraPreset(1901, Math.max(boundsMax, 2026))}
+                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
+                  fromYear === 1901 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                1901+
+              </button>
             </div>
+            {heatmap.yearBounds && boundsMax > boundsMin && (
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-2">
+                  <span className="font-mono text-muted-foreground">From</span>
+                  <input
+                    type="range"
+                    min={boundsMin}
+                    max={boundsMax}
+                    value={effectiveFrom}
+                    onChange={(e) => handleFromYearChange(Number(e.target.value))}
+                    aria-label="Start year"
+                    className="w-28 accent-primary"
+                  />
+                  <span className="w-10 font-mono tabular-nums text-foreground">{effectiveFrom}</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <span className="font-mono text-muted-foreground">To</span>
+                  <input
+                    type="range"
+                    min={boundsMin}
+                    max={boundsMax}
+                    value={effectiveTo}
+                    onChange={(e) => handleToYearChange(Number(e.target.value))}
+                    aria-label="End year"
+                    className="w-28 accent-primary"
+                  />
+                  <span className="w-10 font-mono tabular-nums text-foreground">{effectiveTo}</span>
+                </label>
+              </div>
+            )}
+          </div>
+          {hasEraFilter && (
+            <p className="text-xs text-muted-foreground">
+              Showing events overlapping {effectiveFrom}–{effectiveTo}. Undated events reappear when you select “All years”.
+            </p>
           )}
         </div>
       )}
@@ -497,7 +532,7 @@ export function MigrationMapView({
           <p className="text-foreground">
             Filtered to <span className="font-semibold">{regionFilter}</span> ·{" "}
             <span className="font-mono tabular-nums">{heatmap.totalEvents}</span>{" "}
-            {activeLayerMeta.shortLabel.toLowerCase()} {heatmap.totalEvents === 1 ? "event" : "events"}
+            {activeLayerMeta.shortLabel.toLowerCase()} person-{heatmap.totalEvents === 1 ? "event" : "events"}
             {heatmap.ungeocodedEvents > 0 && (
               <> ({heatmap.ungeocodedEvents} without exact coordinates)</>
             )}
@@ -579,17 +614,29 @@ export function MigrationMapView({
                   <g aria-label="Countries">
                     {geometry.countries.map((country) => {
                       const heat = heatmap.countryHeat[country.canonicalName];
-                      const suppressWholeUsChoropleth = country.canonicalName === "United States" && hasUsStateHeat;
+                      const inRegion = regionMatchesCountry(country.canonicalName);
+                      // When US states have heat and there are no country-only US events, defer to state polygons;
+                      // if country-only US events exist, keep a subtle country tint behind state polygons.
+                      const isUsWithStatesOnly =
+                        country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount === 0;
                       const isFiltered =
                         regionFilter !== null &&
                         regionFilter.toLowerCase() === country.canonicalName.toLowerCase();
-                      const tinted = showHeatmap && heat && !suppressWholeUsChoropleth;
+                      const tinted = showHeatmap && Boolean(heat) && inRegion && !isUsWithStatesOnly;
+                      const usCountryOnlyTint =
+                        country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount > 0;
                       return (
                         <path
                           key={country.id}
                           d={country.path}
-                          fill={tinted ? BUCKET_HEAT_COLOR[heat.bucket] : "var(--card)"}
-                          fillOpacity={tinted ? heatFillOpacity(heat.intensity, false) : 0.96}
+                          fill={tinted && heat ? BUCKET_HEAT_COLOR[heat.bucket] : "var(--card)"}
+                          fillOpacity={
+                            tinted && heat
+                              ? usCountryOnlyTint
+                                ? 0.16
+                                : heatFillOpacity(heat.intensity, false)
+                              : 0.96
+                          }
                           stroke={isFiltered ? "var(--primary)" : "var(--muted-foreground)"}
                           strokeOpacity={isFiltered ? 0.95 : 0.45}
                           strokeWidth={isFiltered ? 1.6 : 0.7}
@@ -600,7 +647,7 @@ export function MigrationMapView({
                         >
                           <title>
                             {heat
-                              ? `${country.canonicalName}: ${heat.count} ${activeLayerMeta.shortLabel.toLowerCase()} ${heat.count === 1 ? "event" : "events"}${heat.ungeocodedCount > 0 ? ` (${heat.ungeocodedCount} without coordinates)` : ""}`
+                              ? `${country.canonicalName}: ${heat.count} ${activeLayerMeta.shortLabel.toLowerCase()} person-${heat.count === 1 ? "event" : "events"}${heat.ungeocodedCount > 0 ? ` (${heat.ungeocodedCount} without coordinates)` : ""}`
                               : country.canonicalName}
                           </title>
                         </path>
@@ -612,16 +659,23 @@ export function MigrationMapView({
                   <g aria-label="United States regions">
                     {geometry.usStates.map((state) => {
                       const heat = heatmap.usStateHeat[state.canonicalName];
+                      const inRegion = regionMatchesUsState(state.canonicalName);
                       const isFiltered =
                         regionFilter !== null &&
                         regionFilter.toLowerCase() === state.canonicalName.toLowerCase();
-                      const tinted = showHeatmap && Boolean(heat);
+                      const tinted = showHeatmap && Boolean(heat) && inRegion;
                       return (
                         <path
                           key={`us-${state.id}`}
                           d={state.path}
                           fill={tinted && heat ? BUCKET_HEAT_COLOR[heat.bucket] : "var(--card)"}
-                          fillOpacity={tinted && heat ? heatFillOpacity(heat.intensity, true) : 0.85}
+                          fillOpacity={
+                            tinted && heat
+                              ? heatFillOpacity(heat.intensity, true)
+                              : heatmap.usCountryOnlyCount > 0 && showHeatmap && regionMatchesCountry("United States")
+                                ? 0.45
+                                : 0.85
+                          }
                           stroke={isFiltered ? "var(--primary)" : "var(--muted-foreground)"}
                           strokeOpacity={isFiltered ? 0.95 : zoom >= 1.8 ? 0.55 : 0.3}
                           strokeWidth={isFiltered ? 1.6 : 0.6}
@@ -632,7 +686,7 @@ export function MigrationMapView({
                         >
                           <title>
                             {heat
-                              ? `${state.canonicalName}, United States: ${heat.count} ${activeLayerMeta.shortLabel.toLowerCase()} ${heat.count === 1 ? "event" : "events"}${heat.ungeocodedCount > 0 ? ` (${heat.ungeocodedCount} without coordinates)` : ""}`
+                              ? `${state.canonicalName}, United States: ${heat.count} ${activeLayerMeta.shortLabel.toLowerCase()} person-${heat.count === 1 ? "event" : "events"}${heat.ungeocodedCount > 0 ? ` (${heat.ungeocodedCount} without coordinates)` : ""}`
                               : `${state.canonicalName}, United States`}
                           </title>
                         </path>
@@ -663,7 +717,7 @@ export function MigrationMapView({
                   {showCountryLabels && (
                     <g pointerEvents="none" aria-hidden="true">
                       {geometry.countries.map((country) => {
-                        const hasHeat = Boolean(heatmap.countryHeat[country.canonicalName]);
+                        const hasHeat = Boolean(heatmap.countryHeat[country.canonicalName]) && regionMatchesCountry(country.canonicalName);
                         if (!hasHeat && !WORLD_LABEL_COUNTRIES.has(country.canonicalName)) return null;
                         if (country.canonicalName === "United States" && showStateLabels) return null;
                         const fontSize = Math.max(2.2, 8.5 / zoom);
@@ -691,7 +745,7 @@ export function MigrationMapView({
                     <g pointerEvents="none" aria-hidden="true">
                       {geometry.usStates.map((state) => {
                         if (!state.code) return null;
-                        const hasHeat = Boolean(heatmap.usStateHeat[state.canonicalName]);
+                        const hasHeat = Boolean(heatmap.usStateHeat[state.canonicalName]) && regionMatchesUsState(state.canonicalName);
                         if (!hasHeat && state.area < 8) return null;
                         const fontSize = Math.max(1.8, 7.5 / zoom);
                         return (
@@ -736,7 +790,7 @@ export function MigrationMapView({
                     </g>
                   )}
 
-                  {/* Clickable Hotspot Pins */}
+                  {/* Clickable Hotspot Pins with visible keyboard focus */}
                   {showPins && heatmap.hotspots.length > 0 && (
                     <g aria-label="Mapped place hotspots">
                       {heatmap.hotspots.map((spot) => {
@@ -748,13 +802,13 @@ export function MigrationMapView({
                             key={spot.placeId}
                             role="button"
                             tabIndex={0}
-                            aria-label={`${spot.name}, ${spot.count} ${activeLayerMeta.shortLabel.toLowerCase()} ${spot.count === 1 ? "event" : "events"}, ${BUCKET_LABEL[spot.bucket]} density`}
-                            className="cursor-pointer outline-none"
-                            onClick={() => handleSelectPlace(spot.placeId)}
+                            aria-label={`${spot.name}, ${spot.count} ${activeLayerMeta.shortLabel.toLowerCase()} person-${spot.count === 1 ? "event" : "events"}, ${BUCKET_LABEL[spot.bucket]} density`}
+                            className="cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
+                            onClick={() => handleSelectCatalogPlace(spot.placeId)}
                             onKeyDown={(event) => {
                               if (event.key === "Enter" || event.key === " ") {
                                 event.preventDefault();
-                                handleSelectPlace(spot.placeId);
+                                handleSelectCatalogPlace(spot.placeId);
                               }
                             }}
                           >
@@ -795,7 +849,7 @@ export function MigrationMapView({
                               </text>
                             )}
                             <title>
-                              {`${spot.name} · ${spot.count} ${spot.count === 1 ? "event" : "events"} (${spot.personCount} ${spot.personCount === 1 ? "person" : "people"}) · ${spot.firstYear ?? "?"}–${spot.lastYear ?? "?"}`}
+                              {`${spot.name} · ${spot.count} person-${spot.count === 1 ? "event" : "events"} (${spot.personCount} ${spot.personCount === 1 ? "person" : "people"}) · ${spot.firstYear ?? "?"}–${spot.lastYear ?? "?"}`}
                             </title>
                           </g>
                         );
@@ -828,7 +882,7 @@ export function MigrationMapView({
 
         {/* Right Sidebar: Ranked Origins + Hotspot Inspector + Un-geocoded Notice */}
         <div className="grid content-start gap-3">
-          {/* Country & Region Origin Summary Panel */}
+          {/* Country & Region Origin Summary Panel (keyboard-accessible route to every region) */}
           <div className="folio-tray p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -840,7 +894,10 @@ export function MigrationMapView({
               <div className="inline-flex rounded-md border border-border bg-muted/60 p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setBreakdownMode("regions")}
+                  onClick={() => {
+                    setBreakdownMode("regions");
+                    setShowAllRegions(false);
+                  }}
                   className={`rounded px-2 py-0.5 font-medium ${
                     breakdownMode === "regions" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -849,7 +906,10 @@ export function MigrationMapView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBreakdownMode("countries")}
+                  onClick={() => {
+                    setBreakdownMode("countries");
+                    setShowAllRegions(false);
+                  }}
                   className={`rounded px-2 py-0.5 font-medium ${
                     breakdownMode === "countries" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -864,64 +924,81 @@ export function MigrationMapView({
                 No {activeLayerMeta.shortLabel.toLowerCase()} places recorded in this scope.
               </p>
             ) : (
-              <ul className="mt-2 grid max-h-64 gap-1.5 overflow-auto pr-0.5">
-                {summaryRows.slice(0, 24).map((row) => {
-                  const pct = Math.max(8, Math.round((row.count / maxSummaryCount) * 100));
-                  const isActive =
-                    regionFilter !== null && regionFilter.toLowerCase() === row.name.toLowerCase();
-                  return (
-                    <li key={`${breakdownMode}-${row.name}`}>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectRegion(row.name, row.mapCountry)}
-                        aria-pressed={isActive}
-                        className={`group grid w-full gap-1 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                          isActive
-                            ? "border-primary bg-primary/10"
-                            : "border-transparent bg-muted/40 hover:border-border hover:bg-muted/80"
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-2 text-sm">
-                          <span className="min-w-0 truncate font-medium text-foreground">
-                            {row.name}
-                            {breakdownMode === "regions" && row.country !== row.name && (
-                              <span className="ml-1 text-xs font-normal text-muted-foreground">
-                                {row.country === "United States" ? "US" : row.country === "United Kingdom" ? "UK" : row.country}
+              <>
+                <ul className="mt-2 grid max-h-64 gap-1.5 overflow-auto pr-0.5">
+                  {visibleSummaryRows.map((row) => {
+                    const pct = Math.max(8, Math.round((row.count / maxSummaryCount) * 100));
+                    const isActive =
+                      regionFilter !== null && regionFilter.toLowerCase() === row.name.toLowerCase();
+                    return (
+                      <li key={`${breakdownMode}-${row.name}`}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectRegion(row.name, row.mapCountry)}
+                          aria-pressed={isActive}
+                          className={`group grid w-full gap-1 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                            isActive
+                              ? "border-primary bg-primary/10"
+                              : "border-transparent bg-muted/40 hover:border-border hover:bg-muted/80"
+                          }`}
+                        >
+                          <div className="flex items-baseline justify-between gap-2 text-sm">
+                            <span className="min-w-0 truncate font-medium text-foreground">
+                              {row.name}
+                              {breakdownMode === "regions" && row.country !== row.name && (
+                                <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                  {row.country === "United States" ? "US" : row.country === "United Kingdom" ? "UK" : row.country}
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 font-mono text-xs tabular-nums text-foreground">
+                              {row.count}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-border/60">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: BUCKET_HEAT_COLOR[row.bucket],
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span>
+                              {row.personCount} {row.personCount === 1 ? "person" : "people"}
+                            </span>
+                            {row.ungeocodedCount > 0 && (
+                              <span className="font-mono text-annotation">
+                                {row.ungeocodedCount} unmapped
                               </span>
                             )}
-                          </span>
-                          <span className="shrink-0 font-mono text-xs tabular-nums text-foreground">
-                            {row.count}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-border/60">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${pct}%`,
-                              backgroundColor: BUCKET_HEAT_COLOR[row.bucket],
-                            }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span>
-                            {row.personCount} {row.personCount === 1 ? "person" : "people"}
-                          </span>
-                          {row.ungeocodedCount > 0 && (
-                            <span className="font-mono text-annotation">
-                              {row.ungeocodedCount} unmapped
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {summaryRows.length > 24 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRegions((v) => !v)}
+                    className="mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-border bg-card px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    {showAllRegions ? "Show top 24" : `Show all ${summaryRows.length} ${breakdownMode}`}
+                  </button>
+                )}
+                {heatmap.usCountryOnlyCount > 0 && hasUsStateHeat && (
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    Includes <span className="font-mono text-foreground">{heatmap.usCountryOnlyCount}</span> United States{" "}
+                    {heatmap.usCountryOnlyCount === 1 ? "record" : "records"} without a named state.
+                  </p>
+                )}
+              </>
             )}
           </div>
 
-          {/* Hotspot / Place Inspector */}
+          {/* Hotspot / Place / Region Inspector */}
           <div className="folio-tray p-3" aria-live="polite">
             <p className="font-mono text-[11px] text-muted-foreground">Place</p>
             {activeHotspot ? (
@@ -932,7 +1009,7 @@ export function MigrationMapView({
                   </p>
                   <button
                     type="button"
-                    onClick={() => handleSelectPlace(null)}
+                    onClick={() => handleSelectCatalogPlace(null)}
                     aria-label="Clear selected place"
                     className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
@@ -957,39 +1034,51 @@ export function MigrationMapView({
                     ))}
                 </div>
                 <ul className="mt-2.5 grid max-h-60 gap-1.5 overflow-auto">
-                  {activeHotspot.people.slice(0, 20).map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="flex items-start justify-between gap-2 rounded-md border border-border/60 bg-card/70 px-2.5 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => onSelect(entry.id)}
-                          className="text-left text-sm font-medium text-foreground hover:underline"
-                        >
-                          {entry.name}
-                        </button>
-                        {entry.living && (
-                          <span className="ml-1.5 rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                            Living
-                          </span>
-                        )}
-                        <p className="truncate font-mono text-[11px] text-muted-foreground">
-                          {entry.events
-                            .slice(0, 3)
-                            .map((ev) => `${ev.label}${ev.year ? ` (${ev.year})` : ""}`)
-                            .join(" · ")}
-                        </p>
-                      </div>
-                      <SafeLink
-                        href={personHref(entry.id)}
-                        className="shrink-0 text-xs font-medium text-primary hover:underline"
+                  {activeHotspot.people.slice(0, 20).map((entry) => {
+                    const statusTag = livingBadgeText(entry);
+                    return (
+                      <li
+                        key={entry.id}
+                        className="flex items-start justify-between gap-2 rounded-md border border-border/60 bg-card/70 px-2.5 py-1.5"
                       >
-                        Profile →
-                      </SafeLink>
-                    </li>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onSelect(entry.id)}
+                              className="text-left text-sm font-medium text-foreground hover:underline"
+                            >
+                              {entry.name}
+                            </button>
+                            {statusTag && (
+                              <span className="rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                {statusTag}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                            {entry.events.slice(0, 3).map((ev, idx) => (
+                              <span key={`${ev.label}-${ev.year ?? "u"}-${idx}`} className="inline-flex items-center gap-1">
+                                {idx > 0 && <span aria-hidden="true">·</span>}
+                                <span>{formatEventRef(ev)}</span>
+                                {ev.proposed && (
+                                  <span className="rounded-sm border border-dashed border-annotation/70 bg-annotation-surface px-1 text-[10px] text-annotation">
+                                    Proposed
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <SafeLink
+                          href={personHref(entry.id)}
+                          className="shrink-0 text-xs font-medium text-primary hover:underline"
+                        >
+                          Profile →
+                        </SafeLink>
+                      </li>
+                    );
+                  })}
                 </ul>
                 <SafeLink
                   href={`/app/places/${encodeURIComponent(activeHotspot.placeId)}`}
@@ -1000,35 +1089,56 @@ export function MigrationMapView({
               </>
             ) : activeUngeocoded ? (
               <>
-                <p className="mt-0.5 font-display text-xl font-semibold text-foreground">{activeUngeocoded.name}</p>
+                <div className="mt-0.5 flex items-start justify-between gap-2">
+                  <p className="font-display text-xl font-semibold text-foreground">{activeUngeocoded.name}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTextPlaceKey(null);
+                      handleSelectCatalogPlace(null);
+                    }}
+                    aria-label="Clear selected place"
+                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
                 <p className="font-mono text-xs text-annotation">
-                  Needs coordinates · {activeUngeocoded.count} {activeUngeocoded.count === 1 ? "event" : "events"}
+                  Needs coordinates · {activeUngeocoded.count} person-{activeUngeocoded.count === 1 ? "event" : "events"}
                 </p>
                 <ul className="mt-2 grid max-h-48 gap-1 overflow-auto">
-                  {activeUngeocoded.people.slice(0, 15).map((entry) => (
-                    <li key={entry.id} className="flex items-center justify-between gap-2 text-sm">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSelect(entry.id)}
-                          className="min-w-0 truncate text-left text-foreground hover:underline"
+                  {activeUngeocoded.people.slice(0, 15).map((entry) => {
+                    const statusTag = livingBadgeText(entry);
+                    return (
+                      <li key={entry.id} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onSelect(entry.id)}
+                            className="min-w-0 truncate text-left text-foreground hover:underline"
+                          >
+                            {entry.name}
+                          </button>
+                          {statusTag && (
+                            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              {statusTag}
+                            </span>
+                          )}
+                          {entry.events.some((ev) => ev.proposed) && (
+                            <span className="shrink-0 rounded-sm border border-dashed border-annotation/70 bg-annotation-surface px-1 font-mono text-[10px] text-annotation">
+                              Proposed
+                            </span>
+                          )}
+                        </span>
+                        <SafeLink
+                          href={personHref(entry.id)}
+                          className="shrink-0 text-xs text-primary hover:underline"
                         >
-                          {entry.name}
-                        </button>
-                        {entry.living && (
-                          <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                            Living
-                          </span>
-                        )}
-                      </span>
-                      <SafeLink
-                        href={personHref(entry.id)}
-                        className="shrink-0 text-xs text-primary hover:underline"
-                      >
-                        Profile →
-                      </SafeLink>
-                    </li>
-                  ))}
+                          Profile →
+                        </SafeLink>
+                      </li>
+                    );
+                  })}
                 </ul>
                 <SafeLink
                   href={activeUngeocoded.placeId ? `/app/places/${encodeURIComponent(activeUngeocoded.placeId)}` : "/app/places"}
@@ -1060,7 +1170,7 @@ export function MigrationMapView({
                       <li key={spot.placeId} className="flex items-baseline justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => handleSelectPlace(spot.placeId)}
+                          onClick={() => handleSelectCatalogPlace(spot.placeId)}
                           className="min-w-0 truncate text-left text-primary hover:underline"
                         >
                           {spot.name}
@@ -1073,7 +1183,7 @@ export function MigrationMapView({
               </>
             ) : (
               <p className="mt-1 text-sm text-muted-foreground">
-                Select a hotspot marker or click a country/state on the map to inspect who and what happened there.
+                Select a hotspot marker or choose any region above to inspect who and what happened there.
               </p>
             )}
           </div>
@@ -1130,7 +1240,7 @@ export function MigrationMapView({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => handleSelectPlace(row.key)}
+                          onClick={() => handleSelectTextPlace(row.key)}
                           className="min-w-0 truncate text-left text-foreground hover:underline"
                         >
                           {row.name}

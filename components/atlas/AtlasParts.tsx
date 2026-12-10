@@ -16,9 +16,15 @@ import {
   searchPeople,
   spousesOf,
 } from "@/lib/atlas/graph";
-import type { HeatmapLayer } from "@/lib/atlas/heatmap";
+import type { HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasPerson, AtlasProofState, AtlasSnapshot } from "@/lib/atlas/types";
 import { PROOF_TONE } from "./palette";
+
+export type AtlasMapRoutePatch = {
+  layer?: HeatmapLayer;
+  placeId?: string | null;
+  heatmapMode?: boolean;
+};
 
 export type AtlasViewProps = {
   snapshot: AtlasSnapshot;
@@ -28,6 +34,7 @@ export type AtlasViewProps = {
   initialPlaceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
+  onMapRouteChange?: (patch: AtlasMapRoutePatch) => void;
   onSelect: (personId: string) => void;
   onFocus: (personId: string) => void;
 };

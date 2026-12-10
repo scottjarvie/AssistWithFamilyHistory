@@ -71,9 +71,11 @@ export const WORLD_MAP_PRESETS: readonly { id: WorldMapPreset; label: string }[]
 ];
 
 const STATIC_PRESET_BOUNDS: Record<Exclude<WorldMapPreset, "fit">, { west: number; east: number; north: number; south: number }> = {
-  world: { west: -168, east: 175, north: 74, south: -52 },
-  northAmerica: { west: -142, east: -52, north: 62, south: 18 },
-  us: { west: -127, east: -65, north: 51, south: 23 },
+  // Full -180..180 longitude so Pacific islands (Fiji/Suva, Samoa, New Zealand) are never clipped.
+  world: { west: -180, east: 180, north: 76, south: -54 },
+  northAmerica: { west: -168, east: -52, north: 72, south: 15 },
+  // Includes Alaska (Anchorage) and Hawaii (Honolulu) alongside the contiguous 48 states.
+  us: { west: -168, east: -65, north: 71.5, south: 18 },
   europe: { west: -14, east: 36, north: 66, south: 35 },
   uk: { west: -11.5, east: 2.8, north: 60.5, south: 49.5 },
 };
@@ -100,7 +102,6 @@ export function fitViewBoxToPoints(
   }
   const spanX = Math.max(45, maxX - minX);
   const spanY = Math.max(28, maxY - minY);
-  // Maintain a comfortable ~16:9 framing so single-city vaults don't over-zoom into blank space.
   const targetRatio = 1.75;
   let width = spanX * 1.45;
   let height = spanY * 1.55;
@@ -120,16 +121,39 @@ export function fitViewBoxToPoints(
   };
 }
 
-/** Smooth quadratic migration curve in Mercator space that bows left of travel. */
-export function mercatorArcPath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+function singleCurveSegment(from: { x: number; y: number }, to: { x: number; y: number }): string {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy) || 1;
   const bow = Math.min(54, distance * 0.22);
   const cx = (from.x + to.x) / 2 - (dy / distance) * bow;
   const cy = (from.y + to.y) / 2 + (dx / distance) * bow;
-  const round = (v: number) => Math.round(v * 10) / 10;
-  return `M${round(from.x)} ${round(from.y)}Q${round(cx)} ${round(cy)} ${round(to.x)} ${round(to.y)}`;
+  return `M${round1(from.x)} ${round1(from.y)}Q${round1(cx)} ${round1(cy)} ${round1(to.x)} ${round1(to.y)}`;
+}
+
+/**
+ * Smooth quadratic migration curve in Mercator space. When two stops are
+ * shorter across the antimeridian (e.g. 179°E -> 179°W), splits cleanly across
+ * the map edges rather than slashing across Eurasia and Africa.
+ */
+export function mercatorArcPath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+  const dx = to.x - from.x;
+  if (Math.abs(dx) <= WORLD_MAP_WIDTH / 2) {
+    return singleCurveSegment(from, to);
+  }
+  // Wrap across the antimeridian along the shorter direction.
+  const wrappedDx = dx > 0 ? dx - WORLD_MAP_WIDTH : dx + WORLD_MAP_WIDTH;
+  const exitX = wrappedDx < 0 ? 0 : WORLD_MAP_WIDTH;
+  const enterX = wrappedDx < 0 ? WORLD_MAP_WIDTH : 0;
+  const distToEdge = Math.abs(exitX - from.x);
+  const totalDist = Math.abs(wrappedDx) || 1;
+  const t = Math.max(0, Math.min(1, distToEdge / totalDist));
+  const seamY = round1(from.y + (to.y - from.y) * t);
+  const seg1 = singleCurveSegment(from, { x: exitX, y: seamY });
+  const seg2 = singleCurveSegment({ x: enterX, y: seamY }, to);
+  return `${seg1} ${seg2}`;
 }
 
 export const US_STATE_ABBREVIATIONS: Readonly<Record<string, string>> = {
@@ -206,44 +230,88 @@ type Position = [number, number];
 type LinearRing = Position[];
 
 /**
- * Split a geographic ring cleanly whenever consecutive points jump across the
- * antimeridian (|dlng| > 180) so SVG paths never streak across the world.
+ * Split a ring across the antimeridian (±180°) with exact seam interpolation
+ * and clean closure along the meridian edge, so Fiji and Russia render as
+ * closed polygons with zero horizontal streaks or stray chords.
  */
-function projectRingSegments(ring: LinearRing): { segments: { x: number; y: number }[][]; area: number } {
-  if (ring.length < 3) return { segments: [], area: 0 };
-  const segments: { x: number; y: number }[][] = [];
-  let current: { x: number; y: number }[] = [];
-  let prev: Position | null = null;
-  for (const pos of ring) {
-    if (prev && Math.abs(pos[0] - prev[0]) > 180) {
-      if (current.length >= 2) segments.push(current);
-      current = [];
+function clipAntimeridianRing(ring: LinearRing): LinearRing[] {
+  if (ring.length < 3) return [];
+  let crosses = false;
+  for (let i = 1; i < ring.length; i++) {
+    if (Math.abs(ring[i][0] - ring[i - 1][0]) > 180) {
+      crosses = true;
+      break;
     }
-    current.push(projectMercator(pos[0], pos[1]));
-    prev = pos;
   }
-  if (current.length >= 2) segments.push(current);
+  if (!crosses) return [ring];
 
-  let area = 0;
-  for (const seg of segments) {
-    if (seg.length < 3) continue;
-    let ringArea = 0;
-    for (let i = 0; i < seg.length; i++) {
-      const a = seg[i];
-      const b = seg[(i + 1) % seg.length];
-      ringArea += a.x * b.y - b.x * a.y;
+  const eastChains: Position[][] = [];
+  const westChains: Position[][] = [];
+  let current: Position[] = [ring[0]];
+  let side: "east" | "west" = ring[0][0] >= 0 ? "east" : "west";
+
+  const pushChain = (chain: Position[], s: "east" | "west") => {
+    if (chain.length >= 2) (s === "east" ? eastChains : westChains).push(chain);
+  };
+
+  for (let i = 1; i < ring.length; i++) {
+    const prev = ring[i - 1];
+    const curr = ring[i];
+    const dlng = curr[0] - prev[0];
+    if (Math.abs(dlng) > 180) {
+      // Unwrap curr longitude to interpolate crossing latitude at ±180°.
+      const unwrappedCurrLng = dlng > 0 ? curr[0] - 360 : curr[0] + 360;
+      const seamLngPrev = dlng > 0 ? -180 : 180;
+      const seamLngNext = dlng > 0 ? 180 : -180;
+      const denom = unwrappedCurrLng - prev[0];
+      const t = denom === 0 ? 0.5 : (seamLngPrev - prev[0]) / denom;
+      const crossLat = prev[1] + (curr[1] - prev[1]) * Math.max(0, Math.min(1, t));
+      current.push([seamLngPrev, crossLat]);
+      pushChain(current, side);
+      side = seamLngNext >= 0 ? "east" : "west";
+      current = [[seamLngNext, crossLat], curr];
+    } else {
+      current.push(curr);
     }
-    area += Math.abs(ringArea) / 2;
   }
-  return { segments, area };
+  pushChain(current, side);
+
+  // Merge wrap-around first/last chain on the same side when the ring started/ended away from the seam.
+  const stitch = (chains: Position[][]): LinearRing[] => {
+    if (chains.length >= 2) {
+      const first = chains[0];
+      const last = chains[chains.length - 1];
+      const f0 = first[0];
+      const lEnd = last[last.length - 1];
+      if (Math.abs(f0[0] - lEnd[0]) < 1e-4 && Math.abs(f0[1] - lEnd[1]) < 1e-4) {
+        chains[0] = [...last, ...first.slice(1)];
+        chains.pop();
+      }
+    }
+    return chains.filter((c) => c.length >= 3);
+  };
+
+  return [...stitch(eastChains), ...stitch(westChains)];
 }
 
-function segmentToPath(seg: { x: number; y: number }[], closed: boolean): string {
-  let d = `M${seg[0].x} ${seg[0].y}`;
-  for (let i = 1; i < seg.length; i++) {
-    d += `L${seg[i].x} ${seg[i].y}`;
+function projectClosedRing(ring: LinearRing): { points: { x: number; y: number }[]; area: number } {
+  const points = ring.map(([lng, lat]) => projectMercator(lng, lat));
+  if (points.length < 3) return { points: [], area: 0 };
+  let ringArea = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    ringArea += a.x * b.y - b.x * a.y;
   }
-  return closed ? `${d}Z` : d;
+  return { points, area: Math.abs(ringArea) / 2 };
+}
+
+function pointsToClosedPath(points: { x: number; y: number }[]): string {
+  let d = `M${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    d += `L${points[i].x} ${points[i].y}`;
+  }
+  return `${d}Z`;
 }
 
 function ringBoundsAndCenter(seg: { x: number; y: number }[]): { bbox: MapBox; center: { x: number; y: number } } {
@@ -259,14 +327,14 @@ function ringBoundsAndCenter(seg: { x: number; y: number }[]): { bbox: MapBox; c
   }
   return {
     bbox: {
-      x: Math.round(minX * 10) / 10,
-      y: Math.round(minY * 10) / 10,
-      width: Math.round(Math.max(1, maxX - minX) * 10) / 10,
-      height: Math.round(Math.max(1, maxY - minY) * 10) / 10,
+      x: round1(minX),
+      y: round1(minY),
+      width: round1(Math.max(1, maxX - minX)),
+      height: round1(Math.max(1, maxY - minY)),
     },
     center: {
-      x: Math.round(((minX + maxX) / 2) * 10) / 10,
-      y: Math.round(((minY + maxY) / 2) * 10) / 10,
+      x: round1((minX + maxX) / 2),
+      y: round1((minY + maxY) / 2),
     },
   };
 }
@@ -292,27 +360,28 @@ function buildFeatureList(
 
     const parts: string[] = [];
     let totalArea = 0;
-    let bestRing: { seg: { x: number; y: number }[]; area: number } | null = null;
+    let bestRing: { points: { x: number; y: number }[]; area: number } | null = null;
 
     for (const poly of polygons) {
       for (let ringIdx = 0; ringIdx < poly.length; ringIdx++) {
-        const { segments, area } = projectRingSegments(poly[ringIdx]);
-        const hadSplit = segments.length > 1;
-        for (const seg of segments) {
-          parts.push(segmentToPath(seg, !hadSplit));
+        const clippedRings = clipAntimeridianRing(poly[ringIdx]);
+        for (const subRing of clippedRings) {
+          const { points, area } = projectClosedRing(subRing);
+          if (points.length < 3) continue;
+          parts.push(pointsToClosedPath(points));
           if (ringIdx === 0) {
+            totalArea += area;
             if (!bestRing || area > bestRing.area) {
-              bestRing = { seg, area };
+              bestRing = { points, area };
             }
           }
         }
-        if (ringIdx === 0) totalArea += area;
       }
     }
 
     if (!parts.length || !bestRing) continue;
     const canonicalName = options.canonicalizeCountry ? (TOPO_COUNTRY_CANONICAL[rawName] ?? rawName) : rawName;
-    const { bbox, center } = ringBoundsAndCenter(bestRing.seg);
+    const { bbox, center } = ringBoundsAndCenter(bestRing.points);
     const special = SPECIAL_REGION_BOUNDS[canonicalName];
     const finalBbox = special ? boundsToViewBox(special, 0.08) : bbox;
     const finalCenter =
@@ -336,7 +405,7 @@ function buildFeatureList(
       path: parts.join(""),
       bbox: finalBbox,
       labelPoint: finalCenter,
-      area: Math.round(totalArea * 10) / 10,
+      area: round1(totalArea),
     });
   }
   return out;
@@ -364,7 +433,6 @@ export function getWorldMapGeometry(): WorldMapGeometry {
     excludeIds: new Set(["010"]),
     canonicalizeCountry: true,
   });
-  // Exclude distant non-state Pacific islands (60, 66, 69, 78) from the state boundary overlay.
   const usStates = buildFeatureList(usStatesTopology, "states", {
     excludeIds: new Set(["60", "66", "69", "72", "78"]),
     mapCode: (name) => US_STATE_ABBREVIATIONS[name] ?? null,
@@ -386,6 +454,12 @@ export function getWorldMapGeometry(): WorldMapGeometry {
     graticulePath: buildGraticule(),
   };
   return cachedGeometry;
+}
+
+/** Resolve any recognized country name directly against the bundled Natural Earth dataset. */
+export function lookupBundledCountry(name: string): string | null {
+  const match = getWorldMapGeometry().countryByName.get(name.trim().toLowerCase());
+  return match ? match.canonicalName : null;
 }
 
 /** Resolve a padded Mercator viewBox for a clicked country, US state, or UK nation. */
@@ -415,9 +489,9 @@ function padMapBox(box: MapBox, padRatio: number, minWidth: number, minHeight: n
   const x = Math.max(0, Math.min(WORLD_MAP_WIDTH - width, cx - width / 2));
   const y = Math.max(0, Math.min(WORLD_MAP_HEIGHT - height, cy - height / 2));
   return {
-    x: Math.round(x * 10) / 10,
-    y: Math.round(y * 10) / 10,
-    width: Math.round(width * 10) / 10,
-    height: Math.round(height * 10) / 10,
+    x: round1(x),
+    y: round1(y),
+    width: round1(width),
+    height: round1(height),
   };
 }
