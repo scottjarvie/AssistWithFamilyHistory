@@ -6,12 +6,6 @@ import { action } from "./_generated/server";
 import { authorizeTenantAction, requireWebsitePerson } from "./access";
 import { hashMcpInput } from "../lib/mcp/contract";
 import {
-  collectBatchTextPlaceKeys,
-  resolvePlaceKeysPaginated,
-  type PlaceCandidate,
-  type PlaceResolutionStepResult,
-} from "./lib/treeHarvest";
-import {
   GEDCOM_MAX_UTF8_BYTES,
   GedcomError,
   planGedcomImport,
@@ -52,22 +46,11 @@ export const importGedcom = action({
     };
     // Stream validated chunks directly from the bounded generator without
     // materializing every batch into memory at once.
-    const placeCache = new Map<string, PlaceCandidate | null>();
     for (const input of plan.batches()) {
-      const keys = collectBatchTextPlaceKeys(input);
-      const missing = keys.filter(key => !placeCache.has(key));
-      if (missing.length > 0) {
-        const resolved = await resolvePlaceKeysPaginated(missing, (stepArgs): Promise<PlaceResolutionStepResult> =>
-          ctx.runQuery(internal.treeImport.resolveBatchPlacesStep, { vaultOwnerId, ...stepArgs }),
-        );
-        for (const entry of resolved) placeCache.set(entry.key, entry.place);
-      }
-      const resolvedPlaces = keys.map(key => ({ key, place: placeCache.get(key) ?? null }));
       const outcomes = await ctx.runMutation(internal.treeImport.applyGedcomChunk, {
         vaultOwnerId,
         fileKey,
         input,
-        resolvedPlaces,
       });
       for (const outcome of outcomes) {
         if (outcome.status === "created") result.added[outcome.kind]++;

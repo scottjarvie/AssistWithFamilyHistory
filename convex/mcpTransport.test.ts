@@ -2223,8 +2223,8 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
     expect(typeof entry.freeImages).toBe("boolean");
   }
 
-  // 3. Seed two owned geocoded places (one linked explicitly via placeId, one auto-matched by fullName).
-  const [explicitPlaceId, autoPlaceId] = await t.run(async ctx => {
+  // 3. Seed two owned geocoded places linked explicitly via placeId on birth, death, and events.
+  const [explicitPlaceId, cemeteryPlaceId] = await t.run(async ctx => {
     const p1 = await ctx.db.insert("places", {
       vaultOwnerId: SUBJECT, name: "Logan", fullName: "Logan, Cache, Utah, United States", type: "city",
       latitude: 41.737, longitude: -111.8338, createdAt: 1, updatedAt: 1,
@@ -2236,7 +2236,7 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
     return [String(p1), String(p2)];
   });
 
-  // 4. import_tree_batch returns fsId + personId/recordId on people, links explicit & auto-matched places.
+  // 4. import_tree_batch returns fsId + personId/recordId on people and links explicit placeId on vitals & events.
   const imported = await call("family_history_import_tree_batch", {
     importKey: "r2-ergonomics",
     batchIndex: 0,
@@ -2247,7 +2247,7 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
         sex: "male",
         living: false,
         birth: { date: "1870", placeId: explicitPlaceId },
-        death: { date: "1945", place: "Logan, Cache, Utah, United States" },
+        death: { date: "1945", place: "Logan, Cache, Utah, United States", placeId: explicitPlaceId },
       },
       {
         fsId: "KWCJ-5XE",
@@ -2261,7 +2261,7 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
       { fsId: "rel-couple-1", type: "Couple", person1FsId: "KWCJ-4XD", person2FsId: "KWCJ-5XE" },
     ],
     events: [
-      { importKey: "burial-1", personFsId: "KWCJ-4XD", type: "burial", date: "1945", place: "Salt Lake City Cemetery, Salt Lake, Utah" },
+      { importKey: "burial-1", personFsId: "KWCJ-4XD", type: "burial", date: "1945", place: "Salt Lake City Cemetery, Salt Lake, Utah", placeId: cemeteryPlaceId },
     ],
     sources: [
       { importKey: "fg-1", title: "Find a Grave Memorial", type: "headstone", citations: [{ importKey: "fg-c1", personFsId: "KWCJ-4XD" }] },
@@ -2279,7 +2279,7 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
   ]);
   expect(johnDoc?.birth?.place).toEqual({ original: "Logan, Cache, Utah, United States", placeId: explicitPlaceId });
   expect(johnDoc?.death?.place).toEqual({ original: "Logan, Cache, Utah, United States", placeId: explicitPlaceId });
-  expect(burialEvent?.place).toEqual({ original: "Salt Lake City Cemetery, Salt Lake, Utah", placeId: autoPlaceId });
+  expect(burialEvent?.place).toEqual({ original: "Salt Lake City Cemetery, Salt Lake, Utah", placeId: cemeteryPlaceId });
 
   // 5. Gap Radar splits truly missing (`gaps`) vs recorded awaiting review (`awaitingReview`).
   const johnRadar = await call("family_history_get_gap_radar", { personId: johnRes.personId });

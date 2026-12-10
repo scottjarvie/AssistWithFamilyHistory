@@ -20,14 +20,7 @@ export function searchText(table: SearchTable, row: any): string {
   }
 }
 export function searchFields(table: SearchTable, row: any) {
-  return {
-    searchText: searchText(table, row),
-    ...(table === "persons" ? { nameGivenKey: row.name.given.trim().toLowerCase() } : {}),
-    ...(table === "places" ? {
-      nameKey: row.name.trim().toLowerCase(),
-      fullNameKey: row.fullName.trim().toLowerCase(),
-    } : {}),
-  };
+  return { searchText: searchText(table, row), ...(table === "persons" ? { nameGivenKey: row.name.given.trim().toLowerCase() } : {}) };
 }
 /** Called with the underlying writer so derived metadata never re-enters the adapter. */
 export async function syncSourceCount(ctx: {db: MutationCtx["db"]}, table: CountTable, id: string, row: any, touch = false) {

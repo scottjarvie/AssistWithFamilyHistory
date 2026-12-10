@@ -602,10 +602,11 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
     importKey: "place-guards",
     batchIndex: 0,
     people: [
-      { ...person(1), birth: { date: "1880", place: "Boston, Suffolk, Massachusetts" } },
+      { ...person(1), birth: { date: "1880", place: "Boston, Suffolk, Massachusetts", placeId: String(ownedPlace) } },
       { ...person(2), birth: { date: "1882", placeId: String(foreignPlace) } },
       { ...person(3), death: { date: "1940", placeId: String(archivedPlace) } },
       { ...person(4), birth: { date: "1885", place: "Unmatched Hamlet" } },
+      { ...person(5), birth: { date: "1887", place: "London" } },
     ],
     events: [
       { importKey: "ev-good", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) },
@@ -616,6 +617,7 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
     ["person", "created", undefined],
     ["person", "failed", "UNRESOLVED_PLACE"],
     ["person", "failed", "UNRESOLVED_PLACE"],
+    ["person", "created", undefined],
     ["person", "created", undefined],
     ["event", "created", undefined],
     ["event", "failed", "UNRESOLVED_PLACE"],
@@ -635,17 +637,22 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
   const p4 = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
   expect(p4?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
 
-  // ID-only update on Unmatched Hamlet (omitting place text) must ALSO NOT bind London to Unmatched Hamlet.
+  // ID-only update on Unmatched Hamlet must NOT bind London, whereas ID-only update on matching "London" DOES bind London.
   const batch2 = await send({
     importKey: "place-guards",
     batchIndex: 2,
     people: [
       { ...person(4), birth: { placeId: String(secondPlace) } },
+      { ...person(5), birth: { placeId: String(secondPlace) } },
     ],
   });
-  expect(batch2.results[0].status).toBe("unchanged");
-  const p4AfterIdOnly = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
+  expect(batch2.results.map(r => r.status)).toEqual(["unchanged", "updated"]);
+  const [p4AfterIdOnly, p5AfterIdOnly] = await t.run(async ctx => [
+    await ctx.db.get(batch0.results[3].personId as Id<"persons">),
+    await ctx.db.get(batch0.results[4].personId as Id<"persons">),
+  ]);
   expect(p4AfterIdOnly?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
+  expect(p5AfterIdOnly?.birth?.place).toEqual({ original: "London", placeId: secondPlace });
 
   // ID-only death place without death date, place text, or deceasedEvidenceNote must be rejected when marking deceased.
   await expect(send({
@@ -656,7 +663,7 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
     ],
   })).rejects.toThrow(/explicit death date\/place text or deceasedEvidenceNote/i);
 
-  // First row with TWO text-only vital places must resolve BOTH without cache race.
+  // First row with TWO explicit vital placeIds resolves BOTH cleanly.
   const batch3 = await send({
     importKey: "place-guards-dual-vital",
     batchIndex: 0,
@@ -665,8 +672,8 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
         fsId: "DUAL-PLACE-1",
         name: { given: "Dual", surname: "Vital" },
         living: false,
-        birth: { date: "1875", place: "Boston, Suffolk, Massachusetts" },
-        death: { date: "1940", place: "London, England" },
+        birth: { date: "1875", placeId: String(ownedPlace) },
+        death: { date: "1940", place: "London, England", placeId: String(secondPlace) },
       },
     ],
   });
@@ -720,8 +727,8 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
         fsId: "DUAL-PLACE-1",
         name: { given: "Dual", surname: "Vital" },
         living: false,
-        birth: { date: "1875", place: "Boston, Suffolk, Massachusetts" },
-        death: { date: "1940", place: "London, England" },
+        birth: { date: "1875", placeId: String(ownedPlace) },
+        death: { date: "1940", place: "London, England", placeId: String(secondPlace) },
       },
     ],
   });
@@ -735,86 +742,49 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
   });
 });
 
-test("case-insensitive place auto-matching handles mixed-case duplicates, >500 large places, and 250-person/500-place dry runs without hitting 16 MiB", async () => {
-  const { t, send } = await setup();
-  const bigDescription = "D".repeat(36_000);
-  const { bostonId, zurichId } = await t.run(async ctx => {
-    await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Illinois", type: "city",
-      description: bigDescription, createdAt: 1, updatedAt: 1,
-    });
-    const boston = await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "Boston", fullName: "Boston, Massachusetts", type: "city",
-      description: bigDescription, createdAt: 1, updatedAt: 1,
-    });
-    const zurich = await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "Zürich", fullName: "Zürich, Switzerland", nameKey: "zürich", fullNameKey: "zürich, switzerland",
-      type: "city", createdAt: 1, updatedAt: 1,
-    });
-    return { bostonId: boston, zurichId: zurich };
-  });
-  for (let start = 0; start < 501; start += 100) {
-    await t.run(async ctx => {
-      for (let i = start; i < Math.min(start + 100, 501); i++) {
-        await ctx.db.insert("places", {
-          vaultOwnerId: owner, name: `Filler-${i}`, fullName: `Filler-${i}, State`, type: "city",
-          description: bigDescription, createdAt: 1, updatedAt: 1,
-        });
-      }
-    });
+test("chunked dryRun and weighted placeId chunks stay under Convex 16 MiB read limits with 550 KB places and GEDCOM imports", async () => {
+  const { t, identity, send } = await setup();
+  const bigDescription = "D".repeat(550_000);
+  const placeIds: Id<"places">[] = [];
+  for (let i = 0; i < 36; i++) {
+    placeIds.push(await t.run(async ctx => ctx.db.insert("places", {
+      vaultOwnerId: owner, name: `Big-${i}`, fullName: `Big-${i}, Region`,
+      description: bigDescription, type: "city", createdAt: 1, updatedAt: 1,
+    })));
   }
-  const springfieldMO = await t.run(async ctx => ctx.db.insert("places", {
-    vaultOwnerId: owner, name: "springfield", fullName: "springfield, missouri", type: "city",
-    description: bigDescription, createdAt: 1, updatedAt: 1,
+
+  // 18 people x 2 distinct 550 KB placeIds = 19.8 MiB total; chunked dryRun and write stay well under 16 MiB per transaction.
+  const people18 = Array.from({ length: 18 }, (_, i) => ({
+    fsId: `BIG-ID-${i}`,
+    name: { given: `Big${i}`, surname: "Place" },
+    living: false,
+    birth: { date: "1880", placeId: String(placeIds[i * 2]) },
+    death: { date: "1950", place: `Big-${i * 2 + 1}, Region`, placeId: String(placeIds[i * 2 + 1]) },
   }));
+  const dryRes = await send({ importKey: "big-place-ids", batchIndex: 0, dryRun: true, people: people18 });
+  expect(dryRes.results).toHaveLength(18);
+  expect(dryRes.results.every(r => r.status === "created")).toBe(true);
 
-  // 250-person dry run referencing 500 distinct 36 KB places (~18 MiB total) succeeds cleanly via chunked preview + paginated place resolution.
-  const preview250 = await send({
-    importKey: "large-dry-run-500-places",
-    batchIndex: 0,
-    dryRun: true,
-    people: Array.from({ length: 250 }, (_, i) => ({
-      fsId: `DRY-${i}`,
-      name: { given: `Dry${i}`, surname: "Preview" },
-      living: false,
-      birth: { date: "1880", place: `Filler-${i * 2}, State` },
-      death: { date: "1950", place: `Filler-${i * 2 + 1}, State` },
-    })),
-  });
-  expect(preview250.results).toHaveLength(250);
-  expect(preview250.results.every(r => r.status === "created")).toBe(true);
+  const writeRes = await send({ importKey: "big-place-ids", batchIndex: 0, people: people18 });
+  expect(writeRes.results).toHaveLength(18);
+  expect(writeRes.results.every(r => r.status === "created" && Boolean(r.personId))).toBe(true);
 
-  const imported = await send({
-    importKey: "large-place-vault",
-    batchIndex: 0,
-    people: [
-      {
-        fsId: "BIG-VAULT-1",
-        name: { given: "Clara", surname: "Traveler" },
-        living: false,
-        birth: { date: "1890", place: "Springfield" },
-        death: { date: "1960", place: "Springfield, Missouri" },
-      },
-      {
-        fsId: "BIG-VAULT-2",
-        name: { given: "Henry", surname: "CaseCheck" },
-        living: false,
-        birth: { date: "1885", place: "boston, massachusetts" },
-        death: { date: "1945", place: "zürich, switzerland" },
-      },
-    ],
+  // 32-person GEDCOM referencing 32 distinct 550 KB place names does zero place-table scans and imports cleanly.
+  const gedLines = ["0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8"];
+  for (let i = 0; i < 32; i++) {
+    gedLines.push(
+      `0 @I${i}@ INDI`,
+      `1 NAME Ged${i} /Place/`,
+      "1 SEX M",
+      "1 BIRT", "2 DATE 1885", `2 PLAC Big-${i}, Region`,
+      "1 DEAT", "2 DATE 1955",
+    );
+  }
+  gedLines.push("0 TRLR");
+  const gedRes = await t.action(internal.treeImport.importGedcom, {
+    principal: identity.principal, grantId: identity.grantId, input: { importKey: "ged-32-big-places", text: gedLines.join("\n") },
   });
-  const [clara, henry] = await t.run(async ctx => [
-    await ctx.db.get(imported.results[0].personId as Id<"persons">),
-    await ctx.db.get(imported.results[1].personId as Id<"persons">),
-  ]);
-  // Mixed-case "Springfield" (IL) vs "springfield" (MO) must be treated as ambiguous (never guesses Illinois).
-  expect(clara?.birth?.place).toEqual({ original: "Springfield" });
-  // Case-insensitive exact fullName at row 504 (>500) links accurately to springfield, missouri.
-  expect(clara?.death?.place).toEqual({ original: "Springfield, Missouri", placeId: springfieldMO });
-  // Lowercase ASCII and Unicode place names match uniquely across both legacy and indexed rows.
-  expect(henry?.birth?.place).toEqual({ original: "boston, massachusetts", placeId: bostonId });
-  expect(henry?.death?.place).toEqual({ original: "zürich, switzerland", placeId: zurichId });
+  expect(gedRes).toMatchObject({ status: "imported", added: { person: 32 } });
 });
 
 test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 500 personIds without hitting 16 MiB", async () => {
@@ -866,151 +836,4 @@ test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 
   expect(replayed.results).toHaveLength(500);
   expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
   expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
-});
-
-test("GEDCOM and direct chunks respect legacy places, 500 KB indexed place lookups stay under 16 MiB, and concurrently archived places are never linked", async () => {
-  const { t, identity, send, interruptAfterFirstChunk } = await setup();
-  const [legacyBoston, , indexedSpringfieldMO] = await t.run(async ctx => [
-    await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "Boston", fullName: "Boston, Massachusetts", type: "city", createdAt: 1, updatedAt: 1,
-    }),
-    await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Illinois", type: "city", createdAt: 1, updatedAt: 1,
-    }),
-    await ctx.db.insert("places", {
-      vaultOwnerId: owner, name: "springfield", fullName: "springfield, Missouri",
-      nameKey: "springfield", fullNameKey: "springfield, missouri", type: "city", createdAt: 1, updatedAt: 1,
-    }),
-  ]);
-  expect(indexedSpringfieldMO).toBeTruthy();
-
-  // 1a. Direct applyBatchChunk (without action pre-resolver) links legacy Boston and treats Springfield as ambiguous.
-  const directBatch = await interruptAfterFirstChunk({
-    importKey: "direct-legacy-check",
-    batchIndex: 0,
-    people: [
-      {
-        fsId: "DIR-1",
-        name: { given: "Direct", surname: "Chunk" },
-        living: false,
-        birth: { date: "1880", place: "Boston, Massachusetts" },
-        death: { date: "1940", place: "Springfield" },
-      },
-    ],
-  });
-  expect(directBatch.done).toBe(true);
-  const directPerson = await t.run(async ctx =>
-    ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", "DIR-1")).unique(),
-  );
-  expect(directPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
-  expect(directPerson?.death?.place).toEqual({ original: "Springfield" });
-
-  // 1b. Direct applyGedcomChunk and full MCP importGedcom both link legacy Boston and treat Springfield as ambiguous.
-  await t.mutation(internal.treeImport.applyGedcomChunk, {
-    vaultOwnerId: owner,
-    fileKey: "ged-direct-legacy",
-    input: {
-      people: [
-        {
-          fsId: "I1",
-          name: { given: "Direct", surname: "Gedcom" },
-          living: false,
-          birth: { date: "1882", place: "Boston, Massachusetts" },
-          death: { date: "1942", place: "Springfield" },
-        },
-      ],
-    },
-  });
-  const directGedPerson = await t.run(async ctx =>
-    ctx.db.query("persons").withIndex("by_owner_gedcom_key", q => q.eq("vaultOwnerId", owner).eq("gedcomImportKey", "ged-direct-legacy:I1")).unique(),
-  );
-  expect(directGedPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
-  expect(directGedPerson?.death?.place).toEqual({ original: "Springfield" });
-
-  const gedcomText = [
-    "0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8",
-    "0 @I1@ INDI", "1 NAME Full /Gedcom/", "1 SEX M",
-    "1 BIRT", "2 DATE 1884", "2 PLAC Boston, Massachusetts",
-    "1 DEAT", "2 DATE 1944", "2 PLAC Springfield",
-    "0 TRLR",
-  ].join("\n");
-  const gedRes = await t.action(internal.treeImport.importGedcom, {
-    principal: identity.principal, grantId: identity.grantId, input: { importKey: "ged-action-legacy", text: gedcomText },
-  });
-  expect(gedRes).toMatchObject({ status: "imported" });
-  const actionGedPerson = await t.run(async ctx =>
-    (await ctx.db.query("persons").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).collect())
-      .find(p => p.name.given === "Full" && p.name.surname === "Gedcom"),
-  );
-  expect(actionGedPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
-  expect(actionGedPerson?.death?.place).toEqual({ original: "Springfield" });
-
-  // 2. 12 place keys each matching 1 exact fullNameKey + 2 short nameKey docs (36 x 500 KB = 18 MiB) succeed in dry run.
-  const halfMeg = "M".repeat(500_000);
-  for (let i = 0; i < 12; i++) {
-    const key = `megaplace-${i}`;
-    await t.run(async ctx => {
-      await ctx.db.insert("places", {
-        vaultOwnerId: owner, name: `Exact-${i}`, fullName: key,
-        nameKey: `exact-${i}`, fullNameKey: key, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
-      });
-      await ctx.db.insert("places", {
-        vaultOwnerId: owner, name: key, fullName: `${key}, North`,
-        nameKey: key, fullNameKey: `${key}, north`, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
-      });
-      await ctx.db.insert("places", {
-        vaultOwnerId: owner, name: key, fullName: `${key}, South`,
-        nameKey: key, fullNameKey: `${key}, south`, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
-      });
-    });
-  }
-  const megaPreview = await send({
-    importKey: "mega-place-dry-run",
-    batchIndex: 0,
-    dryRun: true,
-    people: Array.from({ length: 12 }, (_, i) => ({
-      fsId: `MEGA-${i}`,
-      name: { given: `Mega${i}`, surname: "DryRun" },
-      living: false,
-      birth: { date: "1890", place: `megaplace-${i}` },
-      death: { date: "1960" },
-    })),
-  });
-  expect(megaPreview.results).toHaveLength(12);
-  expect(megaPreview.results.every(r => r.status === "created")).toBe(true);
-
-  // 3. A place archived between action lookup and applyBatchChunk write is NEVER linked.
-  const transientPlace = await t.run(async ctx => ctx.db.insert("places", {
-    vaultOwnerId: owner, name: "Transient", fullName: "Transient, Valley",
-    nameKey: "transient", fullNameKey: "transient, valley", type: "city", createdAt: 1, updatedAt: 1,
-  }));
-  const preResolved = await t.query(internal.treeImport.resolveBatchPlacesStep, {
-    principal: identity.principal, grantId: identity.grantId, keys: ["transient, valley"],
-  });
-  expect(preResolved.indexed[0].full[0].id).toBe(transientPlace);
-  await t.run(async ctx => { await ctx.db.patch(transientPlace, { archivedAt: Date.now() }); });
-
-  const raceInput = {
-    importKey: "archive-race-check",
-    batchIndex: 0,
-    people: [
-      {
-        fsId: "RACE-1",
-        name: { given: "Race", surname: "Check" },
-        living: false,
-        birth: { date: "1895", place: "Transient, Valley" },
-        death: { date: "1955" },
-      },
-    ],
-  };
-  await t.mutation(internal.treeImport.applyBatchChunk, {
-    ...identity,
-    input: raceInput,
-    requestHash: await hashMcpInput(raceInput),
-    resolvedPlaces: [{ key: "transient, valley", place: preResolved.indexed[0].full[0] }],
-  });
-  const racePerson = await t.run(async ctx =>
-    ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", "RACE-1")).unique(),
-  );
-  expect(racePerson?.birth?.place).toEqual({ original: "Transient, Valley" });
 });
