@@ -49,6 +49,22 @@ export const acceptanceTarget = v.union(
   v.id("connections"), v.id("persons"), v.id("stories"),
 );
 
+export const sourceOriginalAvailabilityValidator = v.union(
+  v.literal("attached"),
+  v.literal("pending_upload"),
+  v.literal("external_only"),
+  v.literal("unavailable"),
+);
+
+export const captureCoverageValidator = v.object({
+  expectedSources: v.optional(v.number()),
+  expectedMemories: v.optional(v.number()),
+  deferredMediaCount: v.optional(v.number()),
+  knownGapCount: v.optional(v.number()),
+  note: v.optional(v.string()),
+  checkedAt: v.optional(v.number()),
+});
+
 export const sourceFactFields = {
   ...confidenceFields,
   personId: v.id("persons"),
@@ -60,6 +76,7 @@ export const sourceFactFields = {
     v.literal("sex"),
     v.literal("birth"),
     v.literal("death"),
+    v.literal("burial"),
     v.literal("marriage"),
     v.literal("census_residence"),
     v.literal("residence"),

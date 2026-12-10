@@ -623,11 +623,12 @@ const listQueueArgs = {
   suggestionPersonIds:v.optional(v.array(v.string())),
   originTitles:v.optional(v.boolean()),
   actionable:v.optional(v.boolean()),
+  readyOnly:v.optional(v.boolean()),
   paginationOpts: paginationOptsValidator,
 };
 
 export const listQueueItemsInternal = internalQuery({
-  args: { ...listQueueArgs, includeCounts: v.optional(v.boolean()) },
+  args: { ...listQueueArgs, includeCounts: v.optional(v.boolean()), now: v.optional(v.number()) },
   handler: async (ctx, args) => {
     let query=ctx.db.query("queueItems").withIndex("by_owner_updated",q=>q.eq("vaultOwnerId",args.vaultOwnerId)).order("desc");
     query=query.filter(q=>args.archived&&args.state!=="needs_you"?q.neq(q.field("archivedAt"),undefined):q.eq(q.field("archivedAt"),undefined));
@@ -635,6 +636,7 @@ export const listQueueItemsInternal = internalQuery({
     if(args.suggestionCredentialId)query=query.filter(q=>q.eq(q.field("raisedByCredentialId"),args.suggestionCredentialId));
     if(args.suggestionPersonIds!==undefined)query=query.filter(q=>q.or(q.and(q.neq(q.field("addedBy"),"ai_suggestion"),q.eq(q.field("suggestionStatus"),undefined)),...args.suggestionPersonIds!.map(id=>q.and(q.eq(q.field("fromRecord.kind"),"person"),q.eq(q.field("fromRecord.refId"),id)))));
     if(args.actionable)query=query.filter(q=>q.and(q.eq(q.field("needsInput"),undefined),q.neq(q.field("state"),"needs_you")));
+    if(args.readyOnly){const cutoff=args.now??Date.now();query=query.filter(q=>q.or(q.neq(q.field("condition"),"retry_scheduled"),q.eq(q.field("nextRetryAt"),undefined),q.lte(q.field("nextRetryAt"),cutoff)));}
     if(args.priority)query=query.filter(q=>q.eq(q.field("priority"),args.priority));
     if(args.state)query=query.filter(q=>{
       if(args.state==="needs_you")return q.or(q.neq(q.field("needsInput"),undefined),q.eq(q.field("state"),"needs_you"));
@@ -658,8 +660,9 @@ export const listQueueItemsInternal = internalQuery({
  * reconciliation changing updatedAt or removing rows from a state filter.
  */
 export const listAllowedQueueItemsInternal = internalQuery({
-  args: { ...listQueueArgs, queueItemIds: v.array(v.string()) },
+  args: { ...listQueueArgs, queueItemIds: v.array(v.string()), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
+    const cutoff = args.now ?? Date.now();
     const rows: QueueItem[] = [];
     for (const raw of new Set(args.queueItemIds)) {
       const id = ctx.db.normalizeId("queueItems", raw);
@@ -671,6 +674,7 @@ export const listAllowedQueueItemsInternal = internalQuery({
       if(args.suggestionCredentialId&&item.raisedByCredentialId!==args.suggestionCredentialId)continue;
       if(!suggestionWithinPeople(item,args.suggestionPersonIds))continue;
       if(args.actionable&&queueIdentity(item).needsInput)continue;
+      if (args.readyOnly && item.condition === "retry_scheduled" && item.nextRetryAt !== undefined && item.nextRetryAt > cutoff) continue;
       if (args.state && (args.state === "needs_you" ? !queueIdentity(item).needsInput : queueIdentity(item).state !== args.state)) continue;
       if (args.priority && item.priority !== args.priority) continue;
       rows.push(item);
@@ -790,6 +794,7 @@ export const agentListQueueItems = internalAction({
     priority: v.optional(queuePriorityValidator),
     suggestions: v.optional(v.boolean()),
     archived: v.optional(v.boolean()),
+    readyOnly: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
     suggestionPersonIds:v.optional(v.array(v.string())),
     // The grant's named Queue items, when the person narrowed the connection
@@ -798,12 +803,15 @@ export const agentListQueueItems = internalAction({
   },
   handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
     const actor = verifyPrincipal(args.principal, "list_queue_items");
+    const now = Date.now();
     const listArgs = {
       vaultOwnerId: actor.ownerId,
       state: args.state,
       priority: args.priority,
       suggestions: args.suggestions,
       archived: args.archived,
+      readyOnly: args.readyOnly,
+      now,
       suggestionCredentialId: args.suggestions ? args.principal.credentialId : undefined,
       originTitles:false,
       suggestionPersonIds:args.suggestionPersonIds,
@@ -1350,12 +1358,23 @@ export const queueCounts = mutation({
 });
 
 export const agentAddQueueItem = internalMutation({
- args:{principal:principalValidator,connectionId:v.optional(v.id("mcpGrants")),directive:v.string(),addedBy:v.optional(v.union(v.literal("ai_on_request"),v.literal("ai_suggestion"))),reason:v.optional(v.string()),options:v.optional(v.array(v.string())),evidence:v.optional(v.array(v.string())),fromRecord:v.optional(contextValidator),idempotencyKey:v.string()},
+ args:{principal:principalValidator,connectionId:v.optional(v.id("mcpGrants")),directive:v.string(),addedBy:v.optional(v.union(v.literal("ai_on_request"),v.literal("ai_suggestion"))),reason:v.optional(v.string()),options:v.optional(v.array(v.string())),evidence:v.optional(v.array(v.string())),fromRecord:v.optional(contextValidator),nextRetryAt:v.optional(v.number()),maxRetries:v.optional(v.number()),idempotencyKey:v.string()},
  handler:async(ctx,args)=>{
   const actor=verifyPrincipal(args.principal,"add_queue_item");
   if(!args.addedBy) throw new Error("AI adds require addedBy: ai_on_request or ai_suggestion");
   if(args.addedBy==="ai_suggestion"&&!args.principal.scopes.includes("queue:suggest"))throw new Error("Propose suggestions power is off");
+  const maxRetries=args.maxRetries??3;
+  if(!Number.isInteger(maxRetries)||maxRetries<1||maxRetries>QUEUE_LIMITS.maxRetries)throw new Error(`maxRetries must be an integer between 1 and ${QUEUE_LIMITS.maxRetries}`);
+  if(args.nextRetryAt!==undefined){
+   if(args.addedBy==="ai_suggestion")throw new Error("nextRetryAt is only allowed for ai_on_request Queue work");
+   if(!Number.isFinite(args.nextRetryAt)||!Number.isInteger(args.nextRetryAt)||args.nextRetryAt<=0)throw new Error("nextRetryAt must be a positive integer timestamp");
+  }
   const replay=await existingReceipt(ctx,{owner:actor.ownerId,idempotencyKey:args.idempotencyKey,command:"add",actor:{kind:actor.actorKind,id:args.principal.credentialId}});if(replay)return replay;
+  const now=Date.now();
+  const MAX_RETRY_SCHEDULE_MS=30*86_400_000;
+  if(args.nextRetryAt!==undefined&&(args.nextRetryAt<=now||args.nextRetryAt>now+MAX_RETRY_SCHEDULE_MS)){
+   throw new Error("nextRetryAt must be in the future (within 30 days)");
+  }
   if(args.fromRecord)await validateContext(ctx,actor.ownerId,[args.fromRecord]);
   const directive=normalizeRequiredText(args.directive,"Directive",QUEUE_LIMITS.directive);
   const reason=args.addedBy==="ai_suggestion"?normalizeRequiredText(args.reason??"","Suggestion reason",4000):args.reason;
@@ -1370,12 +1389,11 @@ export const agentAddQueueItem = internalMutation({
   // Display attribution only: names never participate in grant authority.
   const connection=args.connectionId?await ctx.db.get(args.connectionId):null;
   const aiName=connection&&matchesVaultOwner(connection.vaultOwnerId,actor.ownerId)&&`${connection.issuer}#${connection.clientId}`===args.principal.credentialId?connection.label:"Your AI";
-  const now=Date.now();
   await ensureCounters(ctx,actor.ownerId);
-  const id=await ctx.db.insert("queueItems",{vaultOwnerId:actor.ownerId,directive,summary:summarizeDirective(directive),addedBy:args.addedBy,suggestionIdeaKey:ideaKey,suggestionStatus:args.addedBy==="ai_suggestion"?"open":undefined,suggestionReason:reason,suggestionOptions:options,suggestionEvidence:evidence,fromRecord:args.fromRecord,raisedByCredentialId:args.principal.credentialId,aiName,state:"waiting_for_your_ai",condition:"ready",priority:"normal",context:[],authority:{actorKind:actor.actorKind,actorId:actor.actorId,operations:["queue:read","queue:claim","queue:update","queue:complete"],scopeNote:"Queue work only; no domain authority."},leftForActorKind:"chosen_ai",leftForActorId:actor.actorId,retryCount:0,maxRetries:3,submittedAt:now,createdByActorKind:actor.actorKind,createdByActorId:args.principal.credentialId,version:1,createdAt:now,updatedAt:now});
+  const id=await ctx.db.insert("queueItems",{vaultOwnerId:actor.ownerId,directive,summary:summarizeDirective(directive),addedBy:args.addedBy,suggestionIdeaKey:ideaKey,suggestionStatus:args.addedBy==="ai_suggestion"?"open":undefined,suggestionReason:reason,suggestionOptions:options,suggestionEvidence:evidence,fromRecord:args.fromRecord,raisedByCredentialId:args.principal.credentialId,aiName,state:"waiting_for_your_ai",condition:args.nextRetryAt!==undefined?"retry_scheduled":"ready",...(args.nextRetryAt!==undefined?{nextRetryAt:args.nextRetryAt}:{}),priority:"normal",context:[],authority:{actorKind:actor.actorKind,actorId:actor.actorId,operations:["queue:read","queue:claim","queue:update","queue:complete"],scopeNote:"Queue work only; no domain authority."},leftForActorKind:"chosen_ai",leftForActorId:actor.actorId,retryCount:0,maxRetries,submittedAt:now,createdByActorKind:actor.actorKind,createdByActorId:args.principal.credentialId,version:1,createdAt:now,updatedAt:now});
   const item=await ctx.db.get(id);assertItemOwner(item,actor.ownerId);
   await updateCounters(ctx,null,item);
-  await recordCommand(ctx,{owner:actor.ownerId,idempotencyKey:args.idempotencyKey,command:"add",actor:{kind:actor.actorKind,id:args.principal.credentialId},item,eventType:"created",detail:directive,summary:args.addedBy==="ai_suggestion"?"AI suggestion awaiting the person's decision.":"Added by your AI on request.",now});return {item,deduplicated:false};
+  await recordCommand(ctx,{owner:actor.ownerId,idempotencyKey:args.idempotencyKey,command:"add",actor:{kind:actor.actorKind,id:args.principal.credentialId},item,eventType:"created",detail:directive,summary:args.addedBy==="ai_suggestion"?"AI suggestion awaiting the person's decision.":args.nextRetryAt!==undefined?"Added by your AI on request with a scheduled retry cooldown.":"Added by your AI on request.",now});return {item,deduplicated:false};
  }
 });
 
@@ -1504,6 +1522,7 @@ export const writeFromConnection = internalMutation({
         addedBy: v.union(v.literal("ai_on_request"), v.literal("ai_suggestion")),
         reason: v.optional(v.string()), options: v.optional(v.array(v.string())),
         evidence: v.optional(v.array(v.string())), fromRecord: v.optional(contextValidator),
+        nextRetryAt: v.optional(v.number()), maxRetries: v.optional(v.number()),
       }),
       v.object({ action: v.literal("withdraw"), ...queueWriteTarget }),
       v.object({ action: v.literal("claim"), ...queueWriteTarget, ...queueLease }),
@@ -1550,6 +1569,7 @@ export const writeFromConnection = internalMutation({
         principal, connectionId: grant._id, idempotencyKey, directive: command.directive,
         addedBy: command.addedBy, reason: command.reason, options: command.options,
         evidence: command.evidence, fromRecord: command.fromRecord,
+        nextRetryAt: command.nextRetryAt, maxRetries: command.maxRetries,
       });
     }
 

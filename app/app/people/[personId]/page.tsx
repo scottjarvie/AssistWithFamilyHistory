@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { CaptureCompletenessBanner } from "@/components/vault/CaptureCompletenessBanner";
 import { PersonWorkspaceView } from "@/components/vault/PersonWorkspaceView";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
 import { getAuthedConvexClient, getConvexUnavailableState, getConvexRuntimeIssue, isConvexConfigured } from "@/lib/convex/server";
@@ -48,5 +49,16 @@ export default async function PersonWorkspacePage({ params }: PageProps) {
     notFound();
   }
 
-  return <PersonWorkspaceView key={`${vaultOwnerId}:${workspace.person._id}`} workspace={workspace} personId={personId} documentsOwner={vaultOwnerId} />;
+  const sourceAvailabilities = workspace.sources.map((entry) => entry.source.originalAvailability);
+  return (
+    <>
+      <CaptureCompletenessBanner
+        importedSources={workspace.sources.length}
+        importedMemories={workspace.media.length}
+        coverage={workspace.person.captureCoverage}
+        sourceAvailabilities={sourceAvailabilities}
+      />
+      <PersonWorkspaceView key={`${vaultOwnerId}:${workspace.person._id}`} workspace={workspace} personId={personId} documentsOwner={vaultOwnerId} />
+    </>
+  );
 }

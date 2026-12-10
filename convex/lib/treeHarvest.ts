@@ -246,6 +246,9 @@ export function treeEvidenceWriter(
       knownCitations.set(key, known._id);
     }
     const newIdentity = existing && ((!existing.fsId && input.fsId) || (!existing.importKey && input.importKey));
+    const availabilityChanged = Boolean(
+      existing && input.originalAvailability !== undefined && input.originalAvailability !== existing.originalAvailability,
+    );
     async function linked(citationId: Id<"citations">, targetType: "person" | "event", targetId: string, field?: string) {
       return ctx.db.query("citationLinks").withIndex("by_citation_and_target",
         q => q.eq("citationId", citationId).eq("targetType", targetType).eq("targetId", targetId))
@@ -258,7 +261,7 @@ export function treeEvidenceWriter(
 
     if (!write) {
       if (!existing) return { status: "created" };
-      if (newIdentity) return { status: "updated" };
+      if (newIdentity || availabilityChanged) return { status: "updated" };
       for (const row of citations) {
         const prior = await loadCitation(existing._id, row.importKey);
         if (!prior) return { status: "updated" };
@@ -282,13 +285,19 @@ export function treeEvidenceWriter(
       vaultOwnerId: owner, title: input.title, type: input.type ?? "other", fsId: input.fsId,
       importKey: input.importKey, repository: input.repository, author: input.author, url: input.url,
       publicationDate: input.publicationDate, recordDate: input.recordDate, recordPlace: importPlace(input.recordPlace),
-      citationText: input.citationText, notes: input.notes, proofLevel: "harvested",
+      citationText: input.citationText, notes: input.notes,
+      ...(input.originalAvailability ? { originalAvailability: input.originalAvailability } : {}),
+      proofLevel: "harvested",
       proofProvenance: harvestProvenance(write, now),
       creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
       createdAt: now, updatedAt: now,
     });
-    if (existing && newIdentity) {
-      await db.patch(sourceId, { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey, updatedAt: now });
+    if (existing && (newIdentity || availabilityChanged)) {
+      await db.patch(sourceId, {
+        ...(newIdentity ? { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey } : {}),
+        ...(availabilityChanged ? { originalAvailability: input.originalAvailability } : {}),
+        updatedAt: now,
+      });
       changed = true;
     }
     for (const row of citations) {

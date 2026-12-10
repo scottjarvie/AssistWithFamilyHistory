@@ -1,4 +1,10 @@
 import { assessClaim, assessRelationship, conflictingRelationships, linkRelationshipEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
+import {
+  normalizeCaptureCoverage,
+  SOURCE_ORIGINAL_AVAILABILITIES,
+  type CaptureCoverage,
+  type SourceOriginalAvailability,
+} from "../lib/vault/captureCompleteness";
 import { confidenceBand, confidenceDetails } from "../lib/vault/confidence";
 import { activeDeadEnd, GAP_FACETS, packGapRadar, unverifiedFacets, type Facets, type FacetStatus } from "../lib/mcp/gapRadar";
 import { availableLibraryPrompts } from "../lib/library/prompts";
@@ -132,6 +138,34 @@ function cleanSpellingVariants(value: unknown): { variant: string; note?: string
     const note = cleanText(row.note, `spellingVariants[${index}].note`, 500);
     return note ? { variant, note } : { variant };
   });
+}
+
+function cleanCaptureCoverageInput(value: unknown, now: number): CaptureCoverage | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    machineError("VALIDATION_ERROR", "captureCoverage must be an object.", "Pass expectedSources, expectedMemories, deferredMediaCount, knownGapCount, or note.");
+  }
+  try {
+    return normalizeCaptureCoverage(value as CaptureCoverage, now);
+  } catch (error) {
+    machineError(
+      "VALIDATION_ERROR",
+      error instanceof Error ? error.message : "Invalid captureCoverage.",
+      "Send non-negative integers for expectedSources/expectedMemories/deferredMediaCount/knownGapCount and an optional note (max 300 chars).",
+    );
+  }
+}
+
+function cleanOriginalAvailability(value: unknown): SourceOriginalAvailability | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !SOURCE_ORIGINAL_AVAILABILITIES.includes(value as SourceOriginalAvailability)) {
+    machineError(
+      "VALIDATION_ERROR",
+      `originalAvailability must be one of: ${SOURCE_ORIGINAL_AVAILABILITIES.join(", ")}.`,
+      "Use attached, pending_upload, external_only, or unavailable.",
+    );
+  }
+  return value as SourceOriginalAvailability;
 }
 
 function pickDefined(input: Record<string, unknown>, keys: string[]) {
@@ -607,6 +641,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     const grantRow = await ctx.db.get(grantId);
     const proofUpdate = cleanAiProofLevel(input.proofLevel, input.proofAuditNote);
     const spellingVariants = cleanSpellingVariants(input.spellingVariants);
+    const captureCoverage = cleanCaptureCoverageInput(input.captureCoverage, now);
     const id = await ctx.db.insert("persons", {
       vaultOwnerId: owner,
       name: input.name,
@@ -618,6 +653,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       fsId: typeof input.fsId === "string" && input.fsId.trim() ? input.fsId.trim().toUpperCase() : undefined,
       researchStatus: input.researchStatus ?? "basic",
       researchPriority: input.researchPriority,
+      ...(captureCoverage !== undefined ? { captureCoverage } : {}),
       notes: cleanText(input.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes),
       tags: input.tags,
       ...(spellingVariants !== undefined ? { spellingVariants } : {}),
@@ -677,6 +713,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   ]);
   if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes);
   if (input.spellingVariants !== undefined) patch.spellingVariants = cleanSpellingVariants(input.spellingVariants);
+  if (input.captureCoverage !== undefined) patch.captureCoverage = cleanCaptureCoverageInput(input.captureCoverage, now);
   if (input.proofLevel !== undefined || input.proofAuditNote !== undefined) {
     const nextProof = cleanAiProofLevel(input.proofLevel, input.proofAuditNote)!;
     if (row.proofLevel === "accepted" || row.proofLevel === "proof_ready") {
@@ -881,6 +918,9 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
         language: sourceInput.language,
         citationText: cleanText(sourceInput.citationText, "source citationText", FAMILY_HISTORY_MCP_LIMITS.notes),
         imageUrl: sourceInput.imageUrl,
+        ...(sourceInput.originalAvailability !== undefined
+          ? { originalAvailability: cleanOriginalAvailability(sourceInput.originalAvailability) }
+          : {}),
         externalIds: sourceInput.externalIds,
         creationProvenance: provenance,
         notes: cleanText(sourceInput.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes),
@@ -895,10 +935,11 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     assertFresh(row, sourceInput.expectedUpdatedAt, "Source");
     const patch = pickDefined(sourceInput, [
       "title", "type", "repository", "url", "author", "publicationDate", "coverage", "notes",
-      "recordDate", "recordPlace", "language", "citationText", "imageUrl", "externalIds",
+      "recordDate", "recordPlace", "language", "citationText", "imageUrl", "originalAvailability", "externalIds",
     ]);
     if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes);
     if (patch.citationText !== undefined) patch.citationText = cleanText(patch.citationText, "source citationText", FAMILY_HISTORY_MCP_LIMITS.notes);
+    if (patch.originalAvailability !== undefined) patch.originalAvailability = cleanOriginalAvailability(patch.originalAvailability);
     for (const key of ["repository", "url", "author", "publicationDate"]) {
       if (patch[key] === null) patch[key] = undefined;
     }
@@ -2802,11 +2843,22 @@ export const getPersonSummary = internalQuery({
       person: living ? {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
         ...(person.livingStatusUnknown ? { livingStatusUnknown: true } : {}),
+        ...(person.captureCoverage ? {
+          captureCoverage: {
+            ...(person.captureCoverage.expectedSources !== undefined ? { expectedSources: person.captureCoverage.expectedSources } : {}),
+            ...(person.captureCoverage.expectedMemories !== undefined ? { expectedMemories: person.captureCoverage.expectedMemories } : {}),
+            ...(person.captureCoverage.deferredMediaCount !== undefined ? { deferredMediaCount: person.captureCoverage.deferredMediaCount } : {}),
+            ...(person.captureCoverage.knownGapCount !== undefined ? { knownGapCount: person.captureCoverage.knownGapCount } : {}),
+            ...(person.captureCoverage.checkedAt !== undefined ? { checkedAt: person.captureCoverage.checkedAt } : {}),
+          },
+        } : {}),
         researchStatus: person.researchStatus, researchPriority: person.researchPriority, updatedAt: person.updatedAt,
       } : {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
         birth: person.birth, death: person.death, researchStatus: person.researchStatus,
-        researchPriority: person.researchPriority, tags: person.tags, updatedAt: person.updatedAt,
+        researchPriority: person.researchPriority, tags: person.tags,
+        ...(person.captureCoverage ? { captureCoverage: person.captureCoverage } : {}),
+        updatedAt: person.updatedAt,
       },
       relatives,
       counts,

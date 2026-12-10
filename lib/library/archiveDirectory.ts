@@ -44,6 +44,15 @@ export const ARCHIVE_DIRECTORY: readonly ArchiveDirectoryRegion[] = [
         needsBrowserJS: true,
         freeImages: true,
       },
+      {
+        name: "WikiTree",
+        era: "Historical–present",
+        href: "https://www.wikitree.com/",
+        focus: "Collaborative single-family-tree profiles, source citations, and cross-referenced research notes. Web pages use browser WAF checks and enforce strict HTTP 429 rate limits; pace requests and schedule 429 retries in the Queue with nextRetryAt.",
+        needsLogin: false,
+        needsBrowserJS: true,
+        freeImages: true,
+      },
     ],
   },
   {

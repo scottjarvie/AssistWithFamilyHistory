@@ -101,10 +101,12 @@ describe("FamilySearch source-backed fact extraction", () => {
     assert.ok(first.every((entry) => entry.sourceKey === input.sourceKey && entry.sourceTitle === input.title));
   });
 
-  test("recognizes marriage, death, census, residence, and occupation evidence", () => {
+  test("recognizes marriage, death, burial, census, residence, and occupation evidence", () => {
     const cases = [
       { title: "Marriage Register", label: "Marriage Date", value: "1910", expected: "marriage" },
-      { title: "Burial Register", label: "Burial Date", value: "1950", expected: "death" },
+      { title: "Death Certificate", label: "Death Date", value: "17 Mar 1899", expected: "death" },
+      { title: "Burial Register", label: "Burial Date", value: "20 Mar 1899", expected: "burial" },
+      { title: "Utah Cemeteries and Burials", label: "Event Date", value: "20 Mar 1899", expected: "burial" },
       { title: "1920 United States Census", label: "Age", value: "32", expected: "census_residence" },
       { title: "Place Index", label: "Residence", value: "Dunedin", expected: "residence" },
       { title: "Employment Record", label: "Occupation", value: "Carpenter", expected: "occupation" },
@@ -117,6 +119,28 @@ describe("FamilySearch source-backed fact extraction", () => {
       ));
       assert.equal(result?.factType, entry.expected, `${entry.title} / ${entry.label}`);
     }
+  });
+
+  test("treats burial-database dates as burial facts rather than conflicting death dates", () => {
+    const burialSource = source(
+      [
+        { label: "Death Date", value: "17 Mar 1899" },
+        { label: "Burial Date", value: "20 Mar 1899" },
+        { label: "Cemetery", value: "Salt Lake City Cemetery" },
+      ],
+      { title: "Utah Cemeteries and Burials Database" },
+    );
+    const extracted = extractFactsFromSource(burialSource);
+    assert.deepEqual(
+      extracted.map((entry) => [entry.label, entry.factType]),
+      [
+        ["Death Date", "death"],
+        ["Burial Date", "burial"],
+        ["Cemetery", "burial"],
+      ],
+    );
+    const conflicts = findSourceFactConflicts(capture({ deathDate: "17 Mar 1899" }), extracted);
+    assert.equal(conflicts.length, 0);
   });
 
   test("uses field dates and places first, then inherits the source event context", () => {

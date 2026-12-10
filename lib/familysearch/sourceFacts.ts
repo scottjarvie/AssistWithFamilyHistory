@@ -5,6 +5,7 @@ export type SourceFactType =
   | "sex"
   | "birth"
   | "death"
+  | "burial"
   | "marriage"
   | "census_residence"
   | "residence"
@@ -43,6 +44,8 @@ export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[
     /^date$/i,
     /birth date/i,
     /death date/i,
+    /burial date/i,
+    /interment date/i,
     /marriage date/i,
   ]);
   const eventPlace = firstFieldValue(source, [
@@ -50,6 +53,8 @@ export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[
     /^place$/i,
     /birth place/i,
     /death place/i,
+    /burial place/i,
+    /cemetery/i,
     /marriage place/i,
     /residence/i,
   ]);
@@ -132,9 +137,18 @@ function classifyFactField(field: IndexedField, source: CaptureSource): SourceFa
 
   if (/^(name|principal|deceased|bride|groom)$/i.test(field.label)) return "name";
   if (/sex|gender/i.test(label)) return "sex";
-  if (/birth/i.test(combined) && /date|place|birth/i.test(label)) return "birth";
-  if (/death|burial/i.test(combined) && /date|place|death|burial/i.test(label)) return "death";
-  if (/marriage/i.test(combined) && /date|place|marriage|spouse|bride|groom/i.test(label)) {
+  if (/burial|interment|cemetery/i.test(label)) return "burial";
+  if (/death/i.test(label)) return "death";
+  if (/birth/i.test(label)) return "birth";
+  if (/marriage/i.test(label)) return "marriage";
+  if (/burial|interment|cemetery/i.test(eventType) && /date|place/i.test(label)) return "burial";
+  if (/death/i.test(eventType) && /date|place/i.test(label)) return "death";
+  if (/birth/i.test(eventType) && /date|place/i.test(label)) return "birth";
+  if (/marriage/i.test(eventType) && /date|place|spouse|bride|groom/i.test(label)) return "marriage";
+  if (/burial|interment|cemetery/i.test(title) && !/death/i.test(title) && /date|place/i.test(label)) return "burial";
+  if (/birth/i.test(title) && /date|place/i.test(label)) return "birth";
+  if (/death/i.test(title) && /date|place/i.test(label)) return "death";
+  if (/marriage/i.test(title) && /date|place|spouse|bride|groom/i.test(label)) {
     return "marriage";
   }
   if (/census/i.test(combined) && /place|residence|location|date|age|occupation/i.test(label)) {

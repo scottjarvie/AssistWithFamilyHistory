@@ -1,5 +1,10 @@
 import { confidenceSchemaFields } from "./confidenceSchema";
 import { z } from "zod";
+import {
+  CAPTURE_COVERAGE_MAX_COUNT,
+  CAPTURE_COVERAGE_MAX_NOTE,
+  SOURCE_ORIGINAL_AVAILABILITIES,
+} from "../vault/captureCompleteness";
 import { EVIDENCE_VALUATIONS, PROOF_LEVELS } from "../vault/proofLadder";
 
 export const TREE_IMPORT_LIMIT = 500;
@@ -22,6 +27,18 @@ const modelHint = z.string().trim().min(1).max(100);
 const harvestProofLevel = z.enum([PROOF_LEVELS[0], PROOF_LEVELS[1]]);
 const vital = z.object({ date: detail.optional(), place: detail.optional(), placeId: placeIdRef.optional() }).strict()
   .refine(value => Boolean(value.date || value.place || value.placeId), { message: "Give a date, place, or placeId." });
+const captureCount = z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT);
+const captureCoverage = z.object({
+  expectedSources: captureCount.optional(),
+  expectedMemories: captureCount.optional(),
+  deferredMediaCount: captureCount.optional(),
+  knownGapCount: captureCount.optional(),
+  note: z.string().trim().min(1).max(CAPTURE_COVERAGE_MAX_NOTE).optional(),
+}).strict().refine(
+  value => value.expectedSources !== undefined || value.expectedMemories !== undefined ||
+    value.deferredMediaCount !== undefined || value.knownGapCount !== undefined || Boolean(value.note),
+  { message: "Supply at least one expected/deferred/known-gap count or a note." },
+);
 
 export const treePersonSchema = z.object({
   fsId: personFsId,
@@ -35,6 +52,7 @@ export const treePersonSchema = z.object({
     type: detail, suffix: namePart.optional(), prefix: namePart.optional(),
   })).max(24).optional(),
   spellingVariants: z.array(z.object({ variant: detail, note: detail.optional() }).strict()).max(24).optional(),
+  captureCoverage: captureCoverage.optional(),
   notes: note.optional(),
   tags: z.array(detail).max(24).optional(),
   researchStatus: z.enum(["not_started", "basic", "in_progress", "thorough", "complete"]).optional(),
@@ -117,7 +135,7 @@ const sourceFact = z.object({
   importKey,
   personFsId,
   citationImportKey: importKey,
-  factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]),
+  factType: z.enum(["name", "sex", "birth", "death", "burial", "marriage", "census_residence", "residence", "occupation", "other"]),
   label: detail,
   value: detail,
   date: detail.optional(),
@@ -141,6 +159,7 @@ export const treeSourceSchema = z.object({
   recordDate: detail.optional(),
   recordPlace: detail.optional(),
   citationText: note.optional(),
+  originalAvailability: z.enum(SOURCE_ORIGINAL_AVAILABILITIES).optional(),
   notes: note.optional(),
   url: z.url({ protocol: /^https?$/ }).max(2_000).optional(),
   citations: z.array(citation).max(24).optional(),

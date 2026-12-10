@@ -10,12 +10,14 @@ import { usageLimitTables } from "./usageLimitsSchema";
 import { proPassFields, proPassReceiptsTable } from "./lib/usageLimits/proPassConvex";
 import { v } from "convex/values";
 import {
+  captureCoverageValidator,
   eventDateValidator,
   eventEndDateValidator,
   factValidator,
   placeRefValidator,
   relationshipFactValidator,
   sourceFactFields,
+  sourceOriginalAvailabilityValidator,
   confidenceFields,
   acceptanceTarget,
 } from "./lib/validators";
@@ -366,6 +368,7 @@ export default defineSchema({
       v.literal("complete")
     ),
     researchPriority: v.optional(v.number()),   // 1-10
+    captureCoverage: v.optional(captureCoverageValidator),
     
     // Notes and tags
     notes: v.optional(v.string()),
@@ -757,6 +760,7 @@ export default defineSchema({
     language: v.optional(v.string()),
     citationText: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
+    originalAvailability: v.optional(sourceOriginalAvailabilityValidator),
     externalIds: v.optional(v.array(v.object({
       system: v.string(),
       id: v.string(),

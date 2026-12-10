@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("f6b52d162a0713fafbe8c10b7ee2439f00be387fbcc2a54b9681d19ce2210384");
+      .toBe("552f674296a75eaa79bde1ece4ee36e9e0297de95bb087880ef449f9a51dabe3");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2671,6 +2671,294 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
     expect(rejRadar.facets).toMatchObject({ burial: "missing" });
     expect(rejRadar.gaps).toContain("burial");
     expect(rejRadar.awaitingReview).not.toContain("burial");
+  } finally {
+    await client.close();
+  }
+});
+
+test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only/pending_upload, burial sourceFacts without death conflict, WikiTree archive, and rate-limit-aware Queue cooldown", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  await approvedConnection(t);
+  const client = await connectOfficialClient(t, await accessToken());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await client.callTool({ name, arguments: args });
+    expect(res.isError).not.toBe(true);
+    return res.structuredContent as Record<string, unknown>;
+  };
+
+  try {
+    // 1. Archive directory includes WikiTree with truthful WAF/429 flags and playbook covers Gen 4 workflows.
+    const playbooks = await call("family_history_get_playbooks", { includeArchives: true });
+    type ArchiveEntry = { name: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
+    const archives = (playbooks.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
+    expect(archives.find(a => a.name === "WikiTree")).toMatchObject({
+      href: "https://www.wikitree.com/",
+      needsLogin: false,
+      needsBrowserJS: true,
+      freeImages: true,
+    });
+    const wholeTree = (await call("family_history_get_playbooks", { playbookId: "import-whole-tree" })).playbook as { text: string; tools: string[] };
+    expect(wholeTree.text).toContain("originalAvailability");
+    expect(wholeTree.text).toContain("captureCoverage");
+    expect(wholeTree.text).toContain('factType: "burial"');
+    expect(wholeTree.text).toContain("readyOnly: true");
+    expect(wholeTree.tools).toEqual(expect.arrayContaining(["family_history_add_queue", "family_history_get_queue"]));
+
+    // 2. import_tree_batch persists captureCoverage, originalAvailability, and first-class burial sourceFacts without conflicting with death dates.
+    const emptyCoverageErr = await client.callTool({
+      name: "family_history_import_tree_batch",
+      arguments: {
+        importKey: "gen4-bad-cov",
+        batchIndex: 0,
+        people: [{ fsId: "GEN4-BAD", name: { given: "Bad", surname: "Coverage" }, captureCoverage: {} }],
+      },
+    });
+    expect(emptyCoverageErr.isError).toBe(true);
+
+    const imported = await call("family_history_import_tree_batch", {
+      importKey: "gen4-milestone",
+      batchIndex: 0,
+      people: [
+        {
+          fsId: "GEN4-MERCY",
+          name: { given: "Mercy", surname: "Tolton" },
+          sex: "female",
+          living: false,
+          death: { date: "17 Mar 1899", place: "Beaver, Utah" },
+          captureCoverage: { expectedSources: 2, expectedMemories: 3, deferredMediaCount: 1, knownGapCount: 1, note: "1 private memory on FS" },
+        },
+        {
+          fsId: "GEN4-LIV",
+          name: { given: "Living", surname: "Descendant" },
+          living: true,
+          captureCoverage: { expectedSources: 1, expectedMemories: 2, knownGapCount: 0, note: "Private living note must stay redacted in summary" },
+        },
+      ],
+      sources: [
+        {
+          importKey: "fmp-census-1851",
+          title: "1851 England Census (findmypast)",
+          type: "census",
+          originalAvailability: "external_only",
+          citations: [{ importKey: "fmp-c1", personFsId: "GEN4-MERCY" }],
+        },
+        {
+          importKey: "utah-burial-mercy",
+          title: "Utah Cemeteries & Burials Database — Mercy Tolton",
+          type: "headstone",
+          originalAvailability: "pending_upload",
+          citations: [{ importKey: "ub-c1", personFsId: "GEN4-MERCY", confidenceScore: 8 }],
+          sourceFacts: [
+            {
+              importKey: "ub-burial-fact",
+              citationImportKey: "ub-c1",
+              personFsId: "GEN4-MERCY",
+              factType: "burial",
+              label: "Burial Date",
+              value: "20 Mar 1899",
+              date: "20 Mar 1899",
+              place: "Mountain View Cemetery, Beaver, Utah",
+              confidenceScore: 8,
+            },
+          ],
+        },
+      ],
+    });
+    const rows = imported.results as Array<{ kind: string; status: string; fsId?: string; personId?: string; recordId?: string }>;
+    const mercyId = rows.find(r => r.kind === "person" && r.fsId === "GEN4-MERCY")!.personId!;
+    const livingId = rows.find(r => r.kind === "person" && r.fsId === "GEN4-LIV")!.personId!;
+    const utahSourceId = rows.find(r => r.kind === "source" && r.recordId && rows.filter(x => x.kind === "source").indexOf(r) === 1)!.recordId!;
+
+    // Re-importing identical captureCoverage + originalAvailability is unchanged; changing either updates in both dryRun and write.
+    const unchangedPreview = await call("family_history_import_tree_batch", {
+      importKey: "gen4-milestone",
+      batchIndex: 1,
+      dryRun: true,
+      people: [
+        {
+          fsId: "GEN4-MERCY",
+          name: { given: "Mercy", surname: "Tolton" },
+          captureCoverage: { expectedSources: 2, expectedMemories: 3, deferredMediaCount: 1, knownGapCount: 1, note: "1 private memory on FS" },
+        },
+      ],
+      sources: [
+        { importKey: "utah-burial-mercy", title: "Utah Cemeteries & Burials Database — Mercy Tolton", originalAvailability: "pending_upload" },
+      ],
+    });
+    expect((unchangedPreview.results as Array<{ status: string }>).map(r => r.status)).toEqual(["unchanged", "unchanged"]);
+
+    const updatedPreview = await call("family_history_import_tree_batch", {
+      importKey: "gen4-milestone",
+      batchIndex: 1,
+      dryRun: true,
+      people: [
+        {
+          fsId: "GEN4-MERCY",
+          name: { given: "Mercy", surname: "Tolton" },
+          captureCoverage: { expectedSources: 2, expectedMemories: 3, deferredMediaCount: 0, knownGapCount: 1, note: "1 private memory on FS" },
+        },
+      ],
+      sources: [
+        { importKey: "utah-burial-mercy", title: "Utah Cemeteries & Burials Database — Mercy Tolton", originalAvailability: "attached" },
+      ],
+    });
+    expect((updatedPreview.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "updated"]);
+
+    const updatedWrite = await call("family_history_import_tree_batch", {
+      importKey: "gen4-milestone",
+      batchIndex: 1,
+      people: [
+        {
+          fsId: "GEN4-MERCY",
+          name: { given: "Mercy", surname: "Tolton" },
+          captureCoverage: { expectedSources: 2, expectedMemories: 3, deferredMediaCount: 0, knownGapCount: 1, note: "1 private memory on FS" },
+        },
+      ],
+      sources: [
+        { importKey: "utah-burial-mercy", title: "Utah Cemeteries & Burials Database — Mercy Tolton", originalAvailability: "attached" },
+      ],
+    });
+    expect((updatedWrite.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "updated"]);
+
+    // Verify stored source originalAvailability + burial fact auto-accepted WITHOUT conflicting against death 17 Mar 1899.
+    const storedCheck = await t.run(async ctx => {
+      const fmp = await ctx.db.query("sources").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", SUBJECT).eq("importKey", "fmp-census-1851")).first();
+      const utah = await ctx.db.get(ctx.db.normalizeId("sources", utahSourceId)!);
+      const facts = await ctx.db.query("sourceFacts").withIndex("by_owner_person", q => q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", mercyId)!)).collect();
+      return { fmp, utah, facts };
+    });
+    expect(storedCheck.fmp?.originalAvailability).toBe("external_only");
+    expect(storedCheck.utah?.originalAvailability).toBe("attached");
+    expect(storedCheck.facts).toHaveLength(1);
+    expect(storedCheck.facts[0]).toMatchObject({ factType: "burial", status: "ai_accepted", date: "20 Mar 1899" });
+
+    // Gap Radar sees burial as ok and death is NOT contested by the burial date!
+    const mercyRadar = await call("family_history_get_gap_radar", { personId: mercyId });
+    expect(mercyRadar.facets).toMatchObject({ burial: "ok" });
+    expect(mercyRadar.conflicts).not.toContain("death");
+    expect(mercyRadar.conflicts).not.toContain("burial");
+
+    // 3. Context summary exposes captureCoverage (redacting free-text note on living people).
+    const mercySummary = await call("family_history_get_context", { kind: "person", id: mercyId, view: "summary" });
+    expect((mercySummary.person as { captureCoverage?: Record<string, unknown> }).captureCoverage).toMatchObject({
+      expectedSources: 2,
+      expectedMemories: 3,
+      deferredMediaCount: 0,
+      knownGapCount: 1,
+      note: "1 private memory on FS",
+    });
+    const livingSummary = await call("family_history_get_context", { kind: "person", id: livingId, view: "summary" });
+    const livingCov = (livingSummary.person as { captureCoverage?: Record<string, unknown> }).captureCoverage;
+    expect(livingCov).toMatchObject({ expectedSources: 1, expectedMemories: 2, knownGapCount: 0 });
+    expect(livingCov?.note).toBeUndefined();
+
+    // 4. save_records supports originalAvailability, captureCoverage update, and conflicting burial-vs-burial claims.
+    const mercyUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("persons", mercyId)!))!.updatedAt);
+    const savedExtra = await call("family_history_save_records", {
+      operationId: "gen4-save-extra-burial",
+      summary: "Record external-only TNA row and a conflicting burial date",
+      people: [
+        {
+          mode: "update",
+          personId: mercyId,
+          expectedUpdatedAt: mercyUpdatedAt,
+          captureCoverage: { expectedSources: 3, expectedMemories: 3, deferredMediaCount: 0, knownGapCount: 1 },
+        },
+      ],
+      evidence: [
+        {
+          source: { mode: "create", createKey: "tna-burial-row", title: "National Archives — Burial Index", type: "headstone", originalAvailability: "external_only" },
+          citation: { mode: "create", createKey: "tna-burial-cit", confidence: "medium" },
+          facts: [
+            { factKey: "tna-burial-conflict", personId: mercyId, factType: "burial", label: "Burial Date", value: "22 Mar 1899", date: "22 Mar 1899", confidenceScore: 8 },
+          ],
+        },
+      ],
+    });
+    expect((savedExtra.results as { people: Array<{ status: string }>; evidence: Array<{ status: string }> }).people[0]?.status).toBe("updated");
+    expect((savedExtra.results as { evidence: Array<{ status: string }> }).evidence[0]?.status).toBe("created");
+    const mercyRadarAfterBurialConflict = await call("family_history_get_gap_radar", { personId: mercyId });
+    expect(mercyRadarAfterBurialConflict.conflicts).toContain("burial");
+    expect(mercyRadarAfterBurialConflict.conflicts).not.toContain("death");
+
+    // 5. Rate-limit-aware Queue: schedule WikiTree 429 retry with nextRetryAt, filter with readyOnly: true, block early claim, and allow claim once cooldown elapses.
+    const futureRetry = Date.now() + 600_000;
+    const badSuggestionRetry = await client.callTool({
+      name: "family_history_add_queue",
+      arguments: {
+        operationId: "gen4-bad-sugg-retry",
+        directive: "Retry WikiTree for Edward Bargery",
+        addedBy: "ai_suggestion",
+        reason: "Hit HTTP 429 on WikiTree.",
+        nextRetryAt: futureRetry,
+      },
+    });
+    expect(badSuggestionRetry.isError).toBe(true);
+
+    const pastRetryErr = await client.callTool({
+      name: "family_history_add_queue",
+      arguments: {
+        operationId: "gen4-past-retry",
+        directive: "Retry WikiTree for Edward Bargery",
+        addedBy: "ai_on_request",
+        nextRetryAt: Date.now() - 10_000,
+      },
+    });
+    expect(pastRetryErr.isError).toBe(true);
+
+    const queuedReady = await call("family_history_add_queue", {
+      operationId: "gen4-wikitree-ready",
+      directive: "Check FreeBMD for Edward Bargery",
+      addedBy: "ai_on_request",
+    });
+    const queuedCooldown = await call("family_history_add_queue", {
+      operationId: "gen4-wikitree-429",
+      directive: "Retry WikiTree lookup for Mercy Tolton after HTTP 429",
+      addedBy: "ai_on_request",
+      nextRetryAt: futureRetry,
+      maxRetries: 5,
+    });
+    const cooldownItem = queuedCooldown.item as { _id: string; condition: string; nextRetryAt: number; maxRetries: number; version: number };
+    expect(cooldownItem).toMatchObject({ condition: "retry_scheduled", nextRetryAt: futureRetry, maxRetries: 5 });
+
+    const allQueue = await call("family_history_get_queue", { action: "list" });
+    expect((allQueue.page as Array<{ _id: string }>).map(i => i._id)).toEqual(
+      expect.arrayContaining([(queuedReady.item as { _id: string })._id, cooldownItem._id]),
+    );
+    const readyQueue = await call("family_history_get_queue", { action: "list", readyOnly: true });
+    const readyIds = (readyQueue.page as Array<{ _id: string }>).map(i => i._id);
+    expect(readyIds).toContain((queuedReady.item as { _id: string })._id);
+    expect(readyIds).not.toContain(cooldownItem._id);
+
+    // Claiming while still in cooldown fails.
+    const earlyClaim = await client.callTool({
+      name: "family_history_update_queue",
+      arguments: {
+        action: "claim",
+        operationId: "gen4-early-claim",
+        queueItemId: cooldownItem._id,
+        expectedVersion: cooldownItem.version,
+        leaseMs: 120_000,
+        nextStep: "Attempt WikiTree lookup early",
+      },
+    });
+    expect(earlyClaim.isError).toBe(true);
+
+    // Once cooldown elapses, readyOnly: true surfaces the item and claim succeeds!
+    await t.run(async ctx => {
+      await ctx.db.patch(ctx.db.normalizeId("queueItems", cooldownItem._id)!, { nextRetryAt: Date.now() - 1_000 });
+    });
+    const readyAfterCooldown = await call("family_history_get_queue", { action: "list", readyOnly: true });
+    expect((readyAfterCooldown.page as Array<{ _id: string }>).map(i => i._id)).toContain(cooldownItem._id);
+    const claimed = await call("family_history_update_queue", {
+      action: "claim",
+      operationId: "gen4-ready-claim",
+      queueItemId: cooldownItem._id,
+      expectedVersion: cooldownItem.version,
+      leaseMs: 120_000,
+      nextStep: "Run WikiTree lookup after cooldown",
+    });
+    expect((claimed.item as { state: string; condition: string }).condition).toBe("active");
   } finally {
     await client.close();
   }
