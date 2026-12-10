@@ -201,6 +201,13 @@ export function treeEvidenceWriter(
     if (existing?.archivedAt !== undefined) return failed("ARCHIVED_SOURCE");
     if ((existing?.fsId && input.fsId && existing.fsId !== input.fsId) ||
         (existing?.importKey && input.importKey && existing.importKey !== input.importKey)) return failed("SOURCE_KEY_CONFLICT");
+    const normalize = (text?: string) => (text ?? "").replace(/\r\n/g, "\n").trim();
+    if (existing && (
+      normalize(input.title) !== normalize(existing.title) ||
+      (input.notes !== undefined && normalize(input.notes) !== normalize(existing.notes))
+    )) {
+      return { status: "failed", code: "SOURCE_METADATA_DIFFERS", recordId: existing._id };
+    }
 
     const citations = input.citations ?? [];
     const facts = input.sourceFacts ?? [];

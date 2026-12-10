@@ -10,6 +10,7 @@ import { type MutationCtx, type QueryCtx, internalMutation, internalQuery } from
 import { evidenceUploadParts } from "../lib/media/evidenceStandard";
 import { assertGrantPermits } from "./mcpGrants";
 import { matchesVaultOwner } from "./vaultCore";
+import { personWithinGrantBoundary } from "../lib/mcp/authorize";
 
 const principalValidator = v.object({
   issuer: v.string(),
@@ -70,6 +71,18 @@ async function ownedPerson(ctx: any, owner: string, personId: string): Promise<D
     machineError("NOT_FOUND", "The evidence target was not found.", "Use a person ID returned by Family History context.");
   }
   return row;
+}
+
+function reusableEvidence(row: Doc<"media"> | null, grant: Doc<"mcpGrants">, upload: {
+  sha256: string; sizeBytes: number; contentType: string;
+}): row is Doc<"media"> {
+  return row !== null && row.vaultOwnerId === grant.vaultOwnerId &&
+    row.archivedAt === undefined && row.mediaState === "ready" &&
+    row.b2Original?.sha256 === upload.sha256 && row.b2Original.sizeBytes === upload.sizeBytes &&
+    row.b2Original.contentType.toLowerCase() === upload.contentType.toLowerCase() &&
+    (grant.boundary.kind === "whole_workspace" || (
+      row.personIds.length > 0 && row.personIds.every(id => personWithinGrantBoundary(grant.boundary, id))
+    ));
 }
 
 /** All AI session entry points share connection, grant and boundary checks. */
@@ -163,7 +176,7 @@ export const planMcpEvidenceUpload = internalMutation({
     if (args.input.sourceId) {
       const normalized = ctx.db.normalizeId("sources", args.input.sourceId);
       const source = normalized ? await ctx.db.get(normalized) : null;
-      if (!source || !matchesVaultOwner(source.vaultOwnerId, owner)) {
+      if (!source || source.archivedAt !== undefined || !matchesVaultOwner(source.vaultOwnerId, owner)) {
         machineError("NOT_FOUND", "The evidence source was not found.", "Use a source ID returned by Family History context.");
       }
       sourceId = normalized!;
@@ -208,15 +221,32 @@ export const planMcpEvidenceUpload = internalMutation({
       };
     }
 
-    if(normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx,owner,args.input.audioKind ?? "audio",args.input.sizeBytes);
-    const reservation=await reserveOperation(ctx,owner,args.operationId,args.input.sizeBytes,"mcp",isRenderedEvidenceImage(args.input.contentType)?"image":"original");
-    await ctx.db.patch(reservation._id,{expiresAt:args.expiresAt});
-    await ctx.db.insert("mediaUploadSessions", {
+    const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation", q =>
+      q.eq("vaultOwnerId", owner).eq("operationId", args.operationId)).unique();
+    if (receipt) {
+      if (receipt.grantId !== grant._id) {
+        machineError("NOT_FOUND", "The evidence upload was not found.", "Use the original connection and upload reference.");
+      }
+      if (receipt.requestHash !== args.requestHash) {
+        machineError("OPERATION_CONFLICT", "That operation ID already describes a different evidence upload.",
+          "Retry the original request exactly, or use a new operation ID for genuinely different evidence.");
+      }
+      const media = await ctx.db.get(receipt.mediaId);
+      if (!reusableEvidence(media, grant, args.input) ||
+          !receipt.linkedPersonIds.every(id => media.personIds.includes(id)) ||
+          (sourceId && media.sourceId !== sourceId)) {
+        machineError("NOT_FOUND", "The previously linked evidence is unavailable.",
+          "Start a new upload operation for the current evidence.");
+      }
+      return { replayed: true as const, state: "deduplicated" as const, mediaId: media._id, linkedPersonIds: receipt.linkedPersonIds };
+    }
+
+    const now = Date.now();
+    const session = {
       vaultOwnerId: owner,
       ref: args.uploadRef,
-      sourceKind: "chosen_ai",
-      state: "authorized",
-      grantId: grant!._id,
+      sourceKind: "chosen_ai" as const,
+      grantId: grant._id,
       clientId: args.principal.clientId,
       operationId: args.operationId,
       requestHash: args.requestHash,
@@ -234,8 +264,39 @@ export const planMcpEvidenceUpload = internalMutation({
       fileModifiedTime: args.input.fileModifiedTime,
       scanTime: args.input.scanTime,
       inferredHistoricalEventDate: args.input.inferredHistoricalEventDate,
-      createdAt: Date.now(),
+      createdAt: now,
       expiresAt: args.expiresAt,
+    };
+    if(normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx,owner,args.input.audioKind ?? "audio",args.input.sizeBytes);
+    const kind = isRenderedEvidenceImage(args.input.contentType) ? "image" : "original";
+    const candidates = ctx.db.query("media").withIndex("by_owner_original_hash", q =>
+      q.eq("vaultOwnerId", owner).eq("b2Original.sha256", args.input.sha256)
+        .eq("archivedAt", undefined).eq("mediaState", "ready"),
+    ).filter(q => q.eq(q.field("b2Original.sizeBytes"), args.input.sizeBytes));
+    for await (const media of candidates) {
+      if (!reusableEvidence(media, grant, args.input) || (sourceId && media.sourceId && sourceId !== media.sourceId)) continue;
+      const additions = personIds.filter(id => !media.personIds.includes(id));
+      const attachSource = sourceId && !media.sourceId;
+      // Extending an approved item's links could change who can see it. New
+      // associations can be added to private evidence still awaiting review.
+      if ((additions.length || attachSource) &&
+          (media.privacyLevel !== "private" || media.reviewStatus !== "unreviewed" || media.aiUseAllowed === true)) continue;
+      await assertFileSize(ctx, owner, kind, args.input.sizeBytes);
+      if (additions.length || attachSource) {
+        await ctx.db.patch(media._id, { personIds: [...media.personIds, ...additions], sourceId: media.sourceId ?? sourceId, updatedAt: now });
+      }
+      await ctx.db.insert("mediaDeduplicationReceipts", {
+        vaultOwnerId: owner, grantId: grant._id, operationId: args.operationId, requestHash: args.requestHash,
+        mediaId: media._id, linkedPersonIds: personIds,
+      });
+      return { replayed: false as const, state: "deduplicated" as const, mediaId: media._id, linkedPersonIds: personIds };
+    }
+
+    const reservation=await reserveOperation(ctx,owner,args.operationId,args.input.sizeBytes,"mcp",kind);
+    await ctx.db.patch(reservation._id,{expiresAt:args.expiresAt});
+    await ctx.db.insert("mediaUploadSessions", {
+      ...session,
+      state: "authorized",
     });
     await ctx.scheduler.runAt(args.expiresAt+5*60_000,internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:args.uploadRef});
     return {

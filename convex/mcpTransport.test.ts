@@ -2395,3 +2395,71 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
   expect(uploadBegin.structuredContent.storageNote).toContain("viewing copies");
   expect(uploadBegin.structuredContent.storageNote).toContain("in-flight");
 });
+
+test("Round 3 harvest guidance, archive access and research search work through MCP", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const token = await accessToken();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const response = await t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: args }, name));
+    const { result } = await response.json();
+    expect(result.isError, name).not.toBe(true);
+    return result.structuredContent;
+  };
+  const playbooks = await call("family_history_get_playbooks", { playbookId: "import-whole-tree", includeArchives: true });
+  expect(playbooks.playbook.text).toContain('deceasedEvidenceNote: "Marked Deceased on FamilySearch person page (PID ...)"');
+  expect(playbooks.playbook.text).toMatch(/\*\* mis-attachment flag.*research audit finding.*Hold the citation link/);
+  expect(playbooks.playbook.tools).toContain("family_history_save_research_work");
+  const archives = new Map<string, unknown>(playbooks.archives.flatMap(
+    (region: { entries: Array<{ name: string }> }) => region.entries.map(entry => [entry.name, entry]),
+  ));
+  for (const [name, host] of [["FreeBMD", "freebmd"], ["FreeCEN", "freecen"], ["FreeREG", "freereg"]]) {
+    expect(archives.get(name)).toMatchObject({ href: `https://www.${host}.org.uk/`, needsLogin: false, needsBrowserJS: false, freeImages: false });
+  }
+  expect(archives.get("ScotlandsPeople")).toMatchObject({
+    href: "https://www.scotlandspeople.gov.uk/", needsLogin: true, needsBrowserJS: true, freeImages: false,
+  });
+  expect(archives.get("BillionGraves")).toMatchObject({
+    needsLogin: true, needsBrowserJS: true, freeImages: false, focus: expect.stringMatching(/signed-in browser.*reCAPTCHA/),
+  });
+  const { tools: [tool] } = await call("family_history_describe_tools", { names: ["family_history_import_tree_batch"] });
+  expect(tool.description).toContain('deceasedEvidenceNote: "Marked Deceased on FamilySearch person page (PID ...)"');
+  expect(tool.description).toContain("** mis-attachment flags");
+  const deceasedEvidenceNote = "Marked Deceased on FamilySearch person page (PID TEST-R3A)";
+  const imported = await call("family_history_import_tree_batch", {
+    importKey: "round-three-fixture", batchIndex: 0,
+    people: [{
+      fsId: "TEST-R3A", name: { given: "Synthetic", surname: "Example" }, living: false, deceasedEvidenceNote,
+      alternateNames: [{ given: "Altgiven", surname: "Altfamily", type: "married" }],
+      spellingVariants: [{ variant: "Oldspelling" }],
+    }],
+  });
+  const personId = imported.results[0].personId;
+  const person = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("persons", personId)!));
+  expect(person).toMatchObject({ living: false, deceasedEvidenceNote });
+  expect(person).not.toHaveProperty("death");
+
+  const saved = await call("family_history_save_records", {
+    operationId: "round-three-evidence", summary: "Synthetic evidence",
+    evidence: [{
+      source: { mode: "create", createKey: "r3-source", title: "Invented register", type: "church_record", repository: null },
+      citation: { mode: "create", createKey: "r3-citation", confidence: "high", page: null },
+      links: [{ targetType: "person", targetId: personId }],
+    }],
+  });
+  expect(saved.results.evidence[0]).toMatchObject({ status: "created", sourceId: expect.any(String), citationId: expect.any(String) });
+
+  const { research } = await call("family_history_save_research_work", {
+    operationId: "round-three-research",
+    task: { mode: "create", createKey: "r3-task", personId, title: "Verify the record", type: "verification", description: "Registerpassage" },
+    finding: { mode: "create", createKey: "r3-audit", entityType: "person", entityId: personId, summary: "Attachment needs review", details: "Suspectattachment flagged on the source" },
+  });
+  for (const [query, kind, id] of [
+    ["Oldspelling", "person", personId],
+    ["Altfamily", "person", personId],
+    ["Registerpassage", "research_task", research.task.id],
+    ["Suspectattachment", "research_finding", research.finding.id],
+  ]) {
+    expect(await call("family_history_search", { query })).toMatchObject({ results: [{ kind, id }], totalCount: 1, nextCursor: null });
+  }
+});

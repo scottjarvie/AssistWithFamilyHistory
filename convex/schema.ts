@@ -784,6 +784,18 @@ export default defineSchema({
    * - isEvidence: true = raw data extracted from a source (persona)
    * - isEvidence: false = researcher's conclusion combining multiple sources
    */
+  sourceMetadataHistory: defineTable({
+    vaultOwnerId: v.string(),
+    sourceId: v.id("sources"),
+    title: v.string(),
+    notes: v.optional(v.string()),
+    previousUpdatedAt: v.number(),
+    changedAt: v.number(),
+    operationId: v.optional(v.string()),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_source", ["vaultOwnerId", "sourceId"]),
+
   citations: defineTable({
     vaultOwnerId: v.optional(v.string()),
     sourceId: v.id("sources"),
@@ -1212,6 +1224,7 @@ export default defineSchema({
   })
     .searchIndex("search_title",{searchField:"title",filterFields:["vaultOwnerId","archivedAt"]})
     .searchIndex("search_description",{searchField:"description",filterFields:["vaultOwnerId","archivedAt"]})
+    .index("by_owner_original_hash", ["vaultOwnerId", "b2Original.sha256", "archivedAt", "mediaState"])
     .index("by_owner", ["vaultOwnerId"])
     .index("by_type", ["type"])
     .index("by_source", ["sourceId"])
@@ -1278,6 +1291,17 @@ export default defineSchema({
     .index("by_owner_ref", ["vaultOwnerId", "ref"])
     .index("by_owner_operation", ["vaultOwnerId", "operationId"])
     .index("by_ref", ["ref"]),
+
+  mediaDeduplicationReceipts: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    operationId: v.string(),
+    requestHash: v.string(),
+    mediaId: v.id("media"),
+    linkedPersonIds: v.array(v.id("persons")),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_operation", ["vaultOwnerId", "operationId"]),
 
   /**
    * CONTEXT ITEMS

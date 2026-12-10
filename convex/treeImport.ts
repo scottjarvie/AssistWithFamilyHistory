@@ -28,6 +28,7 @@ import {
   type PlaceResolver,
 } from "./lib/treeHarvest";
 import { batchVerdict } from "./lib/usageLimits/core";
+import { storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
 const CHUNK_SIZE = 32;
@@ -70,6 +71,7 @@ type BatchResponse = Progress & {
   batchIndex: number;
   dryRun: boolean;
   replayed: boolean;
+  storageWarning?: StorageWarning;
   results: (Outcome & { kind: Row["kind"]; index: number; fsId?: string; personId?: string })[];
 };
 
@@ -586,12 +588,17 @@ export const importBatch = internalAction({
       fail("VALIDATION_ERROR", "This tree batch exceeds the request byte limit.", "Split it into smaller batches.");
     }
     const rows = batchRows(parsed);
+    async function respond(outcomes: Outcome[], current: Progress, replayed: boolean): Promise<BatchResponse> {
+      const storage = await ctx.runQuery(internal.usageLimits.storageInternal, { ownerId: principal.subject });
+      const storageWarning = storageWarningFor(storage);
+      return { ...batchResponse(parsed, rows, outcomes, current, replayed), ...(storageWarning ? { storageWarning } : {}) };
+    }
     if (parsed.dryRun) {
       if (rows.length === 0) {
         const step = await ctx.runQuery(internal.treeImport.previewBatch, {
           principal, grantId, input: parsed, start: 0, end: 0,
         });
-        return batchResponse(parsed, rows, step.outcomes, step.progress, false);
+        return respond(step.outcomes, step.progress, false);
       }
       const outcomes: Outcome[] = [];
       let carry: PreviewCarry | undefined;
@@ -607,7 +614,7 @@ export const importBatch = internalAction({
         current = step.progress;
         start = end;
       }
-      return batchResponse(parsed, rows, outcomes, current, false);
+      return respond(outcomes, current, false);
     }
     const payload = { ...parsed };
     delete payload.dryRun;
@@ -638,7 +645,7 @@ export const importBatch = internalAction({
             });
           }
         }
-        return batchResponse(parsed, rows, outcomes, result.progress, result.replayed);
+        return respond(outcomes, result.progress, result.replayed);
       }
     }
     throw new Error("Tree import chunk limit exceeded.");
