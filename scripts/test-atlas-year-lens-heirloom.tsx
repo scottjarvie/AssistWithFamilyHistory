@@ -197,6 +197,13 @@ test("Migration map keeps routes and places recorded by the lens year crisp with
     if (pin.includes('"later"')) assert.match(pin, /opacity="0.35"/);
     else assert.match(pin, /opacity="1"/);
   }
+  const heat1840 = renderToStaticMarkup(<MigrationMapView snapshot={snap} focusId="ada" selectedId={null} onSelect={noop} onFocus={noop} mode="heatmap" lensYear={1840} />);
+  const heat1970 = renderToStaticMarkup(<MigrationMapView snapshot={snap} focusId="ada" selectedId={null} onSelect={noop} onFocus={noop} mode="heatmap" lensYear={1970} />);
+  const heatSlice = (markup: string) => {
+    const start = markup.indexOf('aria-label="Geographic heat density"');
+    return start < 0 ? "" : markup.slice(start, markup.indexOf("</g>", start));
+  };
+  assert.notEqual(heatSlice(heat1840), heatSlice(heat1970), "Year Lens updates Heat Map density shading");
 });
 
 test("Visual Atlas holds one Year Lens across Fan, Map and Timeline and leaves other views alone", () => {
@@ -321,4 +328,24 @@ test("Pedigree and Fan Chart offer the heirloom poster and frame their in-page p
     const printout = markup.slice(at, markup.indexOf("</svg>", at));
     assert.doesNotMatch(printout, /Secret|Livington|1991|Mystery|Unknowns|1962/, "framed printout keeps living redaction");
   }
+
+  // Missing `living` boolean with absent `livingStatusUnknown` MUST fail closed in exports, titles, filenames and subtitles.
+  const missingFlagPerson = {
+    ...person("missing-flag", "Hidden", "MissingFlag", { birthYear: 1988, deathYear: null }),
+    living: undefined as unknown as boolean,
+    livingStatusUnknown: undefined,
+  };
+  const missingSnap = assembleAtlasSnapshot({ ...emptySlices(), persons: [missingFlagPerson] }, {}, 1);
+  const missingTree = buildPedigreeTree(missingSnap, "missing-flag", 2);
+  const missingLayout = layoutPedigree(missingTree, { nodeWidth: 200, nodeHeight: 60 });
+  assert.equal(heirloomTitle(missingFlagPerson, true, "Family Fan Chart"), "Family Fan Chart");
+  assert.equal(heirloomFilename("fan", missingFlagPerson, true), "heirloom-fan-chart-poster.svg");
+  assert.doesNotMatch(
+    heirloomSubtitle({ generations: 2, chartLabel: "Fan Chart", people: [missingFlagPerson], redactLiving: true }),
+    /1988/,
+  );
+  assert.doesNotMatch(
+    buildPedigreeExportSvg(missingTree, missingLayout, { redactLiving: true }),
+    /Hidden|MissingFlag|1988/,
+  );
 });

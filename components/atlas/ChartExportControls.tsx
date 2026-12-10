@@ -250,7 +250,24 @@ export function ChartExportControls({
   useEffect(() => {
     if (!posterOpen) return;
     const onPointer = (event: PointerEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) setPosterOpen(false);
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        const activeWasInside = Boolean(document.activeElement && wrapperRef.current.contains(document.activeElement));
+        const clickedFocusable = Boolean(
+          (event.target as Element | null)?.closest?.(
+            "a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])",
+          ),
+        );
+        setPosterOpen(false);
+        if (activeWasInside && !clickedFocusable) {
+          const restore = () => {
+            if (posterTriggerRef.current?.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+              posterTriggerRef.current.focus();
+            }
+          };
+          window.addEventListener("pointerup", restore, { once: true, capture: true });
+          requestAnimationFrame(restore);
+        }
+      }
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -269,6 +286,7 @@ export function ChartExportControls({
   const runPoster = (action: () => void) => {
     setPosterOpen(false);
     action();
+    posterTriggerRef.current?.focus();
   };
   const privacyLabel = redactLiving ? "Living hidden in export" : "Living shown in export";
   return (
