@@ -2970,19 +2970,21 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     expect(legBurRadar.facets).toMatchObject({ burial: "contested" });
     expect(legBurRadar.conflicts).toContain("burial");
 
-    // Complementary unstructured burial date + burial place, AND legacy "May Cemetery" vs structured burial date at "May Cemetery", never falsely conflict.
+    // Complementary unstructured burial date + burial place, legacy "May Cemetery" vs same-label burial/Burial at "May Cemetery",
+    // and standalone month "May" vs structured Burial Date "May" at "Oak Cemetery", never falsely conflict.
     const compBurialTest = await call("family_history_import_tree_batch", {
       importKey: "gen4-comp-burial",
       batchIndex: 0,
       people: [
         { fsId: "GEN4-COMP1", name: { given: "Comp", surname: "Burial" }, living: false, death: { date: "1 Jan 1900" } },
         { fsId: "GEN4-MAYCEM", name: { given: "May", surname: "Cemetery" }, living: false, death: { date: "1 Jan 1900" } },
+        { fsId: "GEN4-MAYMON", name: { given: "May", surname: "Month" }, living: false, death: { date: "1 Jan 1900" } },
       ],
     });
-    const [compId, mayCemId] = (compBurialTest.results as Array<{ personId?: string }>).map(r => r.personId!);
+    const [compId, mayCemId, mayMonId] = (compBurialTest.results as Array<{ personId?: string }>).map(r => r.personId!);
     await call("family_history_save_records", {
       operationId: "gen4-comp-burial-claims",
-      summary: "Seed complementary unstructured burial claims and May Cemetery legacy claim",
+      summary: "Seed complementary unstructured burial claims, May Cemetery same-label claim, and May month-only claim",
       evidence: [
         {
           source: { mode: "create", createKey: "comp-src-1", title: "Cemetery Ledger A", type: "headstone" },
@@ -2990,6 +2992,7 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
           facts: [
             { factKey: "comp-f1", personId: compId!, factType: "other", label: "Burial", value: "2 Jan 1900", confidenceScore: 8 },
             { factKey: "may-f1", personId: mayCemId!, factType: "other", label: "Burial", value: "May Cemetery", confidenceScore: 8 },
+            { factKey: "maym-f1", personId: mayMonId!, factType: "other", label: "Burial", value: "May", confidenceScore: 8 },
           ],
         },
         {
@@ -2997,19 +3000,23 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
           citation: { mode: "create", createKey: "comp-cit-2", confidence: "high" },
           facts: [
             { factKey: "comp-f2", personId: compId!, factType: "burial", label: "Burial Place", value: "Oak Cemetery", confidenceScore: 8 },
-            { factKey: "may-f2", personId: mayCemId!, factType: "burial", label: "Burial Date", value: "3 Jan 1900", date: "3 Jan 1900", place: "May Cemetery", confidenceScore: 8 },
+            { factKey: "may-f2", personId: mayCemId!, factType: "burial", label: "Burial", value: "3 Jan 1900", date: "3 Jan 1900", place: "May Cemetery", confidenceScore: 8 },
+            { factKey: "maym-f2", personId: mayMonId!, factType: "burial", label: "Burial Date", value: "May", date: "May", place: "Oak Cemetery", confidenceScore: 8 },
           ],
         },
       ],
     });
-    const [compFacts, mayFacts] = await t.run(async ctx => Promise.all([
+    const [compFacts, mayFacts, mayMonFacts] = await t.run(async ctx => Promise.all([
       ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
         q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", compId!)!).eq("factType", "burial")).collect(),
       ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
         q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", mayCemId!)!).eq("factType", "burial")).collect(),
+      ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+        q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", mayMonId!)!).eq("factType", "burial")).collect(),
     ]));
     expect(compFacts[0]?.status).not.toBe("conflict");
     expect(mayFacts[0]?.status).not.toBe("conflict");
+    expect(mayMonFacts[0]?.status).not.toBe("conflict");
 
     // 4. save_records supports originalAvailability, captureCoverage update, and conflicting burial-vs-burial claims.
     const mercyUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("persons", mercyId)!))!.updatedAt);
@@ -3149,8 +3156,9 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     const freshScopedHigh = await call("family_history_get_queue", { action: "list", readyOnly: true, priority: "high", limit: 1 });
     expect((freshScopedHigh.page as Array<{ _id: string }>).map(i => i._id)).toEqual([highId]);
 
-    // Tampered creation timestamp (-1 or mismatched positive timestamp) in a scoped cursor rejects with VALIDATION_ERROR on both readyOnly and standard list paths.
-    const parsedReadyScoped = JSON.parse(String(scopedNormalPage1.continueCursor)) as { v: number; f: string; cutoff: number; cursor: [number, string] };
+    // Tampered creation timestamp (-1 or mismatched positive timestamp) in a scoped cursor rejects with VALIDATION_ERROR
+    // on both readyOnly and standard list paths, even after the referenced item has been deleted from the database.
+    const parsedReadyScoped = JSON.parse(String(scopedNormalPage1.continueCursor)) as { v: number; m: string; cutoff: number; cursor: [number, string] };
     const tamperedNegReady = await client.callTool({
       name: "family_history_get_queue",
       arguments: {
@@ -3165,7 +3173,7 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     expect((tamperedNegReady.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
 
     const scopedStdPage1 = await call("family_history_get_queue", { action: "list", priority: "normal", limit: 1 });
-    const parsedStdScoped = JSON.parse(String(scopedStdPage1.continueCursor)) as { v: number; f: string; cursor: [number, string] };
+    const parsedStdScoped = JSON.parse(String(scopedStdPage1.continueCursor)) as { v: number; m: string; cursor: [number, string] };
     const tamperedNegStd = await client.callTool({
       name: "family_history_get_queue",
       arguments: {
@@ -3177,7 +3185,41 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     });
     expect(tamperedNegStd.isError).toBe(true);
     expect((tamperedNegStd.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
-    const tamperedPosStd = await client.callTool({
+
+    // Delete the cursor-referenced Queue item; untampered cursors still return the remaining row while tampered timestamp=1 rejects.
+    const deletedCursorItemId = parsedStdScoped.cursor[1];
+    await t.run(async ctx => {
+      await ctx.db.delete(ctx.db.normalizeId("queueItems", deletedCursorItemId)!);
+    });
+    const validAfterDeleteReady = await call("family_history_get_queue", {
+      action: "list",
+      readyOnly: true,
+      priority: "normal",
+      limit: 1,
+      cursor: scopedNormalPage1.continueCursor,
+    });
+    expect((validAfterDeleteReady.page as Array<{ _id: string }>).length).toBe(1);
+    const validAfterDeleteStd = await call("family_history_get_queue", {
+      action: "list",
+      priority: "normal",
+      limit: 1,
+      cursor: scopedStdPage1.continueCursor,
+    });
+    expect((validAfterDeleteStd.page as Array<{ _id: string }>).length).toBe(1);
+
+    const tamperedAfterDeleteReady = await client.callTool({
+      name: "family_history_get_queue",
+      arguments: {
+        action: "list",
+        readyOnly: true,
+        priority: "normal",
+        limit: 1,
+        cursor: JSON.stringify({ ...parsedReadyScoped, cursor: [1, parsedReadyScoped.cursor[1]] }),
+      },
+    });
+    expect(tamperedAfterDeleteReady.isError).toBe(true);
+    expect((tamperedAfterDeleteReady.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    const tamperedAfterDeleteStd = await client.callTool({
       name: "family_history_get_queue",
       arguments: {
         action: "list",
@@ -3186,8 +3228,8 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
         cursor: JSON.stringify({ ...parsedStdScoped, cursor: [1, parsedStdScoped.cursor[1]] }),
       },
     });
-    expect(tamperedPosStd.isError).toBe(true);
-    expect((tamperedPosStd.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    expect(tamperedAfterDeleteStd.isError).toBe(true);
+    expect((tamperedAfterDeleteStd.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
     await t.run(async ctx => {
       const grants = await ctx.db.query("mcpGrants").collect();
       for (const g of grants) {

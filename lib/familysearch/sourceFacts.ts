@@ -74,8 +74,8 @@ export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[
         factType,
         label: field.label,
         value,
-        date: pickFieldDate(field, factType, typedDate, genericDate, genericDateType, fallbackDate, source.date),
-        place: pickFieldPlace(field, factType, typedPlace, genericPlace, genericPlaceType, fallbackPlace),
+        date: pickFieldDate(field, factType, typedDate, typedPlace, genericDate, genericDateType, fallbackDate, source.date),
+        place: pickFieldPlace(field, factType, typedDate, typedPlace, genericPlace, genericPlaceType, fallbackPlace),
         sourceKey: source.sourceKey,
         sourceTitle: source.title,
         confidence: inferFactConfidence(source, field),
@@ -195,6 +195,7 @@ function pickFieldDate(
   field: IndexedField,
   factType: SourceFactType,
   typedDate: Partial<Record<SourceFactType, string>>,
+  typedPlace: Partial<Record<SourceFactType, string>>,
   genericDate: string | undefined,
   genericDateType: SourceFactType | null,
   fallbackDate?: string,
@@ -204,9 +205,9 @@ function pickFieldDate(
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
     if (genericDate && genericDateType === factType) return genericDate;
     if (typedDate[factType]) return typedDate[factType];
+    if (factType === "burial" && (typedDate.death || typedPlace.death || genericDateType === "death")) return undefined;
+    if (factType === "death" && (typedDate.burial || typedPlace.burial || genericDateType === "burial")) return undefined;
     if (genericDate && !isDistinctVitalType(genericDateType, factType)) return genericDate;
-    if (factType === "burial" && (typedDate.death || genericDateType === "death")) return undefined;
-    if (factType === "death" && (typedDate.burial || genericDateType === "burial")) return undefined;
     return sourceDate;
   }
   return fallbackDate || sourceDate;
@@ -215,6 +216,7 @@ function pickFieldDate(
 function pickFieldPlace(
   field: IndexedField,
   factType: SourceFactType,
+  typedDate: Partial<Record<SourceFactType, string>>,
   typedPlace: Partial<Record<SourceFactType, string>>,
   genericPlace: string | undefined,
   genericPlaceType: SourceFactType | null,
@@ -224,6 +226,8 @@ function pickFieldPlace(
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
     if (genericPlace && genericPlaceType === factType) return genericPlace;
     if (typedPlace[factType]) return typedPlace[factType];
+    if (factType === "burial" && (typedDate.death || typedPlace.death || genericPlaceType === "death")) return undefined;
+    if (factType === "death" && (typedDate.burial || typedPlace.burial || genericPlaceType === "burial")) return undefined;
     if (genericPlace && !isDistinctVitalType(genericPlaceType, factType)) return genericPlace;
     return undefined;
   }

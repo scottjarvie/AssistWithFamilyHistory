@@ -192,7 +192,8 @@ describe("FamilySearch source-backed fact extraction", () => {
       "burial",
     );
 
-    // Neutral-title records (e.g. Civil Registration Index) keep generic Event Place on vital facts.
+    // Neutral-title records (e.g. Civil Registration Index) keep generic Event Place on vital facts,
+    // without leaking a death place onto a burial fact when death fields are also present.
     const civilIndex = source(
       [
         { label: "Death Date", value: "1 Jan 1900" },
@@ -204,6 +205,19 @@ describe("FamilySearch source-backed fact extraction", () => {
     assert.equal(civilDeath?.factType, "death");
     assert.equal(civilDeath?.date, "1 Jan 1900");
     assert.equal(civilDeath?.place, "Hill Hospital");
+
+    const civilWithBurial = source(
+      [
+        { label: "Death Date", value: "1 Jan 1900" },
+        { label: "Death Place", value: "Hill Hospital" },
+        { label: "Event Place", value: "Hill Hospital" },
+        { label: "Burial Date", value: "2 Jan 1900" },
+      ],
+      { title: "Civil Registration Index" },
+    );
+    const civilBurialFacts = extractFactsFromSource(civilWithBurial);
+    assert.equal(civilBurialFacts.find((entry) => entry.label === "Death Date")?.place, "Hill Hospital");
+    assert.equal(civilBurialFacts.find((entry) => entry.label === "Burial Date")?.place, undefined);
   });
 
   test("uses field dates and places first, then inherits the source event context", () => {
