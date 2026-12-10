@@ -33,6 +33,6 @@ export function ResearchOverviewView({tasks,log,query="",status:requestedStatus=
     searchControls={<CollectionFilters path="/app/research" noun="tasks" query={query} queryLabel="Search tasks" placeholder="Search tasks or people" values={{status}} facets={facets}/>}
     emptyState={<p className="border-y border-border-subtle py-6 text-sm text-muted-foreground">{tasks.length?"No tasks match this filter.":"No open research tasks yet. Imports and AI tools will start creating follow-up work here."}</p>}/>
   <ActivityLedger entries={log} totals={ledgerTotals}/>
-  {onLoadLog&&<button type="button" className="my-4 min-h-11 rounded-md border border-border px-4 text-sm text-primary" disabled={busyLog} onClick={onLoadLog}>{busyLog?"Loading…":"Load more research log entries"}</button>}
+  {onLoadLog&&<button type="button" className="my-4 min-h-11 rounded-md border border-edge px-4 text-sm text-primary" disabled={busyLog} onClick={onLoadLog}>{busyLog?"Loading…":"Load more research log entries"}</button>}
  </CollectionPage>;
 }

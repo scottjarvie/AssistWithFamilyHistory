@@ -293,7 +293,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 className={`w-full rounded-2xl border px-4 py-4 text-left transition ${
                   mode === option
                     ? "border-annotation/30 bg-annotation-surface"
-                    : "border-border bg-card hover:border-annotation/30"
+                    : "border-edge bg-card hover:border-annotation/30"
                 }`}
               >
                 <p className="font-medium text-foreground">{STORY_WRITER_MODES[option].title}</p>
@@ -332,7 +332,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 Save Draft
               </Button>
               {savedStoryId ? (
-                <Button asChild className="bg-primary hover:bg-stone-800">
+                <Button asChild className="bg-primary hover:bg-primary/90">
                   <Link href={`/app/stories/${savedStoryId}`}>
                     Review Saved Story
                     <ArrowRight className="ml-2 h-4 w-4" />
@@ -340,7 +340,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 </Button>
               ) : null}
               <Button asChild variant="ghost">
-                <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
+                <Link href={`/app/people/${personId}`}>Back to person workspace</Link>
               </Button>
             </div>
 

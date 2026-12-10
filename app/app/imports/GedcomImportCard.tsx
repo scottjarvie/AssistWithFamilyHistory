@@ -45,7 +45,7 @@ export function GedcomImportCard() {
           <label className="grid min-w-0 gap-1 text-sm font-medium text-foreground">
             GEDCOM file
             <input type="file" name="gedcom" accept=".ged" required disabled={busy}
-              className="max-w-full rounded-md border border-border p-2 file:mr-2 file:font-medium"
+              className="min-h-11 max-w-full rounded-md border border-edge p-2 file:mr-2 file:font-medium"
               aria-describedby="gedcom-file-help" />
             <span id="gedcom-file-help" className="font-normal text-muted-foreground">Up to 3 MiB. Reusing the same file avoids duplicates.</span>
           </label>

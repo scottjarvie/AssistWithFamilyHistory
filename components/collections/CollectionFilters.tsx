@@ -15,7 +15,8 @@ export type CollectionFacet = {
 };
 
 const rail = "flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-const pill = "inline-flex min-h-11 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+// The focus ring is inset so the scroll rail never clips it.
+const pill = "inline-flex min-h-11 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /**
  * Inline two-row filter. Row 1 holds the filter families (and the search
@@ -59,10 +60,10 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
     {/* Always rendered, even with no facet pickers, so Clear all never disappears. */}
     <div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">
       <div role="group" aria-label={`Filter ${noun}`} className={rail}>
-        {query && <SafeLink href={href({ q: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove search filter: ${query}`} title={query}>
+        {query && <SafeLink href={href({ q: "" })} className={`${pill} border-primary bg-primary/10 text-foreground`} aria-label={`Remove search filter: ${query}`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span><span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
-        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} border-primary/40 bg-primary/10 text-foreground`} aria-label={`Remove ${facet.label} filter`}>
+        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} border-primary bg-primary/10 text-foreground`} aria-label={`Remove ${facet.label} filter`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>)}
         {pickers.map(facet => {
@@ -70,12 +71,12 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
           const expanded = openKey === facet.key;
           return <span key={facet.key} className="inline-flex shrink-0 items-center">
             <button type="button" aria-expanded={expanded} aria-controls={`${id}-options`} onClick={() => setOpenKey(expanded ? null : facet.key)}
-              className={`${pill} ${chosen ? "border-primary/40 bg-primary/10 text-foreground" : expanded ? "border-foreground/30 bg-secondary text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"} ${chosen ? "rounded-r-none border-r-0 pr-2" : ""}`}>
+              className={`${pill} ${chosen ? "border-primary bg-primary/10 text-foreground" : expanded ? "border-edge bg-secondary text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"} ${chosen ? "rounded-r-none border-r-0 pr-2" : ""}`}>
               <span className="min-w-0 truncate">{facet.label}{chosen ? `: ${valueLabel(facet)}` : ""}</span>
               {facet.count !== undefined && !chosen && <span className="figure text-xs text-muted-foreground">{facet.count}</span>}
               <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
             </button>
-            {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} rounded-l-none border-primary/40 bg-primary/10 px-2 text-foreground`}>
+            {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} min-w-11 justify-center rounded-l-none border-primary bg-primary/10 px-2 text-foreground`}>
               <X aria-hidden="true" className="size-3.5" />
             </SafeLink>}
           </span>;
@@ -88,13 +89,13 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
 
     {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`} className={`${rail} border-l-2 border-border pl-2`}>
       <SafeLink href={href({ [open.key]: "" })} onClick={keepTyped({ [open.key]: "" })} aria-current={!values[open.key] ? "true" : undefined}
-        className={`${pill} ${!values[open.key] ? "border-foreground/30 bg-secondary font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
+        className={`${pill} ${!values[open.key] ? "border-edge bg-secondary font-medium text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"}`}>
         <span className="truncate">{open.defaultLabel || `Any ${open.label.toLowerCase()}`}</span>{open.count !== undefined && <span className="figure text-xs text-muted-foreground">{open.count}</span>}
       </SafeLink>
       {open.options.map(option => {
         const selected = values[open.key] === option.value;
         return <SafeLink key={option.value} href={href({ [open.key]: option.value })} onClick={keepTyped({ [open.key]: option.value })} aria-current={selected ? "true" : undefined}
-          className={`${pill} ${selected ? "border-primary/40 bg-primary/10 font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
+          className={`${pill} ${selected ? "border-primary bg-primary/10 font-medium text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"}`}>
           <span className="truncate first-letter:uppercase">{option.label}</span>{option.count !== undefined && <span className="figure text-xs text-muted-foreground">{option.count}</span>}
         </SafeLink>;
       })}

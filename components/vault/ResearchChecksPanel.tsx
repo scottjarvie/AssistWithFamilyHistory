@@ -143,7 +143,7 @@ export function ResearchChecksPanel({
                     status: event.target.value as CheckRecord["status"],
                   })
                 }
-                className="h-11 w-full rounded-md border border-border bg-card px-3 text-base text-foreground md:pointer-fine:h-10 md:pointer-fine:text-sm"
+                className="h-11 w-full rounded-md border border-edge bg-card px-3 text-base text-foreground md:pointer-fine:h-10 md:pointer-fine:text-sm"
               >
                 <option value="missing">Missing</option>
                 <option value="in_progress">In progress</option>
@@ -183,7 +183,7 @@ export function ResearchChecksPanel({
             value={taskTitle}
             onChange={(event) => setTaskTitle(event.target.value)}
             placeholder="Create a follow-up research task"
-            className="h-11 min-w-0 rounded-md border border-border bg-card px-3 text-base text-foreground md:pointer-fine:text-sm"
+            className="h-11 min-w-0 rounded-md border border-edge bg-card px-3 text-base text-foreground md:pointer-fine:text-sm"
           />
           <Textarea
             aria-label="Task description"

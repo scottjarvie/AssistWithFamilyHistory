@@ -245,7 +245,7 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
               id="queue-priority"
               value={priority}
               onChange={(event) => setPriority(event.target.value as QueuePriority)}
-              className="mt-2 h-11 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:h-10 md:pointer-fine:text-sm"
+              className="mt-2 h-11 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:h-10 md:pointer-fine:text-sm"
             >
               <option value="normal">Normal</option>
               <option value="high">High</option>
@@ -516,7 +516,7 @@ function QueueDetail({
           </div>
           <div className="mt-7 border-t border-border pt-5">
             {action === "delete" ? (
-              <div className="border-l-2 border-destructive pl-3">
+              <div className="border-l-2 border-destructive bg-destructive-surface py-2 pl-3 pr-2">
                 <p className="text-xs leading-5 text-destructive">Permanently delete this directive, its activity, and command receipts?</p>
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" variant="destructive" className="min-h-11" onClick={deleteItem} disabled={readonlyPreview || isDeleting}>
