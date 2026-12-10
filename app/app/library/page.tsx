@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { SafeAnchor, SafeLink as Link } from "@/components/layout/SafeLink";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
+import { HelpToggle, SectionGlyph, type SectionGlyphKind } from "@/components/design";
 import { createPageMetadata } from "@/lib/seo";
 import {
   getAuthedConvexClient,
@@ -24,6 +26,12 @@ export const metadata: Metadata = createPageMetadata({
 });
 
 export const dynamic = "force-dynamic";
+
+const textLink = "text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
+const summaryRow = "flex min-h-11 cursor-pointer list-none items-start gap-3 py-3 text-ink transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
+
+/** Every archive in the directory, summed across regions, so the shelf badge matches the links shown. */
+const ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY.reduce((total, group) => total + group.entries.length, 0);
 
 const STATUS_LABELS: Record<string, string> = {
   todo: "To do",
@@ -55,138 +63,174 @@ export default async function LibraryPage() {
     );
   }
 
+  const prompts = availableLibraryPrompts();
+  const shelfTabs: { href: string; label: string; count?: number }[] = [
+    { href: "#instructions", label: "AI instructions" },
+    { href: "#research", label: "Research", count: shelves.research.length },
+    { href: "#prompts", label: "Playbooks", count: prompts.length },
+    { href: "#skills", label: "Skills", count: GENEALOGY_SKILLS.length },
+    { href: "#archives", label: "Archive directory", count: ARCHIVE_ENTRY_COUNT },
+    { href: "#resources", label: "Resources", count: shelves.resources.length },
+  ];
+
   return (
-    <div className="mx-auto max-w-5xl space-y-10 p-4 sm:p-8">
-      <header className="space-y-2">
-        <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Library</h1>
-        <p className="max-w-2xl text-muted-foreground">
+    <div className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8">
+      <header className="max-w-3xl">
+        <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Library</h1>
+        <p className="mt-2 text-pencil">
           Keep your AI instructions alongside research, playbooks, skills, and archives.
         </p>
-        <Link href="/app/archive" className="inline-flex min-h-11 items-center text-primary underline">Open the archive to restore records</Link>
-        <nav aria-label="Shelves" className="flex flex-wrap gap-2 pt-2 text-sm">
-          {[["#instructions", "AI instructions"], ["#prompts", "Playbooks"], ["#skills", "Skills"], ["#archives", "Archive directory"], ["#research", "Research"], ["#resources", "Resources"]].map(([href, label]) => (
-            <SafeAnchor key={href} href={href} className="inline-flex min-h-[44px] items-center rounded-full border border-edge bg-card px-4 hover:border-foreground/60">
-              {label}
-            </SafeAnchor>
-          ))}
-        </nav>
+        <Link href="/app/archive" className={`inline-flex min-h-11 items-center text-sm ${textLink}`}>Open the archive to restore records</Link>
       </header>
 
-      <InstructionsEditor saved={shelves.instructions} />
+      <nav aria-label="Shelves" className="mt-4 flex min-w-0 gap-1 overflow-x-auto border-b border-border-subtle [scrollbar-width:none]">
+        {shelfTabs.map(tab => (
+          <SafeAnchor key={tab.href} href={tab.href} className="-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm text-pencil transition-colors duration-150 hover:border-pencil-stroke hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+            {tab.label}
+            {typeof tab.count === "number" ? <span className="figure text-xs text-pencil">{tab.count}</span> : null}
+          </SafeAnchor>
+        ))}
+      </nav>
 
-      <section id="research" aria-labelledby="research-heading" className="space-y-3">
-        <h2 id="research-heading" className="text-xl font-semibold text-foreground">Research</h2>
-        {shelves.researchMore && (
-          <p className="text-sm text-muted-foreground">This shelf may show only part of your research.</p>
-        )}
-        {shelves.research.length === 0 ? (
-          <p className="text-muted-foreground">
-            No research yet. Findings and tasks you or your AI save appear here. Start from a person on{" "}
-            <Link className="underline" href="/app/research">Research</Link>.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {shelves.research.map((row) => (
-              <li key={`${row.kind}-${row.id}`} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
-                <span className="min-w-0 flex-1 text-foreground">{row.title}</span>
-                <span className="text-muted-foreground">
-                  {row.kind === "task" ? "Task" : "Finding"} · {STATUS_LABELS[row.status] ?? row.status}
-                  {row.byAi ? " · by your AI" : ""}
-                </span>
+      <div className="mt-6 space-y-10">
+        <InstructionsEditor saved={shelves.instructions} />
+
+        <Shelf id="research" glyph="research" title="Research"
+          note={shelves.researchMore ? "This shelf may show only part of your research." : undefined}>
+          {shelves.research.length === 0 ? (
+            <p className="text-pencil">
+              No research yet. Findings and tasks you or your AI save appear here. Start from a person on{" "}
+              <Link className={textLink} href="/app/research">Research</Link>.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle border-y border-border-subtle">
+              {shelves.research.map((row) => (
+                <li key={`${row.kind}-${row.id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
+                  <span className="min-w-0 flex-1 text-ink">{row.title}</span>
+                  <span className="text-pencil">
+                    {row.kind === "task" ? "Task" : "Finding"} · {STATUS_LABELS[row.status] ?? row.status}
+                    {row.byAi ? " · by your AI" : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Shelf>
+
+        <Shelf id="prompts" glyph="draft" title="AI playbooks"
+          help={<HelpToggle label="How playbooks work" title="Playbooks">
+            <p>Open a playbook, copy it, and paste it into your AI chat. Nothing runs until you send it.</p>
+          </HelpToggle>}>
+          <p className="text-pencil">Copy one into your AI. Each one works with the tools on <Link className={textLink} href="/ai">Your AI</Link>.</p>
+          <ul className="mt-3 divide-y divide-border-subtle border-y border-border-subtle">
+            {prompts.map((prompt) => (
+              <li key={prompt.id}>
+                <details className="group">
+                  <summary className={summaryRow}>
+                    <ChevronDown aria-hidden="true" className="mt-1 size-4 shrink-0 -rotate-90 text-pencil transition-transform group-open:rotate-0" />
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{prompt.title}</span>
+                      <span className="block text-sm font-normal text-pencil">{prompt.useWhen}</span>
+                    </span>
+                  </summary>
+                  <div className="pb-4 pl-7"><CopyPrompt text={prompt.text} /></div>
+                </details>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </Shelf>
 
-      <section id="prompts" aria-labelledby="prompts-heading" className="space-y-3">
-        <h2 id="prompts-heading" className="text-xl font-semibold text-foreground">AI playbooks</h2>
-        <p className="text-muted-foreground">Copy one into your AI. Each one works with the tools on <Link className="underline" href="/ai">Your AI</Link>.</p>
-        <ul className="space-y-3">
-          {availableLibraryPrompts().map((prompt) => (
-            <li key={prompt.id} className="overflow-hidden rounded-lg border border-border bg-card">
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none flex-col p-4 font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                  <span className="inline-flex items-center gap-1.5">{prompt.title}<ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></span>
-                  <span className="block text-sm font-normal text-muted-foreground">{prompt.useWhen}</span>
-                </summary>
-                <div className="px-4 pb-4"><CopyPrompt text={prompt.text} /></div>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section id="skills" aria-labelledby="skills-heading" className="space-y-3">
-        <h2 id="skills-heading" className="text-xl font-semibold text-foreground">Genealogical research skills</h2>
-        <ul className="grid gap-3 md:grid-cols-2">
-          {GENEALOGY_SKILLS.map(skill => (
-            <li key={skill.id} className="overflow-hidden rounded-lg border border-border bg-card">
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none flex-col p-4 font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                  <span className="inline-flex items-center gap-1.5">{skill.title}<ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" /></span>
-                  <span className="block text-sm font-normal text-muted-foreground">{skill.useWhen}</span>
-                </summary>
-                <div className="px-4 pb-4">
-                  <CopyPrompt text={skill.text} />
-                  {skill.id === "gps-auditor" && (
-                    <SafeAnchor className="mt-3 inline-block text-sm underline" href="https://bcgcertification.org/ethics-standards">BCG ethics and standards</SafeAnchor>
-                  )}
-                </div>
-              </details>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section id="archives" aria-labelledby="archives-heading" className="space-y-3">
-        <h2 id="archives-heading" className="text-xl font-semibold text-foreground">Archive directory</h2>
-        <div className="grid gap-3 md:grid-cols-2">
-          {ARCHIVE_DIRECTORY.map(group => (
-            <div key={group.region} className="rounded-lg border border-border bg-card p-4">
-              <h3 className="font-semibold text-foreground">{group.region}</h3>
-              <ul className="mt-2 divide-y divide-border text-sm">
-                {group.entries.map(entry => (
-                  <li key={entry.href} className="space-y-1 py-3">
-                    <SafeAnchor href={entry.href} className="font-medium text-primary underline">{entry.name}</SafeAnchor>
-                    <p className="font-medium text-muted-foreground">
-                      {entry.era} · {entry.needsLogin ? "Login required" : "No login"}
-                      {entry.needsBrowserJS ? " · Browser JS" : " · Plain HTTP"}
-                      {entry.freeImages ? " · Free images" : ""}
-                    </p>
-                    <p className="text-foreground">{entry.focus}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section id="resources" aria-labelledby="resources-heading" className="space-y-3">
-        <h2 id="resources-heading" className="text-xl font-semibold text-foreground">Resources</h2>
-        {shelves.resourcesMore && (
-          <p className="text-sm text-muted-foreground">This shelf may show only part of your resources.</p>
-        )}
-        {shelves.resources.length === 0 ? (
-          <p className="text-muted-foreground">
-            No resources yet. Place-and-era research packs and topics (a parish, a migration, a trade)
-            appear here once you or your AI save them. See <Link className="underline" href="/app/places">Places</Link>.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {shelves.resources.map((row) => (
-              <li key={`${row.kind}-${row.id}`} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
-                <span className="min-w-0 flex-1 text-foreground">{row.title}</span>
-                <span className="text-muted-foreground">
-                  {row.kind === "topic" ? "Topic" : "Research pack"} · {row.detail}
-                  {row.sources ? ` · ${row.sources} source${row.sources === 1 ? "" : "s"}` : ""}
-                </span>
+        <Shelf id="skills" glyph="review" title="Genealogical research skills">
+          <ul className="grid gap-x-8 border-t border-border-subtle md:grid-cols-2">
+            {GENEALOGY_SKILLS.map(skill => (
+              <li key={skill.id} className="min-w-0 border-b border-border-subtle">
+                <details className="group">
+                  <summary className={summaryRow}>
+                    <ChevronDown aria-hidden="true" className="mt-1 size-4 shrink-0 -rotate-90 text-pencil transition-transform group-open:rotate-0" />
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{skill.title}</span>
+                      <span className="block text-sm font-normal text-pencil">{skill.useWhen}</span>
+                    </span>
+                  </summary>
+                  <div className="pb-4 pl-7">
+                    <CopyPrompt text={skill.text} />
+                    {skill.id === "gps-auditor" && (
+                      <SafeAnchor className={`mt-3 inline-flex min-h-11 items-center text-sm ${textLink}`} href="https://bcgcertification.org/ethics-standards">BCG ethics and standards</SafeAnchor>
+                    )}
+                  </div>
+                </details>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </Shelf>
+
+        <Shelf id="archives" glyph="sources" title="Archive directory"
+          help={<HelpToggle label="How to read the archive directory" title="Reading an entry">
+            <p>Login required or No login: whether the archive asks you to sign in.</p>
+            <p>Browser JS pages need a full browser to open; Plain HTTP pages load as simple web pages.</p>
+            <p>Free images: record images can be viewed at no cost.</p>
+          </HelpToggle>}>
+          <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
+            {ARCHIVE_DIRECTORY.map(group => (
+              <div key={group.region} className="min-w-0">
+                <h3 className="border-b border-border pb-1 font-display text-lg font-semibold text-ink">{group.region}</h3>
+                <ul className="divide-y divide-border-subtle text-sm">
+                  {group.entries.map(entry => (
+                    <li key={entry.href} className="space-y-1 py-3">
+                      <SafeAnchor href={entry.href} className={`inline-flex min-h-11 items-center font-semibold ${textLink}`}>{entry.name}</SafeAnchor>
+                      <p className="text-xs text-pencil">
+                        {entry.era} · {entry.needsLogin ? "Login required" : "No login"}
+                        {entry.needsBrowserJS ? " · Browser JS" : " · Plain HTTP"}
+                        {entry.freeImages ? " · Free images" : ""}
+                      </p>
+                      <p className="text-ink">{entry.focus}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Shelf>
+
+        <Shelf id="resources" glyph="places" title="Resources"
+          note={shelves.resourcesMore ? "This shelf may show only part of your resources." : undefined}>
+          {shelves.resources.length === 0 ? (
+            <p className="text-pencil">
+              No resources yet. Place-and-era research packs and topics (a parish, a migration, a trade)
+              appear here once you or your AI save them. See <Link className={textLink} href="/app/places">Places</Link>.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle border-y border-border-subtle">
+              {shelves.resources.map((row) => (
+                <li key={`${row.kind}-${row.id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
+                  <span className="min-w-0 flex-1 text-ink">{row.title}</span>
+                  <span className="text-pencil">
+                    {row.kind === "topic" ? "Topic" : "Research pack"} · {row.detail}
+                    {row.sources ? <> · <span className="figure">{row.sources}</span> source{row.sources === 1 ? "" : "s"}</> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Shelf>
+      </div>
     </div>
+  );
+}
+
+/** One library shelf on an archival hairline: glyph-led display heading, optional help and partial-shelf note. */
+function Shelf({ id, glyph, title, note, help, children }: { id: string; glyph: SectionGlyphKind; title: string; note?: string; help?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-20 border-t border-border-subtle pt-6">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 id={`${id}-heading`} className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+          <SectionGlyph kind={glyph} className="size-4 shrink-0 text-primary" />
+          {title}
+        </h2>
+        {help}
+      </div>
+      {note ? <p className="mb-3 text-sm text-pencil">{note}</p> : null}
+      {children}
+    </section>
   );
 }

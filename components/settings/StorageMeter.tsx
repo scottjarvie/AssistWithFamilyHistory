@@ -1,14 +1,97 @@
 import { api } from "@/convex/_generated/api";
+import { formatBytes, type AiStorage } from "@/convex/lib/usageLimits/core";
 import { getAuthedConvexClient } from "@/lib/convex/server";
+
 async function readStorage() {
   try {
     const client=await getAuthedConvexClient();
     return {storage:await client.action(api.usageLimits.ownerStorage,{}),failed:false};
   } catch { return {storage:null,failed:true}; }
 }
+
+const LEDGER_SECTION = "grid scroll-mt-24 gap-3 border-t border-border-subtle py-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8";
+
+const finite = (value: number | undefined): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+
+/**
+ * Ledger figures for a storage summary; never yields NaN or undefined text.
+ * `state` is honest about what is known: "counting" while usage is unknown,
+ * "no-allowance" when there is no positive allowance to measure against, and
+ * "measured" only when a determinate meter is truthful.
+ */
+export function storageLedgerFigures(storage: AiStorage) {
+  const used = storage.ready ? finite(storage.usedBytes) : null;
+  const rawCap = storage.ready ? finite(storage.capBytes) : null;
+  const cap = rawCap !== null && rawCap > 0 ? rawCap : null;
+  const state: "counting" | "no-allowance" | "measured" = used === null ? "counting" : cap === null ? "no-allowance" : "measured";
+  const remaining = state === "measured" ? finite(storage.remainingBytes) ?? Math.max(cap! - used!, 0) : null;
+  const percent = state === "measured" ? Math.min(100, Math.round((used! / cap!) * 100)) : null;
+  const unknown = state === "counting" ? "Counting" : "Unavailable";
+  return {
+    state, used, cap, percent,
+    rows: [
+      { label: "Used", value: used === null ? "Counting" : formatBytes(used) },
+      { label: "Room left", value: remaining === null ? unknown : formatBytes(remaining) },
+      { label: "Allowance", value: cap !== null ? formatBytes(cap) : rawCap === 0 ? "None" : unknown },
+    ],
+  };
+}
+
+const TRACK = "mt-3 block h-2 w-full overflow-hidden rounded-full bg-surface-2";
+
+/** Quota ledger: tabular figures on a hairline, a token-coloured meter only when usage and allowance are both known, and the plain storage line. */
+export function StorageLedger({ storage, failed = false }: { storage: AiStorage | null; failed?: boolean }) {
+  if (failed) {
+    return (
+      <section id="storage" aria-labelledby="storage-heading" className={LEDGER_SECTION}>
+        <h2 id="storage-heading" className="font-display text-xl font-semibold text-ink">Storage</h2>
+        <p className="text-sm text-pencil">Storage is temporarily unavailable.</p>
+      </section>
+    );
+  }
+  if (!storage) return null;
+  const figures = storageLedgerFigures(storage);
+  return (
+    <section id="storage" aria-labelledby="storage-heading" className={LEDGER_SECTION}>
+      <div>
+        <h2 id="storage-heading" className="font-display text-xl font-semibold text-ink">Storage</h2>
+        {figures.percent !== null ? (
+          <p className="figure mt-1 text-sm text-pencil"><span className="font-semibold text-ink">{figures.percent}%</span> used</p>
+        ) : null}
+      </div>
+      <div className="min-w-0">
+      <p className="text-sm text-pencil">{storage.line}</p>
+      {figures.state === "measured" ? (
+        <meter
+          className="mt-3 block h-2 w-full overflow-hidden rounded-full [&::-moz-meter-bar]:bg-primary [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-surface-2 [&::-webkit-meter-optimum-value]:rounded-full [&::-webkit-meter-optimum-value]:bg-primary"
+          min={0}
+          max={figures.cap!}
+          value={Math.min(figures.used!, figures.cap!)}
+          aria-label={storage.line}
+        />
+      ) : figures.state === "counting" ? (
+        <div role="status" data-storage-state="counting" className={TRACK}>
+          <span className="sr-only">Storage use is still being counted.</span>
+        </div>
+      ) : (
+        <p role="status" data-storage-state="no-allowance" className="mt-3 text-sm text-pencil">No storage allowance is configured, so there is nothing to measure use against yet.</p>
+      )}
+      {storage.ready ? (
+        <dl className="mt-3 grid grid-cols-3 divide-x divide-border-subtle border-y border-border-subtle">
+          {figures.rows.map(row => (
+            <div key={row.label} className="min-w-0 px-3 py-2 first:pl-0">
+              <dt className="text-xs text-pencil">{row.label}</dt>
+              <dd className="figure truncate text-sm font-semibold text-ink">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      </div>
+    </section>
+  );
+}
+
 export async function StorageMeter() {
   const {storage,failed}=await readStorage();
-  if(failed)return <p className="p-6">Storage is temporarily unavailable.</p>;
-  if(!storage)return null;
-  return <section className="mx-auto max-w-3xl p-6" aria-label="Storage"><h2>Storage</h2><p>{storage.line}</p>{storage.ready && <meter className="h-2 w-full" min={0} max={storage.capBytes || 1} value={Math.min(storage.usedBytes ?? 0,storage.capBytes ?? 0)} aria-label={storage.line}/>}</section>;
+  return <StorageLedger storage={storage} failed={failed}/>;
 }

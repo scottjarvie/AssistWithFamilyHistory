@@ -14,6 +14,7 @@ import {AiConnectionsView} from "@/components/ai/AiConnectionsView";
 import {isAdminUser} from "@/lib/auth/admin";
 
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
+import { SettingsRouteNav } from "@/components/settings/SettingsRouteNav";
 import {
   getAuthedConvexClient,
   getConvexRuntimeIssue,
@@ -45,7 +46,9 @@ export default async function AiConnectionsPage() {
       "Connection approvals live in the canonical vault backend.",
     );
     return (
-      <div className="p-6 sm:p-8">
+      <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+        <SettingsRouteNav active="ai" />
+        <h1 className="mb-4 font-display text-3xl font-semibold text-ink">AI connections</h1>
         <VaultStateCard title={issue.title} description={issue.description} />
       </div>
     );
@@ -69,7 +72,9 @@ export default async function AiConnectionsPage() {
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
     return (
-      <div className="p-6 sm:p-8">
+      <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+        <SettingsRouteNav active="ai" />
+        <h1 className="mb-4 font-display text-3xl font-semibold text-ink">AI connections</h1>
         <VaultStateCard title={issue.title} description={issue.description} />
       </div>
     );
