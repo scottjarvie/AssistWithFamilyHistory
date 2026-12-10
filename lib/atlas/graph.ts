@@ -345,6 +345,16 @@ export function defaultFocusPersonId(snapshot: AtlasSnapshot, includeProposed = 
   return best?.id ?? [...snapshot.people].sort(compareByBirth)[0].id;
 }
 
+/** A person id or FamilySearch ID from the URL, else a sensible default. */
+export function resolveInitialPerson(snapshot: AtlasSnapshot, requested: string | null, includeProposed = false): string | null {
+  if (requested) {
+    if (indexAtlas(snapshot, includeProposed).people.has(requested)) return requested;
+    const byFsId = snapshot.people.find((person) => person.fsId && person.fsId.toLowerCase() === requested.toLowerCase());
+    if (byFsId) return byFsId.id;
+  }
+  return defaultFocusPersonId(snapshot, includeProposed);
+}
+
 export function placeLabel(index: AtlasIndex, placeId: string | null, fallback: string | null): string | null {
   if (placeId) {
     const place = index.places.get(placeId);

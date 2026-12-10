@@ -29,6 +29,13 @@ import { ZoomPanSvg } from "./ZoomPanSvg";
 
 type Scope = "everyone" | "ancestors" | "family" | "focus";
 type BreakdownMode = "regions" | "countries";
+type RegionSelection = {
+  key: string;
+  label: string;
+  country: string;
+  mapCountry: string | null;
+  mapUsState: string | null;
+};
 
 const SCOPES = [
   { value: "everyone" as const, label: "Everyone" },
@@ -111,7 +118,7 @@ export function MigrationMapView({
   const [preset, setPreset] = useState<WorldMapPreset>("fit");
   const [fitNonce, setFitNonce] = useState<number>(0);
   const [customCamera, setCustomCamera] = useState<{ key: string; box: MapBox } | null>(null);
-  const [regionFilter, setRegionFilter] = useState<string | null>(null);
+  const [regionFilter, setRegionFilter] = useState<RegionSelection | null>(null);
   const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>("regions");
   const [showAllRegions, setShowAllRegions] = useState<boolean>(false);
   const [fromYear, setFromYear] = useState<number | null>(null);
@@ -151,7 +158,7 @@ export function MigrationMapView({
         layer,
         fromYear,
         toYear,
-        regionFilter,
+        regionFilter: regionFilter?.key ?? null,
       }),
     [snapshot, personIds, includeProposed, layer, fromYear, toYear, regionFilter],
   );
@@ -178,28 +185,26 @@ export function MigrationMapView({
     return null;
   }, [heatmap.ungeocoded, activeHotspot, activeTextPlaceKey, activePlaceId]);
 
+  // Derive camera framing from data/region/preset — never from pin clicks, so activating a pin never remounts SVG or steals focus.
   const { cameraBox, cameraKey } = useMemo(() => {
     if (customCamera) return { cameraBox: customCamera.box, cameraKey: customCamera.key };
-    if (initialPlaceId && activePlaceId === initialPlaceId && activeHotspot && preset === "fit" && !regionFilter) {
-      const box = fitViewBoxToPoints([{ x: activeHotspot.x, y: activeHotspot.y }], "world");
-      return { cameraBox: box, cameraKey: `init-place:${activeHotspot.placeId}:${fitNonce}` };
-    }
     if (preset === "fit") {
       if (heatmap.hotspots.length > 0) {
+        const box = fitViewBoxToPoints(heatmap.hotspots, "world");
         return {
-          cameraBox: fitViewBoxToPoints(heatmap.hotspots, "world"),
-          cameraKey: `fit:${scope}:${layer}:${regionFilter ?? ""}:${heatmap.hotspots.length}:${fitNonce}`,
+          cameraBox: box,
+          cameraKey: `fit:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
         };
       }
       const topRegion = heatmap.regions.find((r) => r.mapUsState || r.mapCountry);
       if (topRegion) {
-        const box = regionZoomViewBox(topRegion.name, topRegion.mapCountry);
-        if (box) return { cameraBox: box, cameraKey: `fit-region:${topRegion.name}:${fitNonce}` };
+        const box = regionZoomViewBox(topRegion.name, topRegion.mapCountry ?? topRegion.country);
+        if (box) return { cameraBox: box, cameraKey: `fit-region:${topRegion.key}:${fitNonce}` };
       }
       return { cameraBox: worldPresetViewBox("world"), cameraKey: `fit:world:${fitNonce}` };
     }
     return { cameraBox: worldPresetViewBox(preset), cameraKey: `preset:${preset}:${fitNonce}` };
-  }, [customCamera, initialPlaceId, activePlaceId, activeHotspot, preset, regionFilter, heatmap.hotspots, heatmap.regions, scope, layer, fitNonce]);
+  }, [customCamera, preset, heatmap.hotspots, heatmap.regions, fitNonce]);
 
   const maxHotspotCount = heatmap.hotspots.reduce((m, h) => Math.max(m, h.count), 1);
   const summaryRows = breakdownMode === "regions" ? heatmap.regions : heatmap.countries;
@@ -227,19 +232,19 @@ export function MigrationMapView({
     setFitNonce((n) => n + 1);
   };
 
-  const handleSelectRegion = (name: string, countryName?: string | null) => {
-    if (regionFilter && regionFilter.toLowerCase() === name.toLowerCase()) {
+  const handleSelectRegion = (selection: RegionSelection) => {
+    if (regionFilter && regionFilter.key === selection.key) {
       setRegionFilter(null);
       setCustomCamera(null);
       return;
     }
-    setRegionFilter(name);
+    setRegionFilter(selection);
     handleSelectCatalogPlace(null);
-    const zoomBox = regionZoomViewBox(name, countryName);
+    const zoomBox = regionZoomViewBox(selection.label, selection.mapCountry ?? selection.country);
     if (zoomBox) {
       const nextNonce = fitNonce + 1;
       setFitNonce(nextNonce);
-      setCustomCamera({ key: `region:${name}:${nextNonce}`, box: zoomBox });
+      setCustomCamera({ key: `region:${selection.key}:${nextNonce}`, box: zoomBox });
     } else {
       setCustomCamera(null);
     }
@@ -274,19 +279,15 @@ export function MigrationMapView({
 
   const regionMatchesCountry = (countryCanonical: string) => {
     if (!regionFilter) return true;
-    const f = regionFilter.toLowerCase();
-    if (countryCanonical.toLowerCase() === f) return true;
-    if (countryCanonical === "United Kingdom" && ["england", "scotland", "wales", "northern ireland"].includes(f)) {
-      return true;
-    }
-    if (countryCanonical === "United States" && geometry.usStateByName.has(f)) return true;
-    return false;
+    const c = countryCanonical.toLowerCase();
+    if (regionFilter.mapCountry) return regionFilter.mapCountry.toLowerCase() === c;
+    return regionFilter.country.toLowerCase() === c;
   };
 
   const regionMatchesUsState = (stateCanonical: string) => {
     if (!regionFilter) return true;
-    const f = regionFilter.toLowerCase();
-    return stateCanonical.toLowerCase() === f || f === "united states";
+    if (regionFilter.mapUsState) return regionFilter.mapUsState.toLowerCase() === stateCanonical.toLowerCase();
+    return regionFilter.key === "country::united states" || regionFilter.key === "united states::united states";
   };
 
   return (
@@ -530,8 +531,12 @@ export function MigrationMapView({
       {regionFilter && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
           <p className="text-foreground">
-            Filtered to <span className="font-semibold">{regionFilter}</span> ·{" "}
-            <span className="font-mono tabular-nums">{heatmap.totalEvents}</span>{" "}
+            Filtered to{" "}
+            <span className="font-semibold">
+              {regionFilter.label}
+              {regionFilter.country !== regionFilter.label ? `, ${regionFilter.country}` : ""}
+            </span>{" "}
+            · <span className="font-mono tabular-nums">{heatmap.totalEvents}</span>{" "}
             {activeLayerMeta.shortLabel.toLowerCase()} person-{heatmap.totalEvents === 1 ? "event" : "events"}
             {heatmap.ungeocodedEvents > 0 && (
               <> ({heatmap.ungeocodedEvents} without exact coordinates)</>
@@ -621,7 +626,7 @@ export function MigrationMapView({
                         country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount === 0;
                       const isFiltered =
                         regionFilter !== null &&
-                        regionFilter.toLowerCase() === country.canonicalName.toLowerCase();
+                        regionFilter.key === `country::${country.canonicalName.toLowerCase()}`;
                       const tinted = showHeatmap && Boolean(heat) && inRegion && !isUsWithStatesOnly;
                       const usCountryOnlyTint =
                         country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount > 0;
@@ -643,7 +648,18 @@ export function MigrationMapView({
                           vectorEffect="non-scaling-stroke"
                           strokeLinejoin="round"
                           className={heat ? "cursor-pointer transition-opacity hover:opacity-90" : undefined}
-                          onClick={heat ? () => handleSelectRegion(country.canonicalName, country.canonicalName) : undefined}
+                          onClick={
+                            heat
+                              ? () =>
+                                  handleSelectRegion({
+                                    key: `country::${country.canonicalName.toLowerCase()}`,
+                                    label: country.canonicalName,
+                                    country: country.canonicalName,
+                                    mapCountry: country.canonicalName,
+                                    mapUsState: null,
+                                  })
+                              : undefined
+                          }
                         >
                           <title>
                             {heat
@@ -662,7 +678,7 @@ export function MigrationMapView({
                       const inRegion = regionMatchesUsState(state.canonicalName);
                       const isFiltered =
                         regionFilter !== null &&
-                        regionFilter.toLowerCase() === state.canonicalName.toLowerCase();
+                        regionFilter.mapUsState?.toLowerCase() === state.canonicalName.toLowerCase();
                       const tinted = showHeatmap && Boolean(heat) && inRegion;
                       return (
                         <path
@@ -682,7 +698,18 @@ export function MigrationMapView({
                           vectorEffect="non-scaling-stroke"
                           strokeLinejoin="round"
                           className={heat ? "cursor-pointer transition-opacity hover:opacity-90" : undefined}
-                          onClick={heat ? () => handleSelectRegion(state.canonicalName, "United States") : undefined}
+                          onClick={
+                            heat
+                              ? () =>
+                                  handleSelectRegion({
+                                    key: `united states::${state.canonicalName.toLowerCase()}`,
+                                    label: state.canonicalName,
+                                    country: "United States",
+                                    mapCountry: "United States",
+                                    mapUsState: state.canonicalName,
+                                  })
+                              : undefined
+                          }
                         >
                           <title>
                             {heat
@@ -928,13 +955,20 @@ export function MigrationMapView({
                 <ul className="mt-2 grid max-h-64 gap-1.5 overflow-auto pr-0.5">
                   {visibleSummaryRows.map((row) => {
                     const pct = Math.max(8, Math.round((row.count / maxSummaryCount) * 100));
-                    const isActive =
-                      regionFilter !== null && regionFilter.toLowerCase() === row.name.toLowerCase();
+                    const isActive = regionFilter !== null && regionFilter.key === row.key;
                     return (
-                      <li key={`${breakdownMode}-${row.name}`}>
+                      <li key={`${breakdownMode}-${row.key}`}>
                         <button
                           type="button"
-                          onClick={() => handleSelectRegion(row.name, row.mapCountry)}
+                          onClick={() =>
+                            handleSelectRegion({
+                              key: row.key,
+                              label: row.name,
+                              country: row.country,
+                              mapCountry: row.mapCountry,
+                              mapUsState: row.mapUsState,
+                            })
+                          }
                           aria-pressed={isActive}
                           className={`group grid w-full gap-1 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
                             isActive
@@ -1150,7 +1184,10 @@ export function MigrationMapView({
             ) : regionFilter ? (
               <>
                 <div className="mt-0.5 flex items-start justify-between gap-2">
-                  <p className="font-display text-xl font-semibold text-foreground">{regionFilter}</p>
+                  <p className="font-display text-xl font-semibold text-foreground">
+                    {regionFilter.label}
+                    {regionFilter.country !== regionFilter.label ? ` (${regionFilter.country})` : ""}
+                  </p>
                   <button
                     type="button"
                     onClick={clearRegionFilter}

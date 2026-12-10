@@ -46,6 +46,11 @@ test("the registry keeps six primary views and four Lab views with shareable lin
     atlasMapHref({ view: "heatmap", personId: "ada", placeId: "boston", layer: "birth" }),
     "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth",
   );
+  assert.equal(
+    atlasMapHref({ view: "map", personId: "ada", placeId: "name:private street, utah" }),
+    "/app/atlas?view=map&person=ada",
+    "private text-only place keys are never emitted into URLs",
+  );
 });
 
 for (const view of ATLAS_VIEWS) {

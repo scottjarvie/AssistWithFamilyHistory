@@ -60,6 +60,14 @@ export function atlasHref(view: AtlasViewId, personId?: string | null): string {
   return `/app/atlas?${params.toString()}`;
 }
 
+/** Only allow safe, catalogued place IDs in Atlas URLs (never private text `name:...` keys). */
+export function sanitizeAtlasPlaceParam(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("name:") || trimmed.length > 64) return null;
+  return trimmed;
+}
+
 /** Shareable deep link into the Migration & Heat Map view with optional place and event layer. */
 export function atlasMapHref(options: {
   view?: "map" | "heatmap";
@@ -70,7 +78,8 @@ export function atlasMapHref(options: {
 } = {}): string {
   const params = new URLSearchParams({ view: options.view ?? "map" });
   if (options.personId) params.set("person", options.personId);
-  if (options.placeId) params.set("place", options.placeId);
+  const safePlace = sanitizeAtlasPlaceParam(options.placeId);
+  if (safePlace) params.set("place", safePlace);
   if (options.layer && options.layer !== "all") params.set("layer", options.layer);
   if (options.includeProposed) params.set("proposed", "1");
   return `/app/atlas?${params.toString()}`;

@@ -510,6 +510,8 @@ export type HeatmapUngeocodedPlace = {
 };
 
 export type HeatmapRegionSummary = {
+  /** Composite disambiguated key (e.g. "united states::georgia" vs "georgia::georgia" or "country::georgia"). */
+  key: string;
   name: string;
   country: string;
   mapCountry: string | null;
@@ -601,6 +603,15 @@ function matchesRegion(parsed: ParsedPlaceRegion, regionFilter: string | null | 
   if (!regionFilter) return true;
   const target = regionFilter.trim().toLowerCase();
   if (!target) return true;
+  if (target.startsWith("country::")) {
+    return parsed.country.toLowerCase() === target.slice("country::".length);
+  }
+  const sep = target.indexOf("::");
+  if (sep >= 0) {
+    const fCountry = target.slice(0, sep);
+    const fRegion = target.slice(sep + 2);
+    return parsed.country.toLowerCase() === fCountry && parsed.region.toLowerCase() === fRegion;
+  }
   return parsed.region.toLowerCase() === target || parsed.country.toLowerCase() === target;
 }
 
@@ -614,6 +625,36 @@ function normalizePlaceKey(text: string): string {
     .replace(/[^a-z0-9,\s]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function placeTokenSubsequenceMatch(a: string, b: string): boolean {
+  const ta = a.split(",").map((s) => s.trim()).filter(Boolean);
+  const tb = b.split(",").map((s) => s.trim()).filter(Boolean);
+  if (!ta.length || !tb.length) return false;
+  const [shorter, longer] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  let idx = 0;
+  for (const tok of longer) {
+    if (tok === shorter[idx]) idx += 1;
+    if (idx === shorter.length) return true;
+  }
+  return false;
+}
+
+function vitalPlaceMatches(
+  index: AtlasIndex,
+  profilePlaceId: string | null,
+  profilePlaceName: string | null,
+  eventPlaceId: string | null,
+  eventPlaceName: string | null,
+): boolean {
+  if (profilePlaceId && eventPlaceId) return profilePlaceId === eventPlaceId;
+  const profileLabel = placeLabel(index, profilePlaceId, profilePlaceName);
+  const evLabel = placeLabel(index, eventPlaceId, eventPlaceName);
+  if (!profileLabel || !evLabel) return false;
+  const normProfile = normalizePlaceKey(profileLabel);
+  const normEv = normalizePlaceKey(evLabel);
+  if (normProfile === normEv) return true;
+  return placeTokenSubsequenceMatch(normProfile, normEv);
 }
 
 function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
@@ -661,43 +702,78 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
         a.id.localeCompare(b.id),
     );
 
-  // Backfill missing vital year or catalogued placeId from a matching primary birth/death event
-  // so undated profile text never suppresses a dated or geocoded vital event.
-  const firstBirthEvent = primaryEvents.find((ev) => ev.type === "birth");
-  const firstDeathEvent = primaryEvents.find((ev) => ev.type === "death");
-
+  // Backfill missing vital year, endYear, or catalogued placeId ONLY from a primary event
+  // referring to the SAME place (never grafting a different place onto the profile year).
   const hasPersonBirthPlace = Boolean(person.birthPlaceId || person.birthPlaceName);
   const hasPersonDeathPlace = Boolean(person.deathPlaceId || person.deathPlaceName);
 
+  const matchingBirthEvent = hasPersonBirthPlace
+    ? primaryEvents.find(
+        (ev) =>
+          ev.type === "birth" &&
+          vitalPlaceMatches(index, person.birthPlaceId, person.birthPlaceName, ev.placeId, ev.placeName),
+      )
+    : undefined;
+  const matchingDeathEvent = hasPersonDeathPlace
+    ? primaryEvents.find(
+        (ev) =>
+          ev.type === "death" &&
+          vitalPlaceMatches(index, person.deathPlaceId, person.deathPlaceName, ev.placeId, ev.placeName),
+      )
+    : undefined;
+
   if (hasPersonBirthPlace) {
-    const resolvedBirthPlaceId = person.birthPlaceId ?? firstBirthEvent?.placeId ?? null;
-    const resolvedBirthYear = person.birthYear ?? firstBirthEvent?.year ?? null;
-    const s = makeStop("birth", "Birth", resolvedBirthPlaceId, person.birthPlaceName ?? firstBirthEvent?.placeName ?? null, resolvedBirthYear, null, 0);
+    const datesCompatible =
+      !matchingBirthEvent ||
+      person.birthYear === null ||
+      matchingBirthEvent.year === null ||
+      person.birthYear === matchingBirthEvent.year;
+    const resolvedBirthPlaceId =
+      person.birthPlaceId ?? (datesCompatible ? (matchingBirthEvent?.placeId ?? null) : null);
+    const resolvedBirthYear = person.birthYear ?? matchingBirthEvent?.year ?? null;
+    const resolvedBirthEndYear = datesCompatible ? (matchingBirthEvent?.endYear ?? null) : null;
+    const s = makeStop(
+      "birth",
+      "Birth",
+      resolvedBirthPlaceId,
+      person.birthPlaceName ?? matchingBirthEvent?.placeName ?? null,
+      resolvedBirthYear,
+      resolvedBirthEndYear,
+      0,
+    );
     if (s) stops.push(s);
   }
 
   let addedEventBirth = false;
   let addedEventDeath = false;
-  const seenMarriageKeys = new Set<string>();
+  const seenMarriages: { placeId: string | null; normNames: Set<string>; year: number | null }[] = [];
 
-  const registerMarriageKeys = (placeId: string | null, label: string, year: number | null) => {
-    const yr = year ?? "";
-    const keys: string[] = [];
+  const marriageNamesFor = (placeId: string | null, label: string): Set<string> => {
+    const names = new Set<string>();
+    const normLabel = normalizePlaceKey(label);
+    if (normLabel) names.add(normLabel);
     if (placeId) {
-      keys.push(`id:${placeId}|${yr}`);
       const place = index.places.get(placeId);
-      if (place) {
-        if (place.fullName) keys.push(`name:${normalizePlaceKey(place.fullName)}|${yr}`);
-        if (place.name) keys.push(`short:${normalizePlaceKey(place.name)}|${yr}`);
+      if (place?.fullName) {
+        const normFull = normalizePlaceKey(place.fullName);
+        if (normFull) names.add(normFull);
       }
     }
-    const normLabel = normalizePlaceKey(label);
-    if (normLabel) {
-      keys.push(`name:${normLabel}|${yr}`);
-      const firstPart = normLabel.split(",")[0]?.trim();
-      if (firstPart) keys.push(`short:${firstPart}|${yr}`);
+    return names;
+  };
+
+  const isDuplicateMarriage = (placeId: string | null, normNames: Set<string>, year: number | null): boolean => {
+    for (const prev of seenMarriages) {
+      if (prev.year !== year) continue;
+      if (placeId && prev.placeId) {
+        if (placeId === prev.placeId) return true;
+        continue;
+      }
+      for (const name of normNames) {
+        if (prev.normNames.has(name)) return true;
+      }
     }
-    return keys;
+    return false;
   };
 
   for (const event of primaryEvents) {
@@ -725,14 +801,15 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
     const s = makeStop(category, event.label || event.type, event.placeId, event.placeName, event.year, event.endYear, order);
     if (s) {
       if (category === "marriage") {
-        for (const k of registerMarriageKeys(s.placeId, s.placeName, s.year)) seenMarriageKeys.add(k);
+        seenMarriages.push({ placeId: s.placeId, normNames: marriageNamesFor(s.placeId, s.placeName), year: s.year });
       }
       stops.push(s);
     }
   }
 
   // Include Couple relationship marriage facts (respecting index.includeProposed via index.spouses!),
-  // deduplicated against both catalogued placeId and text-only place names, and preserving `proposed`.
+  // deduplicated by exact placeId (when both catalogued) or exact full normalized place name (never short town name),
+  // and preserving `proposed`.
   for (const spouseLink of index.spouses.get(person.id) ?? []) {
     for (const fact of spouseLink.facts) {
       if (!fact.placeId && !fact.placeName) continue;
@@ -740,18 +817,33 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
       if (!factType.includes("marriage") && !factType.includes("marry")) continue;
       const label = placeLabel(index, fact.placeId, fact.placeName);
       if (!label) continue;
-      const candidateKeys = registerMarriageKeys(fact.placeId, label, fact.year);
-      if (candidateKeys.some((k) => seenMarriageKeys.has(k))) continue;
-      for (const k of candidateKeys) seenMarriageKeys.add(k);
+      const normNames = marriageNamesFor(fact.placeId, label);
+      if (isDuplicateMarriage(fact.placeId, normNames, fact.year)) continue;
+      seenMarriages.push({ placeId: fact.placeId, normNames, year: fact.year });
       const s = makeStop("marriage", "Marriage", fact.placeId, fact.placeName, fact.year, null, 1, spouseLink.proposed);
       if (s) stops.push(s);
     }
   }
 
   if (hasPersonDeathPlace) {
-    const resolvedDeathPlaceId = person.deathPlaceId ?? firstDeathEvent?.placeId ?? null;
-    const resolvedDeathYear = person.deathYear ?? firstDeathEvent?.year ?? null;
-    const s = makeStop("death", "Death", resolvedDeathPlaceId, person.deathPlaceName ?? firstDeathEvent?.placeName ?? null, resolvedDeathYear, null, 2);
+    const datesCompatible =
+      !matchingDeathEvent ||
+      person.deathYear === null ||
+      matchingDeathEvent.year === null ||
+      person.deathYear === matchingDeathEvent.year;
+    const resolvedDeathPlaceId =
+      person.deathPlaceId ?? (datesCompatible ? (matchingDeathEvent?.placeId ?? null) : null);
+    const resolvedDeathYear = person.deathYear ?? matchingDeathEvent?.year ?? null;
+    const resolvedDeathEndYear = datesCompatible ? (matchingDeathEvent?.endYear ?? null) : null;
+    const s = makeStop(
+      "death",
+      "Death",
+      resolvedDeathPlaceId,
+      person.deathPlaceName ?? matchingDeathEvent?.placeName ?? null,
+      resolvedDeathYear,
+      resolvedDeathEndYear,
+      2,
+    );
     if (s) stops.push(s);
   }
 
@@ -829,6 +921,7 @@ function summarizeRegions(
   const map = new Map<
     string,
     {
+      key: string;
       name: string;
       country: string;
       mapCountry: string | null;
@@ -845,6 +938,7 @@ function summarizeRegions(
     let row = map.get(meta.key);
     if (!row) {
       row = {
+        key: meta.key,
         name: meta.name,
         country: meta.country,
         mapCountry: meta.mapCountry,
@@ -868,6 +962,7 @@ function summarizeRegions(
     .map((r) => {
       const intensity = Math.round(Math.max(0.15, r.count / maxCount) * 1000) / 1000;
       return {
+        key: r.key,
         name: r.name,
         country: r.country,
         mapCountry: r.mapCountry,
@@ -880,7 +975,7 @@ function summarizeRegions(
         bucket: classifyDensityBucket(intensity),
       };
     })
-    .sort((a, b) => b.count - a.count || b.personCount - a.personCount || a.name.localeCompare(b.name));
+    .sort((a, b) => b.count - a.count || b.personCount - a.personCount || a.name.localeCompare(b.name) || a.country.localeCompare(b.country));
 }
 
 export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapFilter = {}): AtlasHeatmapResult {
@@ -953,14 +1048,14 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
   // Layer-filtered stops (before regionFilter) drive the ranked Regions & Countries summary + choropleth.
   const layerStops = allWindowStops.filter((stop) => matchesLayer(stop.category, layer));
   const regions = summarizeRegions(layerStops, (stop) => ({
-    key: `region:${stop.parsed.region.toLowerCase()}`,
+    key: `${stop.parsed.country.toLowerCase()}::${stop.parsed.region.toLowerCase()}`,
     name: stop.parsed.region,
     country: stop.parsed.country,
     mapCountry: stop.parsed.mapCountry,
     mapUsState: stop.parsed.mapUsState,
   }));
   const countries = summarizeRegions(layerStops, (stop) => ({
-    key: `country:${stop.parsed.country.toLowerCase()}`,
+    key: `country::${stop.parsed.country.toLowerCase()}`,
     name: stop.parsed.country,
     country: stop.parsed.country,
     mapCountry: stop.parsed.mapCountry,
@@ -1006,7 +1101,7 @@ export function buildAtlasHeatmap(snapshot: AtlasSnapshot, filter: AtlasHeatmapF
 
   for (const stop of activeStops) {
     activePeopleIds.add(stop.person.id);
-    activeRegionSet.add(stop.parsed.region.toLowerCase());
+    activeRegionSet.add(`${stop.parsed.country.toLowerCase()}::${stop.parsed.region.toLowerCase()}`);
     const eventRef: HeatmapEventRef = {
       label: stop.eventLabel,
       category: stop.category,

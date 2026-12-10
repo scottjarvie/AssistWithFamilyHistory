@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { Compass } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
-import { defaultFocusPersonId } from "@/lib/atlas/graph";
+import { defaultFocusPersonId, resolveInitialPerson } from "@/lib/atlas/graph";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier } from "./AtlasParts";
 import { atlasHref } from "./atlasViews";
 import { TimelineView } from "./TimelineView";
-import { resolveInitialPerson } from "./VisualAtlas";
 
 function writeTimelineUrl(personId: string, includeProposed: boolean) {
   const params = new URLSearchParams(window.location.search);

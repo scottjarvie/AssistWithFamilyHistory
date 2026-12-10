@@ -74,8 +74,8 @@ const STATIC_PRESET_BOUNDS: Record<Exclude<WorldMapPreset, "fit">, { west: numbe
   // Full -180..180 longitude so Pacific islands (Fiji/Suva, Samoa, New Zealand) are never clipped.
   world: { west: -180, east: 180, north: 76, south: -54 },
   northAmerica: { west: -168, east: -52, north: 72, south: 15 },
-  // Includes Alaska (Anchorage) and Hawaii (Honolulu) alongside the contiguous 48 states.
-  us: { west: -168, east: -65, north: 71.5, south: 18 },
+  // Includes all 50 states: western Aleutians/Alaska (Adak, Anchorage), Hawaii (Honolulu), and lower 48.
+  us: { west: -179.5, east: -65, north: 71.5, south: 18 },
   europe: { west: -14, east: 36, north: 66, south: 35 },
   uk: { west: -11.5, east: 2.8, north: 60.5, south: 49.5 },
 };
@@ -467,8 +467,11 @@ export function regionZoomViewBox(regionName: string, countryName?: string | nul
   const special = SPECIAL_REGION_BOUNDS[regionName];
   if (special) return boundsToViewBox(special, 0.12);
   const geom = getWorldMapGeometry();
-  const state = geom.usStateByName.get(regionName.toLowerCase());
-  if (state) return padMapBox(state.bbox, 0.65, 55, 34);
+  const isUsContext = !countryName || countryName.toLowerCase() === "united states";
+  if (isUsContext) {
+    const state = geom.usStateByName.get(regionName.toLowerCase());
+    if (state) return padMapBox(state.bbox, 0.65, 55, 34);
+  }
   const country =
     geom.countryByName.get(regionName.toLowerCase()) ??
     (countryName ? geom.countryByName.get(countryName.toLowerCase()) : undefined);

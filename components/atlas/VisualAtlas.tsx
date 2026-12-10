@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { FlaskConical } from "lucide-react";
-import { defaultFocusPersonId, indexAtlas, personName } from "@/lib/atlas/graph";
+import { defaultFocusPersonId, indexAtlas, personName, resolveInitialPerson } from "@/lib/atlas/graph";
 import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
-import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, isHeatmapViewAlias, parseAtlasView, type AtlasViewId } from "./atlasViews";
+import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, isHeatmapViewAlias, parseAtlasView, sanitizeAtlasPlaceParam, type AtlasViewId } from "./atlasViews";
 import { PedigreeView } from "./PedigreeView";
 import { FanChartView } from "./FanChartView";
 import { DescendancyView } from "./DescendancyView";
@@ -47,23 +47,7 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
   historicalContext: "history notes",
 };
 
-/** A person id or FamilySearch ID from the URL, else a sensible default. */
-export function resolveInitialPerson(snapshot: AtlasSnapshot, requested: string | null, includeProposed = false): string | null {
-  if (requested) {
-    if (indexAtlas(snapshot, includeProposed).people.has(requested)) return requested;
-    const byFsId = snapshot.people.find((person) => person.fsId && person.fsId.toLowerCase() === requested.toLowerCase());
-    if (byFsId) return byFsId.id;
-  }
-  return defaultFocusPersonId(snapshot, includeProposed);
-}
-
-/** Only allow safe, catalogued place IDs in the URL (never private free-text `name:...` keys). */
-function sanitizeUrlPlaceId(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("name:") || trimmed.length > 64) return null;
-  return trimmed;
-}
+export { resolveInitialPerson };
 
 /** Single route-state URL writer so SSR, map controls, tab switches, and popstate never diverge. */
 function writeUrl(state: {
@@ -83,12 +67,13 @@ function writeUrl(state: {
   if (state.view === "map") {
     if (state.layer !== "all") params.set("layer", state.layer);
     else params.delete("layer");
-    const safePlace = sanitizeUrlPlaceId(state.placeId);
+    const safePlace = sanitizeAtlasPlaceParam(state.placeId);
     if (safePlace) params.set("place", safePlace);
     else params.delete("place");
   } else {
+    // Always clear map-specific query params (including legacy text place values) when switching away from the map.
     params.delete("layer");
-    if (state.view !== "place") params.delete("place");
+    params.delete("place");
   }
   window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
 }
@@ -129,7 +114,7 @@ export function VisualAtlas({
   initialHeatmapMode?: boolean;
   initialIncludeProposed?: boolean;
 }) {
-  const initialSafePlaceId = sanitizeUrlPlaceId(initialPlaceId);
+  const initialSafePlaceId = sanitizeAtlasPlaceParam(initialPlaceId);
   const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
   const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
   const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
@@ -178,7 +163,7 @@ export function VisualAtlas({
         view: nextView,
         focusId: resolved,
         selectedId: resolved,
-        placeId: nextView === "map" ? sanitizeUrlPlaceId(params.get("place")) : null,
+        placeId: nextView === "map" ? sanitizeAtlasPlaceParam(params.get("place")) : null,
         layer: nextView === "map" ? parseHeatmapLayer(params.get("layer")) : "all",
         heatmapMode: nextView === "map" && isHeatmapViewAlias(rawView),
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
@@ -245,7 +230,7 @@ export function VisualAtlas({
   };
   const updateMapRoute = (patch: AtlasMapRoutePatch) => {
     const nextLayer = patch.layer !== undefined ? patch.layer : current.layer;
-    const nextPlaceId = patch.placeId !== undefined ? sanitizeUrlPlaceId(patch.placeId) : current.placeId;
+    const nextPlaceId = patch.placeId !== undefined ? sanitizeAtlasPlaceParam(patch.placeId) : current.placeId;
     const nextHeatmapMode = patch.heatmapMode !== undefined ? patch.heatmapMode : current.heatmapMode;
     const nextState = {
       ...current,

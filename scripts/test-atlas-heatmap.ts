@@ -71,8 +71,17 @@ describe("worldMap bundled TopoJSON geometry", () => {
     const usBox = worldPresetViewBox("us");
     const honolulu = projectMercator(-157.86, 21.31);
     const anchorage = projectMercator(-149.9, 61.22);
+    const adak = projectMercator(-176.65, 51.88);
     assert.ok(honolulu.x >= usBox.x && honolulu.x <= usBox.x + usBox.width && honolulu.y >= usBox.y && honolulu.y <= usBox.y + usBox.height, "US preset includes Honolulu");
     assert.ok(anchorage.x >= usBox.x && anchorage.x <= usBox.x + usBox.width && anchorage.y >= usBox.y && anchorage.y <= usBox.y + usBox.height, "US preset includes Anchorage");
+    assert.ok(adak.x >= usBox.x && adak.x <= usBox.x + usBox.width && adak.y >= usBox.y && adak.y <= usBox.y + usBox.height, "US preset includes Adak (western Alaska)");
+
+    // Georgia (country in Caucasus) vs Georgia (U.S. state) zoom to opposite hemispheres.
+    const gaCountry = regionZoomViewBox("Georgia", "Georgia");
+    const gaState = regionZoomViewBox("Georgia", "United States");
+    assert.ok(gaCountry && gaState);
+    assert.ok(gaCountry.x > 500, "Country Georgia zooms to eastern hemisphere");
+    assert.ok(gaState.x < 350, "U.S. state Georgia zooms to western hemisphere");
   });
 });
 
@@ -476,6 +485,89 @@ describe("buildAtlasHeatmap", () => {
     );
     const marProp = buildAtlasHeatmap(propSnap, { layer: "marriage", includeProposed: true });
     assert.equal(marProp.hotspots[0].people[0].events[0].proposed, true);
+
+    // Non-matching vital event never grafts Boston onto a 1900 Leeds profile; matching vital event preserves endYear.
+    const vitalSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("v1", "Mismatch", "Profile", { birthYear: 1900, birthPlaceName: "Leeds, England" }),
+          person("v2", "Ranged", "Birth", { birthYear: 1900, birthPlaceName: "Logan, Utah" }),
+        ],
+        places: [
+          { id: "pl-bos", name: "Boston", fullName: "Boston, Massachusetts, United States", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
+          { id: "pl-log", name: "Logan", fullName: "Logan, Cache, Utah", type: "city", latitude: 41.73, longitude: -111.83, parentId: null },
+        ],
+        events: [
+          { id: "eb-mis", type: "birth", label: "Birth", year: 1901, date: "1901", endYear: null, placeId: "pl-bos", placeName: "Boston, Massachusetts", description: null },
+          { id: "eb-rng", type: "birth", label: "Birth", year: 1900, date: "1900-1910", endYear: 1910, placeId: "pl-log", placeName: "Logan, Cache, Utah", description: null },
+        ],
+        personEvents: [
+          { personId: "v1", eventId: "eb-mis", role: "primary" },
+          { personId: "v2", eventId: "eb-rng", role: "primary" },
+        ],
+      },
+      {},
+      1,
+    );
+    const v1Map = buildAtlasHeatmap(vitalSnap, { personIds: ["v1"], layer: "birth" });
+    assert.equal(v1Map.hotspots.length, 0, "must not invent a 1900 Boston pin from a 1900 Leeds profile");
+    assert.equal(v1Map.ungeocoded[0].name, "Leeds, England");
+    const v2Range = buildAtlasHeatmap(vitalSnap, { personIds: ["v2"], layer: "birth", fromYear: 1905, toYear: 1910 });
+    assert.equal(v2Range.totalEvents, 1, "matching birth event backfill preserves endYear for 1905-1910 overlap");
+
+    // Same-year marriages in distinct Springfields (distinct catalog placeIds) must NOT collapse.
+    const springfieldSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [person("sp1", "Sam", "Traveler"), person("sp2", "Pat", "One"), person("sp3", "Kim", "Two")],
+        places: [
+          { id: "pl-sp-ut", name: "Springfield", fullName: "Springfield, Utah, United States", type: "town", latitude: 40.16, longitude: -111.61, parentId: null },
+          { id: "pl-sp-il", name: "Springfield", fullName: "Springfield, Illinois, United States", type: "city", latitude: 39.78, longitude: -89.65, parentId: null },
+        ],
+        relationships: [
+          {
+            id: "r-il",
+            type: "Couple",
+            person1: "sp1",
+            person2: "sp3",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            facts: [{ type: "Marriage", year: 1905, date: "1905", placeId: "pl-sp-il", placeName: "Springfield, Illinois, United States" }],
+          },
+        ],
+        events: [
+          { id: "em-ut", type: "marriage", label: "Marriage", year: 1905, date: "1905", endYear: null, placeId: "pl-sp-ut", placeName: "Springfield, Utah, United States", description: null },
+        ],
+        personEvents: [{ personId: "sp1", eventId: "em-ut", role: "primary" }],
+      },
+      {},
+      1,
+    );
+    const spMar = buildAtlasHeatmap(springfieldSnap, { personIds: ["sp1"], layer: "marriage" });
+    assert.equal(spMar.totalEvents, 2, "distinct Springfields in same year both remain");
+
+    // Two Georgias (Tbilisi, Georgia + Atlanta, Georgia) stay separate in regions and filtering.
+    const georgiasSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("g1", "Nino", "K", { birthYear: 1890, birthPlaceName: "Tbilisi, Georgia" }),
+          person("g2", "Clara", "B", { birthYear: 1892, birthPlaceName: "Atlanta, Georgia" }),
+        ],
+      },
+      {},
+      1,
+    );
+    const bothGa = buildAtlasHeatmap(georgiasSnap, { layer: "birth" });
+    assert.equal(bothGa.regions.length, 2, "country Georgia and US state Georgia remain two distinct region rows");
+    assert.equal(bothGa.activeRegionCount, 2);
+    const onlyGaCountry = buildAtlasHeatmap(georgiasSnap, { layer: "birth", regionFilter: "georgia::georgia" });
+    assert.equal(onlyGaCountry.totalEvents, 1);
+    assert.equal(onlyGaCountry.ungeocoded[0].name, "Tbilisi, Georgia");
+    const onlyGaState = buildAtlasHeatmap(georgiasSnap, { layer: "birth", regionFilter: "united states::georgia" });
+    assert.equal(onlyGaState.totalEvents, 1);
+    assert.equal(onlyGaState.ungeocoded[0].name, "Atlanta, Georgia");
   });
 
   test("respects era window, excludes living people when requested, and never leaks private fields", () => {
