@@ -1,4 +1,5 @@
 import { PersonHistory } from "@/components/vault/PersonHistory";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
@@ -10,8 +11,8 @@ type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getP
 const plural = (count:number,one:string,many:string) => `${count} ${count===1?one:many}`;
 
 /** The identity dossier is server-rendered. Canonical details are not represented as proven source claims. */
-export function PersonHeader({person,stats,operations,routeId,researchTaskCount=0,evidence={},connections=[],showHistory=false}:{
-  person:PersonWorkspace["person"];stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;showHistory?:boolean;researchTaskCount?:number;evidence?:Record<string,{count:number;conflict:boolean;target:string}>;connections?:{id:string;name:string;label:string;href:string}[];
+export function PersonHeader({person,stats,operations,routeId,researchTaskCount=0,evidence={},connections=[],showHistory=false,includeProposedAtlas=false}:{
+  person:PersonWorkspace["person"];stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;evidence?:Record<string,{count:number;conflict:boolean;target:string}>;connections?:{id:string;name:string;label:string;href:string}[];
 }) {
   const critical=operations.requiredMissingCount;
   const numbers=[
@@ -31,6 +32,13 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
       <p className="mt-3 text-xs leading-5 text-muted-foreground">Recorded imports, context and follow-up work.</p><dl className="mt-2 grid grid-cols-2 gap-x-4">{numbers.map(([label,count,section])=><div key={label} className="border-t border-border"><dt className="sr-only">{label}</dt><dd><SafeAnchor href={`#${section}`} className="flex min-h-11 items-center justify-between gap-2 text-xs text-primary"><span>{label}</span><span className="font-mono">{count}</span></SafeAnchor></dd></div>)}</dl>
       {connections.length>0&&<section className="mt-3 border-t border-border pt-3"><h2 className="font-sans text-sm font-semibold">Connections</h2>{connections.map(connection=><SafeLink key={connection.id} href={connection.href} className="flex min-h-11 items-center justify-between gap-2 text-sm text-primary"><span>{connection.name}</span><span className="text-xs text-muted-foreground">{connection.label}</span></SafeLink>)}</section>}
       {person.creationProvenance?.method === "manual_first_start" && <p className="mt-3 border-l-2 border-annotation pl-3 text-sm leading-6 text-muted-foreground">Added privately by you as part of the first family connection. It is not treated as sourced evidence until a source is linked and reviewed.</p>}
+      <VisualizationLaunchBar
+        context="person"
+        variant="compact"
+        personId={String(person._id)}
+        personName={person.displayName}
+        includeProposed={includeProposedAtlas}
+      />
       <div className="mt-4 flex flex-wrap gap-2"><Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/ai`}>Run AI Analysis</SafeLink></Button><p className="w-full pt-1 text-xs text-muted-foreground">Context pack:</p><Button asChild variant="outline" size="sm" className="min-h-11 text-xs"><SafeAnchor href={`/api/people/${routeId}/context-pack?format=markdown`}>Download Context Pack</SafeAnchor></Button><Button asChild variant="outline" size="sm" className="min-h-11 text-xs"><SafeAnchor href={`/api/people/${routeId}/context-pack`}>Structured JSON</SafeAnchor></Button></div>
     </section>
   </>;

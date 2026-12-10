@@ -5,6 +5,7 @@ import {
   findSourceFactConflicts,
   type SourceBackedFact,
 } from "@/lib/familysearch/sourceFacts";
+import { inferEventType } from "@/lib/familysearch/importer";
 import type { CapturePackage, CaptureSource } from "@/lib/familysearch/capture";
 
 function source(
@@ -152,6 +153,44 @@ describe("FamilySearch source-backed fact extraction", () => {
 
     const conflicts = findSourceFactConflicts(capture({ deathDate: "31 December 1899" }), extracted);
     assert.equal(conflicts.length, 0);
+
+    // Generic burial Event Date / Event Place on a cemetery record must not overwrite labeled Death Date / Death Place context.
+    const mixedCemetery = source(
+      [
+        { label: "Event Date", value: "2 Jan 1900" },
+        { label: "Event Place", value: "Oak Cemetery" },
+        { label: "Death Date", value: "1 Jan 1900" },
+        { label: "Death Place", value: "Hill Hospital" },
+      ],
+      { title: "Cemetery Register" },
+    );
+    const mixedFacts = extractFactsFromSource(mixedCemetery);
+    const mixedDeathDate = mixedFacts.find((entry) => entry.label === "Death Date");
+    const mixedDeathPlace = mixedFacts.find((entry) => entry.label === "Death Place");
+    const mixedEventDate = mixedFacts.find((entry) => entry.label === "Event Date");
+    assert.equal(mixedDeathDate?.factType, "death");
+    assert.equal(mixedDeathDate?.date, "1 Jan 1900");
+    assert.equal(mixedDeathDate?.place, "Hill Hospital");
+    assert.equal(mixedDeathPlace?.factType, "death");
+    assert.equal(mixedDeathPlace?.date, "1 Jan 1900");
+    assert.equal(mixedDeathPlace?.place, "Hill Hospital");
+    assert.equal(mixedEventDate?.factType, "burial");
+    assert.equal(mixedEventDate?.date, "2 Jan 1900");
+    assert.equal(mixedEventDate?.place, "Oak Cemetery");
+
+    // inferEventType keeps Birth Registers as birth even when a secondary Death Date is present, while death-only Cemetery Registers infer death.
+    assert.equal(
+      inferEventType(source([{ label: "Birth Date", value: "4 Mar 1888" }, { label: "Death Date", value: "1 Jan 1950" }], { title: "Birth Register" }))?.type,
+      "birth",
+    );
+    assert.equal(
+      inferEventType(source([{ label: "Death Date", value: "1 Jan 1900" }], { title: "Cemetery Register" }))?.type,
+      "death",
+    );
+    assert.equal(
+      inferEventType(mixedCemetery)?.type,
+      "burial",
+    );
   });
 
   test("uses field dates and places first, then inherits the source event context", () => {

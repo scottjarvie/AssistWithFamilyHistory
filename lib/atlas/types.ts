@@ -32,6 +32,7 @@ export type AtlasPerson = {
   given: string;
   surname: string;
   alternateNames: string[];
+  spellingVariants: string[];
   sex: AtlasSex;
   /** True for living people and for people whose living status is unknown. */
   living: boolean;

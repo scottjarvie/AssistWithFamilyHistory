@@ -20,7 +20,7 @@ test("Atlas snapshot is owner-gated, projected and complete for a small vault", 
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
     const place = await ctx.db.insert("places", { vaultOwnerId: owner, name: "Ashford", fullName: "Ashford, Invented County", type: "parish", latitude: 51.1, longitude: 0.9, notes: "PLACE-NOTE", createdAt: 0, updatedAt: 0 });
-    const parent = await ctx.db.insert("persons", person(owner, "Parent", { notes: "PRIVATE-LIVING-NOTE", tags: ["PRIVATE-TAG"], birth: { date: { original: "1850", year: 1850 }, place: { original: "Ashford", placeId: place } } }));
+    const parent = await ctx.db.insert("persons", person(owner, "Parent", { notes: "PRIVATE-LIVING-NOTE", tags: ["PRIVATE-TAG"], spellingVariants: [{ variant: "Invnted", note: "VARIANT-PRIVATE-NOTE" }], birth: { date: { original: "1850", year: 1850 }, place: { original: "Ashford", placeId: place } } }));
     const child = await ctx.db.insert("persons", person(owner, "Child", { living: true, notes: "LIVING-CHILD-NOTE" }));
     const archived = await ctx.db.insert("persons", person(owner, "Archived", { archivedAt: 1 }));
     const foreign = await ctx.db.insert("persons", person(other, "Foreign"));
@@ -67,12 +67,12 @@ test("Atlas snapshot is owner-gated, projected and complete for a small vault", 
   expect(snapshot.capped).toBe(false);
   expect(snapshot.limits.persons).toEqual({ loaded: 2, cap: 1500, capped: false });
   const parent = snapshot.people.find((row) => row.id === String(ids.parent))!;
-  expect(parent).toMatchObject({ birthYear: 1850, sourceCount: 1, claimCount: 1, conflictCount: 1, proofState: "conflicted" });
+  expect(parent).toMatchObject({ birthYear: 1850, sourceCount: 1, claimCount: 1, conflictCount: 1, proofState: "conflicted", spellingVariants: ["Invnted"] });
   expect(snapshot.people.find((row) => row.id === String(ids.child))?.living).toBe(true);
 
   const json = JSON.stringify(snapshot);
   for (const secret of [
-    "PRIVATE-LIVING-NOTE", "LIVING-CHILD-NOTE", "PRIVATE-TAG", "PLACE-NOTE", "EVENT-NOTE", "SOURCE-NOTE", "CITATION-NOTE",
+    "PRIVATE-LIVING-NOTE", "LIVING-CHILD-NOTE", "PRIVATE-TAG", "VARIANT-PRIVATE-NOTE", "PLACE-NOTE", "EVENT-NOTE", "SOURCE-NOTE", "CITATION-NOTE",
     "EXTRACTED-TEXT", "CONFLICT-REASON", "ORIGINAL-TEXT", "CONNECTION-REASON", "CONTEXT-BODY",
     "provider.example", "images.example", "history.example", "storageId", "vaultOwnerId", "_creationTime",
   ]) {

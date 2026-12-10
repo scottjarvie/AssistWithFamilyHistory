@@ -20,10 +20,14 @@ function StatusBadge({ status }: { status: AtlasClaim["status"] }) {
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>;
 }
 
-export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewProps) {
-  const [sourceId, setSourceId] = useState<string | null>(null);
+export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null, onSourceChange, onSelect }: AtlasViewProps) {
+  const [uncontrolledSourceId, setUncontrolledSourceId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const xray = useMemo(() => buildEvidenceXRay(snapshot, sourceId), [snapshot, sourceId]);
+  const activeSourceId = onSourceChange ? initialSourceId : uncontrolledSourceId ?? initialSourceId;
+  const xray = useMemo(() => buildEvidenceXRay(snapshot, activeSourceId), [snapshot, activeSourceId]);
+  const missingRequestedSource = Boolean(
+    activeSourceId && !xray.sources.some((row) => row.source.id === activeSourceId),
+  );
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (needle ? xray.sources.filter((row) => row.source.title.toLowerCase().includes(needle)) : xray.sources).slice(0, 200);
@@ -33,6 +37,11 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
   if (!xray.sources.length) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
+        {missingRequestedSource && (
+          <p role="status" className="mb-2 text-annotation">
+            The linked source is not in this loaded Atlas snapshot{snapshot.limits.sources.capped ? " (sources hit the Atlas snapshot cap)" : ""}.
+          </p>
+        )}
         {snapshot.limits.sources.capped ? (
           <p role="status">
             No sources are loaded in this snapshot because the sources table hit the Atlas read or size cap. Open Sources or People to inspect every record.
@@ -52,6 +61,11 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
       <header>
         <h2 id="xray-heading" className="font-display text-2xl font-semibold text-foreground">Evidence X-Ray</h2>
         <p className="text-sm text-muted-foreground">Every person, citation and competing claim linked to one record. Sources with open conflicts rise to the top.</p>
+        {missingRequestedSource && selected && (
+          <p role="status" className="mt-1 text-xs text-annotation">
+            The linked source is not in this loaded Atlas snapshot{snapshot.limits.sources.capped ? " (sources hit the Atlas snapshot cap)" : ""}. Showing {selected.source.title} instead.
+          </p>
+        )}
         {xray.evidenceIncomplete && (
           <p role="status" className="mt-1 text-xs text-annotation">
             Evidence in this snapshot hit the Atlas read cap, so some citations, links or claims may be omitted here.
@@ -67,7 +81,15 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
               const active = row.source.id === selected?.source.id;
               return (
                 <li key={row.source.id}>
-                  <button type="button" aria-current={active ? "true" : undefined} onClick={() => setSourceId(row.source.id)} className={`grid min-h-11 w-full gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-secondary" : "hover:bg-muted"}`}>
+                  <button
+                    type="button"
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => {
+                      if (onSourceChange) onSourceChange(row.source.id);
+                      else setUncontrolledSourceId(row.source.id);
+                    }}
+                    className={`grid min-h-11 w-full gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-secondary" : "hover:bg-muted"}`}
+                  >
                     <span className="line-clamp-2 text-sm font-medium text-foreground">{row.source.title}</span>
                     <span className="font-mono text-[11px] text-muted-foreground">
                       {row.source.type.replaceAll("_", " ")} · {row.personCount} people · {row.claimCount} claims{row.conflictCount ? ` · ${row.conflictCount} conflict` : ""}

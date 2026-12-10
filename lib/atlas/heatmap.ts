@@ -296,7 +296,7 @@ function resolveCountryToken(tokenLower: string): string | null {
 }
 
 /** Build the full comma-separated hierarchy from a catalogued place + its parents. */
-function resolveFullPlaceText(index: AtlasIndex, placeId: string | null, fallbackName: string | null): string {
+export function resolveFullPlaceText(index: AtlasIndex, placeId: string | null, fallbackName: string | null): string {
   const parts: string[] = [];
   if (placeId) {
     const visited = new Set<string>();

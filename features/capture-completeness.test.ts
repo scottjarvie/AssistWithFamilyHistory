@@ -62,23 +62,20 @@ describe("capture completeness helpers and banner", () => {
     const unrelatedOnly = summarizeCaptureCompleteness({
       importedSources: 0,
       importedMemories: 0,
-      totalVaultSources: 1,
-      totalVaultMemories: 1,
       coverage: { expectedSources: 1, expectedMemories: 1 },
     });
     expect(unrelatedOnly.status).toBe("partial");
     expect(unrelatedOnly.segments).toEqual(["FS sources 0/1", "FS memories 0/1"]);
 
-    // Explicit capturedSources/capturedMemories are still clamped by actual vault totals.
-    const spoofed = summarizeCaptureCompleteness({
+    // Explicit capturedSources/capturedMemories are clamped by active FamilySearch-attributed records (never restored by unrelated archive records).
+    const archivedFsWithUnrelated = summarizeCaptureCompleteness({
       importedSources: 0,
       importedMemories: 0,
-      totalVaultSources: 0,
-      totalVaultMemories: 0,
       coverage: { expectedSources: 1, capturedSources: 1, expectedMemories: 1, capturedMemories: 1 },
     });
-    expect(spoofed.status).toBe("partial");
-    expect(spoofed.segments).toEqual(["FS sources 0/1", "FS memories 0/1"]);
+    expect(archivedFsWithUnrelated.status).toBe("partial");
+    expect(archivedFsWithUnrelated.segments).toEqual(["FS sources 0/1", "FS memories 0/1"]);
+    expect(isFamilySearchSource({ url: "https://evil-familysearch.org/ark:/61903/1:1:1" })).toBe(false);
   });
 
   test("summarizes complete vs partial capture states truthfully without hiding known gaps or deferred uploads", () => {

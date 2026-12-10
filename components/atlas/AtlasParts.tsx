@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { Crosshair, Search, UserRound } from "lucide-react";
+import { Crosshair, Search, UserRound, X } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
 import { PROOF_STATE_LABELS } from "@/lib/atlas/family";
@@ -31,10 +31,17 @@ export type AtlasViewProps = {
   focusId: string;
   selectedId: string | null;
   includeProposed?: boolean;
+  /** Monotonically incremented when focus or includeProposed changes in the host shell. */
+  selectionEpoch?: number;
+  /** Route prop key so prop-only transitions remount stateful views cleanly. */
+  resetKey?: string;
   initialPlaceId?: string | null;
+  initialSourceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
   onMapRouteChange?: (patch: AtlasMapRoutePatch) => void;
+  onPlaceChange?: (placeId: string | null) => void;
+  onSourceChange?: (sourceId: string | null) => void;
   onSelect: (personId: string) => void;
   onFocus: (personId: string) => void;
 };
@@ -114,6 +121,7 @@ export function FocusPersonPicker({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const results = useMemo(() => searchPeople(snapshot, query, 10), [snapshot, query]);
   const focus = indexAtlas(snapshot).people.get(focusId);
@@ -125,11 +133,12 @@ export function FocusPersonPicker({
   const clampedActive = results.length ? Math.min(active, results.length - 1) : 0;
   const activeOptionId = open && query.trim() && results[clampedActive] ? `${listId}-opt-${clampedActive}` : undefined;
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <div className="relative min-w-[min(100%,16rem)] flex-1">
+    <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative min-w-0 flex-1 sm:min-w-[min(100%,16rem)]">
         <label htmlFor={`${listId}-input`} className="sr-only">Find a person by name or FamilySearch ID</label>
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
+          ref={inputRef}
           id={`${listId}-input`}
           role="combobox"
           aria-expanded={open && query.trim().length > 0}
@@ -158,8 +167,24 @@ export function FocusPersonPicker({
               choose(results[clampedActive]);
             } else if (event.key === "Escape") setOpen(false);
           }}
-          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
         />
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear person search"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setQuery("");
+              setOpen(false);
+              setActive(0);
+              inputRef.current?.focus();
+            }}
+            className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        )}
         {open && query.trim() && (
           <ul id={listId} role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-lg">
             {results.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No one in the loaded vault matches “{query.trim()}”.</li>}
@@ -181,11 +206,11 @@ export function FocusPersonPicker({
         )}
       </div>
       {focus && (
-        <p className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-          <Crosshair className="size-4 text-primary" aria-hidden="true" />
-          <span className="text-muted-foreground">Focus</span>
-          <span className="font-medium text-foreground">{personName(focus)}</span>
-          <span className="font-mono text-[11px] text-muted-foreground">{lifespanLabel(focus)}</span>
+        <p className="flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+          <Crosshair className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="shrink-0 text-muted-foreground">Focus</span>
+          <span className="min-w-0 truncate font-medium text-foreground">{personName(focus)}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{lifespanLabel(focus)}</span>
         </p>
       )}
     </div>
@@ -311,9 +336,14 @@ export function PersonDossier({
 }
 
 /** Honest empty state: nothing to draw until someone is in the vault. */
-export function AtlasEmptyState({ title = "Visual Atlas" }: { title?: string }) {
+export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: string; notice?: string | null }) {
   return (
     <section className="folio-tray mx-auto max-w-3xl p-6 sm:p-8">
+      {notice && (
+        <p role="status" className="mb-4 rounded-md border border-accent/60 bg-annotation-surface px-3.5 py-2.5 text-sm text-foreground">
+          {notice}
+        </p>
+      )}
       <div className="grid gap-6 sm:grid-cols-[1fr_160px] sm:items-center">
         <div>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground">{title}</h1>

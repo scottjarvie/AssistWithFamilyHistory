@@ -9,7 +9,7 @@ import { firstParam, loadAtlasSnapshot } from "./loadAtlas";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Visual Atlas",
-  description: "Pedigree, fan chart, descendancy, family group sheet, timeline and geographic heat map drawn from your private vault.",
+  description: "Pedigree, fan chart, descendancy, family group sheet, timeline, geographic heat map, ancestral origins, surnames and research coverage drawn from your private vault.",
   path: "/app/atlas",
 });
 
@@ -22,6 +22,7 @@ export default async function AtlasPage({
     view?: string | string[];
     person?: string | string[];
     place?: string | string[];
+    source?: string | string[];
     layer?: string | string[];
     proposed?: string | string[];
   }>;
@@ -53,6 +54,7 @@ export default async function AtlasPage({
       initialView={parseAtlasView(params.view)}
       initialPersonId={firstParam(params.person)}
       initialPlaceId={firstParam(params.place)}
+      initialSourceId={firstParam(params.source)}
       initialLayer={parseHeatmapLayer(params.layer)}
       initialHeatmapMode={isHeatmapViewAlias(params.view)}
       initialIncludeProposed={firstParam(params.proposed) === "1"}

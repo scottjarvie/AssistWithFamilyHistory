@@ -1,6 +1,7 @@
 "use client";
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { UtcDate } from "@/components/design/UtcDate";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
@@ -34,6 +35,7 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
       <h1 className="text-4xl font-semibold sm:text-5xl">People</h1>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Each ancestor is a research workspace with sources, places, memories, documents, and AI context packs.</p>
     </div>{action}</header>
+    {!firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />}
     <CollectionWorkspace
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
       groups={[

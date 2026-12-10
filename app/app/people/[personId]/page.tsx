@@ -58,8 +58,6 @@ export default async function PersonWorkspacePage({ params }: PageProps) {
       <CaptureCompletenessBanner
         importedSources={fsSourcesCount}
         importedMemories={fsMemoriesCount}
-        totalVaultSources={workspace.sources.length}
-        totalVaultMemories={workspace.media.length}
         coverage={workspace.person.captureCoverage}
         sourceAvailabilities={sourceAvailabilities}
       />

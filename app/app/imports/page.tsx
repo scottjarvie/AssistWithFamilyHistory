@@ -1,6 +1,7 @@
 "use client";
 
 import { GedcomImportCard } from "./GedcomImportCard";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { useEffect, useState } from "react";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, FileUp, FolderSync, Images, ScrollText } from "lucide-react";
@@ -238,6 +239,13 @@ export default function ImportsPage() {
           </Button>
         </div>
       </section>
+
+      <VisualizationLaunchBar
+        context="research"
+        heading="Visual Evidence & Atlas"
+        description="Inspect imported sources, open conflicts, and geographic event patterns in one tap."
+        className="mb-6"
+      />
 
       {backendStatus ? (
         <section className="mb-8">

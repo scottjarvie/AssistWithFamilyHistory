@@ -540,24 +540,30 @@ async function buildEventFromSource(
       ? source.indexed.fields.find((field) => /burial date|interment date/i.test(field.label))
       : eventType.type === "death"
         ? source.indexed.fields.find((field) => /death date/i.test(field.label))
-        : undefined) ??
+        : eventType.type === "birth"
+          ? source.indexed.fields.find((field) => /birth date/i.test(field.label))
+          : undefined) ??
     source.indexed.fields.find((field) => /event date|^date$/i.test(field.label)) ??
     source.indexed.fields.find((field) =>
       /date/i.test(field.label) &&
       !(eventType.type === "death" && /burial|interment|birth|marriage/i.test(field.label)) &&
-      !(eventType.type === "burial" && /death|birth|marriage/i.test(field.label)),
+      !(eventType.type === "burial" && /death|birth|marriage/i.test(field.label)) &&
+      !(eventType.type === "birth" && /death|burial|interment|marriage/i.test(field.label)),
     );
   const eventPlaceField =
     (eventType.type === "burial"
       ? source.indexed.fields.find((field) => /burial place|cemetery/i.test(field.label))
       : eventType.type === "death"
         ? source.indexed.fields.find((field) => /death place/i.test(field.label))
-        : undefined) ??
+        : eventType.type === "birth"
+          ? source.indexed.fields.find((field) => /birth place/i.test(field.label))
+          : undefined) ??
     source.indexed.fields.find((field) => /event place|^place$/i.test(field.label)) ??
     source.indexed.fields.find((field) =>
       /place|location/i.test(field.label) &&
       !(eventType.type === "death" && /burial|interment|cemetery|birth|marriage/i.test(field.label)) &&
-      !(eventType.type === "burial" && /death|birth|marriage/i.test(field.label)),
+      !(eventType.type === "burial" && /death|birth|marriage/i.test(field.label)) &&
+      !(eventType.type === "birth" && /death|burial|interment|cemetery|marriage/i.test(field.label)),
     );
 
   const normalizedPlace = eventPlaceField?.value
@@ -588,19 +594,20 @@ async function buildEventFromSource(
   };
 }
 
-function inferEventType(source: CaptureSource) {
+export function inferEventType(source: CaptureSource) {
   const title = source.title.toLowerCase();
   const eventTypeField = source.indexed.fields.find((field) => /event type/i.test(field.label));
   const explicitType = (eventTypeField?.value || "").toLowerCase();
   const normalized = `${title} ${explicitType}`.toLowerCase();
   const hasBurialField = source.indexed.fields.some((field) => /burial|interment|cemetery/i.test(field.label));
   const hasDeathField = source.indexed.fields.some((field) => /death/i.test(field.label));
+  const hasGenericDateField = source.indexed.fields.some((field) => /^event date$|^date$/i.test(field.label));
   if (/burial|interment|cemetery/.test(explicitType)) return { type: "burial" as const };
   if (explicitType.includes("death")) return { type: "death" as const };
   if (normalized.includes("marriage")) return { type: "marriage" as const };
   if (normalized.includes("census")) return { type: "census" as const };
-  if (hasDeathField && !hasBurialField) return { type: "death" as const };
-  if ((/burial|interment|cemetery/.test(title) && !title.includes("death")) || (hasBurialField && !hasDeathField && !title.includes("death"))) {
+  if (/burial|interment|cemetery/.test(title) && !title.includes("death")) {
+    if (hasDeathField && !hasBurialField && !hasGenericDateField) return { type: "death" as const };
     return { type: "burial" as const };
   }
   if (normalized.includes("death")) return { type: "death" as const };
@@ -608,6 +615,7 @@ function inferEventType(source: CaptureSource) {
   if (normalized.includes("immigration") || normalized.includes("arrival")) return { type: "immigration" as const };
   if (normalized.includes("residence")) return { type: "residence" as const };
   if (normalized.includes("bapt")) return { type: "baptism" as const };
+  if (hasBurialField && !hasDeathField) return { type: "burial" as const };
   return null;
 }
 

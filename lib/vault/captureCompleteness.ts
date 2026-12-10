@@ -162,21 +162,17 @@ const plural = (count: number, one: string, many: string) =>
 export function summarizeCaptureCompleteness(args: {
   importedSources: number;
   importedMemories: number;
-  totalVaultSources?: number;
-  totalVaultMemories?: number;
   coverage?: CaptureCoverage;
   sourceAvailabilities?: readonly (SourceOriginalAvailability | undefined)[];
 }): CaptureCompletenessSummary {
   const { importedSources, importedMemories, coverage } = args;
-  const maxSources = args.totalVaultSources ?? importedSources;
-  const maxMemories = args.totalVaultMemories ?? importedMemories;
   const effectiveSources =
     coverage?.capturedSources !== undefined
-      ? Math.min(coverage.capturedSources, maxSources)
+      ? Math.min(coverage.capturedSources, importedSources)
       : importedSources;
   const effectiveMemories =
     coverage?.capturedMemories !== undefined
-      ? Math.min(coverage.capturedMemories, maxMemories)
+      ? Math.min(coverage.capturedMemories, importedMemories)
       : importedMemories;
 
   let externalOnlySources = 0;

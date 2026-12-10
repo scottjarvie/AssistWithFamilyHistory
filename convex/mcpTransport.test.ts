@@ -165,6 +165,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
       ["family_history_get_gap_radar", true],
+      ["family_history_lookup_historical_place", true],
       ["family_history_get_playbooks", true],
       ["family_history_search", true],
       ["family_history_get_context", true],
@@ -203,6 +204,7 @@ describe("stateless Family History MCP transport", () => {
         readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
         destructiveHint: false,
         idempotentHint: true,
+        ...(tool.name === "family_history_lookup_historical_place" && { openWorldHint: true }),
       });
       const { $defs, ...root } = tool.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
@@ -233,7 +235,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("e40d817203258292f0a51ba65034feab1af3da8b3e3f5db948bd0594b2dcb480");
+      .toBe("482d1c13226657f74bb832c80c7cba4d02436560e54ebef8f6026b754b267c97");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2899,20 +2901,38 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
         updatedAt: 1,
       });
     });
+    const fillerSources = Array.from({ length: 32 }, (_, idx) => ({
+      importKey: `dual-filler-${idx}`,
+      title: `Filler Source ${idx}`,
+    }));
     const dualBatch = {
       importKey: "gen4-dual-source-parity",
       batchIndex: 0,
       sources: [
-        { fsId: "DUAL-FS-1", title: "Dual Key Archive Source", originalAvailability: "attached" as const },
-        { importKey: "dual-key-1", title: "Dual Key Archive Source", originalAvailability: "attached" as const },
+        {
+          fsId: "DUAL-FS-1",
+          title: "Dual Key Archive Source",
+          originalAvailability: "attached" as const,
+          citations: [{ importKey: "dual-cit-1", personFsId: "GEN4-MERCY", field: "death" }],
+        },
+        ...fillerSources,
+        {
+          importKey: "dual-key-1",
+          title: "Dual Key Archive Source",
+          originalAvailability: "attached" as const,
+          citations: [{ importKey: "dual-cit-1", personFsId: "GEN4-MERCY", field: "death" }],
+        },
       ],
     };
     const dualDry = await call("family_history_import_tree_batch", { ...dualBatch, dryRun: true });
     const dualWrite = await call("family_history_import_tree_batch", dualBatch);
-    expect((dualDry.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "unchanged"]);
-    expect((dualWrite.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "unchanged"]);
+    const dualDryStatuses = (dualDry.results as Array<{ status: string }>).map(r => r.status);
+    const dualWriteStatuses = (dualWrite.results as Array<{ status: string }>).map(r => r.status);
+    expect(dualDryStatuses).toEqual(dualWriteStatuses);
+    expect(dualDryStatuses[0]).toBe("updated");
+    expect(dualDryStatuses[dualDryStatuses.length - 1]).toBe("unchanged");
 
-    // Legacy other/Burial conflicts with incoming first-class burial claim!
+    // Legacy unstructured other/Burial (value only) conflicts with incoming first-class burial claim even when the new claim also includes a place!
     const legacyBurialTest = await call("family_history_import_tree_batch", {
       importKey: "gen4-legacy-burial",
       batchIndex: 0,
@@ -2921,26 +2941,31 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     const legBurId = (legacyBurialTest.results as Array<{ personId?: string }>)[0]!.personId!;
     await call("family_history_save_records", {
       operationId: "gen4-legacy-burial-other",
-      summary: "Seed legacy other/Burial claim dated March 20",
+      summary: "Seed legacy unstructured other/Burial claim dated 2 Jan 1900",
       evidence: [
         {
           source: { mode: "create", createKey: "leg-bur-src-1", title: "Cemetery Index 1", type: "headstone" },
           citation: { mode: "create", createKey: "leg-bur-cit-1", confidence: "high" },
-          facts: [{ factKey: "leg-bur-fact-1", personId: legBurId, factType: "other", label: "Burial", value: "20 Mar 1899", date: "20 Mar 1899", confidenceScore: 8 }],
+          facts: [{ factKey: "leg-bur-fact-1", personId: legBurId, factType: "other", label: "Burial", value: "2 Jan 1900", confidenceScore: 8 }],
         },
       ],
     });
     await call("family_history_save_records", {
       operationId: "gen4-legacy-burial-firstclass",
-      summary: "Add conflicting first-class burial claim dated March 22",
+      summary: "Add conflicting first-class burial claim dated 3 Jan 1900 with place Oak Cemetery",
       evidence: [
         {
           source: { mode: "create", createKey: "leg-bur-src-2", title: "Cemetery Index 2", type: "headstone" },
           citation: { mode: "create", createKey: "leg-bur-cit-2", confidence: "high" },
-          facts: [{ factKey: "leg-bur-fact-2", personId: legBurId, factType: "burial", label: "Burial", value: "22 Mar 1899", date: "22 Mar 1899", confidenceScore: 8 }],
+          facts: [{ factKey: "leg-bur-fact-2", personId: legBurId, factType: "burial", label: "Burial Date", value: "3 Jan 1900", date: "3 Jan 1900", place: "Oak Cemetery", confidenceScore: 8 }],
         },
       ],
     });
+    const legBurFacts = await t.run(async ctx =>
+      ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+        q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", legBurId)!).eq("factType", "burial")).collect(),
+    );
+    expect(legBurFacts[0]?.status).toBe("conflict");
     const legBurRadar = await call("family_history_get_gap_radar", { personId: legBurId });
     expect(legBurRadar.facets).toMatchObject({ burial: "contested" });
     expect(legBurRadar.conflicts).toContain("burial");
@@ -3037,6 +3062,57 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     expect((page2.page as Array<{ _id: string }>).length).toBe(1);
     expect((page2.page as Array<{ _id: string }>)[0]!._id).not.toBe((page1.page as Array<{ _id: string }>)[0]!._id);
     expect((page2.page as Array<{ _id: string }>)[0]!._id).not.toBe(cooldownItem._id);
+
+    // Malformed Queue cursors return VALIDATION_ERROR (never INTERNAL_ERROR) on both readyOnly and standard list paths.
+    const malformedCursor = await client.callTool({
+      name: "family_history_get_queue",
+      arguments: { action: "list", readyOnly: true, cursor: "not-a-valid-cursor" },
+    });
+    expect(malformedCursor.isError).toBe(true);
+    expect((malformedCursor.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+
+    const malformedStandardCursor = await client.callTool({
+      name: "family_history_get_queue",
+      arguments: { action: "list", cursor: "not-a-valid-cursor" },
+    });
+    expect(malformedStandardCursor.isError).toBe(true);
+    expect((malformedStandardCursor.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+
+    // Reusing a readyOnly cursor with different filters on a scoped grant rejects with VALIDATION_ERROR instead of silently skipping rows.
+    const queuedHigh = await call("family_history_add_queue", {
+      operationId: "gen4-wikitree-high",
+      directive: "Urgent WikiTree check for Edward Bargery",
+      addedBy: "ai_on_request",
+    });
+    const highId = (queuedHigh.item as { _id: string })._id;
+    const scopedIds = [
+      (queuedReady.item as { _id: string })._id,
+      (queuedReady2.item as { _id: string })._id,
+      highId,
+    ];
+    await t.run(async ctx => {
+      await ctx.db.patch(ctx.db.normalizeId("queueItems", highId)!, { priority: "high" });
+      const grants = await ctx.db.query("mcpGrants").collect();
+      for (const g of grants) {
+        await ctx.db.patch(g._id, { boundary: { ...g.boundary, queueItemIds: scopedIds } });
+      }
+    });
+    const scopedNormalPage1 = await call("family_history_get_queue", { action: "list", readyOnly: true, priority: "normal", limit: 1 });
+    expect(scopedNormalPage1.isDone).toBe(false);
+    const scopedFilterMismatch = await client.callTool({
+      name: "family_history_get_queue",
+      arguments: { action: "list", readyOnly: true, priority: "high", limit: 1, cursor: scopedNormalPage1.continueCursor },
+    });
+    expect(scopedFilterMismatch.isError).toBe(true);
+    expect((scopedFilterMismatch.structuredContent as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    const freshScopedHigh = await call("family_history_get_queue", { action: "list", readyOnly: true, priority: "high", limit: 1 });
+    expect((freshScopedHigh.page as Array<{ _id: string }>).map(i => i._id)).toEqual([highId]);
+    await t.run(async ctx => {
+      const grants = await ctx.db.query("mcpGrants").collect();
+      for (const g of grants) {
+        await ctx.db.patch(g._id, { boundary: { ...g.boundary, queueItemIds: undefined } });
+      }
+    });
 
     // Claiming while still in cooldown fails.
     const earlyClaim = await client.callTool({

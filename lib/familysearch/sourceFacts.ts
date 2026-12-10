@@ -39,8 +39,12 @@ export function extractSourceBackedFacts(capture: CapturePackage): SourceBackedF
 }
 
 export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[] {
-  const genericDate = firstFieldValue(source, [/^event date$/i, /^date$/i]);
-  const genericPlace = firstFieldValue(source, [/^event place$/i, /^place$/i]);
+  const genericDateField = source.indexed.fields.find((field) => /^event date$|^date$/i.test(field.label));
+  const genericPlaceField = source.indexed.fields.find((field) => /^event place$|^place$/i.test(field.label));
+  const genericDate = genericDateField?.value.trim() || undefined;
+  const genericPlace = genericPlaceField?.value.trim() || undefined;
+  const genericDateType = genericDateField ? classifyFactField(genericDateField, source) : null;
+  const genericPlaceType = genericPlaceField ? classifyFactField(genericPlaceField, source) : null;
   const typedDate: Partial<Record<SourceFactType, string>> = {
     birth: firstFieldValue(source, [/birth date/i]),
     death: firstFieldValue(source, [/death date/i]),
@@ -70,8 +74,8 @@ export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[
         factType,
         label: field.label,
         value,
-        date: pickFieldDate(field, factType, typedDate, genericDate, fallbackDate, source.date),
-        place: pickFieldPlace(field, factType, typedPlace, genericPlace, fallbackPlace),
+        date: pickFieldDate(field, factType, typedDate, genericDate, genericDateType, fallbackDate, source.date),
+        place: pickFieldPlace(field, factType, typedPlace, genericPlace, genericPlaceType, fallbackPlace),
         sourceKey: source.sourceKey,
         sourceTitle: source.title,
         confidence: inferFactConfidence(source, field),
@@ -183,16 +187,17 @@ function pickFieldDate(
   field: IndexedField,
   factType: SourceFactType,
   typedDate: Partial<Record<SourceFactType, string>>,
-  genericDate?: string,
+  genericDate: string | undefined,
+  genericDateType: SourceFactType | null,
   fallbackDate?: string,
   sourceDate?: string,
 ) {
   if (/date/i.test(field.label)) return field.value.trim();
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
-    if (genericDate) return genericDate;
+    if (genericDate && (genericDateType === factType || genericDateType === null)) return genericDate;
     if (typedDate[factType]) return typedDate[factType];
-    if (factType === "burial" && typedDate.death) return undefined;
-    if (factType === "death" && typedDate.burial) return undefined;
+    if (factType === "burial" && (typedDate.death || genericDateType === "death")) return undefined;
+    if (factType === "death" && (typedDate.burial || genericDateType === "burial")) return undefined;
     return sourceDate;
   }
   return fallbackDate || sourceDate;
@@ -202,12 +207,14 @@ function pickFieldPlace(
   field: IndexedField,
   factType: SourceFactType,
   typedPlace: Partial<Record<SourceFactType, string>>,
-  genericPlace?: string,
+  genericPlace: string | undefined,
+  genericPlaceType: SourceFactType | null,
   fallbackPlace?: string,
 ) {
   if (/place|location|residence|cemetery/i.test(field.label)) return field.value.trim();
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
-    return genericPlace ?? typedPlace[factType];
+    if (genericPlace && (genericPlaceType === factType || genericPlaceType === null)) return genericPlace;
+    return typedPlace[factType];
   }
   return fallbackPlace;
 }
