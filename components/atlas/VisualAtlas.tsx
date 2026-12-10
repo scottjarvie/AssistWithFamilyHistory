@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import {
+  BarChart3,
   Clock,
   FileSearch,
   FileText,
   FlaskConical,
   GitBranch,
   GitFork,
+  Globe,
   History,
   Map as MapIcon,
   PieChart,
@@ -34,6 +36,8 @@ import { DescendancyView } from "./DescendancyView";
 import { FamilyGroupSheetView } from "./FamilyGroupSheetView";
 import { TimelineView } from "./TimelineView";
 import { MigrationMapView } from "./MigrationMapView";
+import { OriginsView } from "./OriginsView";
+import { CoverageView } from "./CoverageView";
 import { EvidenceXRayView } from "./EvidenceXRayView";
 import { FanClubView } from "./FanClubView";
 import { DetectiveBoardView } from "./DetectiveBoardView";
@@ -47,6 +51,8 @@ function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
     case "family": return <FamilyGroupSheetView {...props} />;
     case "timeline": return <TimelineView {...props} />;
     case "map": return <MigrationMapView {...props} />;
+    case "origins": return <OriginsView {...props} />;
+    case "coverage": return <CoverageView key={props.resetKey} {...props} />;
     case "xray": return <EvidenceXRayView {...props} />;
     case "fanclub": return <FanClubView {...props} />;
     case "detective": return <DetectiveBoardView {...props} />;
@@ -61,6 +67,8 @@ const VIEW_ICONS: Record<AtlasViewId, ComponentType<{ className?: string; "aria-
   family: FileText,
   timeline: Clock,
   map: MapIcon,
+  origins: Globe,
+  coverage: BarChart3,
   xray: FileSearch,
   fanclub: Users,
   detective: SearchCheck,
@@ -200,6 +208,7 @@ export function VisualAtlas({
     includeProposed: initialIncludeProposed,
     explicitPerson: initialPersonFound,
     missingRequestedPerson: initialMissingPerson,
+    selectionEpoch: 0,
   }));
   const current =
     nav.propKey === propKey
@@ -217,6 +226,7 @@ export function VisualAtlas({
           includeProposed: initialIncludeProposed,
           explicitPerson: initialPersonFound,
           missingRequestedPerson: initialMissingPerson,
+          selectionEpoch: nav.selectionEpoch + 1,
         };
   const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed, missingRequestedPerson } = current;
   const index = indexAtlas(snapshot, includeProposed);
@@ -245,6 +255,7 @@ export function VisualAtlas({
         includeProposed: nextProposed,
         explicitPerson: found,
         missingRequestedPerson: Boolean(requestedPerson && !found),
+        selectionEpoch: prev.selectionEpoch + 1,
       }));
     };
     window.addEventListener("popstate", onPopState);
@@ -267,6 +278,7 @@ export function VisualAtlas({
       includeProposed: nextProposed,
       focusId: nextFocus,
       selectedId: current.explicitPerson ? current.selectedId : nextFocus,
+      selectionEpoch: current.selectionEpoch + 1,
     };
     setNav(nextState);
     if (nextFocus) {
@@ -396,6 +408,7 @@ export function VisualAtlas({
       selectedId: personId,
       explicitPerson: true,
       missingRequestedPerson: false,
+      selectionEpoch: current.selectionEpoch + 1,
     };
     setNav(nextState);
     writeUrl(
@@ -444,7 +457,7 @@ export function VisualAtlas({
           <p className="font-mono text-xs text-muted-foreground">Vault · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Your family drawn ten ways from what the vault records:{" "}
+            Your family drawn twelve ways from what the vault records:{" "}
             <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
             {unreviewedRelationships === 0 ? (
               <>
@@ -630,6 +643,8 @@ export function VisualAtlas({
             focusId,
             selectedId,
             includeProposed,
+            selectionEpoch: current.selectionEpoch,
+            resetKey: current.propKey,
             initialPlaceId: placeId,
             initialSourceId: sourceId,
             initialLayer: layer,

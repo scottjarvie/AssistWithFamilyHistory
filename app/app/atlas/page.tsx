@@ -9,7 +9,7 @@ import { firstParam, loadAtlasSnapshot } from "./loadAtlas";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Visual Atlas",
-  description: "Pedigree, fan chart, descendancy, family group sheet, timeline and geographic heat map drawn from your private vault.",
+  description: "Pedigree, fan chart, descendancy, family group sheet, timeline, geographic heat map, ancestral origins, surnames and research coverage drawn from your private vault.",
   path: "/app/atlas",
 });
 

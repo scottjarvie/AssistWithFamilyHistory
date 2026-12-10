@@ -10,6 +10,8 @@ export type AtlasViewId =
   | "family"
   | "timeline"
   | "map"
+  | "origins"
+  | "coverage"
   | "xray"
   | "fanclub"
   | "detective"
@@ -33,6 +35,8 @@ export const ATLAS_VIEWS: readonly AtlasViewDefinition[] = [
   { id: "family", label: "Family Group Sheet", tier: "primary", summary: "Parents, marriages, children in birth order and citations." },
   { id: "timeline", label: "Timeline", tier: "primary", summary: "Lives side by side with events, eras and source gaps." },
   { id: "map", label: "Migration Map", tier: "primary", summary: "Interactive world & U.S. map with event heat maps, origins and migration paths." },
+  { id: "origins", label: "Origins & Surnames", tier: "primary", summary: "Ancestral country and state roots, surname clusters with spelling variants, and deceased lifespan eras." },
+  { id: "coverage", label: "Coverage & Overlap", tier: "primary", summary: "Eight-facet ancestor evidence heat grid and generational lifespan overlap with historical eras." },
   { id: "xray", label: "Evidence X-Ray", tier: "lab", summary: "Each source with its people, citations and competing claims." },
   { id: "fanclub", label: "FAN-Club Web", tier: "lab", summary: "Friends, associates and neighbours around one person." },
   { id: "detective", label: "Detective Board", tier: "lab", summary: "Open conflicts, possible duplicates and missing records." },

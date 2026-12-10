@@ -50,15 +50,17 @@ describe("server-boundary projections", () => {
       sex: "female", living: false, livingStatusUnknown: true, researchStatus: "basic",
       birth: { date: { original: "abt 1843" }, place: { original: "Invented Town", placeId: "pl1" } },
       notes: "PRIVATE-NOTE", tags: ["PRIVATE-TAG"], storageId: "STORAGE-ID", searchText: "SEARCH-TEXT",
+      spellingVariants: [{ variant: "Persson", note: "VARIANT-PRIVATE-NOTE" }, { variant: "persson", note: "DUP-NOTE" }],
       creationProvenance: { evidenceStatus: "unsourced", actorId: "ACTOR-ID", operationId: "OP-ID" },
       proofLevel: "proof_ready",
     } as unknown as PersonInput;
     const projected = projectPersonBase(raw);
     const json = JSON.stringify(projected);
-    for (const secret of ["PRIVATE-NOTE", "PRIVATE-TAG", "STORAGE-ID", "SEARCH-TEXT", "ACTOR-ID", "OP-ID", "secret-nick"]) assert.ok(!json.includes(secret), secret);
+    for (const secret of ["PRIVATE-NOTE", "PRIVATE-TAG", "STORAGE-ID", "SEARCH-TEXT", "ACTOR-ID", "OP-ID", "secret-nick", "VARIANT-PRIVATE-NOTE", "DUP-NOTE"]) assert.ok(!json.includes(secret), secret);
+    assert.deepEqual(projected.spellingVariants, ["Persson"]);
     assert.deepEqual(Object.keys(projected).sort(), [
       "alternateNames", "birthDate", "birthPlaceId", "birthPlaceName", "birthYear", "deathDate", "deathPlaceId", "deathPlaceName",
-      "deathYear", "evidenceStatus", "fsId", "given", "id", "living", "livingStatusUnknown", "proofLevel", "researchStatus", "sex", "surname",
+      "deathYear", "evidenceStatus", "fsId", "given", "id", "living", "livingStatusUnknown", "proofLevel", "researchStatus", "sex", "spellingVariants", "surname",
     ]);
     assert.equal(projected.birthYear, 1843);
     assert.equal(projected.living, true, "unknown living status stays behind the living gate");
