@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import {
   BarChart3,
   Clock,
@@ -19,6 +19,7 @@ import {
 import { defaultFocusPersonId, indexAtlas, personName, resolveInitialPerson } from "@/lib/atlas/graph";
 import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
+import { clampLensYear, computeYearLensBounds, evaluateYearLens } from "@/lib/atlas/yearLens";
 import { HelpToggle, type HelpLegendItem } from "@/components/design";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
 import {
@@ -43,15 +44,19 @@ import { EvidenceXRayView } from "./EvidenceXRayView";
 import { FanClubView } from "./FanClubView";
 import { DetectiveBoardView } from "./DetectiveBoardView";
 import { PlaceTimeMachineView } from "./PlaceTimeMachineView";
+import { YearLensBar } from "./YearLensBar";
 
-function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
+/** Views that share the synchronized Year Lens. */
+export const YEAR_LENS_VIEWS: readonly AtlasViewId[] = ["fan", "map", "timeline"];
+
+function renderView(view: AtlasViewId, props: AtlasViewProps, lensYear: number | null = null): ReactNode {
   switch (view) {
     case "pedigree": return <PedigreeView {...props} />;
-    case "fan": return <FanChartView {...props} />;
+    case "fan": return <FanChartView {...props} lensYear={lensYear} />;
     case "descendancy": return <DescendancyView {...props} />;
     case "family": return <FamilyGroupSheetView {...props} />;
-    case "timeline": return <TimelineView {...props} />;
-    case "map": return <MigrationMapView {...props} />;
+    case "timeline": return <TimelineView {...props} lensYear={lensYear} />;
+    case "map": return <MigrationMapView {...props} lensYear={lensYear} />;
     case "origins": return <OriginsView {...props} />;
     case "coverage": return <CoverageView key={props.resetKey} {...props} />;
     case "xray": return <EvidenceXRayView {...props} />;
@@ -162,6 +167,17 @@ function writeUrl(
   else window.history.replaceState(null, "", nextUrl);
 }
 
+/** Write only `?year=`; every other route param (view, person, proposed, place, layer…) is left untouched. */
+function writeYearParam(year: number | null) {
+  const params = new URLSearchParams(window.location.search);
+  if (year === null) params.delete("year");
+  else params.set("year", String(year));
+  const query = params.toString();
+  const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}`;
+  if (nextUrl === `${window.location.pathname}${window.location.search}`) return;
+  window.history.replaceState(window.history.state, "", nextUrl);
+}
+
 function handleTabListKeyDown<T extends string>(
   event: KeyboardEvent<HTMLButtonElement>,
   items: readonly { id: T }[],
@@ -197,6 +213,7 @@ export function VisualAtlas({
   initialLayer = "all",
   initialHeatmapMode = false,
   initialIncludeProposed = false,
+  initialLensYear = null,
 }: {
   snapshot: AtlasSnapshot;
   initialView: AtlasViewId;
@@ -206,6 +223,8 @@ export function VisualAtlas({
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
   initialIncludeProposed?: boolean;
+  /** Optional server-provided `?year=`; the client also reads it from the URL after hydration. */
+  initialLensYear?: number | null;
 }) {
   const initialSafePlaceId =
     initialView === "map" || initialView === "place" ? sanitizeAtlasPlaceParam(initialPlaceId) : null;
@@ -251,7 +270,29 @@ export function VisualAtlas({
         };
   const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed, missingRequestedPerson } = current;
   const index = indexAtlas(snapshot, includeProposed);
+  const lensBounds = useMemo(() => computeYearLensBounds(snapshot), [snapshot]);
+  const [lensYearState, setLensYearState] = useState<number | null>(() => clampLensYear(initialLensYear, lensBounds));
+  const lensYear = clampLensYear(lensYearState, lensBounds);
+  const lensReading = useMemo(() => (lensYear === null ? null : evaluateYearLens(snapshot, lensYear)), [snapshot, lensYear]);
+  const changeLensYear = (next: number | null) => {
+    const safe = clampLensYear(next, lensBounds);
+    setLensYearState(safe);
+    writeYearParam(safe);
+  };
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
+  // `?year=` deep links: read after hydration (the server page does not pass it), and follow back/forward.
+  useEffect(() => {
+    const readYear = (fromNavigation: boolean) => {
+      const raw = new URLSearchParams(window.location.search).get("year");
+      if (raw === null && !fromNavigation) return;
+      setLensYearState(raw === null ? null : clampLensYear(raw, lensBounds));
+    };
+    readYear(false);
+    const onPop = () => readYear(true);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [lensBounds]);
   const stripRef = useRef<HTMLDivElement>(null);
 
   // Keep the active lens visible inside the sideways strip without scrolling the page.
@@ -689,7 +730,12 @@ export function VisualAtlas({
             onSourceChange: updateSourceRoute,
             onSelect: setSelectedId,
             onFocus: focus,
-          })}
+          }, lensYear)}
+          {YEAR_LENS_VIEWS.includes(view) && (
+            <div data-year-lens-slot="" className="mt-2 flex min-w-0 justify-center">
+              <YearLensBar bounds={lensBounds} year={lensYear} summary={lensReading?.summary ?? null} onChange={changeLensYear} />
+            </div>
+          )}
         </div>
         <div className={`${fullWidth ? "max-w-xl" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>
           <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />

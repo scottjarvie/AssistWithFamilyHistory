@@ -17,8 +17,18 @@ import {
 import { buildFanChartArcs, FAN_LENSES, PROOF_STATE_LABELS, type FanArc, type FanLens } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import { sectorLabel, sectorPath } from "@/lib/atlas/geometry";
+import { evaluateYearLens, yearLensPersonPhrase } from "@/lib/atlas/yearLens";
 import { Segmented, type AtlasViewProps } from "./AtlasParts";
-import { CHART_PRINT_CSS, ChartExportControls } from "./ChartExportControls";
+import {
+  CHART_PRINT_CSS,
+  HEIRLOOM_PROVENANCE,
+  ChartExportControls,
+  buildHeirloomPosterSvg,
+  heirloomFilename,
+  heirloomKeyEntries,
+  heirloomSubtitle,
+  heirloomTitle,
+} from "./ChartExportControls";
 import { LINEAGE_BRANCHES, hasConflict, lensSwatch, lineageOf, lineageSwatch, treeTrust, trustStroke, type Swatch } from "./palette";
 import { fitAspectRatio, treeLegend } from "./PedigreeView";
 import { ZoomPanSvg } from "./ZoomPanSvg";
@@ -63,7 +73,15 @@ function arcTitle(arc: FanArc): string {
     .join(" · ");
 }
 
-export function FanChartView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
+export function FanChartView({
+  snapshot,
+  focusId,
+  selectedId,
+  includeProposed = false,
+  onSelect,
+  onFocus,
+  lensYear = null,
+}: AtlasViewProps & { lensYear?: number | null }) {
   const [generations, setGenerations] = useState(5);
   const [span, setSpan] = useState<180 | 360>(180);
   const [lens, setLens] = useState<FanLens>("generation");
@@ -110,6 +128,8 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
     return [...rows.filter((row) => row.key === "gen-0" || row.key === "gen-1"), ...lines, ...rows.filter((row) => row.key === "empty")];
   }, [fan, lens]);
 
+  const yearLens = useMemo(() => (lensYear === null ? null : evaluateYearLens(snapshot, lensYear, focusId)), [snapshot, lensYear, focusId]);
+
   const buildCurrentSvg = () =>
     buildFanChartExportSvg(fan, {
       redactLiving,
@@ -128,6 +148,26 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
     printSvgMarkup(buildCurrentSvg(), printTitle, { redactLiving });
   };
 
+  const posterTitle = heirloomTitle(focusPerson, redactLiving, "Family Fan Chart");
+  const buildPosterSvg = () =>
+    buildHeirloomPosterSvg(buildCurrentSvg(), {
+      title: posterTitle,
+      subtitle: heirloomSubtitle({
+        generations: fan.generations,
+        chartLabel: "Fan chart",
+        people: fan.arcs.map((arc) => arc.person),
+        redactLiving,
+        includeProposed,
+      }),
+      keyEntries: heirloomKeyEntries({ lineage: lens === "generation", livingRedacted: redactLiving && livingCount > 0 }),
+    });
+  const heirloom = {
+    onDownload: () => downloadSvgFile(buildPosterSvg(), heirloomFilename("fan", focusPerson, redactLiving)),
+    onPrint: () => {
+      printSvgMarkup(buildPosterSvg(), posterTitle, { redactLiving });
+    },
+  };
+
   return (
     <section aria-labelledby="fan-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <style>{CHART_PRINT_CSS}</style>
@@ -143,6 +183,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
             onToggleRedactLiving={() => setRedactLiving((prev) => !prev)}
             onDownloadSvg={handleDownloadSvg}
             onPrint={handlePrint}
+            heirloom={heirloom}
           />
           <HelpToggle label="How to read the fan chart" title="Reading the fan chart" legend={treeLegend({ lineage: lens === "generation" })}>
             <p>Father&apos;s side on the left, mother&apos;s on the right; each ring is one generation further back.</p>
@@ -201,16 +242,23 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
                 const conflict = hasConflict(arc.person);
                 const markSize = arc.generation <= 2 ? 14 : 10;
                 const markAt = conflict ? sectorLabel(cx, cy, Math.max(arc.innerRadius, arc.outerRadius - markSize - 4), arc.outerRadius - 2, arc.startAngle, arc.endAngle) : null;
-                const title = arcTitle(arc);
+                const lensAlive = yearLens && arc.person ? yearLens.aliveIds.has(arc.person.id) : null;
+                const title = arcTitle(arc) + (yearLens && arc.person ? ` · ${yearLensPersonPhrase(arc.person, yearLens.year, Boolean(lensAlive))}` : "");
+                const lensDim = yearLens !== null && lensAlive !== true;
                 return (
                   <g
                     key={arc.ahnentafel}
+                    data-year-lens={yearLens && arc.person ? (lensAlive ? "alive" : "dim") : undefined}
+                    opacity={lensDim ? 0.35 : undefined}
                     role={arc.person ? "button" : undefined}
                     tabIndex={arc.person ? 0 : undefined}
                     aria-label={arc.person ? title : undefined}
                     aria-hidden={arc.person ? undefined : true}
                     data-trust={arc.person ? trust : undefined}
-                    className={arc.person ? "cursor-pointer outline-none [&:focus-visible>path]:stroke-[3px]" : undefined}
+                    className={[
+                      arc.person ? "cursor-pointer outline-none [&:focus-visible>path]:stroke-[3px]" : null,
+                      lensDim ? "opacity-35 transition-opacity motion-reduce:transition-none" : null,
+                    ].filter(Boolean).join(" ") || undefined}
                     onPointerEnter={() => setHovered(arc.ahnentafel)}
                     onPointerLeave={() => setHovered((value) => (value === arc.ahnentafel ? null : value))}
                     onFocus={() => setHovered(arc.ahnentafel)}
@@ -230,9 +278,9 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
                       d={path}
                       fill={swatch.fill}
                       fillOpacity={swatch.opacity}
-                      stroke={active ? "var(--foreground)" : arc.person ? outline.stroke : "var(--pencil-stroke)"}
-                      strokeOpacity={active ? 1 : arc.person ? (trust === "ink" ? 0.6 : 1) : 0.5}
-                      strokeWidth={active ? 2 : trust === "ink" ? 0.85 : 1}
+                      stroke={active || lensAlive ? "var(--foreground)" : arc.person ? outline.stroke : "var(--pencil-stroke)"}
+                      strokeOpacity={active || lensAlive ? 1 : arc.person ? (trust === "ink" ? 0.6 : 1) : 0.5}
+                      strokeWidth={active ? 2 : lensAlive ? 1.6 : trust === "ink" ? 0.85 : 1}
                       strokeDasharray={swatch.dashed || trust === "pencil" ? "3 3" : undefined}
                     />
                     {showLabel && (
@@ -316,7 +364,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
           </div>
         </div>
       </div>
-      <div className="atlas-print-chart hidden print:block" aria-hidden="true">
+      <div className="atlas-print-chart hidden print:block" aria-hidden="true" data-heirloom-frame="" data-provenance={HEIRLOOM_PROVENANCE}>
         <div className="mb-3 border-b border-foreground/40 pb-2">
           <h3 className="font-display text-2xl font-semibold text-foreground">{printTitle}</h3>
           <p className="atlas-print-muted font-mono text-xs text-muted-foreground">

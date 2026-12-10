@@ -37,6 +37,7 @@ import {
   type MapBox,
   type WorldMapPreset,
 } from "@/lib/atlas/worldMap";
+import { isRecordedByYear } from "@/lib/atlas/yearLens";
 import { personHref, type AtlasViewProps } from "./AtlasParts";
 import { personColor } from "./palette";
 import { ZoomPanSvg } from "./ZoomPanSvg";
@@ -255,7 +256,8 @@ export function MigrationMapView({
   initialHeatmapMode = false,
   onMapRouteChange,
   onSelect,
-}: AtlasViewProps) {
+  lensYear = null,
+}: AtlasViewProps & { lensYear?: number | null }) {
   const svgPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const presetMenuId = useId();
 
@@ -1255,7 +1257,9 @@ export function MigrationMapView({
                     <g aria-label="Migration paths">
                       {heatmap.arcs.map((arc, i) => {
                         const isHighlighted = highlightedSet !== null && highlightedSet.has(arc.personId);
-                        const isDimmed = highlightedSet !== null && !isHighlighted;
+                        // Year Lens: a route is "by then" once its arrival (or, failing that, departure) year has passed.
+                        const lensLater = lensYear !== null && !isRecordedByYear(arc.toYear ?? arc.fromYear, lensYear);
+                        const isDimmed = (highlightedSet !== null && !isHighlighted) || lensLater;
                         const stroke =
                           (highlightedSet && isHighlighted) || fewPeople
                             ? (colorByPerson.get(arc.personId) ?? "var(--primary)")
@@ -1270,6 +1274,7 @@ export function MigrationMapView({
                             strokeWidth={isHighlighted ? 2.8 : isDimmed ? 1.1 : 1.5}
                             vectorEffect="non-scaling-stroke"
                             markerEnd={`url(#${svgPrefix}-arrow)`}
+                            data-year-lens={lensYear !== null ? (lensLater ? "later" : "by-then") : undefined}
                           >
                             <title>{`${arc.personName}: ${arc.fromYear ?? "?"} → ${arc.toYear ?? "?"}`}</title>
                           </path>
@@ -1285,8 +1290,9 @@ export function MigrationMapView({
                         const r = (4 + 6.5 * Math.sqrt(spot.count / maxHotspotCount)) / zoom;
                         const active = spot.placeId === activePlaceId;
                         const showCountBadge = spot.count >= 2 && r * zoom >= 6.5;
+                        const lensLater = lensYear !== null && !isRecordedByYear(spot.firstYear, lensYear);
                         const dimmed =
-                          highlightedSet !== null && !spot.people.some((entry) => highlightedSet.has(entry.id));
+                          (highlightedSet !== null && !spot.people.some((entry) => highlightedSet.has(entry.id))) || lensLater;
                         return (
                           <g
                             key={spot.placeId}
@@ -1295,6 +1301,7 @@ export function MigrationMapView({
                             aria-label={`${spot.name}, ${spot.count} ${activeLayerMeta.shortLabel.toLowerCase()} person-${spot.count === 1 ? "event" : "events"}, ${BUCKET_LABEL[spot.bucket]} density`}
                             className="cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                             opacity={dimmed ? 0.35 : 1}
+                            data-year-lens={lensYear !== null ? (lensLater ? "later" : "by-then") : undefined}
                             onClick={() => handleSelectCatalogPlace(spot.placeId)}
                             onKeyDown={(event) => {
                               if (event.key === "Enter" || event.key === " ") {
