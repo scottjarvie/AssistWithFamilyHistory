@@ -4,7 +4,7 @@ import type { AtlasClaim, AtlasEvent, AtlasSnapshot } from "../../lib/atlas/type
 
 export function person(id: string, given: string, surname: string, extra: Partial<AtlasPersonBase> = {}): AtlasPersonBase {
   return {
-    id, fsId: null, given, surname, alternateNames: [], sex: "unknown", living: false, livingStatusUnknown: false,
+    id, fsId: null, given, surname, alternateNames: [], spellingVariants: [], sex: "unknown", living: false, livingStatusUnknown: false,
     birthYear: null, birthDate: null, birthPlaceName: null, birthPlaceId: null,
     deathYear: null, deathDate: null, deathPlaceName: null, deathPlaceId: null,
     researchStatus: "basic", proofLevel: null, evidenceStatus: null, ...extra,
@@ -25,8 +25,8 @@ export function fixture(): AtlasSnapshot {
     {
       persons: [
         person("ada", "Ada", "Reed", { sex: "female", birthYear: 1900, birthPlaceId: "boston", fsId: "ABCD-123" }),
-        person("tom", "Tom", "Reed", { sex: "male", birthYear: 1870, deathYear: 1940, birthPlaceId: "leeds", deathPlaceId: "boston" }),
-        person("mary", "Mary", "Lane", { sex: "female", birthYear: 1875, deathYear: 1950 }),
+        person("tom", "Tom", "Reed", { sex: "male", birthYear: 1870, deathYear: 1940, birthPlaceId: "leeds", deathPlaceId: "boston", spellingVariants: ["Reid", "Read"] }),
+        person("mary", "Mary", "Lane", { sex: "female", birthYear: 1875, deathYear: 1950, spellingVariants: ["Layne"] }),
         person("john", "John", "Reed", { sex: "male", birthYear: 1840, deathYear: 1910, researchStatus: "complete" }),
         person("jane", "Jane", "Doe", { sex: "female", birthYear: 1845 }),
         person("ben", "Ben", "Hall", { sex: "male", birthYear: 1898, deathYear: 1970 }),

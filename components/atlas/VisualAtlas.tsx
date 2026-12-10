@@ -13,6 +13,8 @@ import { DescendancyView } from "./DescendancyView";
 import { FamilyGroupSheetView } from "./FamilyGroupSheetView";
 import { TimelineView } from "./TimelineView";
 import { MigrationMapView } from "./MigrationMapView";
+import { OriginsView } from "./OriginsView";
+import { CoverageView } from "./CoverageView";
 import { EvidenceXRayView } from "./EvidenceXRayView";
 import { FanClubView } from "./FanClubView";
 import { DetectiveBoardView } from "./DetectiveBoardView";
@@ -26,6 +28,8 @@ function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
     case "family": return <FamilyGroupSheetView {...props} />;
     case "timeline": return <TimelineView {...props} />;
     case "map": return <MigrationMapView {...props} />;
+    case "origins": return <OriginsView {...props} />;
+    case "coverage": return <CoverageView key={props.resetKey} {...props} />;
     case "xray": return <EvidenceXRayView {...props} />;
     case "fanclub": return <FanClubView {...props} />;
     case "detective": return <DetectiveBoardView {...props} />;
@@ -129,6 +133,7 @@ export function VisualAtlas({
     labOpen: defaultLabOpen,
     includeProposed: initialIncludeProposed,
     explicitPerson: Boolean(initialPersonId),
+    selectionEpoch: 0,
   }));
   const current =
     nav.propKey === propKey
@@ -144,6 +149,7 @@ export function VisualAtlas({
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
           explicitPerson: Boolean(initialPersonId),
+          selectionEpoch: nav.selectionEpoch + 1,
         };
   const { view, focusId, selectedId, placeId, layer, heatmapMode, labOpen, includeProposed } = current;
   const index = indexAtlas(snapshot, includeProposed);
@@ -169,6 +175,7 @@ export function VisualAtlas({
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
         includeProposed: nextProposed,
         explicitPerson: Boolean(requestedPerson),
+        selectionEpoch: prev.selectionEpoch + 1,
       }));
     };
     window.addEventListener("popstate", onPopState);
@@ -191,6 +198,7 @@ export function VisualAtlas({
       includeProposed: nextProposed,
       focusId: nextFocus,
       selectedId: current.explicitPerson ? current.selectedId : nextFocus,
+      selectionEpoch: current.selectionEpoch + 1,
     };
     setNav(nextState);
     if (nextFocus) {
@@ -252,7 +260,7 @@ export function VisualAtlas({
     }
   };
   const focus = (personId: string) => {
-    const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true };
+    const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true, selectionEpoch: current.selectionEpoch + 1 };
     setNav(nextState);
     writeUrl({
       view: nextState.view,
@@ -285,7 +293,7 @@ export function VisualAtlas({
           <p className="font-mono text-xs text-muted-foreground">Vault · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Your family drawn ten ways from what the vault records:{" "}
+            Your family drawn twelve ways from what the vault records:{" "}
             <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
             {unreviewedRelationships === 0 ? (
               <>
@@ -459,6 +467,8 @@ export function VisualAtlas({
             focusId,
             selectedId,
             includeProposed,
+            selectionEpoch: current.selectionEpoch,
+            resetKey: current.propKey,
             initialPlaceId: placeId,
             initialLayer: layer,
             initialHeatmapMode: heatmapMode,

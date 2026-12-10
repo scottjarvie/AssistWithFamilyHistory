@@ -310,7 +310,7 @@ export function searchPeople(snapshot: AtlasSnapshot, query: string, limit = 12)
       scored.push({ person, score: 0 });
       continue;
     }
-    const haystack = [personName(person), ...person.alternateNames, fsId].join(" ").toLowerCase();
+    const haystack = [personName(person), ...person.alternateNames, ...(person.spellingVariants ?? []), fsId].join(" ").toLowerCase();
     if (!tokens.every((token) => haystack.includes(token))) continue;
     const name = personName(person).toLowerCase();
     scored.push({ person, score: name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3 });

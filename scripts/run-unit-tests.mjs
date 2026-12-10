@@ -32,6 +32,7 @@ const tests = [
   "test-source-guards.ts",
   "test-atlas-views.ts",
   "test-atlas-heatmap.ts",
+  "test-atlas-origins-coverage.ts",
   "test-atlas-render.tsx",
   "local-development.test.mjs",
 ];
