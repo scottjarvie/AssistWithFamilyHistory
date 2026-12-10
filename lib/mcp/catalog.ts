@@ -1,3 +1,4 @@
+import { PLACE_REFERENCE_TOOL } from "../placeReference";
 import { GAP_RADAR_MAX_BYTES } from "./contract";
 import { siteDefaults } from "../media/siteDefaults";
 import { EVIDENCE_RELAY_BODY_BYTES } from "../media/evidenceStandard";
@@ -216,6 +217,14 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     title: "Get gap radar",
     description: `Get up to ${GAP_RADAR_MAX_BYTES} UTF-8 bytes of research gaps and contested facets. Use personId for a person, or omit it for a priority overview within the grant. Living details are withheld. limit caps the overview or each optional detail list.`,
     implementedBy: "convex/mcpFamilyHistory.getGapRadar",
+  },
+  {
+    name: PLACE_REFERENCE_TOOL,
+    requiredScope: "family_history:context:read",
+    writes: false,
+    title: "Verify historical place",
+    description: "Look up an explicitly requested public place name in Wikidata (CC0) or public current U.S. street address in the U.S. Census Geocoder (U.S. Public Domain), or provide both. Only send public location text. Returns up to five candidates per source with provenance. Check claims and dates against period records. Census uses current address ranges.",
+    implementedBy: "convex/placeReference.resolvePlaceReference",
   },
   {
     name: "family_history_get_playbooks",

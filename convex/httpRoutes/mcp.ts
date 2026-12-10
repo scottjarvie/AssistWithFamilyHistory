@@ -1,3 +1,5 @@
+import { PLACE_REFERENCE_TOOL, PLACE_REFERENCE_INPUT_MAX, parsePlaceReferenceInput } from "../../lib/placeReference";
+import { PlaceReferenceAccountDeleted, resolvePlaceReference } from "../placeReference";
 import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
 import { confidenceDetails } from "../../lib/vault/confidence";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
@@ -1043,6 +1045,29 @@ export function createFamilyHistoryServer(
   }, input => read(GAP_RADAR_TOOL, () => actionCtx.runQuery(mcp.getGapRadar, {
     principal, grantId, ...input,
   }), { touchGrant: false }));
+
+  registerTool("family_history_lookup_historical_place", {
+    inputSchema: z.object({
+      placeName: z.string().max(PLACE_REFERENCE_INPUT_MAX).optional().describe("Public place name for Wikidata."),
+      usAddress: z.string().max(PLACE_REFERENCE_INPUT_MAX).optional().describe("Public current U.S. street address for the Census Geocoder."),
+    }).strict().superRefine((input, context) => {
+      try {
+        parsePlaceReferenceInput(input);
+      } catch (error) {
+        context.addIssue({ code: "custom", message: (error as Error).message });
+      }
+    }),
+    annotations: { ...readOnly, openWorldHint: true },
+  }, input => read(PLACE_REFERENCE_TOOL, async () => {
+    try {
+      return await resolvePlaceReference(actionCtx, principal.subject, input);
+    } catch (error) {
+      if (error instanceof PlaceReferenceAccountDeleted) {
+        machineFailure("FORBIDDEN", error.message, "Use an active account with an approved AI connection.");
+      }
+      throw error;
+    }
+  }));
 
   registerTool("family_history_get_playbooks", {
     inputSchema: z.object({

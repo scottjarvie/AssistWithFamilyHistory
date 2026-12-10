@@ -3,6 +3,9 @@ import { MCP_CONNECTION_URL, STORY_PUBLICATION_SUMMARY } from "./setupCopy";
 export const HARVEST_STORAGE_GUIDANCE =
   "A deduplicated upload reuses the existing mediaId. Check storageWarning at 75% and 90% during a harvest.";
 
+export const PLACE_REFERENCE_GUIDANCE =
+  "Use family_history_lookup_historical_place for public place text only. Wikidata (CC0) provides research leads and the U.S. Census Geocoder (U.S. Public Domain) uses current address ranges.";
+
 /** Public orientation shared by MCP discovery and the AI guides. */
 export const SITE_BRIEF = [
   "Assist With Family History is a private workspace for family history evidence, research, and stories.",

@@ -31,3 +31,14 @@ export async function unlinkPlaceMedia(input:{expectedOwner:string;placeId:strin
  }
  return {linked:true};
 }
+
+export async function lookupHistoricalPlace(input: {
+  expectedOwner: string;
+  placeName?: string;
+  usAddress?: string;
+}) {
+  const { vaultOwnerId, client } = await context(input.expectedOwner);
+  return client.action(api.placeReference.lookupHistoricalPlace, {
+    vaultOwnerId, placeName: input.placeName, usAddress: input.usAddress,
+  });
+}

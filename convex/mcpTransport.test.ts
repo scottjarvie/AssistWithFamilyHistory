@@ -165,6 +165,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
       ["family_history_get_gap_radar", true],
+      ["family_history_lookup_historical_place", true],
       ["family_history_get_playbooks", true],
       ["family_history_search", true],
       ["family_history_get_context", true],
@@ -203,6 +204,7 @@ describe("stateless Family History MCP transport", () => {
         readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
         destructiveHint: false,
         idempotentHint: true,
+        ...(tool.name === "family_history_lookup_historical_place" && { openWorldHint: true }),
       });
       const { $defs, ...root } = tool.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
@@ -233,7 +235,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("f6b52d162a0713fafbe8c10b7ee2439f00be387fbcc2a54b9681d19ce2210384");
+      .toBe("f9b6a6405c91b29e1b0a909f43ba787372015980d7fb5f616ff47e545c42348a");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
