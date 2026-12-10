@@ -2,44 +2,214 @@ import { PersonHistory } from "@/components/vault/PersonHistory";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
-import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
-import { Badge } from "@/components/ui/badge";
+import { Fact, IconTip, ProvenanceIcon, TrustMark, UtcDate, type FactCitation, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import type { api } from "@/convex/_generated/api";
+import { relatedPositionInRow, relationshipRole, type RelationshipRole } from "@/lib/people/relationshipRole";
+import { ChevronRight, FileJson, FileText } from "lucide-react";
 
 type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonWorkspace>>;
+type Person = PersonWorkspace["person"];
 const plural = (count:number,one:string,many:string) => `${count} ${count===1?one:many}`;
 
-/** The identity dossier is server-rendered. Canonical details are not represented as proven source claims. */
-export function PersonHeader({person,stats,operations,routeId,researchTaskCount=0,evidence={},connections=[],showHistory=false,includeProposedAtlas=false}:{
-  person:PersonWorkspace["person"];stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;evidence?:Record<string,{count:number;conflict:boolean;target:string}>;connections?:{id:string;name:string;label:string;href:string}[];
+/** The source-fact fields the dossier reads. `originalText` is already withheld server-side for living or unknown people. */
+export type VitalSourceFact = {
+  _id: string; factType: string; label: string; value: string; date?: string; place?: string;
+  status: string; sourceId: string; citationId?: string; originalText?: string; informationKind?: string;
+};
+export type VitalSource = { source: { _id: string; title: string } };
+
+/** Verbatim source words only ever show for a person confirmed deceased. */
+export const mayQuoteSources = (person: { living: boolean; livingStatusUnknown?: boolean }) => person.living === false && !person.livingStatusUnknown;
+
+const normal = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
+const FACT_STATUS: Record<string, string> = { candidate: "Candidate", accepted: "Accepted", ai_accepted: "Accepted by AI", conflict: "Conflict" };
+const factAnchor = (kind: string) => `record-source-facts-${kind}`;
+
+export type VitalKind = "birth" | "death" | "burial";
+export type Vital = { kind: VitalKind; label: string; date?: FactProps; place?: FactProps; candidateCount: number; target: string };
+
+/** One vital (birth, death, burial) as Source Loupe facts: its trust state, competing values and citations. */
+export function buildVital(kind: VitalKind, person: Pick<Person,"living"|"livingStatusUnknown"|"birth"|"death">, sourceFacts: readonly VitalSourceFact[], sources: readonly VitalSource[]): Vital | null {
+  const candidates = sourceFacts.filter(fact => fact.factType === kind && fact.status !== "rejected");
+  if (kind === "burial" && !candidates.length) return null;
+  const quote = mayQuoteSources(person);
+  const titles = new Map(sources.map(entry => [String(entry.source._id), entry.source.title]));
+  const lore = candidates.filter(fact => fact.informationKind === "family_lore");
+  const supporting = candidates.filter(fact => fact.informationKind !== "family_lore");
+  const flagged = candidates.some(fact => fact.status === "conflict");
+  const seen = new Set<string>();
+  const citations: FactCitation[] = [];
+  for (const fact of [...supporting, ...lore]) {
+    const id = String(fact.citationId ?? fact._id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    citations.push({
+      id,
+      title: titles.get(String(fact.sourceId)) ?? "Source record",
+      href: "#record-section-sources",
+      detail: `${fact.label}: ${fact.value} · ${FACT_STATUS[fact.status] ?? fact.status}`,
+      ...(quote && fact.originalText ? { excerpt: fact.originalText } : {}),
+    });
+  }
+  const target = candidates.length ? factAnchor(kind) : "record-section-claims";
+  const claimsHref = `#${target}`;
+  const stored = kind === "burial" ? undefined : person[kind];
+  const first = candidates[0];
+  const fieldFact = (field: "date" | "place", value: string | undefined): FactProps | undefined => {
+    if (!value) return undefined;
+    const competing = [...new Map(candidates.map(fact => fact[field]).filter((other): other is string => !!other && normal(other) !== normal(value)).map(other => [normal(other), other])).values()];
+    const status: TrustStatus = flagged || competing.length ? "conflict" : supporting.length ? "sourced" : lore.length ? "hearsay" : "unsourced";
+    return {
+      value, status, citations, claimsHref,
+      ...(status === "conflict" && competing.length ? { competingValues: competing } : {}),
+      ...(status === "hearsay" ? { note: "Recorded from family memory. Look for a record that confirms it." } : {}),
+    };
+  };
+  const date = stored?.date?.original ?? (kind === "burial" ? first?.date ?? first?.value : undefined);
+  const place = stored?.place?.original ?? (kind === "burial" ? first?.place : undefined);
+  return { kind, label: kind === "birth" ? "Born" : kind === "death" ? "Died" : "Buried", date: fieldFact("date", date), place: fieldFact("place", place), candidateCount: candidates.length, target };
+}
+
+export type RelationshipRow = {
+  _id: string; type: string; person1: string; person2: string; childRelationType?: string; reviewStatus?: string; coupleType?: string;
+  relatedName: string; relatedPerson: { _id: string; fsId?: string; sex?: string };
+};
+export type Relative = { id: string; name: string; href: string; fsId?: string; role: RelationshipRole; rejected: boolean };
+const GROUP_ORDER: RelationshipRole["group"][] = ["parent", "partner", "sibling", "child", "other"];
+
+/** Every relative with their true human role (Father, Wife, Stepson…). Review state rides beside the role, never instead of it. */
+export function describeRelatives(focalId: string, rows: readonly (RelationshipRow | null)[]): Relative[] {
+  const relatives = rows.flatMap(row => {
+    if (!row) return [];
+    const role = relationshipRole({
+      kind: row.type,
+      relatedPosition: relatedPositionInRow(focalId, { person1: String(row.person1), person2: String(row.person2) }),
+      relatedSex: row.relatedPerson.sex,
+      childRelationType: row.childRelationType,
+      coupleType: row.coupleType,
+      reviewStatus: row.reviewStatus,
+    });
+    const route = row.relatedPerson.fsId || String(row.relatedPerson._id);
+    return [{ id: String(row._id), name: row.relatedName, href: `/app/people/${encodeURIComponent(route)}`, fsId: row.relatedPerson.fsId, role, rejected: role.trustStatus === "rejected" }];
+  });
+  return relatives.map((relative, index) => ({ relative, index }))
+    .sort((a, b) => GROUP_ORDER.indexOf(a.relative.role.group) - GROUP_ORDER.indexOf(b.relative.role.group) || a.index - b.index)
+    .map(({ relative }) => relative);
+}
+
+/** The role, pencilled in while it waits for review. */
+export function RoleLabel({ relative }: { relative: Relative }) {
+  const { role } = relative;
+  return <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span className={role.needsReview ? "underline decoration-pencil-stroke decoration-dashed underline-offset-4" : relative.rejected ? "line-through" : undefined}>{role.label}</span>
+    {role.needsReview ? <TrustMark status="unsourced" label="Pending review" /> : relative.rejected ? <span className="sr-only">, set aside after review</span> : null}
+  </span>;
+}
+
+type Provenance = Person["creationProvenance"];
+/** How the person entered the vault, for the quiet "How this got here" icon. */
+export function personOrigin(person: { fsId?: string; gedcomImportKey?: string; creationProvenance?: Provenance }): ProvenanceOrigin | null {
+  const provenance = person.creationProvenance;
+  if (provenance?.method === "manual_first_start") return "manual";
+  if (provenance?.method === "mcp" || provenance?.actorKind === "chosen_ai" || provenance?.actorKind === "first_party_ai") return "ai";
+  if (person.gedcomImportKey) return "gedcom";
+  if (provenance?.method === "import") return person.fsId ? "familysearch" : "import";
+  if (person.fsId) return "familysearch";
+  return null;
+}
+
+function provenanceDetail(person: { fsId?: string; creationProvenance?: Provenance }) {
+  const provenance = person.creationProvenance;
+  const unsourced = provenance?.evidenceStatus === "unsourced";
+  if (!provenance && !person.fsId) return undefined;
+  return <>
+    {unsourced ? <span className="block">Starting statement, not sourced yet. {provenance?.method === "manual_first_start" ? "Added privately by you as part of the first family connection. " : ""}It is not treated as evidence until a source is linked and reviewed.</span> : null}
+    {person.fsId ? <span className="block figure">FamilySearch ID {person.fsId}</span> : null}
+    {provenance?.recordedAt ? <span className="block text-muted-foreground">Recorded <UtcDate value={provenance.recordedAt} /></span> : null}
+  </>;
+}
+
+function VitalRow({ vital }: { vital: Vital }) {
+  const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? "Unknown death" : "Not recorded";
+  return <div className="flex min-w-0 flex-col gap-0.5 py-2">
+    <dt className="text-xs text-muted-foreground">{vital.label}</dt>
+    <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} /> : <span className="text-muted-foreground">{missing}</span>}</dd>
+    {vital.place ? <dd className="min-w-0 text-sm"><Fact {...vital.place} /></dd> : null}
+    {!vital.date && vital.candidateCount > 0 ? <dd><SafeAnchor href={`#${vital.target}`} className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2">Source candidates · <span className="figure">{vital.candidateCount}</span></SafeAnchor></dd> : null}
+  </div>;
+}
+
+/** The identity dossier. Canonical details are never represented as proven source claims. */
+export function PersonHeader({person,stats,operations,routeId,researchTaskCount=0,sourceFacts=[],sources=[],relatives=[],showHistory=false,includeProposedAtlas=false}:{
+  person:Person;stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;
+  sourceFacts?:readonly VitalSourceFact[];sources?:readonly VitalSource[];relatives?:readonly Relative[];
 }) {
   const critical=operations.requiredMissingCount;
+  const vitals=(["birth","death","burial"] as const).map(kind=>buildVital(kind,person,sourceFacts,sources)).filter((vital):vital is Vital=>vital!==null);
+  const claims=sourceFacts.filter(fact=>fact.status!=="rejected");
+  const conflicts=claims.filter(fact=>fact.status==="conflict").length;
   const numbers=[
+    ["Sources",stats.sources,"record-section-sources"],["Claims",claims.length,"record-section-claims"],["Conflicts",conflicts,conflicts?"record-claims-conflicts":"record-section-claims"],
     ["Imports",stats.imports,"record-stream-imports"],["Context",stats.contextReports,"record-context"],["Research tasks",researchTaskCount,"record-section-research"],
   ] as const;
+  const origin=personOrigin(person);
+  const pending=relatives.filter(relative=>relative.role.needsReview).length;
+  const encodedRoute=encodeURIComponent(routeId);
   return <>
-    <SafeLink href="/app/people" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="m7 3-5 5 5 5 M2 8h12"/></svg>Back to People</SafeLink>
-    <section className="rounded-lg border border-border bg-card p-4">
-      <div className="flex items-start gap-3"><ArchiveIllustration className="h-16 w-16 shrink-0 rounded bg-muted text-primary"/><div className="min-w-0"><h1 className="text-3xl font-semibold leading-tight [overflow-wrap:anywhere]">{person.displayName}</h1><p className="figure mt-2 text-sm text-muted-foreground">{lifespan(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}<span aria-hidden="true"> · </span>{person.fsId || "Research subject"} · {person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</p></div>{showHistory && <div className="ml-auto"><PersonHistory key={person._id} personId={person._id} /></div>}</div>
-      {person.creationProvenance?.evidenceStatus === "unsourced" && <Badge variant="outline" className="mt-3 border-annotation/40 bg-annotation-surface text-annotation">Starting statement · needs a source</Badge>}
-      <dl className="mt-4 grid grid-cols-2 gap-3 border-y border-border py-3 text-sm">
-        <div><dt className="text-xs text-muted-foreground">Birth</dt><dd className="mt-1 font-medium">{person.birth?.date?.original || "Unknown birth"}</dd>{person.birth?.place?.original && <dd className="mt-1 text-muted-foreground">{person.birth.place.original}</dd>}{evidence.birth?.count ? <dd><SafeAnchor href={`#${evidence.birth.target}`} className={`inline-flex min-h-11 items-center text-xs underline ${evidence.birth.conflict?"text-annotation":"text-primary"}`}>{evidence.birth.conflict?"Conflict to review":"Source candidates"} · <span className="figure">{evidence.birth.count}</span></SafeAnchor></dd>:<dd className="mt-1 text-xs text-muted-foreground">No source candidate</dd>}</div>
-        <div><dt className="text-xs text-muted-foreground">Death</dt><dd className="mt-1 font-medium">{person.death?.date?.original || "Unknown death"}</dd>{person.death?.place?.original && <dd className="mt-1 text-muted-foreground">{person.death.place.original}</dd>}{evidence.death?.count ? <dd><SafeAnchor href={`#${evidence.death.target}`} className={`inline-flex min-h-11 items-center text-xs underline ${evidence.death.conflict?"text-annotation":"text-primary"}`}>{evidence.death.conflict?"Conflict to review":"Source candidates"} · <span className="figure">{evidence.death.count}</span></SafeAnchor></dd>:<dd className="mt-1 text-xs text-muted-foreground">No source candidate</dd>}</div>
-      </dl>
-      {Object.values(evidence).some(value=>value.count>0)&&<SafeAnchor href="#record-section-sources" className="inline-flex min-h-11 items-center text-xs text-primary underline">Compare source-backed candidates</SafeAnchor>}
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">Operations status is the auto-inferred research view for this person.</p><div className="mt-1"><p className="text-base font-semibold">{operations.completionPercent}% research coverage</p><p className={`mt-1 text-sm ${critical?"text-annotation":"text-evidence"}`}>{critical?`${plural(critical,"critical gap","critical gaps")} to close`:"No critical gaps"}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{plural(operations.recommendedMissingCount,"recommended gap","recommended gaps")} · {plural(operations.staleChecksCount,"stale check","stale checks")}</p></div>
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">Recorded imports, context and follow-up work.</p><dl className="mt-2 grid grid-cols-2 gap-x-4">{numbers.map(([label,count,section])=><div key={label} className="border-t border-border"><dt className="sr-only">{label}</dt><dd><SafeAnchor href={`#${section}`} className="flex min-h-11 items-center justify-between gap-2 text-xs text-primary"><span>{label}</span><span className="font-mono">{count}</span></SafeAnchor></dd></div>)}</dl>
-      {connections.length>0&&<section className="mt-3 border-t border-border pt-3"><h2 className="font-sans text-sm font-semibold">Connections</h2>{connections.map(connection=><SafeLink key={connection.id} href={connection.href} className="flex min-h-11 items-center justify-between gap-2 text-sm text-primary"><span>{connection.name}</span><span className="text-xs text-muted-foreground">{connection.label}</span></SafeLink>)}</section>}
-      {person.creationProvenance?.method === "manual_first_start" && <p className="mt-3 border-l-2 border-annotation pl-3 text-sm leading-6 text-muted-foreground">Added privately by you as part of the first family connection. It is not treated as sourced evidence until a source is linked and reviewed.</p>}
-      <VisualizationLaunchBar
+    <SafeLink href="/app/people" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="m7 3-5 5 5 5 M2 8h12"/></svg>Back to People</SafeLink>
+    <section aria-labelledby="person-dossier-name" className="min-w-0">
+      <div className="flex items-start gap-2">
+        <h1 id="person-dossier-name" className="min-w-0 flex-1 text-3xl leading-tight [overflow-wrap:anywhere]">{person.displayName}</h1>
+        {showHistory && <PersonHistory key={person._id} personId={person._id} />}
+      </div>
+      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+        <span className="figure">{lifespan(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}</span>
+        <span aria-hidden="true">·</span>
+        <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span>
+        {person.fsId ? <><span aria-hidden="true">·</span><span className="figure">{person.fsId}</span></> : null}
+        {origin ? <ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /> : null}
+      </p>
+
+      <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital}/>)}</dl>
+
+      <details className="group border-b border-border">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
+          <span><span className="figure font-semibold">{operations.completionPercent}%</span> research coverage<span className="text-muted-foreground"> · </span><span className={critical?"text-annotation":"text-muted-foreground"}>{critical?plural(critical,"critical gap","critical gaps"):"No critical gaps"}</span></span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
+        </summary>
+        <div className="pb-3 text-xs leading-5 text-muted-foreground">
+          <p className="text-foreground">{critical?`${plural(critical,"critical gap","critical gaps")} to close`:"No critical gaps"}</p>
+          <p className="figure">{plural(operations.recommendedMissingCount,"recommended gap","recommended gaps")} · {plural(operations.staleChecksCount,"stale check","stale checks")}</p>
+          <p className="mt-1">Inferred automatically from this person&apos;s sources, events and checks.</p>
+          <SafeAnchor href="#record-section-research" className="inline-flex min-h-11 items-center text-primary underline underline-offset-2">Open research checks</SafeAnchor>
+        </div>
+      </details>
+
+      <dl className="grid grid-cols-2 gap-x-4">{numbers.map(([label,count,section])=><div key={label} className="border-b border-border"><dt className="sr-only">{label}</dt><dd><SafeAnchor href={`#${section}`} aria-label={`${label}: ${count}`} className="flex min-h-11 items-center justify-between gap-2 text-xs text-primary hover:underline"><span>{label}</span><span className="figure text-foreground">{count}</span></SafeAnchor></dd></div>)}</dl>
+
+      {relatives.length>0&&<section aria-labelledby="person-dossier-family" className="mt-5">
+        <h2 id="person-dossier-family" className="text-lg">Family</h2>
+        <ul className="mt-1 divide-y divide-border border-y border-border">{relatives.map(relative=><li key={relative.id} className="flex min-w-0 items-center justify-between gap-2">
+          <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 items-center text-sm text-primary hover:underline [overflow-wrap:anywhere]">{relative.name}</SafeLink>
+          <RoleLabel relative={relative}/>
+        </li>)}</ul>
+        {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline decoration-dashed underline-offset-4 hover:text-foreground">{plural(pending,"link","links")} pending review</SafeAnchor>}
+      </section>}
+
+      <div className="mt-4"><VisualizationLaunchBar
         context="person"
         variant="compact"
         personId={String(person._id)}
         personName={person.displayName}
         includeProposed={includeProposedAtlas}
-      />
-      <div className="mt-4 flex flex-wrap gap-2"><Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/ai`}>Run AI analysis</SafeLink></Button><p className="w-full pt-1 text-xs text-muted-foreground">Context pack:</p><Button asChild variant="outline" size="sm" className="min-h-11 text-xs"><SafeAnchor href={`/api/people/${routeId}/context-pack?format=markdown`}>Download context pack</SafeAnchor></Button><Button asChild variant="outline" size="sm" className="min-h-11 text-xs"><SafeAnchor href={`/api/people/${routeId}/context-pack`}>Structured JSON</SafeAnchor></Button></div>
+      /></div>
+      <div className="mt-4 flex flex-wrap items-center gap-1">
+        <Button asChild className="min-h-11"><SafeLink href={`/app/people/${encodedRoute}/ai`}>Run AI analysis</SafeLink></Button>
+        <span className="sr-only">Context pack:</span>
+        <IconTip label="Download context pack (Markdown)"><SafeAnchor href={`/api/people/${encodedRoute}/context-pack?format=markdown`} aria-label="Download context pack (Markdown)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileText aria-hidden="true" className="size-4"/><span className="hidden xl:inline">Context pack</span></SafeAnchor></IconTip>
+        <IconTip label="Download context pack (structured JSON)"><SafeAnchor href={`/api/people/${encodedRoute}/context-pack`} aria-label="Download context pack (structured JSON)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileJson aria-hidden="true" className="size-4"/><span className="hidden xl:inline">JSON</span></SafeAnchor></IconTip>
+      </div>
     </section>
   </>;
 }
