@@ -66,8 +66,19 @@ const MOBILE_BAR_HEIGHT = 48;
  * changes or the heading is replaced after streaming, and cleans up on unmount.
  */
 function useScrolledPageTitle(pathname: string): string | null {
-  const [state, setState] = useState<{ path: string; text: string | null }>({
+  // Mint a fresh token on every pathname transition (even a sub-frame bounce
+  // A -> B -> A before rAF runs) so a revisit can never flash the prior visit's title.
+  const [visit, setVisit] = useState<{ path: string; token: number }>({
     path: pathname,
+    token: 0,
+  });
+  if (visit.path !== pathname) {
+    setVisit({ path: pathname, token: visit.token + 1 });
+  }
+  const visitToken = visit.path === pathname ? visit.token : visit.token + 1;
+
+  const [state, setState] = useState<{ token: number; text: string | null }>({
+    token: 0,
     text: null,
   });
 
@@ -84,9 +95,9 @@ function useScrolledPageTitle(pathname: string): string | null {
 
     const syncState = (nextText: string | null) => {
       setState((prev) =>
-        prev.path === pathname && prev.text === nextText
+        prev.token === visitToken && prev.text === nextText
           ? prev
-          : { path: pathname, text: nextText }
+          : { token: visitToken, text: nextText }
       );
     };
 
@@ -139,9 +150,9 @@ function useScrolledPageTitle(pathname: string): string | null {
       textObserver?.disconnect();
       headingObserver?.disconnect();
     };
-  }, [pathname]);
+  }, [pathname, visitToken]);
 
-  return state.path === pathname ? state.text : null;
+  return state.token === visitToken ? state.text : null;
 }
 
 export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePath, isAdmin = false }: SidebarAccessProps) {

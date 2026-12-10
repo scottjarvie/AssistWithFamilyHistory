@@ -141,7 +141,7 @@ assert.match(sidebarSource, /querySelector\("h1"\)/);
 assert.match(sidebarSource, /document\.querySelector\("main"\)/);
 assert.match(sidebarSource, /new IntersectionObserver\(/);
 assert.match(sidebarSource, /characterData:\s*true/, "The heading observer must update when an observed h1 changes text");
-assert.match(sidebarSource, /headingObserver\?\.disconnect\(\);[\s\S]*\}, \[pathname\]\);/, "The heading observer must clean up and re-bind on route changes");
+assert.match(sidebarSource, /headingObserver\?\.disconnect\(\);[\s\S]*\}, \[pathname, visitToken\]\);/, "The heading observer must clean up and re-bind on route changes");
 
 const appLayoutSource = readFileSync(
   new URL("../app/app/layout.tsx", import.meta.url),
