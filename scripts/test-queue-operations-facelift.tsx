@@ -427,7 +427,7 @@ test("long unbroken source URLs wrap at 390px and the From link keeps a 44px coa
   const origin = html(<QueueOrigin item={item} linkOrigin />);
   const link = origin.match(/<a[^>]*>From:/)?.[0] ?? "";
   assert.match(link, /inline-flex min-h-11 items-center/, "44px tall by default (touch, tablets, iPad)");
-  assert.match(link, /pointer-fine:min-h-0/, "only a fine pointer relaxes it");
+  assert.match(link, /md:pointer-fine:min-h-0/, "only desktop fine pointers relax the 44px height");
   assert.doesNotMatch(link, /\bsm:min-h-0\b/, "never shrinks just because the screen is 640px+");
   assert.match(link, /\[overflow-wrap:anywhere\]/);
 });

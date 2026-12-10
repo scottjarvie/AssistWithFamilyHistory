@@ -15,7 +15,7 @@ export function QueueOrigin({item,linkOrigin=false}:{item:QueueItemRecord;linkOr
  {ai&&<p className="flex items-center gap-1"><ProvenanceIcon origin="ai" detail={item.addedBy==="ai_suggestion"?`${item.aiName||"Your AI"} suggested this. Nothing runs until you accept it.`:`${item.aiName||"Your AI"} added this at your request.`}/><span>{item.addedBy==="ai_suggestion"?<>{item.suggestionStatus==="accepted"?"From AI suggestion":"AI suggestion"} · {item.aiName||"Your AI"}</>:"Added by your AI"}</span></p>}
  {item.needsInput&&<p className="border-l-2 border-primary pl-2 font-semibold text-foreground">Needs your input · <span className="font-normal">{item.needsInput.question}</span></p>}
  {item.archivedAt&&<p>Archived{item.suggestionStatus==="withdrawn"?" · withdrawn by AI":""}</p>}
- {item.fromRecord&&<p>{linkOrigin?<SafeLink href={`/app/queue/origin/${encodeURIComponent(item._id)}`} className="inline-flex min-h-11 items-center break-words text-primary underline underline-offset-4 [overflow-wrap:anywhere] pointer-fine:min-h-0">From: {originLabel(item)}</SafeLink>:<>From: {originLabel(item)}</>}</p>}
+ {item.fromRecord&&<p>{linkOrigin?<SafeLink href={`/app/queue/origin/${encodeURIComponent(item._id)}`} className="inline-flex min-h-11 items-center break-words text-primary underline underline-offset-4 [overflow-wrap:anywhere] md:pointer-fine:min-h-0">From: {originLabel(item)}</SafeLink>:<>From: {originLabel(item)}</>}</p>}
  </div>;
 }
 export function QueueReview({item,readonlyPreview,onChanged}:{item:QueueItemRecord;readonlyPreview:boolean;onChanged:(item:QueueItemRecord)=>void}){
