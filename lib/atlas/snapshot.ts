@@ -2,8 +2,8 @@
  * Server-boundary projections for the Visual Atlas.
  *
  * Every projection copies named fields only. Raw documents, notes, storage
- * ids, provider/image URLs, extracted text and free-text reasons are never
- * read into the Atlas DTO. These functions are pure so the regression tests
+ * ids, provider/image URLs, citation bodies and free-text reasons are omitted.
+ * Only bounded claim quotes for known deceased subjects enter the snapshot. These functions are pure so the regression tests
  * can prove what can and cannot leave the server.
  */
 import { getConvexSize, type Value } from "convex/values";
@@ -321,7 +321,16 @@ export type ClaimInput = {
   place?: string;
   confidence: AtlasClaim["confidence"];
   status: AtlasClaim["status"];
+  originalText?: string;
+  informationKind?: AtlasClaim["informationKind"];
 };
+
+export function claimExcerpt(originalText: string | undefined, person: {
+  living: boolean;
+  livingStatusUnknown?: boolean;
+}) {
+  return person.living === false && !person.livingStatusUnknown && originalText ? originalText.slice(0, 800) : undefined;
+}
 
 export const projectClaim = (row: ClaimInput): AtlasClaim => ({
   id: String(row._id),
@@ -338,6 +347,8 @@ export const projectClaim = (row: ClaimInput): AtlasClaim => ({
   ...(row.confidenceScore !== undefined ? { confidenceScore: row.confidenceScore } : {}),
   ...(row.confidenceBasis ? { confidenceBasis: row.confidenceBasis } : {}),
   status: row.status,
+  originalText: row.originalText ? row.originalText.slice(0, 800) : undefined,
+  informationKind: row.informationKind,
 });
 
 const ATLAS_RECORD_KINDS = new Set<AtlasRecordKind>(["person", "relationship", "event", "place", "source", "citation", "claim"]);
@@ -550,9 +561,14 @@ function assembleCore(
   const citationLinks = slices.citationLinks.filter(
     (row) => citationById.has(row.citationId) && hasTarget(row.targetType, row.targetId),
   );
-  const claims = slices.sourceFacts.filter(
-    (row) => personIds.has(row.personId) && sourceIds.has(row.sourceId) && citationById.has(row.citationId),
-  );
+  const peopleById = new Map(slices.persons.map(person => [person.id, person]));
+  const claims = slices.sourceFacts.flatMap(({ originalText, ...row }) => {
+    const person = peopleById.get(row.personId);
+    const citation = citationById.get(row.citationId);
+    if (!person || !sourceIds.has(row.sourceId) || !citation) return [];
+    const excerpt = citation.sourceId === row.sourceId ? claimExcerpt(originalText, person) : undefined;
+    return [excerpt === undefined ? row : { ...row, originalText: excerpt }];
+  });
   const claimIds = new Set(claims.map((row) => row.id));
 
   const hasRecord = (kind: AtlasRecordKind, id: string) => {

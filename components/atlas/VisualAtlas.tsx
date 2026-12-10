@@ -19,6 +19,7 @@ import {
 import { defaultFocusPersonId, indexAtlas, personName, resolveInitialPerson } from "@/lib/atlas/graph";
 import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
+import { HelpToggle, type HelpLegendItem } from "@/components/design";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
 import {
   LAB_ATLAS_VIEWS,
@@ -88,6 +89,26 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
   connections: "connections",
   historicalContext: "history notes",
 };
+
+/** The Ink & Pencil key shared by every Atlas view. */
+const INK_AND_PENCIL_LEGEND: HelpLegendItem[] = [
+  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" /></svg>, label: "Solid ink: sourced, established" },
+  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>, label: "Dashed pencil: unsourced or proposed" },
+  { mark: <span className="font-mono font-semibold text-destructive">≠</span>, label: "Conflicting claims" },
+  { mark: <span className="font-display text-base leading-none text-muted-foreground">“”</span>, label: "Hearsay or family tradition" },
+];
+
+type VaultCounts = { snapshot: AtlasSnapshot; acceptedRelationships: number; unreviewedRelationships: number; proposedRelationships: number };
+
+/** Full vault breakdown, kept inside the `?` panel instead of a paragraph above the chart. */
+const VAULT_COUNT_ROWS: readonly [string, (counts: VaultCounts) => number][] = [
+  ["People", ({ snapshot }) => snapshot.people.length],
+  ["Accepted links", ({ acceptedRelationships }) => acceptedRelationships],
+  ["Unreviewed links", ({ unreviewedRelationships }) => unreviewedRelationships],
+  ["Proposed links", ({ proposedRelationships }) => proposedRelationships],
+  ["Events", ({ snapshot }) => snapshot.events.length],
+  ["Sources", ({ snapshot }) => snapshot.sources.length],
+];
 
 export { resolveInitialPerson };
 
@@ -231,6 +252,18 @@ export function VisualAtlas({
   const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed, missingRequestedPerson } = current;
   const index = indexAtlas(snapshot, includeProposed);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // Keep the active lens visible inside the sideways strip without scrolling the page.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = tabRefs.current.get(view);
+    if (!strip || !tab || !strip.contains(tab)) return;
+    const left = tab.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left >= strip.scrollLeft && right <= strip.scrollLeft + strip.clientWidth) return;
+    strip.scrollLeft = Math.max(0, left - 8);
+  }, [view]);
 
   // Keep view, focus, and deep-link lenses synchronized with browser back/forward navigation.
   useEffect(() => {
@@ -450,152 +483,113 @@ export function VisualAtlas({
   const labActive = LAB_ATLAS_VIEWS.some((row) => row.id === view);
   const activeTabMounted = primaryActive || labOpen;
 
+  const count = (value: number) => value.toLocaleString("en-US");
+  const showHarvestStrip = proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0;
+  const tabClass = (active: boolean) =>
+    `inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${
+      active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+    }`;
+
   return (
-    <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-4 print:hidden">
-        <div>
-          <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Your family drawn twelve ways from what the vault records:{" "}
-            <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
-            {unreviewedRelationships === 0 ? (
-              <>
-                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted{" "}
-                {acceptedRelationships === 1 ? "relationship" : "relationships"}
-              </>
-            ) : acceptedRelationships === 0 && proposedRelationships === 0 ? (
-              <>
-                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
-                {unreviewedRelationships === 1 ? "relationship" : "relationships"}
-              </>
-            ) : (
-              <>
-                <span className="font-mono tabular-nums text-foreground">{acceptedRelationships.toLocaleString("en-US")}</span> accepted,{" "}
-                <span className="font-mono tabular-nums text-foreground">{unreviewedRelationships.toLocaleString("en-US")}</span> unreviewed{" "}
-                {unreviewedRelationships === 1 && acceptedRelationships === 0 ? "relationship" : "relationships"}
-              </>
-            )}
-            {proposedRelationships > 0 && (
-              <> (<span className="font-mono tabular-nums text-foreground">{proposedRelationships.toLocaleString("en-US")}</span> proposed)</>
-            )},{" "}
-            <span className="font-mono tabular-nums text-foreground">{snapshot.events.length.toLocaleString("en-US")}</span> events and{" "}
-            <span className="font-mono tabular-nums text-foreground">{snapshot.sources.length.toLocaleString("en-US")}</span> sources.
-          </p>
-          {/* The vault status sits under the headline, never above it. */}
-          <p className="mt-2 text-xs text-muted-foreground">Vault · read-only</p>
-        </div>
-        {proposedRelationships > 0 && (
-          <button
-            type="button"
-            aria-pressed={includeProposed}
-            onClick={() => toggleProposed(!includeProposed)}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
-              includeProposed
-                ? "border-annotation bg-annotation-surface text-foreground"
-                : "border-edge bg-card text-foreground hover:bg-muted"
-            }`}
-          >
-            {includeProposed ? "Showing proposed links" : "Include proposed links"}
-            <span className="font-mono text-xs text-muted-foreground">{proposedRelationships.toLocaleString("en-US")}</span>
-          </button>
-        )}
-      </header>
-
-      {proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0 && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
-          <p className="min-w-0 flex-1">
-            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested{" "}
-            {proposedRelationships === 1 ? "relationship" : "relationships"} pending review (0 accepted yet),{" "}
-            {unreviewedRelationships === 0
-              ? "so established views show no family links."
-              : "so proposed links stay hidden until you include or accept them."}
-          </p>
-          <button
-            type="button"
-            onClick={() => toggleProposed(true)}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            Show proposed links in views
-          </button>
-        </div>
-      )}
-
-      {includeProposed && proposedRelationships > 0 && (
-        <p role="status" className="rounded-lg border border-dashed border-annotation/70 bg-annotation-surface px-4 py-2.5 text-sm text-foreground print:hidden">
-          Viewing proposed links alongside established family. Every proposed relationship is marked <span className="font-mono text-xs text-annotation">Proposed</span> until you review and accept it.
-        </p>
-      )}
-
-      {missingRequestedPerson && (
-        <p role="status" className="rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
-          The linked person is not in this loaded Atlas snapshot
-          {snapshot.limits.persons.capped ? " (people hit the Atlas snapshot cap)" : ""}. Showing{" "}
-          <span className="font-medium">{personName(index.people.get(focusId))}</span> instead.
-        </p>
-      )}
-
-      {cappedTables.length > 0 && (
-        <p role="status" className="rounded-lg border border-accent/50 bg-annotation-surface px-4 py-3 text-sm text-foreground print:hidden">
-          {scanStoppedEarly
-            ? "Scanning stopped before every table finished. Loaded "
-            : byteTrimmed
-              ? "This vault exceeded the Atlas snapshot size limit and was trimmed to fit. Loaded "
-              : "This vault is larger than the Atlas reads at once. Loaded "}
-          {cappedTables.map((table, i) => (
-            <span key={table}>
-              {i > 0 && (i === cappedTables.length - 1 ? " and " : ", ")}
-              <span className="font-mono">{snapshot.limits[table].loaded.toLocaleString("en-US")}</span> {TABLE_LABELS[table]}
+    <div className="grid gap-2 px-4 pb-6 pt-2 sm:gap-3 sm:px-6 sm:pt-5 lg:px-8">
+      <header className="grid gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
+        {/* Row 1: title and quiet controls on one line. */}
+        <div data-atlas-chrome-row="title" className="flex min-h-11 items-center justify-between gap-2 lg:col-span-2 md:min-h-9">
+          <h1 className="font-display text-2xl font-semibold leading-tight text-foreground sm:text-3xl">Visual Atlas</h1>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="hidden items-center rounded-full border border-border-subtle px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground md:inline-flex">
+              {count(snapshot.people.length)} {snapshot.people.length === 1 ? "person" : "people"}
             </span>
-          ))}
-          ; some links or evidence may be omitted from these views. Every record stays complete in People and Places.
-        </p>
-      )}
-
-      <div className="print:hidden">
-        <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} />
-      </div>
-
-      <nav aria-label="Atlas views" className="grid gap-2 print:hidden">
-        <div role="tablist" aria-label="Primary views" className="flex snap-x snap-mandatory gap-1 overflow-x-auto scroll-smooth rounded-lg border border-border bg-muted/60 p-1">
-          {PRIMARY_ATLAS_VIEWS.map((row, idx) => {
-            const active = row.id === view;
-            const Icon = VIEW_ICONS[row.id];
-            return (
+            {proposedRelationships > 0 && (
               <button
-                key={row.id}
-                ref={(el) => { tabRefs.current.set(row.id, el); }}
-                id={`atlas-tab-${row.id}`}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls="atlas-view-panel"
-                tabIndex={active || (!primaryActive && idx === 0) ? 0 : -1}
-                title={row.summary}
-                onClick={() => chooseView(row.id)}
-                onKeyDown={(event) => handleTabListKeyDown(event, PRIMARY_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
-                className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-md px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:px-4 ${
-                  active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                aria-pressed={includeProposed}
+                aria-label={includeProposed ? `Showing proposed links (${count(proposedRelationships)})` : `Include proposed links (${count(proposedRelationships)})`}
+                onClick={() => toggleProposed(!includeProposed)}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-8 pointer-coarse:min-h-11 ${
+                  includeProposed
+                    ? "border-dashed border-annotation bg-annotation-surface text-annotation"
+                    : "border-border-subtle bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
-                <Icon className="size-4 shrink-0" aria-hidden={true} />
-                <span>{row.label}</span>
+                {includeProposed && <span aria-hidden="true">✎</span>}
+                <span>Proposed</span>
+                <span className="font-mono text-[11px] tabular-nums">{count(proposedRelationships)}</span>
               </button>
-            );
-          })}
+            )}
+            <HelpToggle label={`About ${definition.label} and the Atlas key`} title={definition.label} legend={INK_AND_PENCIL_LEGEND}>
+              <p>
+                {definition.tier === "lab" ? "Explorer Lab experiment. " : ""}
+                {definition.summary}
+              </p>
+              <p>Tap anyone to open their dossier; double-tap or Recentre to move the chart. Drag to pan; pinch, ⌘/Ctrl-scroll or + / − to zoom.</p>
+              <dl aria-label="What this Atlas read" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 pt-1 text-xs">
+                {VAULT_COUNT_ROWS.map(([label, read]) => (
+                  <div key={label} className="contents">
+                    <dt>{label}</dt>
+                    <dd className="font-mono tabular-nums text-foreground">{count(read({ snapshot, acceptedRelationships, unreviewedRelationships, proposedRelationships }))}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="font-mono text-[11px]">Read {new Date(snapshot.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</p>
+            </HelpToggle>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={labOpen}
-            aria-controls="atlas-lab-views"
-            onClick={toggleLab}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-dashed border-edge px-4 text-sm font-medium text-annotation hover:bg-annotation-surface focus-visible:outline-2 focus-visible:outline-primary"
+
+        {/* Row 2: one sideways lens strip — eight views, then the Lab toggle. */}
+        <nav aria-label="Atlas views" data-atlas-chrome-row="lenses" className="grid min-w-0 gap-1.5">
+          <div
+            ref={stripRef}
+            data-atlas-lens-strip=""
+            className="relative flex min-w-0 snap-x snap-mandatory items-center gap-0.5 overflow-x-auto scroll-smooth rounded-lg bg-muted/60 p-0.5 [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
           >
-            <FlaskConical className="size-4" aria-hidden="true" /> Explorer Lab
-            <span className="font-mono text-[11px]">{LAB_ATLAS_VIEWS.length}</span>
-          </button>
+            <div role="tablist" aria-label="Primary views" className="flex items-center gap-0.5">
+              {PRIMARY_ATLAS_VIEWS.map((row, idx) => {
+                const active = row.id === view;
+                const Icon = VIEW_ICONS[row.id];
+                return (
+                  <button
+                    key={row.id}
+                    ref={(el) => { tabRefs.current.set(row.id, el); }}
+                    id={`atlas-tab-${row.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls="atlas-view-panel"
+                    tabIndex={active || (!primaryActive && idx === 0) ? 0 : -1}
+                    onClick={() => chooseView(row.id)}
+                    onKeyDown={(event) => handleTabListKeyDown(event, PRIMARY_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
+                    className={tabClass(active)}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden={true} />
+                    <span>{row.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+            <button
+              type="button"
+              aria-expanded={labOpen}
+              aria-controls="atlas-lab-views"
+              onClick={toggleLab}
+              className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border border-dashed px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${
+                labActive ? "border-annotation bg-annotation-surface text-annotation" : "border-accent/60 text-annotation hover:bg-annotation-surface"
+              }`}
+            >
+              <FlaskConical className="size-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only">Explorer </span>
+              <span>Lab</span>
+              <span className="font-mono text-[11px]">{LAB_ATLAS_VIEWS.length}</span>
+            </button>
+          </div>
           {labOpen && (
-            <div id="atlas-lab-views" role="tablist" aria-label="Explorer Lab views" className="flex flex-wrap gap-2">
+            <div
+              id="atlas-lab-views"
+              role="tablist"
+              aria-label="Explorer Lab views"
+              className="flex min-w-0 snap-x items-center gap-0.5 overflow-x-auto rounded-lg border border-dashed border-accent/50 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
               {LAB_ATLAS_VIEWS.map((row, idx) => {
                 const active = row.id === view;
                 const Icon = VIEW_ICONS[row.id];
@@ -609,29 +603,69 @@ export function VisualAtlas({
                     aria-selected={active}
                     aria-controls="atlas-view-panel"
                     tabIndex={active || (!labActive && idx === 0) ? 0 : -1}
-                    title={row.summary}
                     onClick={() => chooseView(row.id)}
                     onKeyDown={(event) => handleTabListKeyDown(event, LAB_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
-                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-primary sm:px-4 ${
-                      active ? "border-annotation bg-annotation-surface text-foreground" : "border-edge bg-card text-foreground hover:bg-muted"
+                    className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${
+                      active ? "bg-annotation-surface text-foreground ring-1 ring-annotation" : "text-muted-foreground hover:bg-muted hover:text-foreground"
                     }`}
                   >
                     <Icon className="size-3.5 shrink-0" aria-hidden={true} />
                     <span>{row.label}</span>
-                    <span className="rounded-sm border border-accent/60 px-1 font-mono text-[10px] text-annotation">Lab</span>
                   </button>
                 );
               })}
             </div>
           )}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {definition.tier === "lab" ? "Explorer Lab · an experiment that may be promoted or retired. " : ""}
-          {definition.summary}
-        </p>
-      </nav>
+        </nav>
 
-      <div className={fullWidth ? "grid gap-4" : "grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]"}>
+        {/* Row 3 on phones (beside the lenses on wide screens): the in-place Focus chip. */}
+        <div data-atlas-chrome-row="focus" className="flex min-w-0 lg:justify-end">
+          <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} className="w-full sm:w-auto sm:max-w-md lg:w-80" />
+        </div>
+      </header>
+
+      {showHarvestStrip && (
+        <div role="status" data-atlas-chrome-row="harvest" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-dashed border-annotation/60 px-3 py-1 text-xs text-foreground print:hidden">
+          <p className="min-w-0">
+            <span className="font-mono tabular-nums">{count(proposedRelationships)}</span> proposed{" "}
+            {proposedRelationships === 1 ? "link" : "links"}, none accepted yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => toggleProposed(true)}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11"
+          >
+            Show proposed links
+          </button>
+        </div>
+      )}
+
+      {missingRequestedPerson && (
+        <p role="status" className="rounded-md border-l-2 border-accent bg-annotation-surface px-3 py-1.5 text-xs text-foreground print:hidden">
+          The linked person is not in this loaded Atlas snapshot
+          {snapshot.limits.persons.capped ? " (people hit the Atlas snapshot cap)" : ""}. Showing{" "}
+          <span className="font-medium">{personName(index.people.get(focusId))}</span> instead.
+        </p>
+      )}
+
+      {cappedTables.length > 0 && (
+        <p role="status" className="rounded-md border-l-2 border-accent bg-annotation-surface px-3 py-1.5 text-xs text-foreground print:hidden">
+          {scanStoppedEarly
+            ? "Scanning stopped before every table finished. Loaded "
+            : byteTrimmed
+              ? "Atlas snapshot trimmed to fit its size limit. Loaded "
+              : "Partial Atlas read. Loaded "}
+          {cappedTables.map((table, i) => (
+            <span key={table}>
+              {i > 0 && (i === cappedTables.length - 1 ? " and " : ", ")}
+              <span className="font-mono">{snapshot.limits[table].loaded.toLocaleString("en-US")}</span> {TABLE_LABELS[table]}
+            </span>
+          ))}
+          ; some links may be missing. People and Places stay complete.
+        </p>
+      )}
+
+      <div className={fullWidth ? "grid gap-3" : "grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]"}>
         <div
           id="atlas-view-panel"
           role="tabpanel"
@@ -661,9 +695,6 @@ export function VisualAtlas({
           <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />
         </div>
       </div>
-      <p className="font-mono text-[11px] text-muted-foreground print:hidden">
-        Focus: {personName(index.people.get(focusId))} · read {new Date(snapshot.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC
-      </p>
     </div>
   );
 }

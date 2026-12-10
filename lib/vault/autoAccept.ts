@@ -19,6 +19,7 @@ export type AutoAcceptInput = {
   verifiedPrimaryEvidence?: boolean;
   conflict?: boolean;
   livingOrUnknown?: boolean;
+  privateVaultRelationship?: boolean;
   privacyRisk?: boolean;
   humanOverride?: boolean;
 };
@@ -27,7 +28,7 @@ export function evaluateAutoAccept(input: AutoAcceptInput): { accepted: true } |
   if (input.kind === "duplicate" || input.kind === "publishing") return { accepted: false, reason: input.kind };
   if (input.humanOverride) return { accepted: false, reason: "human_override" };
   if (input.conflict) return { accepted: false, reason: "conflict" };
-  if (input.livingOrUnknown) return { accepted: false, reason: "living_person" };
+  if (input.livingOrUnknown && !(input.kind === "relationship" && input.privateVaultRelationship)) return { accepted: false, reason: "living_person" };
   if (input.privacyRisk) return { accepted: false, reason: "privacy" };
   if (input.confidenceScore === undefined ? !input.corroborated :
     !Number.isInteger(input.confidenceScore) || input.confidenceScore < 7 || input.confidenceScore > 10) {

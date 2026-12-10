@@ -1,19 +1,23 @@
 /**
  * Visual Atlas: one bounded, read-only snapshot of a vault's family graph.
  *
- * `getAtlasSnapshot` is the only public entry. It verifies a website person
+ * `getAtlasSnapshot` is the public snapshot entry. It verifies a website person
  * session (`requireWebsitePerson`) and tenant ownership (`authorizeTenantAction`)
- * before any read, then pages each owned table through byte- and row-bounded
- * internal queries. Every internal page returns projected DTO rows
+ * before any read. Small vaults fit in one query; larger vaults use bounded
+ * pages. Every internal page returns projected DTO rows
  * (lib/atlas/snapshot.ts): never raw documents, notes, storage ids or URLs.
  */
-import { v } from "convex/values";
+import { getConvexSize, v, type Value } from "convex/values";
+import type { NamedTableInfo, OrderedQuery } from "convex/server";
+import type { DataModel, Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { action, internalQuery } from "./_generated/server";
+import { action, internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
 import { authorizeTenantAction, requireWebsitePerson } from "./access";
+import { proposedRelationshipPage, reviewProposedRelationship } from "./lib/evidenceDecisions";
 import {
   assembleAtlasSnapshot,
   collectPages,
+  claimExcerpt,
   projectCitation,
   projectCitationLink,
   projectClaim,
@@ -25,23 +29,18 @@ import {
   projectPlace,
   projectRelationship,
   projectSource,
-  type AtlasPersonBase,
+  type AtlasSlices,
 } from "../lib/atlas/snapshot";
 import {
   ATLAS_CAPS,
+  ATLAS_FAST_CAPS,
+  ATLAS_TABLES,
+  ATLAS_MAX_FAST_READ_BYTES,
+  ATLAS_MAX_FAST_PROJECTED_BYTES,
   ATLAS_MAX_QUERY_BYTES_READ,
   ATLAS_PAGE_SIZES,
-  type AtlasCitation,
-  type AtlasCitationLink,
-  type AtlasClaim,
-  type AtlasConnection,
-  type AtlasContext,
-  type AtlasEvent,
-  type AtlasPersonEvent,
-  type AtlasPlace,
-  type AtlasRelationship,
   type AtlasSnapshot,
-  type AtlasSource,
+  type AtlasClaim,
   type AtlasTable,
 } from "../lib/atlas/types";
 
@@ -49,118 +48,172 @@ type Page<T> = { rows: T[]; continueCursor: string; isDone: boolean };
 
 const pageArgs = { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()) };
 
-const present = <T,>(row: T | null): row is T => row !== null;
+const projectors: { [T in AtlasTable]: (row: Doc<T>) => AtlasSlices[T][number] | null } = {
+  persons: (row) => row.archivedAt === undefined ? projectPersonBase(row) : null,
+  relationships: projectRelationship,
+  events: projectEvent,
+  personEvents: projectPersonEvent,
+  places: projectPlace,
+  sources: projectSource,
+  citations: projectCitation,
+  citationLinks: projectCitationLink,
+  sourceFacts: projectClaim,
+  connections: projectConnection,
+  historicalContext: projectContext,
+};
 
-const opts = (table: AtlasTable, cursor: string | null) => ({
-  numItems: ATLAS_PAGE_SIZES[table],
-  cursor,
-  maximumRowsRead: ATLAS_PAGE_SIZES[table],
-  maximumBytesRead: ATLAS_MAX_QUERY_BYTES_READ,
-});
+const ownerQueries: { [T in AtlasTable]: (ctx: QueryCtx, owner: string) => OrderedQuery<NamedTableInfo<DataModel, T>> } = {
+  persons: (ctx: QueryCtx, owner: string) => ctx.db.query("persons").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  relationships: (ctx: QueryCtx, owner: string) => ctx.db.query("relationships").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  events: (ctx: QueryCtx, owner: string) => ctx.db.query("events").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  personEvents: (ctx: QueryCtx, owner: string) => ctx.db.query("personEvents").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  places: (ctx: QueryCtx, owner: string) => ctx.db.query("places").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  sources: (ctx: QueryCtx, owner: string) => ctx.db.query("sources").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  citations: (ctx: QueryCtx, owner: string) => ctx.db.query("citations").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  citationLinks: (ctx: QueryCtx, owner: string) => ctx.db.query("citationLinks").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  sourceFacts: (ctx: QueryCtx, owner: string) => ctx.db.query("sourceFacts").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  connections: (ctx: QueryCtx, owner: string) => ctx.db.query("connections").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+  historicalContext: (ctx: QueryCtx, owner: string) => ctx.db.query("historicalContext").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)),
+};
 
-export const personsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasPersonBase>> => {
-    const result = await ctx.db.query("persons").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("persons", cursor));
-    return { rows: result.page.filter((row) => row.archivedAt === undefined).map(projectPersonBase), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
+function atlasPage<T extends AtlasTable>(table: T) {
+  return internalQuery({
+    args: pageArgs,
+    handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasSlices[T][number]>> => {
+      const result = await ownerQueries[table](ctx, vaultOwnerId)
+        .paginate({
+          numItems: ATLAS_PAGE_SIZES[table], cursor,
+          maximumRowsRead: ATLAS_PAGE_SIZES[table],
+          maximumBytesRead: ATLAS_MAX_QUERY_BYTES_READ,
+        });
+      const rows = result.page.flatMap(row => {
+        const projected = projectors[table](row);
+        return projected === null ? [] : [projected];
+      });
+      return { rows, continueCursor: result.continueCursor, isDone: result.isDone };
+    },
+  });
+}
 
-export const relationshipsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasRelationship>> => {
-    const result = await ctx.db.query("relationships").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("relationships", cursor));
-    return { rows: result.page.map(projectRelationship).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const eventsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasEvent>> => {
-    const result = await ctx.db.query("events").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("events", cursor));
-    return { rows: result.page.map(projectEvent).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const personEventsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasPersonEvent>> => {
-    const result = await ctx.db.query("personEvents").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("personEvents", cursor));
-    return { rows: result.page.map(projectPersonEvent), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const placesPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasPlace>> => {
-    const result = await ctx.db.query("places").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("places", cursor));
-    return { rows: result.page.map(projectPlace).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const sourcesPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasSource>> => {
-    const result = await ctx.db.query("sources").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("sources", cursor));
-    return { rows: result.page.map(projectSource).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const citationsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasCitation>> => {
-    const result = await ctx.db.query("citations").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("citations", cursor));
-    return { rows: result.page.map(projectCitation), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
-export const citationLinksPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasCitationLink>> => {
-    const result = await ctx.db.query("citationLinks").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("citationLinks", cursor));
-    return { rows: result.page.map(projectCitationLink), continueCursor: result.continueCursor, isDone: result.isDone };
-  },
-});
-
+export const personsPage = atlasPage("persons");
+export const relationshipsPage = atlasPage("relationships");
+export const eventsPage = atlasPage("events");
+export const personEventsPage = atlasPage("personEvents");
+export const placesPage = atlasPage("places");
+export const sourcesPage = atlasPage("sources");
+export const citationsPage = atlasPage("citations");
+export const citationLinksPage = atlasPage("citationLinks");
 export const sourceFactsPage = internalQuery({
   args: pageArgs,
   handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasClaim>> => {
-    const result = await ctx.db.query("sourceFacts").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("sourceFacts", cursor));
-    return { rows: result.page.map(projectClaim), continueCursor: result.continueCursor, isDone: result.isDone };
+    const result = await ownerQueries.sourceFacts(ctx, vaultOwnerId).paginate({
+      numItems: ATLAS_PAGE_SIZES.sourceFacts, cursor,
+      maximumRowsRead: ATLAS_PAGE_SIZES.sourceFacts, maximumBytesRead: ATLAS_MAX_QUERY_BYTES_READ,
+    });
+    const deceased = new Map<Id<"persons">, boolean>();
+    let personBytes = 0;
+    const rows: AtlasClaim[] = [];
+    for (const fact of result.page) {
+      if (fact.originalText && !deceased.has(fact.personId) && personBytes < ATLAS_MAX_FAST_READ_BYTES) {
+        const person = await ctx.db.get(fact.personId);
+        personBytes += getConvexSize(person);
+        deceased.set(fact.personId, person?.vaultOwnerId === vaultOwnerId && person.archivedAt === undefined &&
+          person.living === false && !person.livingStatusUnknown);
+      }
+      const originalText = claimExcerpt(fact.originalText, { living: deceased.get(fact.personId) !== true });
+      rows.push(projectClaim({ ...fact, originalText }));
+    }
+    return { rows, continueCursor: result.continueCursor, isDone: result.isDone };
+  },
+});
+export const connectionsPage = atlasPage("connections");
+export const historicalContextPage = atlasPage("historicalContext");
+
+export const fastAtlasSnapshotQuery = internalQuery({
+  args: { vaultOwnerId: v.string() },
+  handler: async (ctx, { vaultOwnerId }): Promise<AtlasSnapshot | null> => {
+    let rawBytes = 0;
+    let projectedBytes = 0;
+    const slices: AtlasSlices = {
+      persons: [], relationships: [], events: [], personEvents: [], places: [], sources: [],
+      citations: [], citationLinks: [], sourceFacts: [], connections: [], historicalContext: [],
+    };
+
+    // A take(cap + 1) can exceed the transaction budget when rows carry large
+    // private fields. Check each document before asking the iterator for more.
+    async function readTable<T extends AtlasTable>(table: T) {
+      const projectedRows: AtlasSlices[T][number][] = [];
+      const query = ownerQueries[table](ctx, vaultOwnerId);
+      let count = 0;
+      for await (const row of query) {
+        rawBytes += getConvexSize(row as Value);
+        if (++count > ATLAS_FAST_CAPS[table] || rawBytes > ATLAS_MAX_FAST_READ_BYTES) return false;
+        const projected = projectors[table](row);
+        if (projected === null) continue;
+        projectedBytes += getConvexSize(projected as Value);
+        if (projectedBytes > ATLAS_MAX_FAST_PROJECTED_BYTES) return false;
+        projectedRows.push(projected);
+      }
+      slices[table] = projectedRows as AtlasSlices[T];
+      return true;
+    }
+
+    for (const table of ATLAS_TABLES) {
+      if (!await readTable(table)) return null;
+    }
+    return assembleAtlasSnapshot(slices, {}, Date.now());
   },
 });
 
-export const connectionsPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasConnection>> => {
-    const result = await ctx.db.query("connections").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("connections", cursor));
-    return { rows: result.page.map(projectConnection).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
+async function authorizedAtlasOwner(ctx: ActionCtx, functionName: string, vaultOwnerId: string) {
+  const websiteIdentity = await requireWebsitePerson(ctx);
+  const decision = await authorizeTenantAction(
+    ctx,
+    functionName,
+    vaultOwnerId,
+    (entry) => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry),
+  );
+  if (!decision.allowed || decision.callerKind !== "authenticated" || decision.owner !== websiteIdentity.subject) {
+    throw new Error(`Trust boundary denied: ${decision.reason ?? "owner_mismatch"}`);
+  }
+  return decision.owner;
+}
+
+type RelationshipPromotionPage = {
+  promotableProposedCount: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+};
+
+export const promotableProposedRelationshipPage = internalQuery({
+  args: { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { vaultOwnerId, cursor }): Promise<RelationshipPromotionPage> => {
+    const { page, isDone, continueCursor } = await proposedRelationshipPage(ctx, vaultOwnerId, cursor);
+    let promotableProposedCount = 0;
+    for (const edge of page) {
+      const review = await reviewProposedRelationship(ctx, vaultOwnerId, edge, true);
+      if (review.reason === "supported") promotableProposedCount++;
+    }
+    return { promotableProposedCount, hasMore: !isDone, nextCursor: isDone ? null : continueCursor };
   },
 });
 
-export const historicalContextPage = internalQuery({
-  args: pageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }): Promise<Page<AtlasContext>> => {
-    const result = await ctx.db.query("historicalContext").withIndex("by_owner", (q) => q.eq("vaultOwnerId", vaultOwnerId)).paginate(opts("historicalContext", cursor));
-    return { rows: result.page.map(projectContext).filter(present), continueCursor: result.continueCursor, isDone: result.isDone };
+/** Exact eligibility count for this bounded page. Follow nextCursor for additional pages. */
+export const getPromotableProposedRelationshipPage = action({
+  args: { vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<RelationshipPromotionPage> => {
+    const vaultOwnerId = await authorizedAtlasOwner(ctx, "atlasReads.getPromotableProposedRelationshipPage", args.vaultOwnerId);
+    return ctx.runQuery(internal.atlasReads.promotableProposedRelationshipPage, { vaultOwnerId, cursor: args.cursor ?? null });
   },
 });
 
 export const getAtlasSnapshot = action({
   args: { vaultOwnerId: v.string() },
   handler: async (ctx, args): Promise<AtlasSnapshot> => {
-    const websiteIdentity = await requireWebsitePerson(ctx);
-    const decision = await authorizeTenantAction(
-      ctx,
-      "atlasReads.getAtlasSnapshot",
-      args.vaultOwnerId,
-      (entry) => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry),
-    );
-    if (!decision.allowed || decision.callerKind !== "authenticated" || decision.owner !== websiteIdentity.subject) {
-      throw new Error(`Trust boundary denied: ${decision.reason ?? "owner_mismatch"}`);
-    }
-    const vaultOwnerId = decision.owner;
+    const vaultOwnerId = await authorizedAtlasOwner(ctx, "atlasReads.getAtlasSnapshot", args.vaultOwnerId);
     const pages = internal.atlasReads;
+    const fast = await ctx.runQuery(pages.fastAtlasSnapshotQuery, { vaultOwnerId });
+    if (fast) return fast;
     const [persons, relationships, events, personEvents, places, sources, citations, citationLinks, sourceFacts, connections, historicalContext] =
       await Promise.all([
         collectPages((cursor) => ctx.runQuery(pages.personsPage, { vaultOwnerId, cursor }), ATLAS_CAPS.persons),
