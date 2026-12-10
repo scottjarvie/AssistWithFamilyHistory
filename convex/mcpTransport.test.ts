@@ -2197,18 +2197,26 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
   expect(new RegExp(fsIdPattern).test("KWCJ-4XD")).toBe(true);
   expect(new RegExp(fsIdPattern).test("kwcj-4xd")).toBe(true);
 
-  // 2. Archive directory includes high-yield free sources with needsLogin/needsBrowserJS/freeImages flags.
+  // 2. Archive directory includes high-yield free sources with truthful capability flags & URLs.
   const playbooksWithArchives = await call("family_history_get_playbooks", { includeArchives: true });
-  type ArchiveEntry = { name: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
+  type ArchiveEntry = { name: string; era: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
   const allArchiveEntries = (playbooksWithArchives.structuredContent.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
-  const names = allArchiveEntries.map((e: { name: string }) => e.name);
-  expect(names).toEqual(expect.arrayContaining([
+  const byName = new Map(allArchiveEntries.map(e => [e.name, e]));
+  expect([...byName.keys()]).toEqual(expect.arrayContaining([
     "Find a Grave",
     "BillionGraves",
     "NARA 1950 U.S. Census",
     "Chronicling America (Library of Congress)",
     "Utah State Archives — Death Certificates",
+    "Missouri Digital Heritage — Death Certificates",
   ]));
+  expect(byName.get("BillionGraves")).toMatchObject({ needsLogin: true, freeImages: false });
+  expect(byName.get("Chronicling America (Library of Congress)")?.href).toContain("www.loc.gov/collections/chronicling-america");
+  expect(byName.get("Missouri Digital Heritage — Death Certificates")).toMatchObject({
+    era: "1910–1975",
+    href: "https://s1.sos.mo.gov/records/Archives/ArchivesMvc/DeathCertificates",
+  });
+  expect(byName.get("National Archives of Ireland genealogy collections")?.freeImages).toBe(false);
   for (const entry of allArchiveEntries) {
     expect(typeof entry.needsLogin).toBe("boolean");
     expect(typeof entry.needsBrowserJS).toBe("boolean");
@@ -2298,6 +2306,38 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
     awaitingReview: ["birth", "death", "spouses", "burial"],
     conflicts: [],
   });
+
+  // 5b. Selected-people grant must NOT fabricate awaitingReview for zero-relationship facets marked unverified by scope.
+  const isolatedDeceasedId = await t.run(async ctx =>
+    String(await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Solo", surname: "Ancestor" },
+      sex: "male",
+      living: false,
+      death: { date: { original: "1920", year: 1920 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+  );
+  await seedGrant(t, {
+    vaultOwnerId: SUBJECT,
+    clientId: "r2-selected-scope",
+    issuer: ISSUER,
+    boundary: { kind: "selected_people", personIds: [isolatedDeceasedId] },
+  });
+  const scopedClient = await connectOfficialClient(t, await accessToken("r2-selected-scope"));
+  try {
+    const scopedRadar = await scopedClient.callTool({ name: "family_history_get_gap_radar", arguments: { personId: isolatedDeceasedId } });
+    expect(scopedRadar.structuredContent).toMatchObject({
+      facets: { parents: "unverified", spouses: "unverified" },
+    });
+    expect(scopedRadar.structuredContent.awaitingReview).not.toContain("parents");
+    expect(scopedRadar.structuredContent.awaitingReview).not.toContain("spouses");
+    expect(scopedRadar.structuredContent.awaitingReview).toContain("death");
+  } finally {
+    await scopedClient.close();
+  }
 
   // 6. Media upload replies include storageNote explaining originals + cleaned viewing copies + in-flight holds.
   const uploadBegin = await call("family_history_begin_evidence_upload", {

@@ -170,7 +170,9 @@ export const beginMcpEvidenceUpload = internalAction({
         uploadRef: planned.uploadRef,
         mediaId: String(planned.mediaId),
         replayed: true,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),        reviewAuthority: "person_only" as const,
+        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
+        storageNote: UPLOAD_STORAGE_NOTE,
+        reviewAuthority: "person_only" as const,
       };
     }
     if (planned.state === "recovery") {

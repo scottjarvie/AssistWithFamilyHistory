@@ -15,7 +15,7 @@ import {
   GEDCOM_MAX_BYTES, GedcomError, planGedcomImport, type GedcomImportResult,
 } from "../lib/import/gedcom";
 
-import { harvestProvenance, importVital, treeEvidenceWriter, type HarvestEvent, type HarvestSource, type HarvestWriter, type PlaceResolver, type ResolvedPlace } from "./lib/treeHarvest";
+import { canAttachPlaceIdToExisting, harvestProvenance, importVital, treeEvidenceWriter, type HarvestEvent, type HarvestSource, type HarvestWriter, type PlaceResolution, type PlaceResolver } from "./lib/treeHarvest";
 import { batchVerdict } from "./lib/usageLimits/core";
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
@@ -145,63 +145,63 @@ async function processRows(
   const previewNames = new Map<string, { ref: PersonRef; name: PersonInput["name"] }>();
   const previewEdgesById = new Map<string, Edge[]>();
   const previewEdgesByPair = new Map<string, Edge>();
-  const placeById = new Map<string, Doc<"places"> | null>();
-  let placesByName: Map<string, Id<"places"> | "ambiguous"> | null = null;
+  const placeById = new Map<string, Promise<Doc<"places"> | null>>();
+  const placeByText = new Map<string, Promise<Doc<"places"> | null>>();
   const now = Date.now();
 
-  async function loadPlacesByName() {
-    if (placesByName) return placesByName;
-    placesByName = new Map();
-    const ownedPlaces = await ctx.db.query("places")
-      .withIndex("by_owner_active", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined))
-      .take(500);
-    const register = (keyRaw: string, id: Id<"places">) => {
-      const key = keyRaw.trim().toLowerCase();
-      if (!key) return;
-      const existing = placesByName!.get(key);
-      if (existing === undefined) placesByName!.set(key, id);
-      else if (existing !== id) placesByName!.set(key, "ambiguous");
-    };
-    for (const place of ownedPlaces) {
-      register(place.fullName, place._id);
-    }
-    // Fall back to short place name only where it does not collide with any fullName or other place.
-    const shortMatches = new Map<string, Id<"places"> | "ambiguous">();
-    for (const place of ownedPlaces) {
-      const key = place.name.trim().toLowerCase();
-      if (!key || placesByName.has(key)) continue;
-      const existing = shortMatches.get(key);
-      if (existing === undefined) shortMatches.set(key, place._id);
-      else if (existing !== place._id) shortMatches.set(key, "ambiguous");
-    }
-    for (const [key, value] of shortMatches) {
-      if (value !== "ambiguous") placesByName.set(key, value);
-    }
-    return placesByName;
+  function loadPlaceById(placeIdRaw: string): Promise<Doc<"places"> | null> {
+    const existing = placeById.get(placeIdRaw);
+    if (existing) return existing;
+    const lookup = (async (): Promise<Doc<"places"> | null> => {
+      const normalized = ctx.db.normalizeId("places", placeIdRaw);
+      const doc = normalized ? await ctx.db.get(normalized) : null;
+      return doc && doc.vaultOwnerId === owner && doc.archivedAt === undefined ? doc : null;
+    })();
+    placeById.set(placeIdRaw, lookup);
+    return lookup;
+  }
+
+  function findUniquePlaceByText(trimmed: string): Promise<Doc<"places"> | null> {
+    const existing = placeByText.get(trimmed);
+    if (existing) return existing;
+    const lookup = (async (): Promise<Doc<"places"> | null> => {
+      const fullMatches = await ctx.db.query("places")
+        .withIndex("by_owner_active_fullName", q =>
+          q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullName", trimmed),
+        )
+        .take(2);
+      if (fullMatches.length === 1) return fullMatches[0];
+      if (fullMatches.length > 1) return null;
+      const shortMatches = await ctx.db.query("places")
+        .withIndex("by_owner_active_name", q =>
+          q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("name", trimmed),
+        )
+        .take(2);
+      return shortMatches.length === 1 ? shortMatches[0] : null;
+    })();
+    placeByText.set(trimmed, lookup);
+    return lookup;
   }
 
   const resolvePlace: PlaceResolver = async (placeText, placeIdRaw) => {
     if (placeIdRaw) {
-      let cached = placeById.get(placeIdRaw);
-      if (cached === undefined) {
-        const normalized = ctx.db.normalizeId("places", placeIdRaw);
-        const doc = normalized ? await ctx.db.get(normalized) : null;
-        cached = doc && doc.vaultOwnerId === owner && doc.archivedAt === undefined ? doc : null;
-        placeById.set(placeIdRaw, cached);
-      }
+      const cached = await loadPlaceById(placeIdRaw);
       if (!cached) return { error: "UNRESOLVED_PLACE" };
       const original = placeText?.trim() || cached.fullName;
-      return { place: { original, placeId: cached._id } };
+      return {
+        place: { original, placeId: cached._id },
+        matchedPlace: { name: cached.name, fullName: cached.fullName },
+      };
     }
     const trimmed = placeText?.trim();
     if (!trimmed) return { place: undefined };
-    const index = await loadPlacesByName();
-    const matched = index.get(trimmed.toLowerCase());
+    const matched = await findUniquePlaceByText(trimmed);
     return {
       place: {
         original: trimmed,
-        ...(matched && matched !== "ambiguous" ? { placeId: matched } : {}),
+        ...(matched ? { placeId: matched._id } : {}),
       },
+      ...(matched ? { matchedPlace: { name: matched.name, fullName: matched.fullName } } : {}),
     };
   };
 
@@ -223,10 +223,11 @@ async function processRows(
     const { fsId, name } = input;
     if (!name.given && !name.surname) return failed("NAME_REQUIRED");
     const [birthPlace, deathPlace] = await Promise.all([
-      input.birth ? resolvePlace(input.birth.place, input.birth.placeId) : Promise.resolve<{ place?: ResolvedPlace; error?: "UNRESOLVED_PLACE" }>({ place: undefined }),
-      input.death ? resolvePlace(input.death.place, input.death.placeId) : Promise.resolve<{ place?: ResolvedPlace; error?: "UNRESOLVED_PLACE" }>({ place: undefined }),
+      input.birth ? resolvePlace(input.birth.place, input.birth.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
+      input.death ? resolvePlace(input.death.place, input.death.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
     ]);
     if (birthPlace.error || deathPlace.error) return failed("UNRESOLVED_PLACE");
+    const vitalPlaceResolution = { birth: birthPlace, death: deathPlace };
     const resolvedVital = {
       birth: importVital(input.birth, birthPlace.place),
       death: importVital(input.death, deathPlace.place),
@@ -258,8 +259,7 @@ async function processRows(
           const incoming = resolvedVital[key];
           if (!incoming) continue;
           const known = row[key];
-          const samePlaceText = !input[key]?.place || known?.place?.original.trim().toLowerCase() === input[key]!.place!.trim().toLowerCase();
-          const canAttachPlaceId = Boolean(known?.place && !known.place.placeId && incoming.place?.placeId && samePlaceText);
+          const canAttachPlaceId = canAttachPlaceIdToExisting(known?.place, input[key]?.place, vitalPlaceResolution[key]);
           const mergedPlace = known?.place
             ? (canAttachPlaceId ? { ...known.place, placeId: incoming.place!.placeId } : known.place)
             : incoming.place;
@@ -471,6 +471,37 @@ export const previewBatch = internalQuery({
   },
 });
 
+async function hydrateReplayedPersonIds(
+  ctx: QueryCtx,
+  owner: string,
+  rows: Row[],
+  outcomes: Outcome[],
+): Promise<Outcome[]> {
+  const needsLookup = outcomes.some((outcome, i) =>
+    rows[i]?.kind === "person" && outcome.status !== "failed" && !outcome.recordId,
+  );
+  if (!needsLookup) return outcomes;
+  const cache = new Map<string, Promise<string | undefined>>();
+  const findRecordId = (fsId: string) => {
+    const existing = cache.get(fsId);
+    if (existing) return existing;
+    const lookup = (async () => {
+      const matches = await ctx.db.query("persons")
+        .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", fsId))
+        .take(2);
+      return matches.length === 1 && matches[0].archivedAt === undefined ? String(matches[0]._id) : undefined;
+    })();
+    cache.set(fsId, lookup);
+    return lookup;
+  };
+  return Promise.all(outcomes.map(async (outcome, i) => {
+    const row = rows[i];
+    if (!row || row.kind !== "person" || outcome.status === "failed" || outcome.recordId) return outcome;
+    const recordId = await findRecordId(row.input.fsId);
+    return recordId ? { ...outcome, recordId } : outcome;
+  }));
+}
+
 export const applyBatchChunk = internalMutation({
   args: { ...batchArgs, requestHash: v.string() },
   handler: async (ctx, { principal, grantId, input, requestHash }) => {
@@ -490,7 +521,8 @@ export const applyBatchChunk = internalMutation({
     }
     if (batchIndex < current.nextBatchIndex) {
       if (!receipt) fail("NOT_FOUND", "The original batch receipt is unavailable.", "Use the latest saved cursor to continue.");
-      return { progress: current, outcomes: receipt.outcomes, done: true as const, replayed: true };
+      const outcomes = await hydrateReplayedPersonIds(ctx, owner, rows, receipt.outcomes);
+      return { progress: current, outcomes, done: true as const, replayed: true };
     }
     const now = Date.now();
     if (!session) {

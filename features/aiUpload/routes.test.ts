@@ -269,4 +269,8 @@ test("interrupted transfer with a visible original adopts it without reopening t
   await f.t.mutation(api.mediaEvidenceControl.relayAuthorization, { uploadRef: r.uploadRef, relayTokenHash: hash(new TextEncoder().encode(token)) });
   const row = (await f.rows()).sessions[0]; provider.objects.set(row.objectKey, { bytes: f.bytes, mime: "text/plain" });
   expect((await f.begin()).upload.alreadyUploaded).toBe(true); expect((await f.put(r)).status).toBe(404); await f.finish(r); expect(provider.writes).toBe(0); expect((await f.rows()).counters[0]).toMatchObject({ storedBytes: f.bytes.length, reservedBytes: 0 });
+  const completedReplay = await f.begin();
+  expect(completedReplay).toMatchObject({ status: "pending_person_review", replayed: true });
+  expect(completedReplay.storageNote).toContain("viewing copies");
+  expect(completedReplay.storageNote).toContain("in-flight");
 });

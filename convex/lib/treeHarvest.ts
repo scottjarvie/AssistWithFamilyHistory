@@ -14,11 +14,33 @@ export type HarvestWriter = {
 };
 type PersonLookup = (key: string) => Promise<{ id?: Id<"persons"> } | null>;
 export type ResolvedPlace = { original: string; placeId?: Id<"places"> };
+export type PlaceResolution = {
+  place?: ResolvedPlace;
+  matchedPlace?: { name: string; fullName: string };
+  error?: "UNRESOLVED_PLACE";
+};
 export type PlaceResolver = (
   placeText?: string,
   placeIdRaw?: string,
-) => Promise<{ place?: ResolvedPlace; error?: "UNRESOLVED_PLACE" }>;
+) => Promise<PlaceResolution>;
 const failed = (code: string): HarvestOutcome => ({ status: "failed", code });
+
+/** Attach a resolved placeId to an existing text-only place only when the text genuinely matches. */
+export function canAttachPlaceIdToExisting(
+  knownPlace: { original: string; placeId?: Id<"places"> } | undefined,
+  inputPlaceText: string | undefined,
+  resolution: PlaceResolution,
+): boolean {
+  if (!knownPlace || knownPlace.placeId || !resolution.place?.placeId) return false;
+  const knownNorm = knownPlace.original.trim().toLowerCase();
+  if (!knownNorm) return false;
+  if (inputPlaceText !== undefined) {
+    return knownNorm === inputPlaceText.trim().toLowerCase();
+  }
+  const fullNorm = resolution.matchedPlace?.fullName.trim().toLowerCase();
+  const shortNorm = resolution.matchedPlace?.name.trim().toLowerCase();
+  return Boolean((fullNorm && knownNorm === fullNorm) || (shortNorm && knownNorm === shortNorm));
+}
 
 export function importDate(original?: string) {
   if (!original) return undefined;
@@ -51,7 +73,7 @@ export function treeEvidenceWriter(
   write?: HarvestWriter,
   resolvePlace?: PlaceResolver,
 ) {
-  const events = new Map<string, { id?: Id<"events">; type: HarvestEvent["type"] }>();
+  const events = new Map<string, { id?: Id<"events">; type: HarvestEvent["type"]; place?: ResolvedPlace; canEnrich: boolean }>();
   const previewRoles = new Set<string>();
   const now = Date.now();
 
@@ -71,26 +93,55 @@ export function treeEvidenceWriter(
     if (found.length > 1) return failed("AMBIGUOUS_EVENT_KEY");
     const stored = found[0];
     if (stored?.archivedAt !== undefined) return failed("ARCHIVED_EVENT");
-    const existing = events.get(input.importKey) ?? (stored && { id: stored._id, type: stored.type });
+    const existing = events.get(input.importKey) ?? (stored && {
+      id: stored._id,
+      type: stored.type,
+      place: stored.place,
+      canEnrich: stored.proofProvenance?.actorKind !== "human" &&
+        stored.proofLevel !== "accepted" &&
+        stored.proofLevel !== "proof_ready",
+    });
     if (existing && existing.type !== input.type) return failed("EVENT_KEY_CONFLICT");
     const role = input.role ?? "primary";
     const roleKey = JSON.stringify([input.importKey, input.personFsId, role]);
     const id = existing?.id;
+    const enrichedPlace: ResolvedPlace | undefined = existing && existing.canEnrich && placeResolution.place
+      ? (!existing.place
+          ? placeResolution.place
+          : canAttachPlaceIdToExisting(existing.place, input.place, placeResolution)
+            ? { ...existing.place, placeId: placeResolution.place.placeId }
+            : undefined)
+      : undefined;
     const linked = previewRoles.has(roleKey) || (id && person.id && await ctx.db.query("personEvents")
       .withIndex("by_owner_event_person", q => q.eq("vaultOwnerId", owner).eq("eventId", id).eq("personId", person.id!))
       .filter(q => q.eq(q.field("role"), role)).first());
-    if (linked) return { status: "unchanged", ...(write && id ? { recordId: id } : {}) };
+    if (linked) {
+      if (enrichedPlace) {
+        if (write && id) await write.ctx.db.patch(id, { place: enrichedPlace, updatedAt: now });
+        events.set(input.importKey, { ...existing!, place: enrichedPlace });
+        return { status: "updated", ...(write && id ? { recordId: id } : {}) };
+      }
+      return { status: "unchanged", ...(write && id ? { recordId: id } : {}) };
+    }
     const eventId = id ?? (write && await write.ctx.db.insert("events", {
       vaultOwnerId: owner, importKey: input.importKey, type: input.type,
       customType: input.customType, date: importDate(input.date), place: placeResolution.place,
       description: input.description, notes: input.notes, proofLevel: "harvested",
       proofProvenance: harvestProvenance(write, now), createdAt: now, updatedAt: now,
     }));
+    if (existing && enrichedPlace && write && eventId) {
+      await write.ctx.db.patch(eventId, { place: enrichedPlace, updatedAt: now });
+    }
     if (write && eventId) await write.ctx.db.insert("personEvents", {
       vaultOwnerId: owner, eventId, personId: person.id!, role, createdAt: now,
     });
     previewRoles.add(roleKey);
-    events.set(input.importKey, { id: eventId, type: input.type });
+    events.set(input.importKey, {
+      id: eventId,
+      type: input.type,
+      place: existing ? (enrichedPlace ?? existing.place) : placeResolution.place,
+      canEnrich: existing ? existing.canEnrich : true,
+    });
     return { status: existing ? "linked" : "created", ...(write && eventId ? { recordId: eventId } : {}) };
   }
 

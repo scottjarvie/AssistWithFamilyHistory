@@ -2862,29 +2862,52 @@ async function personGapRadar(
   const facts = claims.filter(row => evidenceIds.has(row.citationId) && activeSources.has(row.sourceId) && row.status !== "rejected");
   const relationshipCapped = rels.capped || related.length > cap || (selected?.length ?? 0) > RADAR_CANDIDATE_SCAN + 1;
 
-  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): FacetStatus {
+  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = facts.filter(row => row.factType === type ||
       (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
-    if (relevant.some(row => row.status === "conflict")) return "contested";
-    if (relevant.some(row => row.status === "accepted")) return "ok";
-    return recorded || relevant.length > 0 || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing";
+    if (relevant.some(row => row.status === "conflict")) return { status: "contested", awaitingReview: false };
+    if (relevant.some(row => row.status === "accepted")) return { status: "ok", awaitingReview: false };
+    const hasRecorded = recorded || relevant.length > 0;
+    return {
+      status: hasRecorded || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing",
+      awaitingReview: hasRecorded,
+    };
   }
-  function relativeFacet(type: "Couple" | "ParentChild", needed: number): FacetStatus {
+  function relativeFacet(type: "Couple" | "ParentChild", needed: number): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = visibleRels.filter(row => row.type === type);
-    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return "ok";
-    return relevant.length > 0 || relationshipCapped || !!selected ? "unverified" : "missing";
+    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return { status: "ok", awaitingReview: false };
+    const hasUnaccepted = relevant.some(row => row.reviewStatus !== "accepted");
+    return {
+      status: relevant.length > 0 || relationshipCapped || !!selected ? "unverified" : "missing",
+      awaitingReview: hasUnaccepted,
+    };
   }
   const hasEvent = (type: Doc<"events">["type"]) => activeEvents.some(row => row.type === type);
-  const facets: Facets = {
+  const hasLinkedPlace = Boolean(person.birth?.place?.placeId || person.death?.place?.placeId || activeEvents.some(row => row.place?.placeId));
+  const hasUnlinkedPlace = Boolean(person.birth?.place || person.death?.place || activeEvents.some(row => row.place));
+  const facetDetails = {
     birth: evidenceFacet("birth", !!person.birth || hasEvent("birth")),
     death: evidenceFacet("death", !!person.death || hasEvent("death") || !!person.deceasedEvidenceNote),
     parents: relativeFacet("ParentChild", 2),
     spouses: relativeFacet("Couple", 1),
     census: evidenceFacet("census_residence", hasEvent("census")),
     burial: evidenceFacet("burial", hasEvent("burial")),
-    places: person.birth?.place?.placeId || person.death?.place?.placeId || activeEvents.some(row => row.place?.placeId)
-      ? "ok" : person.birth?.place || person.death?.place || activeEvents.some(row => row.place) || eventLinks.length > cap ? "unverified" : "missing",
-    sources: activeSources.size ? "ok" : citations.length > cap || claims.length > cap ? "unverified" : "missing",
+    places: hasLinkedPlace
+      ? { status: "ok" as const, awaitingReview: false }
+      : { status: (hasUnlinkedPlace || eventLinks.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: hasUnlinkedPlace },
+    sources: activeSources.size
+      ? { status: "ok" as const, awaitingReview: false }
+      : { status: (citations.length > cap || claims.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: false },
+  };
+  const facets: Facets = {
+    birth: facetDetails.birth.status,
+    death: facetDetails.death.status,
+    parents: facetDetails.parents.status,
+    spouses: facetDetails.spouses.status,
+    census: facetDetails.census.status,
+    burial: facetDetails.burial.status,
+    places: facetDetails.places.status,
+    sources: facetDetails.sources.status,
   };
   const provenance = person.proofProvenance;
   const now = Date.now();
@@ -2897,7 +2920,7 @@ async function personGapRadar(
     } : null,
     facets,
     gaps: GAP_FACETS.filter(facet => facets[facet] === "missing"),
-    awaitingReview: GAP_FACETS.filter(facet => facets[facet] === "unverified"),
+    awaitingReview: GAP_FACETS.filter(facet => facetDetails[facet].awaitingReview),
     conflicts: GAP_FACETS.filter(facet => facets[facet] === "contested"),
     spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row => ({ variant: row.variant })),
     // Omit unreviewed free-text notes, targets, and search queries from Gap Radar so

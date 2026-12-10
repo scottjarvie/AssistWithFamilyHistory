@@ -634,4 +634,164 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
   expect(batch1.results[0].status).toBe("unchanged");
   const p4 = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
   expect(p4?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
+
+  // ID-only update on Unmatched Hamlet (omitting place text) must ALSO NOT bind London to Unmatched Hamlet.
+  const batch2 = await send({
+    importKey: "place-guards",
+    batchIndex: 2,
+    people: [
+      { ...person(4), birth: { placeId: String(secondPlace) } },
+    ],
+  });
+  expect(batch2.results[0].status).toBe("unchanged");
+  const p4AfterIdOnly = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
+  expect(p4AfterIdOnly?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
+
+  // ID-only death place without death date, place text, or deceasedEvidenceNote must be rejected when marking deceased.
+  await expect(send({
+    importKey: "place-guards",
+    batchIndex: 3,
+    people: [
+      { fsId: "NO-EVID-1", name: { given: "Mystery", surname: "Person" }, living: false, death: { placeId: String(secondPlace) } },
+    ],
+  })).rejects.toThrow(/explicit death date\/place text or deceasedEvidenceNote/i);
+
+  // First row with TWO text-only vital places must resolve BOTH without cache race.
+  const batch3 = await send({
+    importKey: "place-guards-dual-vital",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "DUAL-PLACE-1",
+        name: { given: "Dual", surname: "Vital" },
+        living: false,
+        birth: { date: "1875", place: "Boston, Suffolk, Massachusetts" },
+        death: { date: "1940", place: "London, England" },
+      },
+    ],
+  });
+  expect(batch3.results[0].status).toBe("created");
+  const dualPerson = await t.run(ctx => ctx.db.get(batch3.results[0].personId as Id<"persons">));
+  expect(dualPerson?.birth?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+  expect(dualPerson?.death?.place).toEqual({ original: "London, England", placeId: secondPlace });
+
+  // Existing events without a place gain placeId on resubmit (same participant -> updated) and when adding a second participant (-> linked).
+  const evBatch0 = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 0,
+    events: [
+      { importKey: "ev-res-1", personFsId: person(1).fsId, type: "residence" },
+      { importKey: "ev-res-2", personFsId: person(1).fsId, type: "residence" },
+      { importKey: "ev-res-unmatched", personFsId: person(1).fsId, type: "residence", place: "Unmatched Hamlet" },
+    ],
+  });
+  expect(evBatch0.results.map(r => r.status)).toEqual(["created", "created", "created"]);
+  const evBatch1 = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 1,
+    events: [
+      { importKey: "ev-res-1", personFsId: person(1).fsId, type: "residence", placeId: String(secondPlace) },
+      { importKey: "ev-res-2", personFsId: person(4).fsId, type: "residence", placeId: String(ownedPlace) },
+      { importKey: "ev-res-unmatched", personFsId: person(1).fsId, type: "residence", placeId: String(secondPlace) },
+    ],
+  });
+  expect(evBatch1.results.map(r => r.status)).toEqual(["updated", "linked", "unchanged"]);
+  const [ev1Doc, ev2Doc, evUnmatchedDoc] = await t.run(async ctx => [
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-1")).unique(),
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-2")).unique(),
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-unmatched")).unique(),
+  ]);
+  expect(ev1Doc?.place).toEqual({ original: "London, England", placeId: secondPlace });
+  expect(ev2Doc?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+  expect(evUnmatchedDoc?.place).toEqual({ original: "Unmatched Hamlet" });
+
+  // Pre-release batch receipt stored without recordId still hydrates personId + recordId on replay.
+  await t.run(async ctx => {
+    const receipts = await ctx.db.query("treeImportBatches").collect();
+    const target = receipts.find(r => r.batchIndex === 0 && r.outcomes.length === 1 && r.outcomes[0].status === "created" && r.outcomes[0].recordId === batch3.results[0].personId);
+    expect(target).toBeTruthy();
+    await ctx.db.patch(target!._id, { outcomes: [{ status: "created" }] });
+  });
+  const replayedLegacy = await send({
+    importKey: "place-guards-dual-vital",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "DUAL-PLACE-1",
+        name: { given: "Dual", surname: "Vital" },
+        living: false,
+        birth: { date: "1875", place: "Boston, Suffolk, Massachusetts" },
+        death: { date: "1940", place: "London, England" },
+      },
+    ],
+  });
+  expect(replayedLegacy.replayed).toBe(true);
+  expect(replayedLegacy.results[0]).toMatchObject({
+    kind: "person",
+    status: "created",
+    fsId: "DUAL-PLACE-1",
+    recordId: batch3.results[0].personId,
+    personId: batch3.results[0].personId,
+  });
+});
+
+test("indexed place auto-matching handles >500 places without guessing ambiguous names or hitting 16 MiB read limits", async () => {
+  const { t, send } = await setup();
+  const bigDescription = "D".repeat(36_000);
+  await t.run(async ctx => {
+    await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Illinois", type: "city",
+      description: bigDescription, createdAt: 1, updatedAt: 1,
+    });
+  });
+  for (let start = 0; start < 502; start += 100) {
+    await t.run(async ctx => {
+      for (let i = start; i < Math.min(start + 100, 502); i++) {
+        await ctx.db.insert("places", {
+          vaultOwnerId: owner, name: `Filler-${i}`, fullName: `Filler-${i}, State`, type: "city",
+          description: bigDescription, createdAt: 1, updatedAt: 1,
+        });
+      }
+    });
+  }
+  const springfieldMO = await t.run(async ctx => ctx.db.insert("places", {
+    vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Missouri", type: "city",
+    description: bigDescription, createdAt: 1, updatedAt: 1,
+  }));
+
+  // Dry run with 504 large places (~18 MB total) succeeds via indexed exact lookup (reading at most a few rows).
+  const preview = await send({
+    importKey: "large-place-vault",
+    batchIndex: 0,
+    dryRun: true,
+    people: [
+      {
+        fsId: "BIG-VAULT-1",
+        name: { given: "Clara", surname: "Traveler" },
+        living: false,
+        birth: { date: "1890", place: "Springfield" },
+        death: { date: "1960", place: "Springfield, Missouri" },
+      },
+    ],
+  });
+  expect(preview.results[0].status).toBe("created");
+
+  const imported = await send({
+    importKey: "large-place-vault",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "BIG-VAULT-1",
+        name: { given: "Clara", surname: "Traveler" },
+        living: false,
+        birth: { date: "1890", place: "Springfield" },
+        death: { date: "1960", place: "Springfield, Missouri" },
+      },
+    ],
+  });
+  const clara = await t.run(ctx => ctx.db.get(imported.results[0].personId as Id<"persons">));
+  // Ambiguous short name "Springfield" across row 1 and row 504 must NOT guess Illinois.
+  expect(clara?.birth?.place).toEqual({ original: "Springfield" });
+  // Exact fullName at row 504 (>500) links accurately to Springfield, Missouri.
+  expect(clara?.death?.place).toEqual({ original: "Springfield, Missouri", placeId: springfieldMO });
 });

@@ -41,10 +41,11 @@ export const treePersonSchema = z.object({
   proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
   model: modelHint.optional(),
 }).strict().superRefine((input, ctx) => {
-  if (input.living === false && !input.death && !input.deceasedEvidenceNote) {
+  const hasDeathEvidence = Boolean(input.death?.date || input.death?.place);
+  if (input.living === false && !hasDeathEvidence && !input.deceasedEvidenceNote) {
     ctx.addIssue({
       code: "custom",
-      message: "Mark a person deceased only with explicit death evidence or deceasedEvidenceNote.",
+      message: "Mark a person deceased only with explicit death date/place text or deceasedEvidenceNote.",
       path: ["living"],
     });
   }

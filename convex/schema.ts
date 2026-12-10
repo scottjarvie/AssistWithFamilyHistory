@@ -664,6 +664,8 @@ export default defineSchema({
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["vaultOwnerId", "archivedAt"] })
     .index("by_audit_context", ["vaultOwnerId", "archivedAt", "auditWithoutContext"])
     .index("by_owner_active", ["vaultOwnerId", "archivedAt"])
+    .index("by_owner_active_fullName", ["vaultOwnerId", "archivedAt", "fullName"])
+    .index("by_owner_active_name", ["vaultOwnerId", "archivedAt", "name"])
     .index("by_owner", ["vaultOwnerId"])
     .index("by_name", ["name"])
     .index("by_parent", ["parentId"])
