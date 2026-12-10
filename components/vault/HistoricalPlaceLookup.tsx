@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import type { PlaceReferenceResult, WikiDate } from "@/convex/lib/placeReferenceUpstreams";
-import { parsePlaceReferenceInput, PLACE_REFERENCE_INPUT_MAX } from "@/lib/placeReference";
+import {
+  allowedPlaceReferenceUrl, isWikidataItemId, parsePlaceReferenceInput,
+  PLACE_REFERENCE_INPUT_MAX, PLACE_REFERENCE_LINK_ORIGINS,
+} from "@/lib/placeReference";
 
 const title = "Verify Historical Place";
 const linkClass = "font-medium text-primary underline underline-offset-2";
-const wikiUrl = (id: string) => `https://www.wikidata.org/wiki/${id}`;
 
 function wikidataDate(date: WikiDate) {
   const [year, month, day] = date.time.slice(1, -10).split("-");
@@ -29,16 +31,21 @@ function Coordinates({ latitude, longitude }: { latitude: number; longitude: num
 }
 
 function WikidataLink({ id, label }: { id: string; label?: string }) {
-  return <a className={linkClass} href={wikiUrl(id)} target="_blank" rel="noreferrer">{label ?? id}</a>;
+  return isWikidataItemId(id)
+    ? <a className={linkClass} href={`https://www.wikidata.org/wiki/${id}`} target="_blank" rel="noopener noreferrer">{label ?? id}</a>
+    : <span>{label ?? id}</span>;
 }
 
 export function HistoricalPlaceResults({ result }: { result: PlaceReferenceResult }) {
   return <div className="space-y-5" aria-live="polite">
     {result.sources.map(source => {
       const provenance = result.provenance[source.source];
+      const sourceUrl = allowedPlaceReferenceUrl(provenance.url, PLACE_REFERENCE_LINK_ORIGINS);
       return <section key={source.source} className="space-y-2">
         <h3 className="text-sm font-semibold">
-          <a className={linkClass} href={provenance.url} target="_blank" rel="noreferrer">{provenance.name}</a>
+          {sourceUrl
+            ? <a className={linkClass} href={sourceUrl.href} target="_blank" rel="noopener noreferrer">{provenance.name}</a>
+            : provenance.name}
           {" · "}{provenance.license}
         </h3>
         <p className="text-sm text-muted-foreground">{provenance.note}</p>

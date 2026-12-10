@@ -1,5 +1,5 @@
 import { PLACE_REFERENCE_TOOL, PLACE_REFERENCE_INPUT_MAX, parsePlaceReferenceInput } from "../../lib/placeReference";
-import { resolvePlaceReference } from "../placeReference";
+import { PlaceReferenceAccountDeleted, resolvePlaceReference } from "../placeReference";
 import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
 import { confidenceDetails } from "../../lib/vault/confidence";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
@@ -1058,7 +1058,16 @@ export function createFamilyHistoryServer(
       }
     }),
     annotations: { ...readOnly, openWorldHint: true },
-  }, input => read(PLACE_REFERENCE_TOOL, () => resolvePlaceReference(actionCtx, principal.subject, input)));
+  }, input => read(PLACE_REFERENCE_TOOL, async () => {
+    try {
+      return await resolvePlaceReference(actionCtx, principal.subject, input);
+    } catch (error) {
+      if (error instanceof PlaceReferenceAccountDeleted) {
+        machineFailure("FORBIDDEN", error.message, "Use an active account with an approved AI connection.");
+      }
+      throw error;
+    }
+  }));
 
   registerTool("family_history_get_playbooks", {
     inputSchema: z.object({

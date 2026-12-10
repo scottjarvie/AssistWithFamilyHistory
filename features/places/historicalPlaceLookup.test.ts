@@ -28,10 +28,36 @@ test("renders linked historical claims and a partial outage with both sources cr
     ],
   } }));
   expect(html).toContain("https://www.wikidata.org/wiki/Q123");
+  expect(html.match(/href=/g)).toHaveLength(4);
+  expect(html.match(/target="_blank" rel="noopener noreferrer"/g)).toHaveLength(4);
   expect(html).toContain("Earlier county");
   expect(html).toContain("1810-03");
   expect(html).toContain("Established 1607");
   expect(html).toContain("temporarily unavailable");
   expect(html).toContain("CC0");
   expect(html).toContain("U.S. Public Domain");
+});
+
+test.each([
+  "javascript:alert(1)", "http://www.wikidata.org/wiki/Q42",
+  "https://www.wikidata.org.evil.test/", "https://user:pass@www.wikidata.org/", "//www.wikidata.org/wiki/Q42",
+])("renders unsafe provenance URLs and item IDs as text (%s)", url => {
+  const html = renderToStaticMarkup(createElement(HistoricalPlaceResults, { result: {
+    provenance: {
+      ...PLACE_REFERENCE_SOURCES,
+      wikidata: { ...PLACE_REFERENCE_SOURCES.wikidata, url },
+    },
+    sources: [{
+      source: "wikidata", status: "ok", cached: true, retrievedAt: 1,
+      matches: [{
+        id: "Q123?redirect=https://evil.test", label: "Historical village",
+        country: { id: "Q0", label: "Historical country" },
+        jurisdictions: [{ id: "Q12345678901234567", label: "Historical county" }],
+      }],
+    }],
+  } }));
+  expect(html).not.toContain("href=");
+  for (const label of ["Wikidata", "Historical village", "Historical country", "Historical county"]) {
+    expect(html).toContain(label);
+  }
 });

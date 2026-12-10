@@ -16,6 +16,29 @@ export const PLACE_REFERENCE_SOURCES = {
   },
 } as const;
 
+export const isWikidataItemId = (value: unknown): value is string =>
+  typeof value === "string" && /^Q[1-9][0-9]{0,15}$/.test(value);
+
+export const PLACE_REFERENCE_API_ORIGINS = new Set([
+  "https://www.wikidata.org",
+  "https://geocoding.geo.census.gov",
+]);
+
+export const PLACE_REFERENCE_LINK_ORIGINS = new Set([
+  ...PLACE_REFERENCE_API_ORIGINS,
+  "https://www.census.gov",
+]);
+
+export function allowedPlaceReferenceUrl(value: string, origins: ReadonlySet<string>) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && origins.has(url.origin) && !url.username && !url.password
+      ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export type PlaceReferenceInput = { placeName?: string; usAddress?: string };
 
 export function normalizePlaceReferenceText(value: string): string {

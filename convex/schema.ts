@@ -605,9 +605,12 @@ export default defineSchema({
   placeReferenceCache: defineTable({
     key: v.string(),
     data: placeReferenceData,
+    payloadSha256: v.string(),
+    slot: v.number(),
     retrievedAt: v.number(),
     expiresAt: v.number(),
   })
+    .index("by_slot", ["slot"])
     .index("by_key", ["key"])
     .index("by_expiration", ["expiresAt"]),
 

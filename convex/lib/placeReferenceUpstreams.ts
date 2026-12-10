@@ -1,5 +1,7 @@
 import { v, type Infer } from "convex/values";
-import { PLACE_REFERENCE_SOURCES } from "../../lib/placeReference";
+import {
+  allowedPlaceReferenceUrl, isWikidataItemId, PLACE_REFERENCE_API_ORIGINS, PLACE_REFERENCE_SOURCES,
+} from "../../lib/placeReference";
 
 const wikidataUrl = "https://www.wikidata.org/w/api.php";
 const censusUrl = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
@@ -8,7 +10,7 @@ const benchmark = "Public_AR_Current";
 const candidateLimit = 5;
 const historicalProperties = ["P625", "P17", "P571", "P576", "P131"];
 export const PLACE_REFERENCE_RESPONSE_BYTES = 256 * 1024;
-export const PLACE_REFERENCE_DEADLINE_MS = 9_000;
+export const PLACE_REFERENCE_DEADLINE_MS = 8_000;
 
 const coordinates = v.object({ latitude: v.number(), longitude: v.number() });
 const wikiDate = v.object({ time: v.string(), precision: v.number(), calendar: v.string() });
@@ -45,7 +47,9 @@ export type PlaceReferenceResult = {
     status: "unavailable";
     source: PlaceReferenceData["source"];
   })[];
-  provenance: typeof PLACE_REFERENCE_SOURCES;
+  provenance: Record<keyof typeof PLACE_REFERENCE_SOURCES, {
+    name: string; license: string; url: string; note: string;
+  }>;
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -54,7 +58,7 @@ const array = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const shortText = (value: unknown, max = 160) =>
   typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, max) || undefined : undefined;
 const itemId = (value: unknown) =>
-  typeof value === "string" && /^Q[1-9][0-9]{0,15}$/.test(value) ? value : undefined;
+  isWikidataItemId(value) ? value : undefined;
 
 function parseCoordinates(latitude: unknown, longitude: unknown) {
   if (typeof latitude !== "number" || typeof longitude !== "number"
@@ -98,7 +102,14 @@ class ReferenceResponseTooLarge extends Error {
   }
 }
 
+export function placeReferenceRequestUrl(endpoint: string, params: Record<string, string>) {
+  const url = allowedPlaceReferenceUrl(`${endpoint}?${new URLSearchParams(params)}`, PLACE_REFERENCE_API_ORIGINS);
+  if (!url) throw new Error("Invalid reference provider URL.");
+  return url.href;
+}
+
 async function fetchJson(endpoint: string, params: Record<string, string>, signal: AbortSignal) {
+  const url = placeReferenceRequestUrl(endpoint, params);
   const abortError = () => new Error("Reference response timed out.");
   if (signal.aborted) throw abortError();
   let onAbort: () => void = () => {};
@@ -107,9 +118,10 @@ async function fetchJson(endpoint: string, params: Record<string, string>, signa
     signal.addEventListener("abort", onAbort, { once: true });
   });
   const response = await Promise.race([
-    fetch(`${endpoint}?${new URLSearchParams(params)}`, {
+    fetch(url, {
       headers: { Accept: "application/json", "User-Agent": userAgent },
       redirect: "error",
+      credentials: "omit",
       signal,
     }),
     deadline,

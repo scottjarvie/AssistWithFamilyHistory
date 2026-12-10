@@ -2,9 +2,11 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parsePlaceReferenceInput } from "../lib/placeReference";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import { proPassAccountHash } from "./lib/proPassAccess";
 import {
-  fetchPlaceReference, PLACE_REFERENCE_DEADLINE_MS, PLACE_REFERENCE_RESPONSE_BYTES,
+  fetchPlaceReference, placeReferenceRequestUrl, PLACE_REFERENCE_DEADLINE_MS, PLACE_REFERENCE_RESPONSE_BYTES,
+  type PlaceReferenceData,
 } from "./lib/placeReferenceUpstreams";
 import schema from "./schema";
 
@@ -49,6 +51,7 @@ test("parses only bounded Wikidata candidates and keeps dates, rank, jurisdictio
     expect(request.origin).toBe("https://www.wikidata.org");
     expect(new Headers(init.headers).get("user-agent")).toContain("AssistWithFamilyHistory/1.0");
     expect(init.redirect).toBe("error");
+    expect(init.credentials).toBe("omit");
     if (request.searchParams.get("action") === "wbsearchentities") {
       expect(request.searchParams.get("search")).toBe("New York");
       expect(request.searchParams.get("limit")).toBe("5");
@@ -123,7 +126,8 @@ test("separately caches successful and empty results per owner, retries outages 
   const first = t.withIdentity({ issuer, subject: owner });
   const second = t.withIdentity({ issuer, subject: other });
   let wikiUp = false;
-  const fetchMock = vi.fn(async (url: string) => {
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    expect(init.credentials).toBe("omit");
     const request = new URL(url);
     if (request.hostname === "www.wikidata.org") {
       expect(request.searchParams.get("search")).toBe("Jamestown");
@@ -158,6 +162,7 @@ test("separately caches successful and empty results per owner, retries outages 
   await t.run(async ctx => {
     for (const row of await ctx.db.query("placeReferenceCache").collect()) {
       expect(row.key).toMatch(/^[a-f0-9]{64}$/);
+      expect(row.payloadSha256).toMatch(/^[a-f0-9]{64}$/);
       expect(row.expiresAt - row.retrievedAt).toBe(14 * 24 * 60 * 60 * 1_000);
       await ctx.db.patch(row._id, { expiresAt: 0 });
     }
@@ -176,6 +181,7 @@ test.each(["before headers", "during body"])("stops at the deadline %s", async s
   vi.stubGlobal("fetch", fetchMock);
   const result = fetchPlaceReference("wikidata", "Jamestown");
   const check = expect(result).rejects.toThrow("timed out");
+  expect(PLACE_REFERENCE_DEADLINE_MS).toBe(8_000);
   await vi.advanceTimersByTimeAsync(PLACE_REFERENCE_DEADLINE_MS);
   await check;
   expect(fetchMock.mock.calls[0][1].signal?.aborted).toBe(true);
@@ -193,4 +199,98 @@ test.each(["declared size", "streamed size"])("rejects upstream payloads past 25
   }))));
   await expect(fetchPlaceReference("census", address)).rejects.toThrow("size limit");
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+test("provider URL guard allows only the two HTTPS API origins and safely encodes parameters", () => {
+  for (const endpoint of [
+    "http://www.wikidata.org/w/api.php", "https://www.wikidata.org.example.com/",
+    "https://www.wikidata.org:444/", "https://user:pass@www.wikidata.org/",
+    "https://www.wikidata.org@geocoding.geo.census.gov/", "https://www.census.gov/",
+    "file:///etc/hosts", "//www.wikidata.org/", "not a URL",
+  ]) expect(() => placeReferenceRequestUrl(endpoint, {})).toThrow("Invalid reference provider URL");
+
+  const address = "Village & County #2";
+  const url = new URL(placeReferenceRequestUrl(
+    "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress", { address },
+  ));
+  expect(url.origin).toBe("https://geocoding.geo.census.gov");
+  expect(url.searchParams.get("address")).toBe(address);
+  expect(placeReferenceRequestUrl("https://www.wikidata.org/w/api.php", { action: "wbsearchentities" }))
+    .toBe("https://www.wikidata.org/w/api.php?action=wbsearchentities");
+});
+
+test("a deleted website account cannot use a warm cache or fetch on a miss", async () => {
+  const t = convexTest(schema, modules);
+  const person = t.withIdentity({ issuer, subject: owner });
+  const fetchMock = vi.fn(censusMatch);
+  vi.stubGlobal("fetch", fetchMock);
+  const lookup = api.placeReference.lookupHistoricalPlace;
+  await person.action(lookup, { vaultOwnerId: owner, usAddress: address });
+  const snapshot = () => t.run(ctx => ctx.db.query("placeReferenceCache").collect());
+  const before = await snapshot();
+  await t.run(async ctx => ctx.db.insert("proPassDeletedAccounts", {
+    userIdHash: await proPassAccountHash(owner), deletedAt: Date.now(),
+  }));
+
+  for (const usAddress of [address, "1 Library Plaza, Anytown, VA"]) {
+    await expect(person.action(lookup, { vaultOwnerId: owner, usAddress })).rejects.toThrow("deleted account");
+  }
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(await snapshot()).toEqual(before);
+});
+
+const cacheKey = (seed: number) => seed.toString(16).padStart(8, "0").padEnd(64, "0");
+const censusData = (address: string): PlaceReferenceData => ({
+  source: "census", matches: [{ address, coordinates: { latitude: 0, longitude: 0 } }],
+});
+
+test("250 slots bound the entire cache and a collision never returns the replaced key's payload", async () => {
+  const t = convexTest(schema, modules);
+  const retrievedAt = Date.now();
+  const data: PlaceReferenceData = { source: "wikidata", matches: [] };
+  for (let i = 0; i < 251; i++) {
+    await t.mutation(internal.placeReference.writeCache, { owner, key: cacheKey(i), retrievedAt, data });
+  }
+  const rows = await t.run(ctx => ctx.db.query("placeReferenceCache").collect());
+  expect(rows).toHaveLength(250);
+  expect(new Set(rows.map(row => row.slot)).size).toBe(250);
+  expect((await t.query(internal.placeReference.readCache, { owner, key: cacheKey(0) })).entry).toBeNull();
+  expect((await t.query(internal.placeReference.readCache, { owner, key: cacheKey(250) })).entry?.data).toEqual(data);
+});
+
+test("the cache counts UTF-8 bytes and rejects payloads larger than 16 KiB", async () => {
+  const t = convexTest(schema, modules);
+  const retrievedAt = Date.now();
+  const base = JSON.stringify(censusData("")).length;
+  const room = 16_384 - base;
+  const boundary = "é".repeat(Math.floor(room / 2)) + "x".repeat(room % 2);
+  const accepted = censusData(boundary);
+  const oversized = censusData(boundary + "x");
+  for (const [seed, data] of [[0, accepted], [1, oversized]] as const) {
+    await t.mutation(internal.placeReference.writeCache, { owner, key: cacheKey(seed), retrievedAt, data });
+  }
+
+  const rows = await t.run(ctx => ctx.db.query("placeReferenceCache").collect());
+  expect(rows).toHaveLength(1);
+  expect(new TextEncoder().encode(JSON.stringify(rows[0].data)).byteLength).toBe(16_384);
+  await t.run(ctx => ctx.db.patch(rows[0]._id, { data: oversized }));
+  expect((await t.query(internal.placeReference.readCache, { owner, key: cacheKey(0) })).entry).toBeNull();
+});
+
+test("SHA-256 cache integrity failure triggers a fresh lookup and repairs the row", async () => {
+  const t = convexTest(schema, modules);
+  const person = t.withIdentity({ issuer, subject: owner });
+  const fetchMock = vi.fn(censusMatch);
+  vi.stubGlobal("fetch", fetchMock);
+  const lookup = () => person.action(api.placeReference.lookupHistoricalPlace, { vaultOwnerId: owner, usAddress: address });
+  const row = () => t.run(ctx => ctx.db.query("placeReferenceCache").unique());
+  await lookup();
+  const before = (await row())!;
+  expect(before.payloadSha256).toMatch(/^[a-f0-9]{64}$/);
+  await t.run(ctx => ctx.db.patch(before._id, { data: censusData("Corrupted address") }));
+
+  expect((await lookup()).sources).toMatchObject([{ cached: false, matches: [{ address: expect.stringContaining("SILVER HILL") }] }]);
+  expect((await lookup()).sources).toMatchObject([{ cached: true }]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect((await row())?.payloadSha256).toBe(before.payloadSha256);
 });

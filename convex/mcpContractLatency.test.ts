@@ -12,6 +12,7 @@ import { convexTest } from "convex-test";
 import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import schema from "./schema";
 import { internal } from "./_generated/api";
+import { proPassAccountHash } from "./lib/proPassAccess";
 import { withSearchWrites } from "./searchWrites";
 import {
   FAMILY_HISTORY_CONTROL_TOOLS,
@@ -323,6 +324,43 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     expect(cached.result.structuredContent.sources[0].cached).toBe(true);
     expect(geocoder).toHaveBeenCalledOnce();
   });
+
+  test.each(["deleted account", "paused grant", "revoked grant"] as const)(
+    "place reference lookup refuses a %s before a cache hit or outbound call", async state => {
+      const t = convexTest(schema, modules);
+      const network = fetch;
+      const geocoder = vi.fn(() => Response.json({ result: { addressMatches: [] } }));
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        return url.origin === "https://geocoding.geo.census.gov" ? geocoder() : network(input, init);
+      });
+      const grantId = await seedGrant(t, {
+        vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: ["family_history:context:read"],
+      });
+      const args = { usAddress: "4600 Silver Hill Rd, Washington, DC" };
+      await ok(t, PLACE_REFERENCE_TOOL, args);
+      const snapshot = () => t.run(ctx => ctx.db.query("placeReferenceCache").collect());
+      const before = await snapshot();
+      await t.run(async ctx => {
+        if (state === "deleted account") {
+          await ctx.db.insert("proPassDeletedAccounts", {
+            userIdHash: await proPassAccountHash(SUBJECT), deletedAt: Date.now(),
+          });
+        } else {
+          const id = ctx.db.normalizeId("mcpGrants", grantId)!;
+          await ctx.db.patch(id, state === "paused grant" ? { pausedAt: Date.now() } : { status: "revoked", revokedAt: Date.now() });
+        }
+      });
+      for (const usAddress of [args.usAddress, "1 Library Plaza, Anytown, VA"]) {
+        const call = await callTool(t, PLACE_REFERENCE_TOOL, { usAddress });
+        expect(call.result.structuredContent).toMatchObject({
+          error: { code: state === "deleted account" ? "FORBIDDEN" : "GRANT_REVOKED" },
+        });
+      }
+      expect(geocoder).toHaveBeenCalledOnce();
+      expect(await snapshot()).toEqual(before);
+    },
+  );
 
   test("save_records atomic: true commits every row together or nothing at all", async () => {
     const t = convexTest(schema, modules);
