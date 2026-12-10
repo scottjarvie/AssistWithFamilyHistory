@@ -17,13 +17,13 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
   const index = indexAtlas(snapshot);
   const options = useMemo(() => {
     const byId = new Map(baseOptions.map((row) => [row.placeId, row]));
-    const extras: typeof baseOptions = [];
-    // Include catalogued ancestor places (e.g. a state or county) that have descendant activity
-    // so parent-place links show real descendant totals and stay selectable after switching places.
+    const textOnly = baseOptions.filter((row) => !row.catalogued);
+    const catalogued: typeof baseOptions = [];
+    // Compute subtree activity (direct + all descendants) for every catalogued place
+    // so parent places with or without direct activity always show their full count.
     for (const place of snapshot.places) {
-      if (byId.has(place.id)) continue;
-      const seen = new Set<string>([place.id]);
-      const queue = [...(index.placeChildren.get(place.id) ?? [])];
+      const seen = new Set<string>();
+      const queue = [place.id];
       let activity = 0;
       let firstYear: number | null = null;
       let lastYear: number | null = null;
@@ -31,16 +31,16 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
         const nextId = queue.shift()!;
         if (seen.has(nextId)) continue;
         seen.add(nextId);
-        const childOpt = byId.get(nextId);
-        if (childOpt) {
-          activity += childOpt.activity;
-          if (childOpt.firstYear !== null) firstYear = firstYear === null ? childOpt.firstYear : Math.min(firstYear, childOpt.firstYear);
-          if (childOpt.lastYear !== null) lastYear = lastYear === null ? childOpt.lastYear : Math.max(lastYear, childOpt.lastYear);
+        const opt = byId.get(nextId);
+        if (opt) {
+          activity += opt.activity;
+          if (opt.firstYear !== null) firstYear = firstYear === null ? opt.firstYear : Math.min(firstYear, opt.firstYear);
+          if (opt.lastYear !== null) lastYear = lastYear === null ? opt.lastYear : Math.max(lastYear, opt.lastYear);
         }
-        for (const grand of index.placeChildren.get(nextId) ?? []) queue.push(grand);
+        for (const childId of index.placeChildren.get(nextId) ?? []) queue.push(childId);
       }
       if (activity > 0 || place.id === initialPlaceId) {
-        extras.push({
+        catalogued.push({
           placeId: place.id,
           name: place.fullName,
           catalogued: true,
@@ -50,8 +50,7 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
         });
       }
     }
-    if (!extras.length) return baseOptions;
-    return [...baseOptions, ...extras].sort(
+    return [...catalogued, ...textOnly].sort(
       (a, b) => Number(b.catalogued) - Number(a.catalogued) || b.activity - a.activity || a.name.localeCompare(b.name),
     );
   }, [baseOptions, snapshot.places, index.placeChildren, initialPlaceId]);

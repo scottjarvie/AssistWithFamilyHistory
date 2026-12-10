@@ -332,9 +332,14 @@ export function PersonDossier({
 }
 
 /** Honest empty state: nothing to draw until someone is in the vault. */
-export function AtlasEmptyState({ title = "Visual Atlas" }: { title?: string }) {
+export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: string; notice?: string | null }) {
   return (
     <section className="folio-tray mx-auto max-w-3xl p-6 sm:p-8">
+      {notice && (
+        <p role="status" className="mb-4 rounded-md border border-accent/60 bg-annotation-surface px-3.5 py-2.5 text-sm text-foreground">
+          {notice}
+        </p>
+      )}
       <div className="grid gap-6 sm:grid-cols-[1fr_160px] sm:items-center">
         <div>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground">{title}</h1>

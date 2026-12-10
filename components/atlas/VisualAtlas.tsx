@@ -413,7 +413,17 @@ export function VisualAtlas({
     );
   };
 
-  if (!snapshot.people.length || !focusId) return <AtlasEmptyState />;
+  if (!snapshot.people.length || !focusId) {
+    const missingKinds = [
+      initialPersonId ? "person" : null,
+      initialSafePlaceId ? "place" : null,
+      initialSafeSourceId ? "source" : null,
+    ].filter(Boolean);
+    const emptyNotice = missingKinds.length
+      ? `The linked ${missingKinds.join(" / ")} is not in this loaded Atlas snapshot${snapshot.limits.persons.capped ? " (people hit the Atlas snapshot cap)" : ""}.`
+      : null;
+    return <AtlasEmptyState notice={emptyNotice} />;
+  }
 
   const definition = ATLAS_VIEWS.find((row) => row.id === view)!;
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;

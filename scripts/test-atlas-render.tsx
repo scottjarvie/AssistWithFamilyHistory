@@ -380,6 +380,44 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
   assert.match(massHeatMap, /across places within this region/);
   assert.match(massHeatMap, /href="\/app\/places\/mass"/);
 
+  // Leeds has 0 deaths in the fixture, yet saved coordinates must still frame on Leeds instead of Boston.
+  const leedsDeathMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="leeds" initialLayer="death" />,
+  );
+  const bostonDeathMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="boston" initialLayer="death" />,
+  );
+  const leedsDeathBox = leedsDeathMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  const bostonDeathBox = bostonDeathMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  assert.ok(leedsDeathBox && bostonDeathBox && leedsDeathBox !== bostonDeathBox, "Leeds death-layer deep-link frames on Leeds coordinates rather than falling back to Boston");
+
+  // Parent place with BOTH its own direct activity and descendant activity sums both in Place Time-Machine.
+  const parentWithOwnSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("p1", "Ada", "Reed", { birthYear: 1900, birthPlaceId: "mass" }),
+        person("p2", "Tom", "Reed", { birthYear: 1870, birthPlaceId: "boston", deathYear: 1940, deathPlaceId: "boston" }),
+      ],
+      places: [
+        { id: "mass", name: "Massachusetts", fullName: "Massachusetts, United States", type: "state", latitude: null, longitude: null, parentId: null },
+        { id: "boston", name: "Boston", fullName: "Boston, Massachusetts, United States", type: "city", latitude: 42.36, longitude: -71.06, parentId: "mass" },
+      ],
+    },
+    {},
+    1,
+  );
+  const parentWithOwnMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={parentWithOwnSnap} initialView="place" initialPersonId="p1" initialPlaceId="mass" />,
+  );
+  assert.match(parentWithOwnMarkup, /<option value="mass" selected=""[^>]*>Massachusetts, United States \(3\)<\/option>/);
+
+  // Empty snapshot (0 people) still surfaces a missing-record notice when launched with a linked person/source.
+  const emptyLinkedMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={emptyAtlasSnapshot()} initialView="xray" initialPersonId="missing-p" initialSourceId="missing-s" />,
+  );
+  assert.match(emptyLinkedMarkup, /The linked person \/ source is not in this loaded Atlas snapshot/);
+
   const missingMapPlace = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="missing-place-id" />,
   );

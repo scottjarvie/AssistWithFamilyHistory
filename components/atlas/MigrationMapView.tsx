@@ -8,12 +8,14 @@ import { indexAtlas, immediateFamilyIds, personName } from "@/lib/atlas/graph";
 import {
   buildAtlasHeatmap,
   HEATMAP_LAYERS,
+  parsePlaceRegion,
   type HeatmapDensityBucket,
   type HeatmapLayer,
 } from "@/lib/atlas/heatmap";
 import {
   fitViewBoxToPoints,
   getWorldMapGeometry,
+  projectMercator,
   regionZoomViewBox,
   WORLD_LABEL_COUNTRIES,
   WORLD_MAP_HEIGHT,
@@ -214,30 +216,50 @@ export function MigrationMapView({
     activePlaceId && !activeHotspot && !activeUngeocoded && !activeCatalogPlace,
   );
 
-  // Capture any deep-linked place from initial route load so camera frames it once without remounting on later pin clicks.
-  const [deepLinkPlace] = useState<string | null>(() => initialPlaceId ?? null);
+  // Capture any deep-linked place from initial route load so camera frames it cleanly
+  // and stays completely independent of interactive pin clicks (never remounting SVG or stealing focus).
+  const [deepLinkPlace, setDeepLinkPlace] = useState<string | null>(() => initialPlaceId ?? null);
 
   // Derive camera framing from data/region/preset — never from interactive pin clicks, so activating a pin never remounts SVG or steals focus.
   const { cameraBox, cameraKey } = useMemo(() => {
     if (customCamera) return { cameraBox: customCamera.box, cameraKey: customCamera.key };
     if (preset === "fit") {
-      if (deepLinkPlace && activePlaceId === deepLinkPlace) {
-        if (activeHotspot) {
-          const box = fitViewBoxToPoints([activeHotspot], "world");
-          return {
-            cameraBox: box,
-            cameraKey: `fit-place:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
-          };
-        }
-        if (activeCatalogPlace) {
-          if (activeCatalogPlace.childHotspots.length > 0) {
-            const box = fitViewBoxToPoints(activeCatalogPlace.childHotspots, "world");
+      if (deepLinkPlace) {
+        const linkedPlace = index.places.get(deepLinkPlace);
+        if (linkedPlace) {
+          // Prefer the linked place's own saved coordinates even if the active layer has 0 events there.
+          if (linkedPlace.latitude !== null && linkedPlace.longitude !== null) {
+            const pt = projectMercator(linkedPlace.longitude, linkedPlace.latitude);
+            const box = fitViewBoxToPoints([pt], "world");
+            return {
+              cameraBox: box,
+              cameraKey: `fit-place:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
+            };
+          }
+          const subtree = descendantPlaceIds(index.placeChildren, linkedPlace.id);
+          const subtreeHotspots = heatmap.hotspots.filter((h) => h.placeId && subtree.has(h.placeId));
+          if (subtreeHotspots.length > 0) {
+            const box = fitViewBoxToPoints(subtreeHotspots, "world");
             return {
               cameraBox: box,
               cameraKey: `fit-parent:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
             };
           }
-          const regionBox = regionZoomViewBox(activeCatalogPlace.place.name, activeCatalogPlace.place.fullName);
+          const subtreeCoords = snapshot.places
+            .filter((p) => subtree.has(p.id) && p.latitude !== null && p.longitude !== null)
+            .map((p) => projectMercator(p.longitude!, p.latitude!));
+          if (subtreeCoords.length > 0) {
+            const box = fitViewBoxToPoints(subtreeCoords, "world");
+            return {
+              cameraBox: box,
+              cameraKey: `fit-parent-coords:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
+            };
+          }
+          const parsed = parsePlaceRegion(linkedPlace.fullName || linkedPlace.name);
+          const regionBox = regionZoomViewBox(
+            parsed.mapUsState ?? parsed.region,
+            parsed.mapCountry ?? parsed.country,
+          );
           if (regionBox) {
             return {
               cameraBox: regionBox,
@@ -261,7 +283,7 @@ export function MigrationMapView({
       return { cameraBox: worldPresetViewBox("world"), cameraKey: `fit:world:${fitNonce}` };
     }
     return { cameraBox: worldPresetViewBox(preset), cameraKey: `preset:${preset}:${fitNonce}` };
-  }, [customCamera, preset, deepLinkPlace, activePlaceId, activeHotspot, activeCatalogPlace, heatmap.hotspots, heatmap.regions, fitNonce]);
+  }, [customCamera, preset, deepLinkPlace, index.places, index.placeChildren, snapshot.places, heatmap.hotspots, heatmap.regions, fitNonce]);
 
   const maxHotspotCount = heatmap.hotspots.reduce((m, h) => Math.max(m, h.count), 1);
   const summaryRows = breakdownMode === "regions" ? heatmap.regions : heatmap.countries;
@@ -284,6 +306,7 @@ export function MigrationMapView({
   };
 
   const handleSelectPreset = (next: WorldMapPreset) => {
+    setDeepLinkPlace(null);
     setPreset(next);
     setCustomCamera(null);
     setFitNonce((n) => n + 1);
