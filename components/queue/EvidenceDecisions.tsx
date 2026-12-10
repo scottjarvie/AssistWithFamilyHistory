@@ -10,13 +10,14 @@ import { Button } from "@/components/ui/button";
 import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
 import { autoAcceptReasons } from "@/lib/vault/autoAccept";
 import { relationshipRole } from "@/lib/people/relationshipRole";
-import { PromoteSourcedLinksPanel, type SourcedLinkPromotionActions } from "./PromoteSourcedLinksPanel";
+import { PromoteSourcedLinksPanel, emptyPromotionSession, type PromotionSession, type SourcedLinkPromotionActions } from "./PromoteSourcedLinksPanel";
 import { Check, History, RotateCcw } from "./QueueGlyph";
 
 export type EvidenceDecisionPage = FunctionReturnType<typeof api.queue.listEvidenceDecisions>;
 type Decision = EvidenceDecisionPage["page"][number];
 type Choice = Decision["choices"][number];
-type View = "open" | "ledger" | "resolved";
+export type EvidenceDecisionView = "open" | "ledger" | "resolved";
+type View = EvidenceDecisionView;
 type Action = "undo" | "accept" | "reject" | "dismiss";
 
 const OWNER_BATCH_ACCEPTED = "owner_batch_accepted";
@@ -80,12 +81,50 @@ export function relationshipChoiceRole(choice: Pick<Choice, "title" | "detail">)
     const role = relationshipRole({ kind: "ParentChild", relatedPosition: "parent", childRelationType: qualifier }).label;
     return pair ? `${pair[0]} is ${pair[1]}’s ${role.toLowerCase()}` : `${role} and child`;
   }
-  if (["Couple", "Sibling", "Godparent", "Guardian"].includes(detail)) {
+  if (detail === "Couple") {
+    // The Queue only says "Couple": that may be a marriage or an unmarried
+    // partnership, so never assert "spouse".
+    return pair ? `${pair[0]} · partner of ${pair[1]}` : "Partner";
+  }
+  if (["Sibling", "Godparent", "Guardian"].includes(detail)) {
     const position = detail === "Godparent" || detail === "Guardian" ? "parent" : null;
     const role = relationshipRole({ kind: detail, relatedPosition: position }).label;
     return pair ? `${pair[0]} · ${role.toLowerCase()} of ${pair[1]}` : role;
   }
   return null;
+}
+
+/**
+ * What an "AI accepted" row honestly says today. The ledger lists every AI
+ * acceptance, including ones you have since undone or decided yourself, so a
+ * row only reads as sourced while the AI acceptance still stands.
+ */
+export function ledgerRowStatus(row: Pick<Decision, "state" | "reason"> & { history?: readonly { action: string }[] }): {
+  trust: TrustStatus | null; text: string; undone: boolean;
+} {
+  if (row.state === "auto_accepted") return { trust: "sourced", text: decisionReasonText("supported"), undone: false };
+  if (row.reason === "undone" || row.history?.[0]?.action === "undone") {
+    return { trust: null, text: "Undone by you. It is back in Needs your decision.", undone: true };
+  }
+  return { trust: decisionTrust(row.reason), text: decisionReasonText(row.reason), undone: false };
+}
+
+/**
+ * Only the newest load for the view on screen may paint rows. A promotion that
+ * finishes after you switched to Decided can never overwrite Decided with
+ * Needs you rows.
+ */
+export function createViewRequestGate(initial: View) {
+  let generation = 0;
+  let active = initial;
+  return {
+    get active() { return active; },
+    switchTo(view: View) { active = view; generation++; },
+    begin(view: View) {
+      const mine = ++generation;
+      return () => mine === generation && view === active;
+    },
+  };
 }
 
 function decisionTitle(decision: Decision) {
@@ -110,19 +149,26 @@ export type EvidenceDecisionsProps = {
   initial?: EvidenceDecisionPage;
   /** Server actions for the owner-triggered sourced-link promotion. Omit to hide the panel. */
   promotionActions?: SourcedLinkPromotionActions;
+  /** The view shown first, matching `initial`. Defaults to Needs you. */
+  initialView?: View;
+  /** Starting promotion session (tests and previews). */
+  initialPromotionSession?: PromotionSession;
 };
 
-export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisionsProps) {
-  const [view, setView] = useState<View>("open");
+export function EvidenceDecisions({ initial, promotionActions, initialView = "open", initialPromotionSession }: EvidenceDecisionsProps) {
+  const [view, setView] = useState<View>(initialView);
+  // Held here, above the view switch, so Decided and back never drops an Undo or the Continue cursor.
+  const [promotionSession, setPromotionSession] = useState<PromotionSession>(initialPromotionSession ?? emptyPromotionSession);
   const [page, setPage] = useState(initial);
   const [loading, setLoading] = useState(!initial);
   const [working, setWorking] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
-  const request = useRef(0);
+  const gate = useRef<ReturnType<typeof createViewRequestGate> | null>(null);
+  gate.current ??= createViewRequestGate(initialView);
 
   async function load(next: View, cursor?: string) {
-    const version = ++request.current;
+    const current = gate.current!.begin(next);
     setLoading(true);
     setError("");
     const params = new URLSearchParams({ view: next });
@@ -131,22 +177,24 @@ export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisio
       const response = await fetch(`/api/queue/evidence-decisions?${params}`);
       if (!response.ok) throw new Error();
       const result: EvidenceDecisionPage = await response.json();
-      if (version === request.current) setPage(previous => cursor && previous ? {
+      if (current()) setPage(previous => cursor && previous ? {
         ...result, page: [...previous.page, ...result.page.filter(row => !previous.page.some(existing => existing.id === row.id))],
       } : result);
     } catch {
-      if (version === request.current) setError("The decisions could not be loaded. Try again.");
+      if (current()) setError("The decisions could not be loaded. Try again.");
     } finally {
-      if (version === request.current) setLoading(false);
+      if (current()) setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (!initial) void load("open");
+    if (!initial) void load(gate.current!.active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
   function switchView(next: View) {
     if (next === view || working !== null) return;
+    gate.current!.switchTo(next);
     setView(next);
     setPage(undefined);
     setFeedback("");
@@ -167,7 +215,7 @@ export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisio
       });
       if (!response.ok) throw new Error();
       setFeedback(action === "undo" ? "Undo complete. The item is back in Needs your decision." : "Decision saved.");
-      await load(view);
+      await load(gate.current!.active);
     } catch {
       setError("Your decision could not be saved. Reload the latest evidence and try again.");
     } finally {
@@ -181,9 +229,10 @@ export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisio
     setError("");
     setFeedback("");
     try {
-      const { undoneCount } = await promotionActions.undo({ decisionIds: [row.id] });
-      setFeedback(undoneCount ? "Undo complete. The family link is back in Needs your decision." : "This link changed after you accepted it, so it was left as it is.");
-      await load(view);
+      const result = await promotionActions.undo({ decisionIds: [row.id] });
+      if (result.error && !result.settledIds.length) throw new Error(result.error);
+      setFeedback(result.undoneCount ? "Undo complete. The family link is back in Needs your decision." : "This link changed after you accepted it, so it was left as it is.");
+      await load(gate.current!.active);
     } catch {
       setError("Undo could not finish. Reload the decisions and try again.");
     } finally {
@@ -208,11 +257,12 @@ export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisio
     </header>
     <p className="sr-only" aria-live="polite">Showing {viewNames[view]}</p>
 
-    {promotionActions && view !== "resolved" ? <PromoteSourcedLinksPanel actions={promotionActions} onChanged={() => void load(view)} /> : null}
+    {promotionActions && view !== "resolved" ? <PromoteSourcedLinksPanel actions={promotionActions} session={promotionSession} onSessionChange={setPromotionSession}
+      onChanged={() => void load(gate.current!.active)} /> : null}
 
     {feedback ? <p role="status" className="mt-3 text-sm text-foreground">{feedback}</p> : null}
     {error ? <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-pencil">
-      {error} <Button variant="outline" className="min-h-11" onClick={() => void load(view)}>Reload decisions</Button>
+      {error} <Button variant="outline" className="min-h-11" onClick={() => void load(gate.current!.active)}>Reload decisions</Button>
     </div> : null}
     {loading && !page ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading decisions…</p> : null}
     {page && !page.page.length ? <p className="py-4 text-sm text-muted-foreground">{emptyCopy[view]}</p> : null}
@@ -222,35 +272,40 @@ export function EvidenceDecisions({ initial, promotionActions }: EvidenceDecisio
         const primary = row.choices[0];
         const actionable = view === "open" && Boolean(primary);
         const canChoose = actionable && (row.kind === "claim" || row.kind === "relationship");
-        const trust = decisionTrust(view === "ledger" ? "supported" : row.reason);
+        const ledgerStatus = view === "ledger" ? ledgerRowStatus(row) : null;
+        const trust = ledgerStatus ? ledgerStatus.trust : decisionTrust(row.reason);
         const batchAccepted = view === "resolved" && row.kind === "relationship" && row.reason === OWNER_BATCH_ACCEPTED;
         const title = view === "open" ? decisionTitle(row) : (primary && row.kind === "relationship" ? relationshipChoiceRole(primary) : null) ?? primary?.title ?? "Evidence decision";
-        return <li key={row.id} className="py-4">
-          <article aria-label={title} className="space-y-3">
-            <header className="flex items-start gap-2">
+        return <li key={row.id} className="min-w-0 py-4">
+          <article aria-label={title} className="min-w-0 space-y-3">
+            <header className="flex min-w-0 items-start gap-2">
               {trust ? <TrustMark status={trust} className="mt-1.5" /> : null}
               <div className="min-w-0 flex-1">
-                <h3 className="font-display text-lg font-semibold leading-snug text-foreground">{title}</h3>
-                <p className="mt-0.5 text-sm text-muted-foreground">{decisionReasonText(view === "ledger" ? "supported" : row.reason)}</p>
+                <h3 className="break-words font-display text-lg font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">{title}</h3>
+                {ledgerStatus?.undone
+                  ? <p className="mt-1 border-l-2 border-pencil-stroke pl-2 text-sm text-pencil"><span className="font-semibold">Undone</span> · {ledgerStatus.text}</p>
+                  : <p className="mt-0.5 text-sm text-muted-foreground">{ledgerStatus ? ledgerStatus.text : decisionReasonText(row.reason)}</p>}
               </div>
-              {view === "ledger" ? <ProvenanceIcon origin="ai" detail="Accepted by your AI from linked, confident evidence. Undo returns it to Needs your decision." /> : null}
+              {view === "ledger" ? <ProvenanceIcon origin="ai" detail={ledgerStatus?.undone
+                ? "Accepted by your AI, then undone by you. It is back in Needs your decision."
+                : "Accepted by your AI from linked, confident evidence. Undo returns it to Needs your decision."} /> : null}
             </header>
-            {row.proposedChange ? <p className="whitespace-pre-wrap break-words border-l-2 border-pencil-stroke pl-3 text-sm text-foreground">{row.proposedChange}</p> : null}
-            {row.choices.length ? <ul className={row.choices.length > 1 ? "grid gap-x-6 gap-y-3 sm:grid-cols-2" : "space-y-3"}>
+            {row.proposedChange ? <p className="min-w-0 whitespace-pre-wrap break-words border-l-2 border-pencil-stroke pl-3 text-sm text-foreground [overflow-wrap:anywhere]">{row.proposedChange}</p> : null}
+            {row.choices.length ? <ul className={row.choices.length > 1 ? "grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-2" : "min-w-0 space-y-3"}>
               {row.choices.map(choice => {
                 const role = row.kind === "relationship" ? relationshipChoiceRole(choice) : null;
                 return <li key={choice.id} className="min-w-0 space-y-1.5 border-l border-border pl-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <p className="min-w-0 font-semibold text-foreground">{role ?? choice.title}</p>
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                    <p className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">{role ?? choice.title}</p>
                     <ConfidenceBadge {...choice}/>
                   </div>
-                  {role ? <p className="text-sm text-muted-foreground">{choice.title}</p> : choice.detail ? <p className="text-sm text-muted-foreground">{choice.detail}</p> : null}
-                  {choice.sources.length ? <ul className="space-y-1.5 text-sm">
-                    {choice.sources.map((source, i) => <li key={i} className="flex gap-2">
-                      <TrustGlyph status="sourced" className="mt-0.5" />
-                      <span className="min-w-0">
+                  {role ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.title}</p> : choice.detail ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.detail}</p> : null}
+                  {choice.sources.length ? <ul className="min-w-0 space-y-1.5 text-sm">
+                    {choice.sources.map((source, i) => <li key={i} className="flex min-w-0 gap-2">
+                      {ledgerStatus?.undone ? <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-muted-foreground" /> : <TrustGlyph status="sourced" className="mt-0.5 shrink-0" />}
+                      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                         <span className="font-medium text-foreground">{source.title}{source.page ? ` · ${source.page}` : ""}</span>
-                        {source.excerpt ? <q className="mt-0.5 block break-words text-muted-foreground">{source.excerpt}</q> : null}
+                        {source.excerpt ? <q className="mt-0.5 block break-words text-muted-foreground [overflow-wrap:anywhere]">{source.excerpt}</q> : null}
                       </span>
                     </li>)}
                   </ul> : actionable ? <p className="flex items-center gap-1.5 text-sm text-pencil"><TrustGlyph status="unsourced" />No linked source yet</p> : null}

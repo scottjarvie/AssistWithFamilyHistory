@@ -5,17 +5,38 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   EvidenceDecisions,
+  createViewRequestGate,
   decisionReasonText,
+  ledgerRowStatus,
   decisionTrust,
   relationshipChoiceRole,
   type EvidenceDecisionPage,
 } from "../components/queue/EvidenceDecisions";
-import { PromoteSourcedLinksPanel, promotionSummary, type SourcedLinkPromotionActions } from "../components/queue/PromoteSourcedLinksPanel";
+import {
+  PromoteSourcedLinksPanel,
+  applyUndoResult,
+  emptyPromotionSession,
+  pendingUndoIds,
+  promotionSummary,
+  recordPromotion,
+  undoOutcome,
+  type PromotionSession,
+  type SourcedLinkPromotionActions,
+} from "../components/queue/PromoteSourcedLinksPanel";
+import { QueueOrigin } from "../components/queue/QueueReview";
+import type { QueueItemRecord } from "../lib/queue/presentation";
+import type { SourcedLinkPromotionResult } from "../app/app/queue/actions";
 import { QueueOverview } from "../components/queue/QueueOverview";
 import { OperationsView } from "../components/operations/OperationsView";
 import { ResearchOverviewView } from "../components/vault/ResearchOverviewView";
@@ -51,7 +72,7 @@ const noopActions: SourcedLinkPromotionActions = {
     promotedCount: 0, skippedConflictCount: 0, skippedUnsourcedCount: 0, skippedReviewCount: 0,
     decisionIdPages: [], hasMore: false, nextCursor: null, interrupted: false,
   }),
-  undo: async () => ({ undoneCount: 0 }),
+  undo: async () => ({ undoneCount: 0, skippedCount: 0, settledIds: [], remainingIds: [], error: null }),
 };
 
 test("promotion panel offers one calm click and explains what stays human-gated", () => {
@@ -98,7 +119,7 @@ test("relationship decisions read as true human roles, never Parent/child or Pro
   assert.equal(relationshipChoiceRole({ title: "Ann Lee and Tom Lee", detail: "Step parent–child relationship" }), "Ann Lee is Tom Lee’s stepparent");
   assert.equal(relationshipChoiceRole({ title: "Ann Lee and Tom Lee", detail: "Adopted parent–child relationship" }), "Ann Lee is Tom Lee’s adoptive parent");
   assert.equal(relationshipChoiceRole({ title: "Ann Lee and Tom Lee", detail: "Unspecified parent–child relationship" }), "Ann Lee is Tom Lee’s parent");
-  assert.equal(relationshipChoiceRole({ title: "Ann Lee and Bo Lee", detail: "Couple" }), "Ann Lee · spouse of Bo Lee");
+  assert.equal(relationshipChoiceRole({ title: "Ann Lee and Bo Lee", detail: "Couple" }), "Ann Lee · partner of Bo Lee");
   assert.equal(relationshipChoiceRole({ title: "Ann Lee", detail: "Sibling" }), "Sibling");
   assert.equal(relationshipChoiceRole({ title: "A claim", detail: "Birth · 1880" }), null);
   for (const role of ["Parent/child", "Proposed relationship"]) {
@@ -219,4 +240,194 @@ test("Research ledger renders a bold heading, AI provenance, and exact totals wi
   assert.match(markup, /How this got here: AI-assisted/);
   assert.match(markup, /Task status/);
   assertCalm(markup, "ResearchOverviewView");
+});
+
+// ---- Audit fixes (Codex cross-model review of #239) ----
+
+const promotionResult = (n: number, more = true): SourcedLinkPromotionResult => ({
+  promotedCount: 1, skippedConflictCount: 0, skippedUnsourcedCount: 0, skippedReviewCount: 0,
+  decisionIdPages: [[`batch-${n}`]], hasMore: more, nextCursor: more ? `cursor-${n}` : null, interrupted: false,
+});
+
+function sessionWithClicks(count: number): PromotionSession {
+  let session = emptyPromotionSession;
+  for (let n = 1; n <= count; n++) session = recordPromotion(session, promotionResult(n));
+  return session;
+}
+
+test("every batch keeps its Undo: the 7th, 8th and 12th clicks never drop the oldest", () => {
+  for (const clicks of [7, 8, 12]) {
+    const session = sessionWithClicks(clicks);
+    assert.equal(session.ledger.length, clicks, `${clicks} clicks are all kept`);
+    const oldest = session.ledger.at(-1)!;
+    assert.deepEqual(pendingUndoIds(oldest), ["batch-1"], "the first click can still be undone");
+    assert.equal(new Set(session.ledger.map(entry => entry.id)).size, clicks, "ids stay unique");
+    const markup = html(<PromoteSourcedLinksPanel actions={noopActions} session={session} onSessionChange={() => {}} />);
+    assert.equal(markup.match(/>Undo</g)?.length, clicks, `${clicks} Undo controls`);
+    assert.match(markup, new RegExp(`Earlier clicks this visit \\(${clicks - 5}\\)`), "older clicks fold away, never drop");
+    assert.match(markup, />Continue accepting sourced links</);
+    assertCalm(markup, `panel with ${clicks} clicks`);
+    assertTouchTargets(markup, `panel with ${clicks} clicks`);
+  }
+});
+
+test("Decided and back keeps batch Undo and the Continue cursor, because the Queue holds the session", () => {
+  const session = sessionWithClicks(7);
+  const open = html(<EvidenceDecisions initial={decisions} initialView="open" promotionActions={noopActions} initialPromotionSession={session} />);
+  assert.equal(open.match(/>Undo</g)?.length, 7);
+  assert.match(open, />Continue accepting sourced links</);
+  const decided = html(<EvidenceDecisions initial={decisions} initialView="resolved" promotionActions={noopActions} initialPromotionSession={session} />);
+  assert.doesNotMatch(decided, /Accept sourced family links/, "Decided hides the panel");
+  // The panel is controlled from EvidenceDecisions, so unmounting it on Decided cannot lose state.
+  const source = readFileSync("components/queue/EvidenceDecisions.tsx", "utf8");
+  assert.match(source, /useState<PromotionSession>\(/);
+  assert.match(source, /<PromoteSourcedLinksPanel[^>]*session=\{promotionSession\} onSessionChange=\{setPromotionSession\}/);
+  assert.doesNotMatch(source, /onChanged=\{\(\) => void load\(view\)\}/, "reload uses the view on screen, not a stale closure");
+});
+
+test("a promotion finishing after a switch to Decided cannot overwrite Decided rows", () => {
+  const gate = createViewRequestGate("open");
+  const promotionReload = gate.begin("open");
+  gate.switchTo("resolved");
+  const decidedLoad = gate.begin("resolved");
+  const staleOpenReload = gate.begin("open");
+  assert.equal(promotionReload(), false, "the in-flight Needs you load is discarded");
+  assert.equal(staleOpenReload(), false, "a late Needs you reload never paints over Decided");
+  assert.equal(decidedLoad(), false, "a newer load supersedes it");
+  const latest = gate.begin(gate.active);
+  assert.equal(gate.active, "resolved");
+  assert.equal(latest(), true, "the reload for the view on screen wins");
+  gate.switchTo("open");
+  assert.equal(latest(), false, "switching back discards the Decided load too");
+});
+
+test("partial Undo keeps committed progress and a retry sends only the remaining ids", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "undo-action-"));
+  const root = process.cwd();
+  const url = (file: string) => JSON.stringify(pathToFileURL(path.join(root, file)).href);
+  const probe = path.join(dir, "probe.ts");
+  writeFileSync(probe, `
+    const { mock } = require("node:test");
+    const calls = [];
+    let failOn = 2;
+    mock.module(${url("lib/vault/server.ts")}, { namedExports: { getVaultAccessContext: async () => ({ vaultOwnerId: "owner", userId: null, mode: "local" }) } });
+    mock.module(${url("lib/convex/server.ts")}, { namedExports: { getAuthedConvexClient: async () => ({
+      mutation: async (_ref, args) => {
+        calls.push(args.decisionIds);
+        if (calls.length === failOn) throw new Error("network");
+        return { undoneCount: args.decisionIds.filter(id => !id.endsWith("-changed")).length };
+      },
+    }) } });
+    mock.module(${JSON.stringify(pathToFileURL(createRequire(path.join(root, "package.json")).resolve("next/cache")).href)}, { namedExports: { revalidatePath() {} } });
+    (async () => {
+      const { undoSourcedFamilyLinkPromotions } = await import(${url("app/app/queue/actions.ts")});
+      const ids = Array.from({ length: 20 }, (_, i) => i === 3 ? "d3-changed" : "d" + i);
+      const first = await undoSourcedFamilyLinkPromotions({ decisionIds: ids });
+      failOn = -1;
+      const retry = await undoSourcedFamilyLinkPromotions({ decisionIds: first.remainingIds });
+      process.stdout.write("RESULT" + JSON.stringify({ first, retry, calls }));
+    })();
+  `);
+  try {
+    const run = spawnSync(process.execPath, ["--experimental-test-module-mocks", "--no-warnings", "--import", "tsx", probe], { cwd: root, encoding: "utf8" });
+    const out = run.stdout.split("RESULT")[1];
+    assert.ok(out, `probe failed: ${run.stderr}`);
+    const { first, retry, calls } = JSON.parse(out);
+    assert.equal(first.undoneCount, 7, "the first chunk committed: 7 restored");
+    assert.equal(first.skippedCount, 1, "1 link had changed since");
+    assert.equal(first.settledIds.length, 8);
+    assert.equal(first.remainingIds.length, 12, "the failed and unreached chunks are reported, not lost");
+    assert.ok(first.error, "the failure is reported without throwing");
+    assert.ok(!calls[2].some((id: string) => first.settledIds.includes(id)), "the retry never resends committed ids");
+    assert.deepEqual(calls.slice(2).flat(), first.remainingIds);
+    assert.equal(retry.error, null);
+    assert.equal(retry.undoneCount, 12);
+    assert.deepEqual(retry.remainingIds, []);
+
+    // The panel subtracts committed ids at once and words the outcome honestly.
+    const entry = recordPromotion(emptyPromotionSession, {
+      ...promotionResult(1, false), promotedCount: 20, decisionIdPages: [ids(0, 8), ids(8, 16), ids(16, 20)],
+    }).ledger[0];
+    const afterFirst = applyUndoResult(entry, first);
+    assert.deepEqual(pendingUndoIds(afterFirst), first.remainingIds, "a retry sends only the remaining ids");
+    assert.equal(afterFirst.restoredCount, 7);
+    assert.equal(afterFirst.keptCount, 1);
+    assert.equal(afterFirst.undone, false);
+    assert.equal(undoOutcome(first), "Undo stopped part way. 7 links returned to Needs your decision; 1 link changed since and stayed as it is. 12 links still to undo; choose Undo again to finish.");
+    const partial = html(<PromoteSourcedLinksPanel actions={noopActions} session={{ ...emptyPromotionSession, ledger: [afterFirst] }} onSessionChange={() => {}} />);
+    assert.match(partial, /aria-label="Undo the remaining 12 sourced family links"/);
+    assert.match(partial, />Undo the rest</);
+    assert.match(partial, /Partly undone \(8 links handled, 12 left\)/);
+    const afterRetry = applyUndoResult(afterFirst, retry);
+    assert.equal(afterRetry.undone, true);
+    assert.equal(afterRetry.restoredCount, 19);
+    assert.equal(undoOutcome(retry), "Undone. 12 links returned to Needs your decision.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  function ids(from: number, to: number) {
+    return Array.from({ length: to - from }, (_, i) => from + i === 3 ? "d3-changed" : `d${from + i}`);
+  }
+});
+
+test("a Couple link reads as a neutral partnership, never as a marriage", () => {
+  const role = relationshipChoiceRole({ title: "Ann Lee and Tom Lee", detail: "Couple" });
+  assert.equal(role, "Ann Lee · partner of Tom Lee");
+  assert.equal(relationshipChoiceRole({ title: "Ann Lee", detail: "Couple" }), "Partner");
+  const page = { isDone: true, continueCursor: "", page: [{
+    id: "c1", state: "open", kind: "relationship", reason: "missing_evidence", updatedAt: 1, proposedChange: undefined, canUndo: false, history: [],
+    choices: [{ id: "rc", title: "Ann Lee and Tom Lee", detail: "Couple", updatedAt: 1, rejected: false, sources: [] }],
+  }] } as unknown as EvidenceDecisionPage;
+  const markup = html(<EvidenceDecisions initial={page} />);
+  assert.match(markup, /Ann Lee · partner of Tom Lee/);
+  assert.doesNotMatch(markup, /spouse|husband|wife/i);
+});
+
+test("an undone AI acceptance says Undone in the AI ledger, with no sourced mark", () => {
+  assert.deepEqual(ledgerRowStatus({ state: "open", reason: "undone", history: [{ action: "undone" }, { action: "auto_accepted" }] }),
+    { trust: null, text: "Undone by you. It is back in Needs your decision.", undone: true });
+  assert.equal(ledgerRowStatus({ state: "auto_accepted", reason: "supported" }).trust, "sourced");
+  assert.equal(ledgerRowStatus({ state: "resolved", reason: "rejected", history: [{ action: "resolved" }, { action: "undone" }] }).text, "You rejected this.");
+  const ledger = { isDone: true, continueCursor: "", page: [{
+    id: "u1", state: "open", kind: "claim", reason: "undone", updatedAt: 5, proposedChange: undefined, canUndo: false,
+    history: [{ id: "e2", action: "undone", at: 5, reason: "undone", evidenceIds: [] }, { id: "e1", action: "auto_accepted", at: 4, evidenceIds: [] }],
+    choices: [{ id: "f1", title: "Birth · 1880", detail: "Ann Lee", updatedAt: 1, rejected: false, sources: [{ title: "1880 census" }] }],
+  }] } as unknown as EvidenceDecisionPage;
+  const markup = html(<EvidenceDecisions initial={ledger} initialView="ledger" />);
+  assert.match(markup, /<span class="font-semibold">Undone<\/span> · Undone by you\./);
+  assert.match(markup, /border-pencil-stroke[^"]*text-pencil/, "a pencil cue, not a sourced tick");
+  assert.doesNotMatch(markup, /Supported by linked evidence/);
+  const rows = markup.slice(markup.indexOf('<ol aria-label="Auto-accepted by AI, with Undo"'));
+  assert.ok(rows.length < markup.length, "ledger rows rendered");
+  assert.doesNotMatch(rows, /data-trust(?:-mark)?="sourced"/, "no sourced mark on an undone row");
+  assert.doesNotMatch(markup, />Undo AI acceptance</, "nothing left to undo");
+  assertCalm(markup, "undone ledger row");
+});
+
+test("long unbroken source URLs wrap at 390px and the From link keeps a 44px coarse-pointer target", () => {
+  const url = `https://archive.example.org/${"records/".repeat(30)}${"x".repeat(160)}`;
+  const page = { isDone: true, continueCursor: "", page: [{
+    id: "w1", state: "open", kind: "claim", reason: "low_confidence", updatedAt: 1, proposedChange: url, canUndo: false, history: [],
+    choices: [{ id: "w", title: url, detail: url, updatedAt: 1, rejected: false, sources: [{ title: url, page: "p. 1", excerpt: url }] }],
+  }] } as unknown as EvidenceDecisionPage;
+  const markup = html(<EvidenceDecisions initial={page} />);
+  const wrapping = (needle: RegExp, where: string) => {
+    const tag = markup.match(needle)?.[0];
+    assert.ok(tag, `${where} rendered`);
+    assert.match(tag, /min-w-0/, `${where} can shrink`);
+    assert.match(tag, /\[overflow-wrap:anywhere\]/, `${where} wraps unbroken URLs`);
+  };
+  wrapping(/<span class="[^"]*"><span class="font-medium text-foreground">https:/, "citation title");
+  wrapping(/<p class="[^"]*">https:\/\/archive/, "choice title");
+  wrapping(/<p class="[^"]*border-pencil-stroke[^"]*">https:/, "proposed change");
+  assert.match(markup, /<li class="min-w-0 py-4">/, "row container can shrink");
+  assert.match(markup, /<q class="[^"]*\[overflow-wrap:anywhere\]/, "excerpt wraps");
+
+  const item = { _id: "q1", fromRecord: { kind: "source_evidence", id: "s1" }, fromRecordTitle: url, addedBy: "person" } as unknown as QueueItemRecord;
+  const origin = html(<QueueOrigin item={item} linkOrigin />);
+  const link = origin.match(/<a[^>]*>From:/)?.[0] ?? "";
+  assert.match(link, /inline-flex min-h-11 items-center/, "44px tall by default (touch, tablets, iPad)");
+  assert.match(link, /pointer-fine:min-h-0/, "only a fine pointer relaxes it");
+  assert.doesNotMatch(link, /\bsm:min-h-0\b/, "never shrinks just because the screen is 640px+");
+  assert.match(link, /\[overflow-wrap:anywhere\]/);
 });

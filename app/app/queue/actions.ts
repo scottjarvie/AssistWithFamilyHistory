@@ -74,25 +74,49 @@ export async function promoteSourcedFamilyLinks(input: { cursor?: string | null 
   return result;
 }
 
-/** Undo a batch promotion. Only links still exactly as promoted are returned to Needs your decision. */
-export async function undoSourcedFamilyLinkPromotions(input: { decisionIds: string[] }): Promise<{ undoneCount: number }> {
+export type SourcedLinkUndoResult = {
+  /** Links returned to Needs your decision by this call. */
+  undoneCount: number;
+  /** Links whose Undo ran but that changed since they were accepted, so they stayed as they are. */
+  skippedCount: number;
+  /** Ids whose Undo chunk committed (restored or left as changed). Never send these again. */
+  settledIds: string[];
+  /** Ids not reached because a chunk failed. Retry with exactly these. */
+  remainingIds: string[];
+  /** Set when a chunk failed; the counts above still describe what already committed. */
+  error: string | null;
+};
+
+/**
+ * Undo a batch promotion in chunks of 8 (one Convex mutation each). Only links
+ * still exactly as promoted are returned to Needs your decision. A failure part
+ * way through never throws away committed chunks: it reports what was undone
+ * and which ids still need a retry.
+ */
+export async function undoSourcedFamilyLinkPromotions(input: { decisionIds: string[] }): Promise<SourcedLinkUndoResult> {
   const ids = [...new Set((Array.isArray(input?.decisionIds) ? input.decisionIds : []).filter(
     (id): id is string => typeof id === "string" && id.length > 0 && id.length < 128,
   ))];
-  if (!ids.length) return { undoneCount: 0 };
+  const result: SourcedLinkUndoResult = { undoneCount: 0, skippedCount: 0, settledIds: [], remainingIds: [], error: null };
+  if (!ids.length) return result;
   if (ids.length > PROMOTION_PAGE_SIZE * MAX_PAGES_PER_CLICK) throw new Error("Undo at most one click of promotions at a time.");
-  const { vaultOwnerId } = await getVaultAccessContext();
-  const client = await getAuthedConvexClient();
-  let undoneCount = 0;
   try {
+    const { vaultOwnerId } = await getVaultAccessContext();
+    const client = await getAuthedConvexClient();
     for (const page of chunk(ids, PROMOTION_PAGE_SIZE)) {
-      const result = await client.mutation(api.queue.undoSourcedRelationshipPromotions, {
+      const next = await client.mutation(api.queue.undoSourcedRelationshipPromotions, {
         vaultOwnerId, decisionIds: page as Id<"evidenceDecisions">[],
       });
-      undoneCount += result.undoneCount;
+      const undone = Math.max(0, Math.min(page.length, Number(next.undoneCount) || 0));
+      result.undoneCount += undone;
+      result.skippedCount += page.length - undone;
+      result.settledIds.push(...page);
     }
+  } catch {
+    result.error = "Undo stopped part way. Try again to finish the rest.";
   } finally {
-    refresh();
+    result.remainingIds = ids.slice(result.settledIds.length);
+    if (result.settledIds.length) refresh();
   }
-  return { undoneCount };
+  return result;
 }
