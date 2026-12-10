@@ -235,7 +235,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("f82453cfe8cd0424d99f483b4797b6b27c705fdcb169e7c24fc182bceed20d03");
+      .toBe("f9b6a6405c91b29e1b0a909f43ba787372015980d7fb5f616ff47e545c42348a");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2489,5 +2489,191 @@ test("Round 3 harvest guidance, archive access and research search work through 
     ["Suspectattachment", "research_finding", research.finding.id],
   ]) {
     expect(await call("family_history_search", { query })).toMatchObject({ results: [{ kind, id }], totalCount: 1, nextCursor: null });
+  }
+});
+
+test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexed_text source content, Utah Burials archive, and partial-visibility playbook guidance", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  await approvedConnection(t);
+  const client = await connectOfficialClient(t, await accessToken());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await client.callTool({ name, arguments: args });
+    expect(res.isError).not.toBe(true);
+    return res.structuredContent as Record<string, unknown>;
+  };
+
+  try {
+    // 1. Archive directory includes Utah Cemeteries & Burials Database (Utah SHPO), and playbook includes indexed_text + partial-visibility Memories notes.
+    const playbooks = await call("family_history_get_playbooks", { includeArchives: true });
+    type ArchiveEntry = { name: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
+    const archives = (playbooks.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
+    expect(archives.find(a => a.name === "Utah Cemeteries & Burials Database (Utah SHPO)")).toMatchObject({
+      era: "19th century–present",
+      href: "https://ushpo.utah.gov/cemetery/",
+      needsLogin: false,
+      needsBrowserJS: true,
+      freeImages: false,
+    });
+    const wholeTreeReply = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
+    const wholeTree = wholeTreeReply.playbook as { id: string; text: string };
+    expect(wholeTree.text).toContain("indexed_text");
+    expect(wholeTree.text).toContain("15 of 16 visible");
+    expect(wholeTree.text).toContain("leaving burial undated when no burial date is recorded");
+    expect(wholeTree.text).not.toContain("1–3 days");
+
+    // 2. import_tree_batch rejects whitespace-only indexed_text and accepts valid indexed_text + headstone source.
+    const blankImportRes = await client.callTool({
+      name: "family_history_import_tree_batch",
+      arguments: {
+        importKey: "gen3-blank-indexed-text",
+        batchIndex: 0,
+        sources: [
+          {
+            importKey: "blank-src",
+            title: "Blank Scottish Row",
+            sourceContents: [{ importKey: "blank-row", kind: "indexed_text", text: " \t\n ", madeBy: "indexer" }],
+          },
+        ],
+      },
+    });
+    expect(blankImportRes.isError).toBe(true);
+
+    const imported = await call("family_history_import_tree_batch", {
+      importKey: "gen3-milestone-check",
+      batchIndex: 0,
+      people: [
+        { fsId: "GEN3-HEAD", name: { given: "Jennie", surname: "BurialSource" }, living: false, death: { date: "1948" } },
+        { fsId: "GEN3-REJ", name: { given: "Rejected", surname: "HeadstoneOnly" }, living: false, death: { date: "1940" } },
+      ],
+      sources: [
+        {
+          importKey: "fag-jennie",
+          title: "Find a Grave Memorial — Jennie",
+          type: "headstone",
+          citations: [{ importKey: "fag-c1", personFsId: "GEN3-HEAD" }],
+          sourceContents: [
+            { importKey: "scottish-idx-1", kind: "indexed_text", text: "1871 BARGERY, MARY JANE (Statutory registers Births 644/1 123)", madeBy: "indexer" },
+          ],
+        },
+      ],
+    });
+    const results = imported.results as Array<{ kind: string; fsId?: string; personId?: string; recordId?: string }>;
+    const jennieId = results.find(r => r.kind === "person" && r.fsId === "GEN3-HEAD")!.personId!;
+    const rejectedOnlyId = results.find(r => r.kind === "person" && r.fsId === "GEN3-REJ")!.personId!;
+    const sourceId = results.find(r => r.kind === "source")!.recordId!;
+
+    // 3. family_history_add_source_content and family_history_save_records preserve verbatim whitespace/CRLF on indexed_text,
+    // reject empty/whitespace-only payloads even when reusing contentKey, and stay idempotent for valid replays.
+    const verbatimRow = "  1892 STRATHEARN, ISABELLA\r\nStatutory registers Marriages\n";
+    const appended = await call("family_history_add_source_content", {
+      operationId: "gen3-add-indexed-text",
+      sourceId,
+      contents: [
+        { contentKey: "scot-row-2", kind: "indexed_text", text: verbatimRow, madeBy: { kind: "indexer" } },
+      ],
+    });
+    expect((appended.contentIds as string[]).length).toBe(1);
+    const savedContentId = (appended.contentIds as string[])[0];
+    const storedAddRow = await t.run(async ctx => ctx.db.get(ctx.db.normalizeId("sourceContents", savedContentId)!));
+    expect(storedAddRow?.text).toBe(verbatimRow);
+
+    const emptyReuseAdd = await client.callTool({
+      name: "family_history_add_source_content",
+      arguments: {
+        operationId: "gen3-add-indexed-text-empty-reuse",
+        sourceId,
+        contents: [
+          { contentKey: "scot-row-2", kind: "indexed_text", madeBy: { kind: "indexer" } },
+        ],
+      },
+    });
+    expect(emptyReuseAdd.isError).toBe(true);
+
+    const blankReuseAdd = await client.callTool({
+      name: "family_history_add_source_content",
+      arguments: {
+        operationId: "gen3-add-indexed-text-blank-reuse",
+        sourceId,
+        contents: [
+          { contentKey: "scot-row-2", kind: "indexed_text", text: " \t\n ", madeBy: { kind: "indexer" } },
+        ],
+      },
+    });
+    expect(blankReuseAdd.isError).toBe(true);
+
+    const validReuseAdd = await call("family_history_add_source_content", {
+      operationId: "gen3-add-indexed-text-valid-reuse",
+      sourceId,
+      contents: [
+        { contentKey: "scot-row-2", kind: "indexed_text", text: verbatimRow, madeBy: { kind: "indexer" } },
+      ],
+    });
+    expect(validReuseAdd.contentIds).toEqual([savedContentId]);
+
+    const sourceUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("sources", sourceId)!))!.updatedAt);
+    const emptyReuseSave = await call("family_history_save_records", {
+      operationId: "gen3-save-records-empty-reuse",
+      summary: "Attempt reusing contentKey without text or fields",
+      evidence: [
+        {
+          source: { mode: "update", sourceId, expectedUpdatedAt: sourceUpdatedAt },
+          citation: { mode: "create", createKey: "gen3-empty-reuse-cit", confidence: "low" },
+          contents: [{ contentKey: "scot-row-2", kind: "indexed_text", madeBy: { kind: "indexer" } }],
+        },
+      ],
+    });
+    const evidenceResults = (emptyReuseSave.results as { evidence: Array<{ status: string; reason?: string }> }).evidence;
+    expect(evidenceResults).toEqual([
+      expect.objectContaining({ status: "failed", reason: expect.stringContaining("VALIDATION_ERROR") }),
+    ]);
+
+    const verbatimSaveText = "  Exact text\r\nSecond line\n";
+    const saveVerbatim = await call("family_history_save_records", {
+      operationId: "gen3-save-records-verbatim",
+      summary: "Save indexed_text with verbatim whitespace and CRLF",
+      evidence: [
+        {
+          source: { mode: "update", sourceId, expectedUpdatedAt: sourceUpdatedAt },
+          citation: { mode: "create", createKey: "gen3-verbatim-cit", confidence: "high" },
+          contents: [{ contentKey: "scot-row-3", kind: "indexed_text", text: verbatimSaveText, madeBy: { kind: "indexer" } }],
+        },
+      ],
+    });
+    const savedEvidence = (saveVerbatim.results as { evidence: Array<{ status: string }> }).evidence;
+    expect(savedEvidence[0]?.status).toBe("created");
+    const storedSaveRow = await t.run(async ctx =>
+      ctx.db.query("sourceContents").withIndex("by_source_import_key", q =>
+        q.eq("sourceId", ctx.db.normalizeId("sources", sourceId)!).eq("importKey", "mcp:scot-row-3"),
+      ).first(),
+    );
+    expect(storedSaveRow?.text).toBe(verbatimSaveText);
+
+    // 4. Gap Radar sees Jennie's active linked headstone source -> burial moves from gaps into awaitingReview!
+    const jennieRadar = await call("family_history_get_gap_radar", { personId: jennieId });
+    expect(jennieRadar.facets).toMatchObject({ burial: "unverified" });
+    expect(jennieRadar.gaps).not.toContain("burial");
+    expect(jennieRadar.awaitingReview).toContain("burial");
+
+    // 5. A headstone source referenced ONLY via a rejected sourceFact (no citationLinks) must still leave burial in gaps!
+    await t.run(async ctx => {
+      const personObjId = ctx.db.normalizeId("persons", rejectedOnlyId)!;
+      const headstoneId = await ctx.db.insert("sources", {
+        vaultOwnerId: SUBJECT, title: "Wrong Headstone", type: "headstone", createdAt: 1, updatedAt: 1,
+      });
+      const citId = await ctx.db.insert("citations", {
+        vaultOwnerId: SUBJECT, sourceId: headstoneId, isEvidence: true, confidence: "low", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("sourceFacts", {
+        vaultOwnerId: SUBJECT, personId: personObjId, sourceId: headstoneId, citationId: citId,
+        importKey: "rej-headstone-claim", factType: "other", label: "Burial", value: "Wrong cemetery",
+        confidence: "low", status: "rejected", createdAt: 1, updatedAt: 1,
+      });
+    });
+    const rejRadar = await call("family_history_get_gap_radar", { personId: rejectedOnlyId });
+    expect(rejRadar.facets).toMatchObject({ burial: "missing" });
+    expect(rejRadar.gaps).toContain("burial");
+    expect(rejRadar.awaitingReview).not.toContain("burial");
+  } finally {
+    await client.close();
   }
 });

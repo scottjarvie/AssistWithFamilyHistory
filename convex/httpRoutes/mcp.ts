@@ -380,7 +380,7 @@ const factProposalStatus = z.enum(["candidate", "conflict", "rejected"]).describ
 const recordField = z.object({ label: z.string().trim().min(1).max(300), value: z.string().trim().min(1).max(2_000) }).strict();
 const sourceContent = z.object({
   contentKey: createKey,
-  kind: z.enum(["indexed_fields", "transcription", "extract", "full_text", "translation", "abstract", "ai_reading"]),
+  kind: z.enum(["indexed_fields", "indexed_text", "transcription", "extract", "full_text", "translation", "abstract", "ai_reading"]),
   title: z.string().max(500).optional(),
   text: z.string().max(FAMILY_HISTORY_MCP_LIMITS.sourceContentText).optional(),
   fields: z.array(recordField.extend({ personaKey: createKey.optional() })).max(200).optional(),

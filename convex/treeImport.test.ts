@@ -266,6 +266,18 @@ test("rejects age-based death, human proof rungs, and oversized nested imports",
     people: Array.from({ length: 499 }, (_, index) => person(index)),
     sources: [{ importKey: "source", title: "Sample", citations: [{ importKey: "cite" }] }],
   }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({
+    ...base,
+    sources: [{ importKey: "source", title: "Sample", sourceContents: [{ importKey: "blank-text", kind: "indexed_text", text: " \t\n " }] }],
+  }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({
+    ...base,
+    sources: [{ importKey: "source", title: "Sample", sourceContents: [{ importKey: "blank-with-fields", kind: "indexed_text", text: " \t\n ", fields: [{ label: "Name", value: "Test" }] }] }],
+  }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({
+    ...base,
+    sources: [{ importKey: "source", title: "Sample", sourceContents: [{ importKey: "valid-verbatim", kind: "indexed_text", text: "  1871 BARGERY, MARY JANE\n" }] }],
+  }).success).toBe(true);
 });
 
 test("imports GEDCOM 5.5.1 in one call or out-of-order parts via MCP with grant isolation and replay safety", async () => {

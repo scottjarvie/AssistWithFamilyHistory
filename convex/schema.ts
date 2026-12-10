@@ -939,6 +939,7 @@ export default defineSchema({
     sourceId: v.id("sources"),
     kind: v.union(
       v.literal("indexed_fields"),
+      v.literal("indexed_text"),
       v.literal("transcription"),
       v.literal("extract"),
       v.literal("full_text"),

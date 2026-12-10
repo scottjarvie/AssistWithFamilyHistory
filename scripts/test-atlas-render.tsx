@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
+import { OriginsView } from "../components/atlas/OriginsView";
+import { CoverageView } from "../components/atlas/CoverageView";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
 import {
   ATLAS_VIEWS,
@@ -27,21 +29,27 @@ const HEADINGS: Record<string, string> = {
   family: "Family Group Sheet",
   timeline: "Comparative Timeline",
   map: "Migration Map",
+  origins: "Origins, Surnames &amp; Lifespans",
+  coverage: "Research Coverage &amp; Overlap",
   xray: "Evidence X-Ray",
   fanclub: "FAN-Club Web",
   detective: "Detective Board",
   place: "Place Time-Machine",
 };
 
-test("the registry keeps six primary views and four Lab views with shareable links", () => {
-  assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map"]);
+test("the registry keeps eight primary views and four Lab views with shareable links", () => {
+  assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map", "origins", "coverage"]);
   assert.deepEqual(LAB_ATLAS_VIEWS.map((view) => view.id), ["xray", "fanclub", "detective", "place"]);
   assert.equal(parseAtlasView("fanclub"), "fanclub");
+  assert.equal(parseAtlasView("origins"), "origins");
+  assert.equal(parseAtlasView("coverage"), "coverage");
   assert.equal(parseAtlasView("heatmap"), "map");
   assert.equal(isHeatmapViewAlias("heatmap"), true);
   assert.equal(isHeatmapViewAlias("map"), false);
   assert.equal(parseAtlasView("<script>"), "pedigree");
   assert.equal(atlasHref("map", "abc"), "/app/atlas?view=map&person=abc");
+  assert.equal(atlasHref("origins", "abc"), "/app/atlas?view=origins&person=abc");
+  assert.equal(atlasHref("coverage", "abc"), "/app/atlas?view=coverage&person=abc");
   assert.equal(
     atlasMapHref({ view: "heatmap", personId: "ada", placeId: "boston", layer: "birth" }),
     "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth",
@@ -262,4 +270,69 @@ test("Geographic Heat Map renders real country/US state vector layers, event lay
   );
   assert.match(statusMarkup, /Living status unknown/);
   assert.match(statusMarkup, />Proposed</);
+});
+
+test("Origins & Surnames and Coverage & Overlap views render honestly and keep living dates private", () => {
+  const originsMarkup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="origins" initialPersonId="ada" />);
+  assert.match(originsMarkup, /Ancestral Origins Breakdown/);
+  assert.match(originsMarkup, /Surname &amp; Spelling-Variant Explorer/);
+  assert.match(originsMarkup, /Lifespan &amp; Era Distribution/);
+  assert.match(originsMarkup, /Deceased only/);
+  assert.match(originsMarkup, /Reed/);
+  assert.match(originsMarkup, /Reid/);
+  assert.doesNotMatch(originsMarkup, /undefined|NaN/);
+
+  // Anchored on living focus person Zed (b. 1963) and an unknown-status relative (b. 1957):
+  // OriginsView and CoverageView MUST NEVER expose either private birth year anywhere in their markup!
+  const noop = () => {};
+  const privateSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("zed", "Zed", "Hall", { living: true, birthYear: 1963, birthPlaceName: "Private Town, Utah" }),
+        person("unk", "Pat", "Hall", { sex: "male", living: true, livingStatusUnknown: true, birthYear: 1957, birthPlaceName: "Secret City, Idaho" }),
+        person("dec", "Ada", "Reed", { sex: "female", birthYear: 1900, deathYear: 1978, birthPlaceName: "Boston, Massachusetts" }),
+      ],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "unk", person2: "zed", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2", type: "ParentChild", person1: "dec", person2: "unk", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+    },
+    {},
+    1,
+  );
+  const originsPrivateMarkup = renderToStaticMarkup(
+    <OriginsView snapshot={privateSnap} focusId="zed" selectedId="zed" onSelect={noop} onFocus={noop} />,
+  );
+  assert.doesNotMatch(originsPrivateMarkup, /1963/, "OriginsView must never leak living birth year");
+  assert.doesNotMatch(originsPrivateMarkup, /1957/, "OriginsView must never leak unknown-status birth year");
+  assert.match(originsPrivateMarkup, /role="group"/, "interactive charts use group semantics, not role=img");
+
+  const coveragePrivateMarkup = renderToStaticMarkup(
+    <CoverageView snapshot={privateSnap} focusId="zed" selectedId="zed" onSelect={noop} onFocus={noop} />,
+  );
+  assert.doesNotMatch(coveragePrivateMarkup, /1963/, "CoverageView must never leak living birth year");
+  assert.doesNotMatch(coveragePrivateMarkup, /1957/, "CoverageView must never leak unknown-status birth year");
+  assert.match(coveragePrivateMarkup, /Living relatives&#x27; dates stay private/);
+  assert.match(coveragePrivateMarkup, /Living · N\/A/);
+
+  const livingCoverage = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="coverage" initialPersonId="zed" />);
+  assert.match(livingCoverage, /Ancestor Proof &amp; Evidence Heat Grid/);
+  assert.match(livingCoverage, /Who Could Have Met\?/);
+  assert.match(livingCoverage, /Living relatives&#x27; dates stay private/);
+  assert.match(livingCoverage, /Living · N\/A/);
+  assert.doesNotMatch(livingCoverage, /undefined|NaN/);
+
+  const coverageAda = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="coverage" initialPersonId="ada" />);
+  assert.match(coverageAda, /Birth/);
+  assert.match(coverageAda, /Death/);
+  assert.match(coverageAda, /Parents/);
+  assert.match(coverageAda, /Spouses/);
+  assert.match(coverageAda, /Census/);
+  assert.match(coverageAda, /Burial/);
+  assert.match(coverageAda, /Places/);
+  assert.match(coverageAda, /Sources/);
+  assert.match(coverageAda, /Could have met/);
+  assert.match(coverageAda, /WWI/);
+  assert.doesNotMatch(coverageAda, /undefined|NaN/);
 });

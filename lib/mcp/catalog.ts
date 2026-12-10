@@ -416,7 +416,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Add source content",
     description:
-      "Append a transcription, translation, extract, full text, indexed fields, or your own ai_reading to a source that already exists. Append-only: earlier content is never changed. To correct one, add a new content with supersedesId; both stay readable so any later AI can compare.",
+      "Append a transcription, translation, extract, full text, indexed fields, unstructured indexed_text (for example Scottish statutory civil-registration rows), or your own ai_reading to a source that already exists. Append-only: earlier content is never changed. To correct one, add a new content with supersedesId; both stay readable so any later AI can compare.",
     implementedBy: "convex/mcpFamilyHistory.addSourceContent",
   },
   {

@@ -71,6 +71,13 @@ function cleanText(value: unknown, label: string, max: number, required = false)
   return normalized || undefined;
 }
 
+function cleanVerbatimText(value: unknown, label: string, max: number): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") machineError("VALIDATION_ERROR", `${label} must be text.`, `Correct ${label} and retry.`);
+  if (value.length > max) machineError("VALIDATION_ERROR", `${label} is too long.`, `Shorten ${label} to ${max} characters or fewer.`);
+  return value.trim().length > 0 ? value : undefined;
+}
+
 function cleanKey(value: unknown, label: string): string {
   return cleanText(value, label, FAMILY_HISTORY_MCP_LIMITS.recordKey, true)!;
 }
@@ -1476,18 +1483,18 @@ async function appendSourceContents(
   const ids: string[] = [];
   for (const content of contents) {
     const contentKey = cleanKey(content.contentKey, "contentKey");
+    const text = cleanVerbatimText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
+    const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
+    if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
+    if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
+      machineError("VALIDATION_ERROR", "An ai_reading must be marked as made by chosen_ai.", "Set madeBy.kind to chosen_ai, or use transcription or extract for the record's own words.");
+    }
     const mapping = await mappedRecord(ctx, owner, "source_content", contentKey);
     if (mapping) {
       const row = await owned(ctx, "sourceContents", mapping.recordId, owner, "Source content");
       if (row.sourceId !== sourceId) machineError("IDEMPOTENCY_CONFLICT", "contentKey was already used on another source.", "Choose a new contentKey for this source.");
       ids.push(String(row._id));
       continue;
-    }
-    const text = cleanText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
-    const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
-    if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
-    if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
-      machineError("VALIDATION_ERROR", "An ai_reading must be marked as made by chosen_ai.", "Set madeBy.kind to chosen_ai, or use transcription or extract for the record's own words.");
     }
     let supersedesId: Id<"sourceContents"> | undefined;
     if (content.supersedesId) {
@@ -2926,19 +2933,32 @@ async function personGapRadar(
   const activeEvents = events.filter(ownActive);
   const ownedCitations = linkedCitations.filter(ownActive);
   const sourceIds = [...new Set(ownedCitations.map(row => row.sourceId))];
-  const activeSources = new Set((await Promise.all(sourceIds.map(id => ctx.db.get(id)))).filter(ownActive).map(row => row._id));
+  const activeSourceDocs = (await Promise.all(sourceIds.map(id => ctx.db.get(id)))).filter(ownActive);
+  const activeSources = new Set(activeSourceDocs.map(row => row._id));
   const evidenceIds = new Set(ownedCitations.filter(row => activeSources.has(row.sourceId)).map(row => row._id));
   const facts = claims.filter(row => evidenceIds.has(row.citationId) && activeSources.has(row.sourceId) && row.status !== "rejected");
+  const activeCitationIds = new Set([
+    ...citations.slice(0, cap).map(row => row.citationId),
+    ...facts.map(row => row.citationId),
+  ]);
+  const linkedActiveSourceIds = new Set(
+    ownedCitations.filter(row => activeCitationIds.has(row._id) && activeSources.has(row.sourceId)).map(row => row.sourceId),
+  );
+  const hasBurialSource = activeSourceDocs.some(row => linkedActiveSourceIds.has(row._id) && row.type === "headstone");
   const relationshipCapped = rels.capped || related.length > cap || (selected?.length ?? 0) > RADAR_CANDIDATE_SCAN + 1;
 
-  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): { status: FacetStatus; awaitingReview: boolean } {
+  function evidenceFacet(
+    type: Doc<"sourceFacts">["factType"] | "burial",
+    recorded: boolean,
+    extraCapped = false,
+  ): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = facts.filter(row => row.factType === type ||
       (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
     if (relevant.some(row => row.status === "conflict")) return { status: "contested", awaitingReview: false };
     if (relevant.some(row => row.status === "accepted" || row.status === "ai_accepted")) return { status: "ok", awaitingReview: false };
     const hasRecorded = recorded || relevant.length > 0;
     return {
-      status: hasRecorded || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing",
+      status: hasRecorded || claims.length > cap || eventLinks.length > cap || extraCapped ? "unverified" : "missing",
       awaitingReview: hasRecorded,
     };
   }
@@ -2964,7 +2984,7 @@ async function personGapRadar(
     parents: relativeFacet("ParentChild", 2),
     spouses: relativeFacet("Couple", 1),
     census: evidenceFacet("census_residence", hasEvent("census")),
-    burial: evidenceFacet("burial", hasEvent("burial")),
+    burial: evidenceFacet("burial", hasEvent("burial") || hasBurialSource, citations.length > cap),
     places: hasLinkedPlace
       ? { status: "ok" as const, awaitingReview: false }
       : { status: (hasUnlinkedPlace || eventLinks.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: hasUnlinkedPlace },
