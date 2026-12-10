@@ -1,11 +1,15 @@
 "use node";
+import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated internal references are runtime-validated by Convex. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { anyApi } from "convex/server";
 import { v } from "convex/values";
-import { action, internalAction } from "./_generated/server";
+import { action, internalAction, type ActionCtx } from "./_generated/server";
+import type { AiStorage } from "./lib/usageLimits/core";
+import { storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
+import type { UploadRefusal } from "../lib/media/uploadRefusal";
 import {
   EvidenceB2Store,
   assertEvidenceBucketSeparation,
@@ -38,6 +42,7 @@ const principalValidator = v.object({
 });
 
 const uploadInputValidator = v.object({
+  ...confidenceFields,
   personId: v.string(),
   additionalPersonIds: v.optional(v.array(v.string())),
   sourceId: v.optional(v.string()),
@@ -135,6 +140,19 @@ function relayOrigin(): string {
 const UPLOAD_STORAGE_NOTE =
   "storage.usedBytes counts retained originals, cleaned viewing copies (tiny/medium/large for images), and active in-flight upload holds (so usedBytes can fluctuate while parallel uploads are in flight).";
 
+async function uploadStorage(ctx: ActionCtx, ownerId: string): Promise<{
+  storage: AiStorage; storageWarning?: StorageWarning; storageNote: string;
+}> {
+  const storage: AiStorage = await ctx.runQuery(internal.usageLimits.storageInternal, { ownerId });
+  const storageWarning = storageWarningFor(storage);
+  return { storage, storageNote: UPLOAD_STORAGE_NOTE, ...(storageWarning ? { storageWarning } : {}) };
+}
+
+async function uploadRefused(ctx: ActionCtx, ownerId: string, uploadRefusal: UploadRefusal) {
+  const { storageWarning } = await uploadStorage(ctx, ownerId);
+  return { uploadRefusal, ...(storageWarning ? { storageWarning } : {}) };
+}
+
 export const beginMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -146,7 +164,7 @@ export const beginMcpEvidenceUpload = internalAction({
   handler: async (ctx, args) => {
     args.input.contentType = normalizeAudioMime(args.input.contentType) ?? args.input.contentType.toLowerCase();
     assertEvidenceUploadShape(args.input.contentType, args.input.sizeBytes, Number.MAX_SAFE_INTEGER);
-    const expectedSha256 = assertSha256(args.input.sha256);
+    args.input.sha256 = assertSha256(args.input.sha256);
     if (!args.input.title.trim() || args.input.title.length > 200) throw new Error("Evidence title is invalid.");
     if (!args.input.fileName.trim() || args.input.fileName.length > 240) throw new Error("Evidence file name is invalid.");
     const store = storage();
@@ -161,17 +179,25 @@ export const beginMcpEvidenceUpload = internalAction({
       relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
       objectKey: privateEvidenceObjectKey(store.config.environment, uploadRef, "original"),
       expiresAt,
-      input: { ...args.input, contentType: normalizeAudioMime(args.input.contentType) ?? args.input.contentType.toLowerCase(), sha256: expectedSha256 },
     });
-    if("refusal" in planned)return {uploadRefusal:planned.refusal};
+    if ("refusal" in planned) return uploadRefused(ctx, args.principal.subject.trim(), planned.refusal);
+    if (planned.state === "deduplicated") {
+      return {
+        status: "deduplicated" as const,
+        mediaId: String(planned.mediaId),
+        deduplicated: true as const,
+        linkedPersonIds: planned.linkedPersonIds,
+        replayed: planned.replayed,
+        ...await uploadStorage(ctx, args.principal.subject.trim()),
+      };
+    }
     if (planned.state === "ready") {
       return {
-        status: "pending_person_review" as const,
+        status: planned.autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
         uploadRef: planned.uploadRef,
         mediaId: String(planned.mediaId),
         replayed: true,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
-        storageNote: UPLOAD_STORAGE_NOTE,
+        ...await uploadStorage(ctx, args.principal.subject.trim()),
         reviewAuthority: "person_only" as const,
       };
     }
@@ -195,7 +221,7 @@ export const beginMcpEvidenceUpload = internalAction({
           principal: args.principal, grantId: args.grantId, uploadRef: recovery.uploadRef,
         });
         if (!refusal) return ctx.runAction(internalApi.mediaEvidenceStorage.beginMcpEvidenceUpload, args);
-        return { uploadRefusal: refusal };
+        return uploadRefused(ctx, args.principal.subject.trim(), refusal);
       }
     }
     const url = `${relayOrigin()}/evidence-upload/${encodeURIComponent(planned.uploadRef)}/${relayToken}`;
@@ -219,8 +245,7 @@ export const beginMcpEvidenceUpload = internalAction({
       const parts = evidenceUploadParts(planned.sizeBytes, EVIDENCE_PART_BYTES);
       return {
         status: "pending_upload" as const,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
-        storageNote: UPLOAD_STORAGE_NOTE,
+        ...await uploadStorage(ctx, args.principal.subject.trim()),
         uploadRef: planned.uploadRef,
         upload: {
           method: "PUT" as const,
@@ -244,8 +269,7 @@ export const beginMcpEvidenceUpload = internalAction({
     }
     return {
       status: "pending_upload" as const,
-      storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
-      storageNote: UPLOAD_STORAGE_NOTE,
+      ...await uploadStorage(ctx, args.principal.subject.trim()),
       uploadRef: planned.uploadRef,
       upload: {
         method: "PUT" as const,
@@ -463,6 +487,20 @@ export const signEvidenceOriginal = internalAction({
   },
 });
 
+function uploadReviewFields(autoAccepted: boolean) {
+  return {
+    status: autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
+    privacy: autoAccepted ? "family_review" as const : "private" as const,
+    reviewStatus: autoAccepted ? "ai_accepted" as const : "unreviewed" as const,
+    rightsStatus: "unknown" as const,
+    aiUseAllowed: false,
+    ...(autoAccepted ? { cleanedCopyReadback: true } : {}),
+    next: autoAccepted
+      ? "Use family_history_get_evidence for the cleaned copy if this connection can read evidence. Original bytes and metadata still require review."
+      : "The person reviews the source, rights and people before allowing later AI reads.",
+  };
+}
+
 export const finishMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -481,16 +519,11 @@ export const finishMcpEvidenceUpload = internalAction({
     });
     if (session.state === "ready" && session.mediaId) {
       return {
-        status: "pending_person_review" as const,
+        ...uploadReviewFields(session.autoAccepted === true),
         mediaId: String(session.mediaId),
         uploadRef: session.ref,
         replayed: true,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
-        storageNote: UPLOAD_STORAGE_NOTE,
-        privacy: "private" as const,
-        reviewStatus: "unreviewed" as const,
-        rightsStatus: "unknown" as const,
-        aiUseAllowed: false,
+        ...await uploadStorage(ctx, args.principal.subject.trim()),
       };
     }
     const store = storage();
@@ -532,7 +565,7 @@ export const finishMcpEvidenceUpload = internalAction({
 
         await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed,{vaultOwnerId:session.vaultOwnerId,uploadRef:session.ref,failureCode:committed.refusal!.code});
         await ctx.scheduler.runAfter(0,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:session.ref});
-        return {uploadRefusal:committed.refusal};
+          return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
       }
         await ctx.scheduler.runAt(
           session.expiresAt + 5 * 60_000,
@@ -540,18 +573,12 @@ export const finishMcpEvidenceUpload = internalAction({
           { uploadRef: session.ref },
         );
         return {
-          status: "pending_person_review" as const,
+          ...uploadReviewFields(committed.autoAccepted === true),
           mediaId: String(committed.mediaId),
           uploadRef: session.ref,
           replayed: committed.replayed,
-          storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:session.vaultOwnerId}),
-          storageNote: UPLOAD_STORAGE_NOTE,
-          privacy: "private" as const,
-          reviewStatus: "unreviewed" as const,
-          rightsStatus: "unknown" as const,
-          aiUseAllowed: false,
+          ...await uploadStorage(ctx, session.vaultOwnerId),
           original: { contentType: file.original.contentType, sizeBytes: file.original.sizeBytes, keptExact: true },
-          next: "The person reviews source, rights and people before this connection can read the file later.",
         };
       }
       const verified = await finalizeEvidenceImage({
@@ -579,7 +606,7 @@ export const finishMcpEvidenceUpload = internalAction({
         await ctx.runMutation(internalApi.mediaEvidenceControl.recordOrphanedCopies,{uploadRef:session.ref,bytes:Object.values(verified.renditions).reduce((n,r)=>n+r.sizeBytes,0)});
         await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed,{vaultOwnerId:session.vaultOwnerId,uploadRef:session.ref,failureCode:committed.refusal!.code});
         await ctx.scheduler.runAfter(0,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:session.ref});
-        return {uploadRefusal:committed.refusal};
+        return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
       }
       await ctx.scheduler.runAt(
         session.expiresAt + 5 * 60_000,
@@ -587,23 +614,17 @@ export const finishMcpEvidenceUpload = internalAction({
         { uploadRef: session.ref },
       );
       return {
-        status: "pending_person_review" as const,
+        ...uploadReviewFields(committed.autoAccepted === true),
         mediaId: String(committed.mediaId),
         uploadRef: session.ref,
         replayed: committed.replayed,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:session.vaultOwnerId}),
-        storageNote: UPLOAD_STORAGE_NOTE,
-        privacy: "private" as const,
-        reviewStatus: "unreviewed" as const,
-        rightsStatus: "unknown" as const,
-        aiUseAllowed: false,
+        ...await uploadStorage(ctx, session.vaultOwnerId),
         metadata: {
           cameraCaptureTime: verified.metadataProposal.temporal.cameraCaptureTime ?? null,
           hasPrivateGpsProposal: Boolean(verified.metadataProposal.location),
           gpsAssociation: verified.metadataProposal.location?.association ?? null,
           gpsDisclosurePrecision: verified.metadataProposal.location?.disclosurePrecision ?? null,
         },
-        next: "The person reviews source, rights, people, date, and location before this connection can read the evidence later.",
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("MCP_FAMILY_HISTORY_ERROR:")) throw error;

@@ -162,7 +162,7 @@ describe("every MCP write path stamps where the record came from", () => {
     expect(tasks[0]).toMatchObject({ aiSuggested: true, assignedTo: "chosen_ai_mcp" });
   });
 
-  test("sources, citations, and candidate facts keep their mcp: importKey stamps", async () => {
+  test("sources, citations, and automatically accepted claims keep their MCP provenance", async () => {
     const t = convexTest(schema, modules);
     const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: CLIENT_ID, issuer: ISSUER });
     const person = await t.mutation(internal.mcpFamilyHistory.savePerson, {
@@ -192,12 +192,10 @@ describe("every MCP write path stamps where the record came from", () => {
 
     expect((await rows(t, "sources"))[0].importKey).toBe("mcp:source:provenance:census");
     expect((await rows(t, "citations"))[0].importKey).toBe("mcp:citation:provenance:line-12");
-    // sourceFacts has no `aiSuggested` column; its stamp is the required
-    // `mcp:` importKey, plus `status: "candidate"` — an AI proposes, it never
-    // accepts a conclusion on the person's behalf.
+    // Keep the import key when the vault accepts well-supported private evidence.
     expect((await rows(t, "sourceFacts"))[0]).toMatchObject({
       importKey: "mcp:fact:provenance:residence",
-      status: "candidate",
+      status: "ai_accepted",
     });
   });
 

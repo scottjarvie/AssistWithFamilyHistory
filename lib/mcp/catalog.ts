@@ -74,19 +74,19 @@ export const FAMILY_HISTORY_SCOPE_INFO: readonly ScopeInfo[] = [
     scope: "family_history:evidence:read",
     label: "Open your reviewed evidence files",
     grants:
-      "Receive the contents of source files, images, and person documents that you have already marked reviewed and allowed for AI use.",
+      "Read reviewed, AI-allowed evidence and eligible cleaned copies from this connection’s own uploads.",
     writes: false,
     limit:
-      "Only reviewed, AI-allowed, unrestricted items inside your boundary. Delivered through this connection — the AI never receives a storage link it could share or scrape.",
+      "Human-reviewed evidence follows its AI-use and rights settings. Automatic read-back is limited to cleaned, source-linked, deceased-only images uploaded by this connection.",
   },
   {
     scope: "family_history:evidence:write",
     label: "Place new evidence in your private review queue",
     grants:
-      "Upload an attributed image into private evidence storage and leave it unreviewed for you to inspect.",
+      "Upload an attributed record into private evidence storage. Items needing your judgment appear in your Queue.",
     writes: true,
     limit:
-      "Upload only. It cannot review rights, approve AI use, accept extracted dates or locations, change conclusions, share, or publish. Provider URLs are never returned.",
+      "Uploads preserve rights and metadata review. Eligible images can be read back only as cleaned copies by the uploading connection.",
   },
   {
     scope: "family_history:research:write",
@@ -262,7 +262,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get evidence files",
     description:
-      "BATCH. Ask for up to 10 evidence items at once by {kind,id} and receive the reviewed, AI-allowed ones as content blocks. When an exact original is needed, explicitly request delivery `original` for one media item. Where the original is already eligible for AI use, this returns a Family History download link that expires within one minute and rechecks access at use. Cleaned copies remain eligible through the regular request. Anything not delivered comes back in `skipped` with the reason and what to do. Never ask the person for a storage link; this is the only supported way to see a private file.",
+      "BATCH. Ask for up to 10 evidence items at once by {kind,id} and receive approved evidence as content blocks, including eligible cleaned copies from this connection’s own uploads. When an exact original is needed, explicitly request delivery `original` for one media item. Where the original is already eligible for AI use, this returns a Family History download link that expires within one minute and rechecks access at use. Cleaned copies remain eligible through the regular request. Anything not delivered comes back in `skipped` with the reason and what to do. Never ask the person for a storage link; this is the only supported way to see a private file.",
     implementedBy: "convex/mcpEvidence.getEvidenceBatch",
   },
   {
@@ -271,7 +271,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Begin evidence upload",
     description:
-      `Authorize one replay-safe upload for a person in scope (or multiple via additionalPersonIds). Photos up to ${formatBytes(siteDefaults.image)} by default (read uploadFileCaps.image from family_history_get_brief for the current limit); originals up to ${formatBytes(siteDefaults.original)} by default (read uploadFileCaps.original from family_history_get_brief for the current limit). Send sizeBytes and SHA-256; sourceId links a source. PUT to the relay URL, or all part URLs above ${formatBytes(EVIDENCE_RELAY_BODY_BYTES)}, then finish with the same operationId and uploadRef. Retry begin on interruption; skip PUT if alreadyUploaded; use a new operationId if UPLOAD_ATTEMPT_CLOSED. Keep the original locally. ` + AI_STORAGE_NOTE,
+      `Authorize one replay-safe upload for a person in scope (or multiple via additionalPersonIds). Photos up to ${formatBytes(siteDefaults.image)} by default (read uploadFileCaps.image from family_history_get_brief for the current limit); originals up to ${formatBytes(siteDefaults.original)} by default (read uploadFileCaps.original from family_history_get_brief for the current limit). Send sizeBytes and SHA-256; sourceId links a source. On deduplicated, use mediaId and skip PUT and finish. Otherwise PUT to the relay URL, or each part above ${formatBytes(EVIDENCE_RELAY_BODY_BYTES)}, then finish with the same operationId and uploadRef. Retry begin on interruption; skip PUT if alreadyUploaded; use a new operationId if UPLOAD_ATTEMPT_CLOSED. Keep the original locally. Check storageWarning. ` + AI_STORAGE_NOTE,
     implementedBy: "convex/mediaEvidenceStorage.beginMcpEvidenceUpload",
   },
   {
@@ -280,7 +280,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Finish evidence upload",
     description:
-      "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and leave the result Private, unreviewed, rights-unknown, and unavailable to future AI reads until the person approves it. " + AI_STORAGE_NOTE,
+      "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and queue evidence needing review. With sufficient confidence and linked evidence for every deceased subject, the vault can accept a cleaned copy for read-back by the uploading connection. Check storageWarning at 75% and 90%. " + AI_STORAGE_NOTE,
     implementedBy: "convex/mediaEvidenceStorage.finishMcpEvidenceUpload",
   },
   {
@@ -323,7 +323,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save source evidence",
     description:
-      "Save a source plus one citation, target links, and candidate or conflicting source facts in one replay-safe call. Only the person accepts a fact, and evidence never overwrites a person's canonical conclusions.",
+      "Save a source plus one citation, target links, and candidate or conflicting source facts in one replay-safe call. Supply confidenceScore (1–10) and confidenceBasis with a short reason. The vault can accept supported, non-conflicting deceased-person evidence privately. Evidence never overwrites a person's canonical conclusions.",
     implementedBy: "convex/mcpFamilyHistory.saveSourceEvidence",
     sunsetNote: ALIAS_SUNSET,
   },
@@ -371,7 +371,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save records batch",
     description:
-      "Preferred batch for real sources. Save original record content and personas as written, with attribution. Claims quote originalText and may cite personaKey. Store interpretations as ai_reading or via family_history_save_research_work. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Per-item results report failed rows and reasons while successful rows are saved; atomic: true instead saves every row in one fast all-or-nothing transaction. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
+      "Save original content and personas as written. Give claims originalText and optional personaKey. Save interpretations as ai_reading or research findings. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Evidence results return sourceId for source connections and citationId for citation connections (id also means citationId). An explicit source update keeps the prior title and notes in history. Per-item results report failed rows and reasons while successful rows are saved; atomic: true instead saves every row in one fast all-or-nothing transaction. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
     implementedBy: "convex/mcpFamilyHistory.saveRecords",
   },
   {
@@ -380,7 +380,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     wholeWorkspaceOnly: true,
     writes: true,
     title: "Import tree batch",
-    description: "Save up to 500 rows combined in the active private tree, including people (returning fsId and personId/recordId), relationships, events, sources, citations, original text and candidate claims. Send people before linked records. Birth, death, and events accept an optional placeId (save or look up places first via family_history_save_records or family_history_search to get placeId). Unknown living status stays private; declaring deceased requires explicit death evidence. Relationships and possible matches are proposals. For relatives without a FamilySearch PID (e.g. named only in obituaries), use family_history_save_records with createKey instead. Start at batchIndex 0 with a stable importKey; retry identical payloads after interruption.",
+    description: "Save up to 500 combined people, relationship, event, source and evidence rows. Send people before links. People return fsId and personId/recordId. Birth, death and events accept placeId. Use save_records with createKey for relatives without a FamilySearch PID. When FamilySearch says Deceased without a year, send living: false and deceasedEvidenceNote: \"Marked Deceased on FamilySearch person page (PID ...)\" with the actual PID. Leave the date unset and keep unknown living status private. Record ** mis-attachment flags in family_history_save_research_work and hold links and claims until verified. Relationships are proposed. Conflicting source metadata returns SOURCE_METADATA_DIFFERS. Start at batchIndex 0 with a stable importKey and replay the identical payload. Check storageWarning.",
     implementedBy: "convex/treeImport.importBatch",
   },
   {

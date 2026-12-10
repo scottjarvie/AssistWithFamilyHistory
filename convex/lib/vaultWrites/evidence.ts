@@ -1,3 +1,4 @@
+import { confidenceBand, confidenceDetails } from "../../../lib/vault/confidence";
 import type { ObjectType } from "convex/values";
 import { DEFAULT_LOCAL_VAULT_OWNER } from "../../../lib/vault/constants";
 import type { Doc } from "../../_generated/dataModel";
@@ -242,7 +243,7 @@ export async function writeRelationship(
       ? existing.creationProvenance.method === "import"
       : existing.importKey?.startsWith("fs-rel:");
     if (imported && !existing.familySearchId &&
-        existing.reviewStatus !== "accepted" && existing.reviewStatus !== "rejected") {
+        existing.reviewStatus !== "accepted" && existing.reviewStatus !== "ai_accepted" && existing.reviewStatus !== "rejected") {
       // Pre-review imports could infer Biological from any parent role.
       // Preserve a specific subtype only when the current importer proposed it.
       const preserveProposalSubtype = args.childRelationType === "Unknown" &&
@@ -261,7 +262,8 @@ export async function writeRelationship(
     ...args,
     familySearchId: args.familySearchId ?? existing?.familySearchId,
     childRelationType: args.childRelationType ?? existing?.childRelationType,
-    reviewStatus: args.reviewStatus ?? existing?.reviewStatus,
+    reviewStatus: args.reviewStatus ?? (existing?.reviewStatus === "ai_accepted" ? "proposed" : existing?.reviewStatus),
+    humanEditedAt: now,
     vaultOwnerId,
     updatedAt: now,
   };
@@ -290,9 +292,13 @@ export async function writeSourceFact(
     .withIndex("by_import_key", (q) => q.eq("importKey", args.importKey))
     .collect();
   const existing = filterByVaultOwner(matches, vaultOwnerId)[0] ?? null;
+  const confidence = confidenceDetails(args);
   const payload = {
     ...args,
+    ...confidence,
+    confidence: confidence.confidenceScore !== undefined ? confidenceBand(confidence.confidenceScore) : args.confidence,
     vaultOwnerId,
+    humanEditedAt: now,
     updatedAt: now,
   };
 

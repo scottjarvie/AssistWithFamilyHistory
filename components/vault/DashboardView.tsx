@@ -28,7 +28,7 @@ export function DashboardView({ summary, showFirstAiSetup = false }: { summary: 
   return <div className="min-w-0 p-4 sm:p-8">
     {isEmptyWorkspace ? <><section className="rounded-lg border border-primary/30 bg-primary px-6 py-6 text-primary-foreground sm:px-8 sm:py-8">
       <h1 className="max-w-3xl text-3xl font-semibold leading-tight sm:text-5xl">Begin with someone you know. Build the evidence from there.</h1>
-      <p className="mt-4 max-w-2xl text-sm leading-7 sm:text-base">Your workspace is empty and private. Start with two people and one known connection. Sources, dates, places, and stories can grow around them when you are ready.</p>
+      <p className="mt-4 max-w-2xl text-sm leading-7 sm:text-base">Share what you know about a parent or grandparent. A journal, family Bible, letter, personal record, or old photo can give your AI a place to start.</p>
       <div className="mt-5 flex flex-wrap gap-2">
         <Button asChild className="min-h-11 bg-card text-card-foreground hover:bg-card/90"><Link href="/app/people/new">Add your first connection <span aria-hidden="true">→</span></Link></Button>
       </div>

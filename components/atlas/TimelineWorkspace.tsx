@@ -82,7 +82,7 @@ export function TimelineWorkspace({
   };
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState title="Timeline" />;
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
-  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted").length;
+  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted").length;
   const fullAtlasHref = includeProposed ? `${atlasHref("timeline", focusId)}&proposed=1` : atlasHref("timeline", focusId);
   return (
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">

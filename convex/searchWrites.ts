@@ -7,13 +7,29 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 export const SEARCH_TABLES = ["persons", "sources", "stories", "researchTasks", "researchLog", "events", "places", "topics"] as const;
 export type SearchTable = typeof SEARCH_TABLES[number];
+export const SEARCH_TEXT_REVISIONS: Partial<Record<SearchTable, number>> = { persons: 2, researchTasks: 2, researchLog: 2 };
 export function searchText(table: SearchTable, row: any): string {
   switch (table) {
-    case "persons": return `${row.name.given} ${row.name.surname} ${(row.alternateNames ?? []).map((n: any) => `${n.given} ${n.surname}`).join(" ")} ${(row.tags ?? []).join(" ")} ${row.fsId ?? ""}`;
+    case "persons": {
+      const person = row as Doc<"persons">;
+      return [
+        person.name.given, person.name.surname, person.name.nickname,
+        ...(person.alternateNames ?? []).flatMap(name => [name.given, name.surname]),
+        ...(person.spellingVariants ?? []).map(name => name.variant),
+        ...(person.tags ?? []), person.fsId,
+      ].filter(Boolean).join(" ");
+    }
     case "sources": return `${row.title} ${row.repository ?? ""} ${row.author ?? ""} ${row.type}`;
     case "stories": return `${row.title} ${(row.tags ?? []).join(" ")} ${row.type}`;
-    case "researchTasks": return `${row.title} ${row.description ?? ""} ${row.notes ?? ""}`;
-    case "researchLog": return `${row.summary} ${row.details ?? ""}`;
+    case "researchTasks": {
+      const task = row as Doc<"researchTasks">;
+      const suggestions = task.suggestedSources?.length ? ` ${task.suggestedSources.join(" ")}` : "";
+      return `${task.title} ${task.description ?? ""} ${task.notes ?? ""}${suggestions}`;
+    }
+    case "researchLog": {
+      const finding = row as Doc<"researchLog">;
+      return [finding.summary, finding.details, finding.negativeSearch?.searchedTarget, finding.negativeSearch?.queryUsed].filter(Boolean).join(" ");
+    }
     case "events": return `${row.type} ${row.customType ?? ""} ${row.description ?? ""} ${row.place?.original ?? ""} ${row.date?.original ?? ""}`;
     case "places": return `${row.name} ${row.fullName} ${row.type} ${(row.alternateNames ?? []).map((n: any) => n.name).join(" ")}`;
     case "topics": return `${row.name} ${row.kind} ${(row.alternateNames ?? []).join(" ")} ${row.description ?? ""}`;
@@ -67,10 +83,21 @@ export async function syncContextItemPeople(ctx: {db: MutationCtx["db"]}, id: st
   for (const personId of wanted) await ctx.db.insert("contextItemPeople", {personId, contextItemId: itemId});
 }
 
-const writeScopes = new WeakMap<object, {flush: () => Promise<void>}>();
+type SearchWriteScope = {
+  flush: () => Promise<void>;
+  refreshSearchFields: (table: SearchTable, row: Doc<SearchTable>) => Promise<void>;
+};
+const writeScopes = new WeakMap<object, SearchWriteScope>();
 /** Drain queued writes before the mutation ends; maintenance errors cannot be swallowed. */
 export async function flushSearchWrites(ctx: {db: MutationCtx["db"]}) {
   await writeScopes.get(ctx.db)?.flush();
+}
+
+/** Refresh derived fields without treating the backfill as a source record edit. */
+export async function refreshSearchFields(ctx: Pick<MutationCtx, "db">, table: SearchTable, row: Doc<SearchTable>) {
+  const scope = writeScopes.get(ctx.db);
+  if (!scope) throw new Error("Search refresh requires a tracked mutation.");
+  await scope.refreshSearchFields(table, row);
 }
 
 /** Keep the source-table index in the same transaction as every normal write. */
@@ -130,6 +157,15 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
     const value = Reflect.get(target, key);
     return typeof value === "function" ? value.bind(target) : value;
   } });
-  writeScopes.set(wrapped, {flush: async () => {await pending; if (maintenanceError) throw maintenanceError;}});
+  writeScopes.set(wrapped, {
+    flush: async () => {await pending; if (maintenanceError) throw maintenanceError;},
+    refreshSearchFields: (table, row) => serialized(async () => {
+      const fields = searchFields(table, row);
+      if (row.searchText !== fields.searchText ||
+          (table === "persons" && (!("nameGivenKey" in row) || row.nameGivenKey !== fields.nameGivenKey))) {
+        await db.patch(row._id, fields);
+      }
+    }),
+  });
   return {...ctx, db: wrapped};
 }

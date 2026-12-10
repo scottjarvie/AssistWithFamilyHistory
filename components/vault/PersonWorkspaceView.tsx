@@ -1,3 +1,4 @@
+import { ConfidenceBadge } from "./ConfidenceBadge";
 import { SafeLink, SafeAnchor } from "@/components/layout/SafeLink";
 import {RecordArrow as ArrowRight,RecordComplete as CheckCircle2,RecordWarning as CircleAlert,RecordMinus as CircleMinus,RecordFiles as Files} from "@/components/design/RecordGlyph";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
     ...workspace.importRuns.map(run => ({id:`import-${run._id}`,kind:"imports",date:run.importedAt,dateLabel:"Imported",content:<><p className="text-sm font-semibold">{run.pageTypes.join(" + ")} <Badge variant="secondary" className={run.mergeStatus === "partial" ? "bg-annotation-surface text-annotation" : ""}>{run.mergeStatus}</Badge></p>{run.warnings.length > 0 && <p className="mt-2 text-sm text-annotation">{run.warnings.length} warning(s) still need review.</p>}</>})),
     ...workspace.researchLog.map(entry => ({id:`log-${entry._id}`,kind:entry.activityType,date:entry.updatedAt,dateLabel:"Updated",authorKind:entry.creationProvenance?.actorKind||null,method:entry.creationProvenance?.method||null,modelHint:entry.model||null,content:<><p className="text-sm font-medium">{entry.summary}</p>{entry.details && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p>}</>})),
   ];
-  const importNotice = !hasStoredRuns ? <div className="rounded-lg border border-dashed border-border bg-card p-4"><h3 className="font-sans text-sm font-semibold">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Start with a FamilySearch capture package so this workspace has evidence, places, and memories to build from.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
+  const importNotice = !hasStoredRuns ? <div className="rounded-lg border border-dashed border-border bg-card p-4"><h3 className="font-sans text-sm font-semibold">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
   const priorities = <>
           <Card className="mb-5 border-annotation/30 bg-annotation-surface/40">
             <CardHeader>
@@ -98,17 +99,19 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                     factType: string;
                     label: string;
                     value: string;
-                    confidence: string;
+                    confidence: "high" | "medium" | "low";
+                    confidenceScore?: number;
+                    confidenceBasis?: string;
                     status: string;
                     conflictReason?: string;
                   }>).map((fact,index) => (
                     <div id={firstFactByKind.get(fact.factType)===index?`record-source-facts-${fact.factType}`:undefined} key={fact._id} className="rounded-md border border-border bg-card px-4 py-3">
                       <div className="flex items-start justify-between gap-3">
                         <p className="font-medium text-foreground">{fact.factType.replace(/_/g, " ")}</p>
-                        <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.importKey?.startsWith("mcp:")&&fact.status!=="accepted"?`AI proposal · ${fact.status}`:fact.status}</Badge>
+                        <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.status === "ai_accepted" ? "Accepted by AI" : fact.importKey?.startsWith("mcp:") && fact.status !== "accepted" ? `AI proposal · ${fact.status}` : fact.status}</Badge>
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">{fact.label}: {fact.value}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Confidence: {fact.confidence}</p>
+                      <div className="mt-1"><ConfidenceBadge {...fact}/></div>
                       {fact.conflictReason ? <p className="mt-2 text-xs text-annotation">{fact.conflictReason}</p> : null}
                     </div>
                   ))}

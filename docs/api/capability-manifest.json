@@ -157,6 +157,17 @@
       "notes": "Current internal human API for cursor-paged list and directive-first create. The separate MCP get_queue tool now resolves verified OAuth to the bounded oauth-chosen-ai principal; provider and named-client deployment proof remains separate."
     },
     {
+      "route": "/api/queue/evidence-decisions",
+      "methods": ["GET", "POST"],
+      "capability": "Read and resolve evidence decisions or undo AI acceptance",
+      "environment": "signed-in website",
+      "agentSupport": "not-supported",
+      "reviewLevel": "website owner confirmation",
+      "risk": "medium",
+      "scopes": [],
+      "notes": "Owner-scoped evidence decisions, append-only history, and version-checked human resolution."
+    },
+    {
       "route": "/api/queue/[id]",
       "methods": [
         "GET",

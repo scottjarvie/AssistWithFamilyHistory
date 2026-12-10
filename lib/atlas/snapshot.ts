@@ -124,12 +124,14 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
 }
 
 export type RelationshipInput = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   _id: string;
   type: AtlasRelationship["type"];
   person1: string;
   person2: string;
   childRelationType?: string;
-  reviewStatus?: "proposed" | "accepted" | "rejected";
+  reviewStatus?: "proposed" | "accepted" | "ai_accepted" | "rejected";
   facts?: { type: string; date?: DateLike; place?: PlaceRefLike }[];
   archivedAt?: number;
 };
@@ -143,6 +145,8 @@ export function projectRelationship(row: RelationshipInput): AtlasRelationship |
     person2: String(row.person2),
     childRelationType: clip(row.childRelationType, 24),
     reviewStatus: row.reviewStatus ?? null,
+    ...(row.confidenceScore !== undefined ? { confidenceScore: row.confidenceScore } : {}),
+    ...(row.confidenceBasis ? { confidenceBasis: row.confidenceBasis } : {}),
     facts: (row.facts ?? []).slice(0, 6).map((fact) => ({
       type: clip(fact.type, 40) ?? "Fact",
       year: resolveDateYear(fact.date),
@@ -255,6 +259,8 @@ export function projectSource(row: SourceInput): AtlasSource | null {
 }
 
 export type CitationInput = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   _id: string;
   sourceId: string;
   page?: string;
@@ -268,6 +274,8 @@ export const projectCitation = (row: CitationInput): AtlasCitation => ({
   sourceId: String(row.sourceId),
   page: clip(row.page, 80),
   confidence: row.confidence,
+  ...(row.confidenceScore !== undefined ? { confidenceScore: row.confidenceScore } : {}),
+  ...(row.confidenceBasis ? { confidenceBasis: row.confidenceBasis } : {}),
   isEvidence: row.isEvidence,
   conflictsWith: (row.conflictsWith ?? []).slice(0, 20).map(String),
 });
@@ -281,6 +289,8 @@ export const projectCitationLink = (row: CitationLinkInput): AtlasCitationLink =
 });
 
 export type ClaimInput = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   _id: string;
   personId: string;
   sourceId: string;
@@ -306,6 +316,8 @@ export const projectClaim = (row: ClaimInput): AtlasClaim => ({
   year: yearFromText(row.date),
   place: clip(row.place, 160),
   confidence: row.confidence,
+  ...(row.confidenceScore !== undefined ? { confidenceScore: row.confidenceScore } : {}),
+  ...(row.confidenceBasis ? { confidenceBasis: row.confidenceBasis } : {}),
   status: row.status,
 });
 

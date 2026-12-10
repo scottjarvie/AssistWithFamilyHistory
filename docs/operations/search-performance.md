@@ -2,7 +2,7 @@
 
 MCP search previously matched substrings only in the newest 251 active records
 per type. The new source-table search indexes cover people (primary/alternate
-names, tags and FamilySearch ID), sources, stories, research tasks/findings,
+names, spelling variants, nicknames, tags and FamilySearch ID), sources, stories, research tasks/findings,
 events, places and topics. Indexed matching is word based, with prefix matching
 on the final term, rather than arbitrary substrings. Empty queries still return
 recent records. Results retain the existing kind priority and a maximum of 50
@@ -26,6 +26,11 @@ fields and timestamps are preserved. Each table keeps the prior search path
 until its completion flag is committed. Confirm completion before declaring
 indexed search live. Do not point this at gallant-mallard-74: the production
 operations guide documents that local binding as unrelated.
+
+When the search projection revision changes, the scheduled refresh rebuilds
+the affected tables in the background. The current index stays available
+during the refresh. Check the revised tables in `searchBackfill:status` for
+completion. The refresh preserves original research fields and timestamps.
 
 Source duplicate checks use owner/FamilySearch ID, owner/import key and
 owner/URL/title indexes. After person backfill, name duplicate checks narrow by

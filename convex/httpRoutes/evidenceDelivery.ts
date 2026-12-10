@@ -1,3 +1,4 @@
+import { confidenceDetails } from "../../lib/vault/confidence";
 import type { FunctionArgs } from "convex/server";
 import { FAMILY_HISTORY_MCP_LIMITS, hashMcpInput } from "../../lib/mcp/contract";
 import { hasEmbeddedImageMetadata, sniffEvidenceFile, sniffEvidenceImage } from "../../lib/media/evidenceStandard";
@@ -22,6 +23,8 @@ type Candidate = {
   id: string;
   kind: "image" | "document" | "file";
   title: string;
+  confidenceScore?: number;
+  confidenceBasis?: string;
   copies: Choice[];
   text?: string;
   transcript?: string;
@@ -245,7 +248,7 @@ export async function deliverEvidence(
   const blocks: (ReturnType<typeof evidenceBlock> | { type: "text"; text: string })[] = [];
   const delivered: {
     id: string; kind: string; title: string; mimeType: string; sizeBytes: number;
-    label?: string; originalSizeBytes?: number;
+    label?: string; originalSizeBytes?: number; confidenceScore?: number; confidenceBasis?: string;
   }[] = [];
   const byId = new Map(candidates.map(item => [item.id, item]));
   for (const pick of plan.send) {
@@ -256,7 +259,7 @@ export async function deliverEvidence(
       continue;
     }
     const selected = item.copies.find(copy => copy.id === pick.copy.id)!;
-    const summary = { id: item.id, kind, title: item.title, mimeType: selected.mimeType, sizeBytes: selected.sizeBytes };
+    const summary = { id: item.id, kind, title: item.title, mimeType: selected.mimeType, sizeBytes: selected.sizeBytes, ...confidenceDetails(item) };
     if (item.text !== undefined) {
       blocks.push({ type: "text", text: `# ${item.title}\n\n${item.text}` });
       delivered.push(summary);

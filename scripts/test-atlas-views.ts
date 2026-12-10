@@ -370,6 +370,21 @@ describe("family views", () => {
     assert.equal(sheetProposed.families[0].marriage?.place, "Boise, Idaho");
   });
 
+  test("Atlas includes AI-accepted parent and spouse links by default", () => {
+    const snapshot = assembleAtlasSnapshot({
+      ...emptySlices(),
+      persons: [person("child", "Child", "One"), person("parent", "Parent", "One"), person("partner", "Partner", "One")],
+      relationships: [
+        { id: "r-parent", type: "ParentChild", person1: "parent", person2: "child", childRelationType: null, reviewStatus: "ai_accepted", facts: [] },
+        { id: "r-partner", type: "Couple", person1: "parent", person2: "partner", childRelationType: null, reviewStatus: "ai_accepted", facts: [] },
+      ],
+    }, {}, 0);
+    const index = indexAtlas(snapshot);
+    assert.deepEqual(index.parents.get("child"), ["parent"]);
+    assert.equal(index.spouses.get("parent")?.[0]?.spouseId, "partner");
+    assert.equal(index.spouses.get("parent")?.[0]?.proposed, false);
+  });
+
   test("proposed parent never displaces accepted parent, co-parent proposed links stay labeled, and marriage fallback requires primary roles", () => {
     const snap = assembleAtlasSnapshot({
       ...emptySlices(),

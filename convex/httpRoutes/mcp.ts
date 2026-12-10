@@ -1,3 +1,5 @@
+import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
+import { confidenceDetails } from "../../lib/vault/confidence";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
 import { gedcomImportInputSchema, treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
@@ -316,6 +318,8 @@ const relationshipFact = z.object({
   description: z.string().max(1_000).optional(),
 }).strict();
 const relationshipFields = {
+  ...confidenceSchemaFields,
+  citationIds: z.array(id).max(12).optional(),
   type: z.enum(["Couple", "ParentChild", "Godparent", "Guardian", "Other"]).optional(),
   childRelationType: z.enum(["Biological", "Adopted", "Step", "Foster", "Guardianship", "Unknown"]).optional(),
   person1: id.optional(), person2: id.optional(),
@@ -359,17 +363,18 @@ const sourceSave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), sourceId: id, expectedUpdatedAt: z.number(), ...sourceFields }).strict(),
 ]);
 const citationFields = {
+  ...confidenceSchemaFields,
   isEvidence: z.boolean().optional(), page: z.string().max(300).nullable().optional(),
   confidence: z.enum(["very_high", "high", "medium", "low", "very_low"]).optional(),
   extractedText: optionalNotes, editedText: optionalNotes, url: z.string().url().max(2_000).nullable().optional(),
   accessDate: z.string().max(40).nullable().optional(), notes: optionalNotes,
 };
 const citationSave = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("create"), createKey, ...citationFields, confidence: z.enum(["very_high", "high", "medium", "low", "very_low"]) }).strict(),
+  z.object({ mode: z.literal("create"), createKey, ...citationFields }).strict(),
   z.object({ mode: z.literal("update"), citationId: id, expectedUpdatedAt: z.number(), ...citationFields }).strict(),
 ]);
-// A connected AI proposes facts; only the person accepts one.
-const factProposalStatus = z.enum(["candidate", "conflict", "rejected"]).describe("Defaults to candidate. Only the person can accept a fact.");
+// Acceptance is server-derived and never writable by a connected AI.
+const factProposalStatus = z.enum(["candidate", "conflict", "rejected"]).describe("Defaults to candidate. The vault may accept supported deceased-person evidence under its review policy.");
 const recordField = z.object({ label: z.string().trim().min(1).max(300), value: z.string().trim().min(1).max(2_000) }).strict();
 const sourceContent = z.object({
   contentKey: createKey,
@@ -398,13 +403,27 @@ const claimExtras = {
   informationKind: z.enum(["primary", "secondary", "family_lore", "undetermined"]).optional(),
   personaKey: createKey.optional(),
 };
+const claimSave = z.object({
+  factKey: createKey,
+  personId: id,
+  factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]),
+  label: z.string().min(1).max(300),
+  value: z.string().min(1).max(2_000),
+  date: z.string().max(160).optional(),
+  place: z.string().max(500).optional(),
+  confidence: z.enum(["high", "medium", "low"]).optional(),
+  ...confidenceSchemaFields,
+  status: factProposalStatus.optional(),
+  conflictReason: z.string().max(1_000).optional(),
+  ...claimExtras,
+}).strict();
 const evidenceSave = z.object({
   source: sourceSave,
   citation: citationSave,
   contents: z.array(sourceContent).max(FAMILY_HISTORY_MCP_LIMITS.contentsPerCall).optional(),
   personas: z.array(persona).max(60).optional(),
   links: z.array(z.object({ targetType: z.enum(["person", "relationship", "event", "place"]), targetId: id, field: z.string().max(160).optional() }).strict()).max(30).optional(),
-  facts: z.array(z.object({ factKey: createKey, personId: id, factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]), label: z.string().min(1).max(300), value: z.string().min(1).max(2_000), date: z.string().max(160).optional(), place: z.string().max(500).optional(), confidence: z.enum(["high", "medium", "low"]), status: factProposalStatus.optional(), conflictReason: z.string().max(1_000).optional(), ...claimExtras }).strict()).max(30).optional(),
+  facts: z.array(claimSave).max(30).optional(),
 }).strict();
 
 const researchTaskFields = {
@@ -489,6 +508,7 @@ function compactPersonWorkspace(
       personIds: item.personIds,
       date: item.date,
       rightsStatus: item.rightsStatus,
+      ...confidenceDetails(item),
     })),
     places: (workspace.places ?? []).slice(0, cap),
     researchChecks: checks.slice(0, cap),
@@ -624,20 +644,7 @@ const batchEvidenceSave = z.object({
     targetCreateKey: createKey.optional(),
     field: z.string().max(160).optional(),
   }).strict()).max(30).optional(),
-  facts: z.array(z.object({
-    factKey: createKey,
-    personId: id.optional(),
-    personCreateKey: createKey.optional(),
-    factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]),
-    label: z.string().min(1).max(300),
-    value: z.string().min(1).max(2_000),
-    date: z.string().max(160).optional(),
-    place: z.string().max(500).optional(),
-    confidence: z.enum(["high", "medium", "low"]),
-    status: factProposalStatus.optional(),
-    conflictReason: z.string().max(1_000).optional(),
-    ...claimExtras,
-  }).strict()).max(30).optional(),
+  facts: z.array(claimSave.extend({ personId: id.optional(), personCreateKey: createKey.optional() })).max(30).optional(),
 }).strict();
 
 const placeType = z.enum(["country", "state", "county", "city", "town", "village", "parish", "address", "region", "province", "district", "township", "neighborhood", "street", "building", "house", "farm", "church", "temple", "cemetery", "school", "hospital", "workplace", "ship", "other"]);
@@ -877,7 +884,7 @@ export function createFamilyHistoryServer(
         requestHash: await hashMcpInput({ toolName, ...semanticInput }),
         input: semanticInput,
       });
-      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal);
+      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal, response.storageWarning);
       const result=toolResult(response);
       await touch(toolName);
       return result;
@@ -1183,6 +1190,7 @@ export function createFamilyHistoryServer(
       operationId,
       personId: id,
       additionalPersonIds: z.array(id).max(30).optional(),
+      ...confidenceSchemaFields,
       sourceId: id.optional(),
       title: z.string().trim().min(1).max(200),
       description: z.string().trim().max(2_000).optional(),

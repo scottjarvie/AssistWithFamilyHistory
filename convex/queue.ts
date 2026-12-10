@@ -1,3 +1,5 @@
+import { evidenceDecisionPage, resolveEvidenceDecision as resolveDecision, undoEvidenceAcceptance } from "./lib/evidenceDecisionQueue";
+import { mutation as evidenceMutation } from "./searchServer";
 import {queueIdentity,suggestionWithinPeople} from "../lib/queue/identity";
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
@@ -1587,4 +1589,39 @@ export const writeFromConnection = internalMutation({
 export const suggestionReachInternal=internalQuery({
  args:{vaultOwnerId:v.string(),queueItemId:v.id("queueItems"),personIds:v.array(v.string())},
  handler:async(ctx,args)=>{const item=await ctx.db.get(args.queueItemId);return !!item&&matchesVaultOwner(item.vaultOwnerId,args.vaultOwnerId)&&suggestionWithinPeople(item,args.personIds);}
+});
+
+export const listEvidenceDecisions = mutation({
+  args: {
+    vaultOwnerId: v.string(),
+    view: v.union(v.literal("open"), v.literal("ledger"), v.literal("resolved")),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.listEvidenceDecisions", args.vaultOwnerId);
+    return evidenceDecisionPage(ctx, owner, args.view, args.paginationOpts);
+  },
+});
+
+export const undoAutoAccept = evidenceMutation({
+  args: { vaultOwnerId: v.string(), decisionId: v.id("evidenceDecisions") },
+  handler: async (ctx, args) => {
+    const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.undoAutoAccept", args.vaultOwnerId);
+    await undoEvidenceAcceptance(ctx, owner, args.decisionId);
+  },
+});
+
+export const resolveEvidenceDecision = evidenceMutation({
+  args: {
+    vaultOwnerId: v.string(),
+    decisionId: v.id("evidenceDecisions"),
+    expectedUpdatedAt: v.number(),
+    action: v.union(v.literal("accept"), v.literal("reject"), v.literal("dismiss")),
+    choiceId: v.optional(v.string()),
+    versions: v.array(v.object({ id: v.string(), updatedAt: v.number() })),
+  },
+  handler: async (ctx, args) => {
+    const { owner } = await authorizeWebsitePersonTenantMutation(ctx, "queue.resolveEvidenceDecision", args.vaultOwnerId);
+    await resolveDecision(ctx, owner, args);
+  },
 });
