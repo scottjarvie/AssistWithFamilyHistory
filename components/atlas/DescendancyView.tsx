@@ -66,7 +66,7 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
                 <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Heart className="size-3.5 text-annotation" aria-hidden="true" />
                   {family.spouse ? (
-                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="min-h-9 rounded px-1 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="min-h-11 rounded px-1 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
                       {personName(family.spouse)} <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(family.spouse)}</span>
                     </button>
                   ) : (
@@ -138,8 +138,8 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
             </option>
           ))}
         </select>
-        <button type="button" onClick={() => setExpanded({ key, ids: new Set(allIds) })} className="min-h-11 rounded-md border border-border px-3 text-sm text-foreground hover:bg-muted">Expand all</button>
-        <button type="button" onClick={() => setExpanded({ key, ids: new Set() })} className="min-h-11 rounded-md border border-border px-3 text-sm text-foreground hover:bg-muted">Collapse all</button>
+        <button type="button" onClick={() => setExpanded({ key, ids: new Set(allIds) })} className="min-h-11 rounded-md border border-edge px-3 text-sm text-foreground hover:bg-muted">Expand all</button>
+        <button type="button" onClick={() => setExpanded({ key, ids: new Set() })} className="min-h-11 rounded-md border border-edge px-3 text-sm text-foreground hover:bg-muted">Collapse all</button>
       </div>
       <div className="overflow-x-auto rounded-lg border border-border bg-card p-3">
         {tree.root ? (

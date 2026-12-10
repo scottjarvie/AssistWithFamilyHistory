@@ -370,8 +370,8 @@ export function PrivateFamilyStart() {
 
   if (stage === "saved" && saved) {
     return (
-      <section className="border border-[#b8cbbf] dark:border-border bg-[#f7fbf8] dark:bg-card p-6 shadow-[0_24px_60px_rgba(35,77,94,0.12)] sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground">
+      <section className="border border-border bg-card p-6 shadow-sm sm:p-8">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Check className="h-6 w-6" aria-hidden="true" />
         </div>
         <h2 ref={stageHeading} tabIndex={-1} className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground outline-none">
@@ -514,10 +514,10 @@ export function PrivateFamilyStart() {
             <div className="mt-7 grid gap-3 border-y border-border py-5 text-sm leading-6 text-foreground sm:grid-cols-2">
               <p className="flex gap-3"><LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><span><strong>Private by default.</strong> This does not share or publish either person.</span></p>
               <p className="flex gap-3"><PencilLine className="mt-0.5 h-5 w-5 shrink-0 text-annotation" /><span><strong>A starting statement.</strong> It remains visibly unsourced until evidence is attached.</span></p>
-              <p className="flex gap-3 sm:col-span-2"><Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-accent" /><span><strong>{createHandoff ? "Chosen handoff." : "No AI handoff."}</strong> {createHandoff ? "Your directive will wait in Your Queue after these records save." : "No family details will be sent to an AI. You can choose that later."}</span></p>
+              <p className="flex gap-3 sm:col-span-2"><Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-gold-ink" /><span><strong>{createHandoff ? "Chosen handoff." : "No AI handoff."}</strong> {createHandoff ? "Your directive will wait in Your Queue after these records save." : "No family details will be sent to an AI. You can choose that later."}</span></p>
             </div>
 
-            {error ? <p role="alert" className="mt-5 border border-rose-300 dark:border-[#d86c56]/60 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:text-foreground">{error}</p> : null}
+            {error ? <p role="alert" className="mt-5 rounded-md border border-destructive/50 bg-destructive-surface p-4 text-sm leading-6 text-destructive">{error}</p> : null}
 
             <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -534,10 +534,10 @@ export function PrivateFamilyStart() {
         )}
       </section>
 
-      <aside className="h-fit border-t-4 border-accent bg-[#1f2f35] p-6 text-stone-100 xl:sticky xl:top-24">
-        <p className="text-xs font-semibold text-[#d9cdb5]">The boundary</p>
+      <aside className="h-fit border-t-4 border-accent bg-rail p-6 text-rail-foreground xl:sticky xl:top-24">
+        <p className="text-xs font-semibold text-rail-muted">The boundary</p>
         <h2 className="mt-3 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold">Known is not yet proven.</h2>
-        <div className="mt-5 space-y-4 text-sm leading-6 text-stone-300">
+        <div className="mt-5 space-y-4 text-sm leading-6 text-rail-muted">
           <p>You are recording what you currently understand about two people and their connection.</p>
           <p>A source, document, or memory can support it later. Until then, the workspace keeps the relationship marked as an unsourced starting statement.</p>
           <p>Living-person details deserve extra care. They stay private and are never inferred, shared, published, or handed to an AI by this form.</p>

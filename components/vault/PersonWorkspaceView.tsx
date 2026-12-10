@@ -383,7 +383,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                         reviewStatus === "reviewed" || reviewStatus === "redacted"
                           ? "border-evidence/30 bg-evidence-surface text-evidence"
                           : reviewStatus === "disputed" || reviewStatus === "rejected"
-                            ? "border-destructive/30 bg-destructive/10 text-destructive"
+                            ? "border-destructive/50 bg-destructive-surface text-destructive"
                             : "border-annotation/30 bg-annotation-surface text-annotation";
                       const privacyTone =
                         privacyLevel === "public_source" || privacyLevel === "publish_candidate"

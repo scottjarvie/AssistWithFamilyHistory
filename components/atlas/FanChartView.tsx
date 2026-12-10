@@ -123,7 +123,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
               lensRefs.current[next]?.focus();
             }}
             className={`min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
-              lens === option.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted"
+              lens === option.id ? "border-primary bg-primary text-primary-foreground" : "border-edge bg-card text-foreground hover:bg-muted"
             }`}
           >
             {option.label}

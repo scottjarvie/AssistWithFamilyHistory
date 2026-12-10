@@ -26,7 +26,7 @@ export default async function ArchivePage() {
     {!rows.length && <p>Your Archive is empty.</p>}
     <ul className="divide-y divide-border">{rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
       <div><p className="font-medium">{row.title || row.table}</p><p className="text-sm text-muted-foreground">{row.table} · archived by {row.archivedBy} on {new Date(row.archivedAt).toLocaleDateString("en-US")}</p></div>
-      <form action={restore}><input type="hidden" name="table" value={row.table}/><input type="hidden" name="id" value={row.id}/><input type="hidden" name="updatedAt" value={row.updatedAt}/><button className="min-h-11 rounded border border-border px-4" type="submit">Restore</button></form>
+      <form action={restore}><input type="hidden" name="table" value={row.table}/><input type="hidden" name="id" value={row.id}/><input type="hidden" name="updatedAt" value={row.updatedAt}/><button className="min-h-11 rounded border border-edge px-4" type="submit">Restore</button></form>
     </li>)}</ul>
   </div>;
 }
