@@ -77,6 +77,7 @@ export type AtlasRelationship = {
   person2: string;
   childRelationType: string | null;
   reviewStatus: "proposed" | "accepted" | "ai_accepted" | null;
+  hasOmittedParticipant?: true;
   facts: AtlasRelationshipFact[];
 };
 
@@ -87,6 +88,7 @@ export type AtlasEvent = {
   year: number | null;
   date: string | null;
   dateImprecise?: true;
+  hasOmittedParticipant?: true;
   endYear: number | null;
   placeId: string | null;
   placeName: string | null;

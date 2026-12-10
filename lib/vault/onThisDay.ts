@@ -174,8 +174,8 @@ export function findOnThisDayAnniversaries(
     }
   }
 
-  // Fail closed on shared events when any participant/connection slice is capped so a
-  // dropped living or unknown-status witness can never expose a shared event's date.
+  // Fail closed on shared events and couple facts when any participant/connection slice is capped
+  // so a dropped living or unknown-status witness can never expose a shared event or marriage date.
   const eventPrivacyGraphCapped = Boolean(
     snapshot.limits?.persons?.capped ||
       snapshot.limits?.personEvents?.capped ||
@@ -188,22 +188,26 @@ export function findOnThisDayAnniversaries(
     else linked.set(row.eventId, [row.personId]);
   }
   const privacyBlockedEventKeys = new Set<string>();
+  const eventKindKey = (raw: string | null | undefined) => titleCase(raw || "Event").toLowerCase();
   for (const event of snapshot.events) {
     const participantIds = [...new Set(linked.get(event.id) ?? [])];
     const connectedIds = [...new Set(eventConnectionPeople.get(event.id) ?? [])];
     const allIds = [...new Set([...participantIds, ...connectedIds])];
-    if (!allIds.length) continue;
     const allPeople = allIds.map((id) => people.get(id));
-    if (!allPeople.every(isConfirmedDeceased)) {
+    const privacyBlocked = event.hasOmittedParticipant === true || !allPeople.every(isConfirmedDeceased);
+    if (privacyBlocked) {
       const exact = parseExactDate(event.date);
-      if (exact) {
+      if (exact && allIds.length) {
+        const typeKey = eventKindKey(event.type);
+        const labelKey = eventKindKey(event.label || event.type);
         for (const id of allIds) {
-          privacyBlockedEventKeys.add(`${id}|${exact.year}-${exact.month}-${exact.day}`);
+          privacyBlockedEventKeys.add(`${id}|${typeKey}|${exact.year}-${exact.month}-${exact.day}`);
+          privacyBlockedEventKeys.add(`${id}|${labelKey}|${exact.year}-${exact.month}-${exact.day}`);
         }
       }
       continue;
     }
-    if (eventPrivacyGraphCapped || event.dateImprecise || event.endYear !== null) continue;
+    if (!allIds.length || eventPrivacyGraphCapped || event.dateImprecise || event.endYear !== null) continue;
     const displayPeople = (participantIds.length ? participantIds : connectedIds).map((id) => people.get(id)!);
     candidates.push({
       key: `event:${event.id}`,
@@ -214,30 +218,35 @@ export function findOnThisDayAnniversaries(
     });
   }
 
-  for (const relationship of snapshot.relationships) {
-    if (relationship.type !== "Couple" || relationship.reviewStatus === "proposed") continue;
-    const pair = [people.get(relationship.person1), people.get(relationship.person2)];
-    if (!pair.every(isConfirmedDeceased)) continue;
-    const connectedRelPeople = (relationshipConnectionPeople.get(relationship.id) ?? []).map((id) => people.get(id));
-    if (!connectedRelPeople.every(isConfirmedDeceased)) continue;
-    relationship.facts.forEach((fact, index) => {
-      if (fact.dateImprecise) return;
-      const exact = parseExactDate(fact.date);
-      if (
-        exact &&
-        (privacyBlockedEventKeys.has(`${relationship.person1}|${exact.year}-${exact.month}-${exact.day}`) ||
-          privacyBlockedEventKeys.has(`${relationship.person2}|${exact.year}-${exact.month}-${exact.day}`))
-      ) {
-        return;
-      }
-      candidates.push({
-        key: `rel:${relationship.id}:${index}`,
-        kind: titleCase(fact.type || "Marriage"),
-        date: fact.date,
-        people: pair as AtlasPerson[],
-        place: placeName(fact.placeId, fact.placeName),
+  if (!eventPrivacyGraphCapped) {
+    for (const relationship of snapshot.relationships) {
+      if (relationship.type !== "Couple" || relationship.reviewStatus === "proposed") continue;
+      if (relationship.hasOmittedParticipant === true) continue;
+      const pair = [people.get(relationship.person1), people.get(relationship.person2)];
+      if (!pair.every(isConfirmedDeceased)) continue;
+      const connectedRelPeople = (relationshipConnectionPeople.get(relationship.id) ?? []).map((id) => people.get(id));
+      if (!connectedRelPeople.every(isConfirmedDeceased)) continue;
+      relationship.facts.forEach((fact, index) => {
+        if (fact.dateImprecise) return;
+        const factKind = titleCase(fact.type || "Marriage");
+        const factKindKey = factKind.toLowerCase();
+        const exact = parseExactDate(fact.date);
+        if (
+          exact &&
+          (privacyBlockedEventKeys.has(`${relationship.person1}|${factKindKey}|${exact.year}-${exact.month}-${exact.day}`) ||
+            privacyBlockedEventKeys.has(`${relationship.person2}|${factKindKey}|${exact.year}-${exact.month}-${exact.day}`))
+        ) {
+          return;
+        }
+        candidates.push({
+          key: `rel:${relationship.id}:${index}`,
+          kind: factKind,
+          date: fact.date,
+          people: pair as AtlasPerson[],
+          place: placeName(fact.placeId, fact.placeName),
+        });
       });
-    });
+    }
   }
 
   const seen = new Set<string>();

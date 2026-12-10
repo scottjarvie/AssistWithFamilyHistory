@@ -260,19 +260,99 @@ test("Wave 3B audit regressions: capped/connection privacy, approximate & ranged
   const connResult = findOnThisDayAnniversaries(connSnap, { year: 2026, month: 12, day: 10 });
   assert.deepEqual(connResult.items.map((item) => item.kind), ["Birth"]);
 
-  // 1b. Capped persons/personEvents/connections must fail closed on shared events so dropped witnesses cannot leak.
-  const cappedSnap = assembleAtlasSnapshot(
+  // 1b. Capped persons/personEvents/connections must fail closed on BOTH shared events AND embedded couple facts.
+  for (const cappedTable of ["persons", "personEvents", "connections"] as const) {
+    const cappedSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+          person("bea", "Bea", "Marsh", { birthDate: "12 Jun 1855", birthYear: 1855 }),
+        ],
+        relationships: [
+          {
+            id: "rel-cap",
+            type: "Couple",
+            person1: "abel",
+            person2: "bea",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            facts: [{ type: "Marriage", year: 1875, date: "10 Dec 1875", placeId: null, placeName: "Ashford" }],
+          },
+        ],
+        events: [event("ev-mar", "marriage", "10 Dec 1875")],
+        personEvents: [{ personId: "abel", eventId: "ev-mar", role: "primary" }],
+      },
+      { [cappedTable]: { capped: true, scanIncomplete: true } },
+      1,
+    );
+    const cappedResult = findOnThisDayAnniversaries(cappedSnap, { year: 2026, month: 12, day: 10 });
+    assert.deepEqual(cappedResult.items.map((item) => item.kind), ["Birth"], `${cappedTable} cap hides shared event and embedded couple fact`);
+  }
+
+  // 1c. Uncapped snapshot where Atlas assembly drops a link to a missing participant flags hasOmittedParticipant and hides the event & matching couple fact.
+  const omittedWitnessSnap = assembleAtlasSnapshot(
     {
       ...emptySlices(),
-      persons: [person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 })],
-      events: [event("ev-mar", "marriage", "10 Dec 1875")],
-      personEvents: [{ personId: "abel", eventId: "ev-mar", role: "primary" }],
+      persons: [
+        person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+        person("bea", "Bea", "Marsh", { birthDate: "12 Jun 1855", birthYear: 1855 }),
+      ],
+      relationships: [
+        {
+          id: "rel-omit",
+          type: "Couple",
+          person1: "abel",
+          person2: "bea",
+          childRelationType: null,
+          reviewStatus: "accepted",
+          facts: [{ type: "Marriage", year: 1875, date: "10 Dec 1875", placeId: null, placeName: "Ashford" }],
+        },
+      ],
+      events: [event("ev-omit", "marriage", "10 Dec 1875")],
+      personEvents: [
+        { personId: "abel", eventId: "ev-omit", role: "primary" },
+        { personId: "bea", eventId: "ev-omit", role: "primary" },
+        { personId: "missing-witness", eventId: "ev-omit", role: "witness" },
+      ],
     },
-    { persons: { capped: true, scanIncomplete: true } },
+    {},
     1,
   );
-  const cappedResult = findOnThisDayAnniversaries(cappedSnap, { year: 2026, month: 12, day: 10 });
-  assert.deepEqual(cappedResult.items.map((item) => item.kind), ["Birth"]);
+  const omittedResult = findOnThisDayAnniversaries(omittedWitnessSnap, { year: 2026, month: 12, day: 10 });
+  assert.deepEqual(omittedResult.items.map((item) => item.kind), ["Birth"]);
+
+  // 1d. Unrelated redacted residence event on the same day NEVER suppresses a valid exact marriage between two deceased spouses.
+  const sameDayDifferentKindSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+        person("bea", "Bea", "Marsh", { birthDate: "12 Jun 1855", birthYear: 1855 }),
+        person("lena", "Lena", "Living", { living: true }),
+      ],
+      relationships: [
+        {
+          id: "rel-ok",
+          type: "Couple",
+          person1: "abel",
+          person2: "bea",
+          childRelationType: null,
+          reviewStatus: "accepted",
+          facts: [{ type: "Marriage", year: 1875, date: "10 Dec 1875", placeId: null, placeName: "Ashford" }],
+        },
+      ],
+      events: [event("ev-res", "residence", "10 Dec 1875")],
+      personEvents: [
+        { personId: "abel", eventId: "ev-res", role: "primary" },
+        { personId: "lena", eventId: "ev-res", role: "witness" },
+      ],
+    },
+    {},
+    1,
+  );
+  const diffKindResult = findOnThisDayAnniversaries(sameDayDifferentKindSnap, { year: 2026, month: 12, day: 10 });
+  assert.deepEqual(diffKindResult.items.map((item) => item.kind), ["Birth", "Marriage"]);
 
   // 2. Structured approximate / range / endDate qualifiers survive Atlas projection and exclude anniversaries.
   const approxPerson = projectPersonBase({

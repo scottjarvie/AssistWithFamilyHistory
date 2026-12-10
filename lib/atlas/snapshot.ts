@@ -558,9 +558,27 @@ function assembleCore(
     ...place,
     parentId: place.parentId && placeIds.has(place.parentId) ? place.parentId : null,
   }));
+  const eventsWithOmittedPerson = new Set<string>();
+  const relationshipsWithOmittedPerson = new Set<string>();
+  for (const row of slices.personEvents) {
+    if (!personIds.has(row.personId)) eventsWithOmittedPerson.add(row.eventId);
+  }
+  for (const row of slices.connections) {
+    if (row.fromKind === "person" && row.toKind === "event" && !personIds.has(row.fromId)) {
+      eventsWithOmittedPerson.add(row.toId);
+    } else if (row.fromKind === "event" && row.toKind === "person" && !personIds.has(row.toId)) {
+      eventsWithOmittedPerson.add(row.fromId);
+    } else if (row.fromKind === "person" && row.toKind === "relationship" && !personIds.has(row.fromId)) {
+      relationshipsWithOmittedPerson.add(row.toId);
+    } else if (row.fromKind === "relationship" && row.toKind === "person" && !personIds.has(row.toId)) {
+      relationshipsWithOmittedPerson.add(row.fromId);
+    }
+  }
+
   const events: AtlasEvent[] = slices.events.map((event) => ({
     ...event,
     placeId: event.placeId && placeIds.has(event.placeId) ? event.placeId : null,
+    ...(eventsWithOmittedPerson.has(event.id) ? { hasOmittedParticipant: true as const } : {}),
   }));
   const eventIds = new Set(events.map((event) => event.id));
   const sources: AtlasSource[] = slices.sources.map((source) => ({
@@ -572,6 +590,7 @@ function assembleCore(
     .filter((row) => personIds.has(row.person1) && personIds.has(row.person2) && row.person1 !== row.person2)
     .map((row) => ({
       ...row,
+      ...(relationshipsWithOmittedPerson.has(row.id) ? { hasOmittedParticipant: true as const } : {}),
       facts: row.facts.slice(0, 6).map((fact) => ({
         ...fact,
         placeId: fact.placeId && placeIds.has(fact.placeId) ? fact.placeId : null,
