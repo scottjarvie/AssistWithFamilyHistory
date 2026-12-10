@@ -221,7 +221,7 @@ Storytelling is a primary capability, not a decorative export. The author stays 
 
 The Queue carries explicit human directives to a connected AI, following the family Queue contract in Core:
 
-- **The directive is enough.** Optional "Add context" offers three groups: **who or where** (person, relationship, place, topic), **evidence** (source, claim, photo), and **work** (project, question, story, list).
+- **The directive is enough.** Attached references are grouped into three domain buckets—**who or where** (person, relationship, place, topic), **evidence** (source, claim, photo), and **work** (project, question, story, list) *(Live on Queue items; an "Add context" picker on the creation form is Target)*.
 - **Lifecycle and order:** **Waiting on AI · AI working · Needs your input · Answered · Everything**, with *Needs your input* as an independent flag (never a state). Record states—harvested, audited, proposed, disputed, needs review, publishable—are never Queue states.
 - **A directive never widens authority.** It cannot grant access to restricted records, permanent deletion, identity merges, or accepting disputed claims. When only the person can supply a missing detail, the item sets *Needs your input* with the smallest exact question.
 - **Priority is the person's.** The AI never sets priority.
