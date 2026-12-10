@@ -2980,12 +2980,14 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
         { fsId: "GEN4-MAYCEM", name: { given: "May", surname: "Cemetery" }, living: false, death: { date: "1 Jan 1900" } },
         { fsId: "GEN4-MAYMON", name: { given: "May", surname: "Month" }, living: false, death: { date: "1 Jan 1900" } },
         { fsId: "GEN4-MAYPLC", name: { given: "May", surname: "PlaceConflict" }, living: false, death: { date: "1 Jan 1900" } },
+        { fsId: "GEN4-CENT", name: { given: "Centennial", surname: "Cemetery" }, living: false, death: { date: "1 Jan 1900" } },
+        { fsId: "GEN4-COMBO", name: { given: "Combined", surname: "Burial" }, living: false, death: { date: "1 Jan 1900" } },
       ],
     });
-    const [compId, mayCemId, mayMonId, mayPlcId] = (compBurialTest.results as Array<{ personId?: string }>).map(r => r.personId!);
+    const [compId, mayCemId, mayMonId, mayPlcId, centId, comboId] = (compBurialTest.results as Array<{ personId?: string }>).map(r => r.personId!);
     await call("family_history_save_records", {
       operationId: "gen4-comp-burial-claims",
-      summary: "Seed complementary unstructured burial claims, May Cemetery same-label claim, May month-only claim, and May place conflict",
+      summary: "Seed complementary unstructured burial claims, May Cemetery same-label claim, May month-only claim, May place conflict, Centennial 1900 Cemetery, and Burial Date and Place conflict",
       evidence: [
         {
           source: { mode: "create", createKey: "comp-src-1", title: "Cemetery Ledger A", type: "headstone" },
@@ -2995,6 +2997,8 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
             { factKey: "may-f1", personId: mayCemId!, factType: "other", label: "Burial", value: "May Cemetery", confidenceScore: 8 },
             { factKey: "maym-f1", personId: mayMonId!, factType: "other", label: "Burial", value: "May", confidenceScore: 8 },
             { factKey: "mayp-f1", personId: mayPlcId!, factType: "burial", label: "Burial Place", value: "May", confidenceScore: 8 },
+            { factKey: "cent-f1", personId: centId!, factType: "other", label: "Burial", value: "Centennial 1900 Cemetery", confidenceScore: 8 },
+            { factKey: "combo-f1", personId: comboId!, factType: "burial", label: "Burial Date and Place", value: "2 Jan 1900, Oak Cemetery", confidenceScore: 8 },
           ],
         },
         {
@@ -3005,11 +3009,13 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
             { factKey: "may-f2", personId: mayCemId!, factType: "burial", label: "Burial", value: "3 Jan 1900", date: "3 Jan 1900", place: "May Cemetery", confidenceScore: 8 },
             { factKey: "maym-f2", personId: mayMonId!, factType: "burial", label: "Burial Date", value: "May", date: "May", place: "Oak Cemetery", confidenceScore: 8 },
             { factKey: "mayp-f2", personId: mayPlcId!, factType: "burial", label: "Burial Date", value: "May", date: "May", place: "Oak Cemetery", confidenceScore: 8 },
+            { factKey: "cent-f2", personId: centId!, factType: "burial", label: "Burial Date", value: "3 Jan 1900", date: "3 Jan 1900", place: "Centennial 1900 Cemetery", confidenceScore: 8 },
+            { factKey: "combo-f2", personId: comboId!, factType: "burial", label: "Burial Date and Place", value: "3 Jan 1900, Pine Cemetery", confidenceScore: 8 },
           ],
         },
       ],
     });
-    const [compFacts, mayFacts, mayMonFacts, mayPlcFacts] = await t.run(async ctx => Promise.all([
+    const [compFacts, mayFacts, mayMonFacts, mayPlcFacts, centFacts, comboFacts] = await t.run(async ctx => Promise.all([
       ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
         q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", compId!)!).eq("factType", "burial")).collect(),
       ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
@@ -3018,11 +3024,17 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
         q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", mayMonId!)!).eq("factType", "burial")).collect(),
       ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
         q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", mayPlcId!)!).eq("factType", "burial")).collect(),
+      ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+        q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", centId!)!).eq("factType", "burial")).collect(),
+      ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+        q.eq("vaultOwnerId", SUBJECT).eq("personId", ctx.db.normalizeId("persons", comboId!)!).eq("factType", "burial")).collect(),
     ]));
     expect(compFacts[0]?.status).not.toBe("conflict");
     expect(mayFacts[0]?.status).not.toBe("conflict");
     expect(mayMonFacts[0]?.status).not.toBe("conflict");
     expect(mayPlcFacts.some(f => f.status === "conflict")).toBe(true);
+    expect(centFacts[0]?.status).not.toBe("conflict");
+    expect(comboFacts.some(f => f.status === "conflict")).toBe(true);
 
     // 4. save_records supports originalAvailability, captureCoverage update, and conflicting burial-vs-burial claims.
     const mercyUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("persons", mercyId)!))!.updatedAt);

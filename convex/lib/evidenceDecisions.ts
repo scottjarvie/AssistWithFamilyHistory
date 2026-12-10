@@ -70,25 +70,52 @@ function sameFacet(a: Claim, b: Claim) {
   return true;
 }
 
-const looksLikeDate = (text?: string) =>
-  Boolean(
-    text &&
-      (/\b\d{3,4}\b/.test(text) ||
-        /\b\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\b/.test(text) ||
-        /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?$/i.test(text.trim()) ||
-        /\b\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(text) ||
-        /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}\b/i.test(text)),
+const DATE_TOKEN = /^(?:\d{1,4}(?:st|nd|rd|th)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|abt|about|circa|ca|c|bef|before|aft|after|est|cal|bet|between|and|to|or|from|in|of|the)$/i;
+const looksLikeDate = (text?: string) => {
+  if (!text) return false;
+  const tokens = text.trim().split(/[\s,./\-–—]+/).filter(Boolean);
+  if (tokens.length === 0 || !tokens.every((token) => DATE_TOKEN.test(token))) return false;
+  return tokens.some((token) =>
+    /^\d{3,4}$/.test(token) ||
+    /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i.test(token),
   );
-const burialDateForCompare = (claim: Claim) =>
-  claim.date ?? (!/place|cemetery|location/i.test(claim.label) && (/date|year/i.test(claim.label) || looksLikeDate(claim.value)) ? claim.value : undefined);
-const burialPlaceForCompare = (claim: Claim) =>
-  claim.place ?? (!/date|year/i.test(claim.label) && (/place|cemetery|location/i.test(claim.label) || !looksLikeDate(claim.value)) ? claim.value : undefined);
+};
+const burialDateForCompare = (claim: Claim) => {
+  if (claim.date) return claim.date;
+  const hasDate = /date|year/i.test(claim.label);
+  const hasPlace = /place|cemetery|location/i.test(claim.label);
+  if (hasDate && !hasPlace) return claim.value;
+  if (!hasDate && !hasPlace && looksLikeDate(claim.value)) return claim.value;
+  return undefined;
+};
+const burialPlaceForCompare = (claim: Claim) => {
+  if (claim.place) return claim.place;
+  const hasDate = /date|year/i.test(claim.label);
+  const hasPlace = /place|cemetery|location/i.test(claim.label);
+  if (hasPlace && !hasDate) return claim.value;
+  if (!hasDate && !hasPlace && !looksLikeDate(claim.value)) return claim.value;
+  return undefined;
+};
 
 function conflictingBurialClaims(a: Claim, b: Claim) {
-  return (
-    different(burialDateForCompare(a), burialDateForCompare(b)) ||
-    different(burialPlaceForCompare(a), burialPlaceForCompare(b))
-  );
+  const aDate = burialDateForCompare(a);
+  const bDate = burialDateForCompare(b);
+  const aPlace = burialPlaceForCompare(a);
+  const bPlace = burialPlaceForCompare(b);
+  if (different(aDate, bDate) || different(aPlace, bPlace)) return true;
+  const aUnclassified = !aDate && !aPlace;
+  const bUnclassified = !bDate && !bPlace;
+  if (aUnclassified && bUnclassified) {
+    return different(a.value, b.value);
+  }
+  if (aUnclassified || bUnclassified) {
+    const combined = normalize((aUnclassified ? a : b).value);
+    const otherDate = aUnclassified ? bDate : aDate;
+    const otherPlace = aUnclassified ? bPlace : aPlace;
+    if (otherDate && !combined.includes(normalize(otherDate))) return true;
+    if (otherPlace && !combined.includes(normalize(otherPlace))) return true;
+  }
+  return false;
 }
 
 function conflictingClaims(a: Claim, b: Claim) {
