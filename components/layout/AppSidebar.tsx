@@ -76,28 +76,55 @@ function useScrolledPageTitle(pathname: string): string | null {
     const main = document.querySelector("main");
     let heading: HTMLHeadingElement | null = null;
     let headingObserver: IntersectionObserver | null = null;
+    let textObserver: MutationObserver | null = null;
+    let isScrolledAbove = false;
+
+    const readHeadingText = (el: HTMLHeadingElement | null) =>
+      el?.textContent?.replace(/\s+/g, " ").trim() || null;
+
+    const syncState = (nextText: string | null) => {
+      setState((prev) =>
+        prev.path === pathname && prev.text === nextText
+          ? prev
+          : { path: pathname, text: nextText }
+      );
+    };
 
     const bind = () => {
       const next = main?.querySelector("h1") ?? null;
-      if (next === heading) return;
-      headingObserver?.disconnect();
-      headingObserver = null;
-      heading = next;
-      if (!heading) {
-        setState({ path: pathname, text: null });
+      if (!next) {
+        headingObserver?.disconnect();
+        headingObserver = null;
+        textObserver?.disconnect();
+        textObserver = null;
+        heading = null;
+        isScrolledAbove = false;
+        syncState(null);
         return;
       }
+      if (next === heading) {
+        if (isScrolledAbove) syncState(readHeadingText(heading));
+        return;
+      }
+      headingObserver?.disconnect();
+      textObserver?.disconnect();
+      heading = next;
+      isScrolledAbove = false;
+      syncState(null);
       headingObserver = new IntersectionObserver(
         ([entry]) => {
           if (!entry) return;
           const barBottom = entry.rootBounds?.top ?? MOBILE_BAR_HEIGHT;
-          const scrolledAbove = !entry.isIntersecting && entry.boundingClientRect.top < barBottom;
-          const text = entry.target.textContent?.replace(/\s+/g, " ").trim() || null;
-          setState({ path: pathname, text: scrolledAbove ? text : null });
+          isScrolledAbove = !entry.isIntersecting && entry.boundingClientRect.top < barBottom;
+          syncState(isScrolledAbove ? readHeadingText(heading) : null);
         },
         { rootMargin: `-${MOBILE_BAR_HEIGHT}px 0px 0px 0px`, threshold: 0 }
       );
       headingObserver.observe(heading);
+      textObserver = new MutationObserver(() => {
+        if (isScrolledAbove) syncState(readHeadingText(heading));
+      });
+      textObserver.observe(heading, { characterData: true, childList: true, subtree: true });
     };
 
     // Defer the first bind so it runs after the route's content has painted.
@@ -109,6 +136,7 @@ function useScrolledPageTitle(pathname: string): string | null {
     return () => {
       window.cancelAnimationFrame(frame);
       mutations?.disconnect();
+      textObserver?.disconnect();
       headingObserver?.disconnect();
     };
   }, [pathname]);
@@ -123,30 +151,30 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
 
   return (
     <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
-      <div className="flex h-12 items-center justify-between gap-3 pl-4 pr-1">
-        <SafeLink href="/" className="flex min-w-0 flex-1 items-center gap-2">
-          <SiteMark className="w-7 h-7 rounded-lg flex-shrink-0" />
-          <span className="relative h-5 min-w-0 flex-1 overflow-hidden">
-            <span
-              className={cn(
-                "absolute inset-0 truncate text-sm font-semibold leading-5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
-                scrolledTitle ? "-translate-y-2 opacity-0" : "translate-y-0 opacity-100"
-              )}
-            >
-              Family History
-            </span>
+      <div className="flex h-12 items-center justify-between gap-2 pl-2 pr-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <SafeLink
+            href="/"
+            aria-label={scrolledTitle ? "Family History home" : undefined}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md px-2 text-rail-foreground hover:bg-rail-raised"
+          >
+            <SiteMark className="w-7 h-7 rounded-lg flex-shrink-0" />
+            {!scrolledTitle ? (
+              <span className="truncate text-sm font-semibold leading-5">
+                Family History
+              </span>
+            ) : null}
+          </SafeLink>
+          {scrolledTitle ? (
             <span
               aria-hidden="true"
               data-scrolled-page-title=""
-              className={cn(
-                "absolute inset-0 truncate text-sm font-semibold leading-5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
-                scrolledTitle ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-              )}
+              className="min-w-0 flex-1 truncate text-sm font-semibold leading-5 text-rail-foreground"
             >
-              {scrolledTitle ?? ""}
+              {scrolledTitle}
             </span>
-          </span>
-        </SafeLink>
+          ) : null}
+        </div>
 
         <Sheet>
           <SheetTrigger asChild>

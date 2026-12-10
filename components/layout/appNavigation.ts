@@ -25,6 +25,7 @@ export type AppNavigationItem = Readonly<{
   label: string;
   icon: LucideIcon;
   exact?: boolean;
+  activePaths?: readonly string[];
 }>;
 
 export type AppNavigationSection = Readonly<{
@@ -71,6 +72,7 @@ export const appNavigationSections = [
         href: "/app/atlas",
         label: "Visual Atlas",
         icon: Compass,
+        activePaths: ["/app/timeline"],
       },
       {
         href: "/app/imports",
@@ -176,8 +178,10 @@ export const appNavigationSections = [
 export function isNavItemActive(
   pathname: string,
   href: string,
-  exact?: boolean
+  exact?: boolean,
+  activePaths?: readonly string[]
 ): boolean {
   if (exact) return pathname === href;
-  return pathname.startsWith(href);
+  if (pathname.startsWith(href)) return true;
+  return activePaths?.some((alias) => pathname.startsWith(alias)) ?? false;
 }

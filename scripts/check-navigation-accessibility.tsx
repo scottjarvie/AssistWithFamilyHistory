@@ -123,19 +123,35 @@ assert.match(
   "The menu trigger must keep a 44px touch target"
 );
 assert.match(mobileNavSource, /<SiteMark className="w-7 h-7/);
-// Scrolled page title: decorative, so screen readers keep the link name.
+// Scrolled page title: sits beside a 44px home link so the link keeps WCAG
+// Label-in-Name and a 44px touch target in both resting and scrolled states.
 assert.match(mobileNavSource, /useScrolledPageTitle\(pathname\)/);
-assert.match(mobileNavSource, /<SafeLink href="\/"/, "The mobile brand link must still go home");
-assert.match(mobileNavSource, />\s*Family History\s*</, "The mobile brand link keeps its visible name");
 assert.match(
   mobileNavSource,
-  /aria-hidden="true"\s*data-scrolled-page-title=""/,
-  "The scrolled page title must be hidden from screen readers"
+  /<SafeLink\s+href="\/"\s+aria-label=\{scrolledTitle \? "Family History home" : undefined\}\s+className="[^"]*\bmin-h-11 min-w-11\b[^"]*"/,
+  "The mobile home link must keep a 44px touch target and WCAG-compliant accessible name"
+);
+assert.match(mobileNavSource, />\s*Family History\s*</, "The mobile brand link keeps its visible name at top");
+assert.match(
+  mobileNavSource,
+  /<\/SafeLink>[\s\S]*aria-hidden="true"\s*data-scrolled-page-title=""/,
+  "The scrolled page title must render outside the home link and be hidden from screen readers"
 );
 assert.match(sidebarSource, /querySelector\("h1"\)/);
 assert.match(sidebarSource, /document\.querySelector\("main"\)/);
 assert.match(sidebarSource, /new IntersectionObserver\(/);
+assert.match(sidebarSource, /characterData:\s*true/, "The heading observer must update when an observed h1 changes text");
 assert.match(sidebarSource, /headingObserver\?\.disconnect\(\);[\s\S]*\}, \[pathname\]\);/, "The heading observer must clean up and re-bind on route changes");
+
+const appLayoutSource = readFileSync(
+  new URL("../app/app/layout.tsx", import.meta.url),
+  "utf8"
+);
+assert.match(
+  appLayoutSource,
+  /<main className="min-h-screen min-w-0 overflow-x-clip flex flex-col md:ml-64">[\s\S]*?<div className="min-w-0 flex-1">\{children\}<\/div>/,
+  "App layout must anchor the footer via a flex-1 content slot so loading-to-short-page transitions do not shift the footer"
+);
 
 assert.match(sidebarSource, /<SheetTrigger asChild>/);
 assert.match(sidebarSource, /aria-label="Open app navigation"/);

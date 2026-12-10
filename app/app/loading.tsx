@@ -48,7 +48,7 @@ export default function AppLoading() {
 
         {/* List rows separated by hairlines (list-heavy routes) */}
         <div className="mt-8 border-t border-border-subtle">
-          {Array.from({ length: 6 }).map((_, index) => (
+          {Array.from({ length: 4 }).map((_, index) => (
             <div
               key={index}
               className="flex items-center gap-4 border-b border-border-subtle py-4"

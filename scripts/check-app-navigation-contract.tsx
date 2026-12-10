@@ -42,7 +42,7 @@ const expectedSections = [
     items: [
       { href: "/app/people", label: "People", icon: Users },
       { href: "/app/places", label: "Places", icon: MapPinned },
-      { href: "/app/atlas", label: "Visual Atlas", icon: Compass },
+      { href: "/app/atlas", label: "Visual Atlas", icon: Compass, activePaths: ["/app/timeline"] },
       { href: "/app/imports", label: "Imports", icon: FileUp },
     ],
   },
@@ -135,6 +135,28 @@ assert.equal(isNavItemActive("/app/stories", "/app/stories"), true);
 // Characterize today's prefix behavior. Most-specific matching is deferred.
 assert.equal(isNavItemActive("/app/api/admin", "/app/api"), true);
 assert.equal(isNavItemActive("/app/api/admin", "/app/api/admin"), true);
+assert.equal(isNavItemActive("/app/timeline", "/app/atlas", false, ["/app/timeline"]), true);
+assert.equal(isNavItemActive("/app/people", "/app/atlas", false, ["/app/timeline"]), false);
+
+for (const variant of ["mobile", "desktop"] as const) {
+  const timelineMarkup = renderToStaticMarkup(
+    <AppNavigationList
+      pathname="/app/timeline"
+      sections={appNavigationSections}
+      variant={variant}
+    />
+  );
+  assert.match(
+    timelineMarkup,
+    /<a aria-current="page"[^>]*href="\/app\/atlas"/,
+    `Standalone /app/timeline must highlight Visual Atlas in ${variant} navigation`
+  );
+  assert.equal(
+    [...timelineMarkup.matchAll(/aria-current="page"/g)].length,
+    1,
+    `Standalone /app/timeline must mark exactly one active item in ${variant} navigation`
+  );
+}
 
 const mobileMarkup = renderToStaticMarkup(
   <AppNavigationList
