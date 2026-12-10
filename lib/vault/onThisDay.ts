@@ -194,7 +194,7 @@ export function findOnThisDayAnniversaries(
   const privacyBlockedCoupleKinds = new Set<string>();
 
   for (const relationship of snapshot.relationships) {
-    if (relationship.type !== "Couple" || relationship.reviewStatus === "proposed") continue;
+    if (relationship.type !== "Couple") continue;
     const pair = [people.get(relationship.person1), people.get(relationship.person2)];
     const connectedRelPeople = (relationshipConnectionPeople.get(relationship.id) ?? []).map((id) => people.get(id));
     const relPrivacyBlocked =
