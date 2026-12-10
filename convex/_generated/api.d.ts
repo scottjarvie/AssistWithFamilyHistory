@@ -28,6 +28,8 @@ import type * as httpRoutes_evidenceOriginal from "../httpRoutes/evidenceOrigina
 import type * as httpRoutes_evidenceUpload from "../httpRoutes/evidenceUpload.js";
 import type * as httpRoutes_mcp from "../httpRoutes/mcp.js";
 import type * as importRuns from "../importRuns.js";
+import type * as lib_evidenceDecisionQueue from "../lib/evidenceDecisionQueue.js";
+import type * as lib_evidenceDecisions from "../lib/evidenceDecisions.js";
 import type * as lib_mcpConnector_contract from "../lib/mcpConnector/contract.js";
 import type * as lib_mcpConnector_mediaRead from "../lib/mcpConnector/mediaRead.js";
 import type * as lib_media_audio from "../lib/media/audio.js";
@@ -115,6 +117,8 @@ declare const fullApi: ApiFromModules<{
   "httpRoutes/evidenceUpload": typeof httpRoutes_evidenceUpload;
   "httpRoutes/mcp": typeof httpRoutes_mcp;
   importRuns: typeof importRuns;
+  "lib/evidenceDecisionQueue": typeof lib_evidenceDecisionQueue;
+  "lib/evidenceDecisions": typeof lib_evidenceDecisions;
   "lib/mcpConnector/contract": typeof lib_mcpConnector_contract;
   "lib/mcpConnector/mediaRead": typeof lib_mcpConnector_mediaRead;
   "lib/media/audio": typeof lib_media_audio;

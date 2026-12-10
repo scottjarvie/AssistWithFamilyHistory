@@ -1,3 +1,7 @@
+import { confidenceFields } from "./lib/validators";
+import { confidenceDetails } from "../lib/vault/confidence";
+import { evaluateAutoAccept } from "../lib/vault/autoAccept";
+import { mediaAcceptanceEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
 import { normalizeAudioMime } from "./lib/media/audio";
 import { uploadAttemptRefusal, uploadRefusalOf } from "../lib/media/uploadRefusal";
 import { assertFileSize, reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
@@ -126,6 +130,7 @@ export const planMcpEvidenceUpload = internalMutation({
     objectKey: v.string(),
     expiresAt: v.number(),
     input: v.object({
+      ...confidenceFields,
       personId: v.string(),
       additionalPersonIds: v.optional(v.array(v.string())),
       sourceId: v.optional(v.string()),
@@ -220,6 +225,7 @@ export const planMcpEvidenceUpload = internalMutation({
       clientId: args.principal.clientId,
       operationId: args.operationId,
       requestHash: args.requestHash,
+      ...confidenceDetails(args.input),
       title: args.input.title,
       description: args.input.description,
       fileName: args.input.fileName,
@@ -505,6 +511,7 @@ export const commitMcpEvidenceUpload = internalMutation({
     const mediaId = await ctx.db.insert("media", {
       vaultOwnerId: owner,
       type: mediaType,
+      ...confidenceDetails(session),
       title: session.title,
       description: session.description,
       mimeType: args.original.contentType,
@@ -526,6 +533,20 @@ export const commitMcpEvidenceUpload = internalMutation({
         "A chosen AI uploaded this evidence. Review its exact source, rights, people, and proposed camera date/location before allowing any later AI use.",
       createdAt: now,
       updatedAt: now,
+    });
+    const media = (await ctx.db.get(mediaId))!;
+    const { evidenceIds, privacyRisk, livingOrUnknown } = await mediaAcceptanceEvidence(ctx, owner, media);
+    const verdict = evaluateAutoAccept({
+      kind: "media", confidenceScore: session.confidenceScore, hasLinkedEvidence: evidenceIds.length > 0,
+      livingOrUnknown, privacyRisk,
+    });
+    if (verdict.accepted) await ctx.db.patch(mediaId, {
+      reviewStatus: "ai_accepted",
+      privacyLevel: "family_review",
+      privacyReviewNote: "Automatic read-back is limited to cleaned images and the connection that uploaded this evidence.",
+    });
+    await recordEvidenceDecision(ctx, owner, "media", mediaId, verdict.accepted ? "supported" : verdict.reason, {
+      evidenceIds, record: media, actor: { grantId: session.grantId, operationId: session.operationId, clientId: session.clientId },
     });
     await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now });
     return { replayed: false as const, mediaId, original: args.original, storage:await summaryFor(ctx,owner) };

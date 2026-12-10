@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("337bc63f44d37acc47be3682980260b96fa21819020b2b141b0cf7d541c78212");
+      .toBe("c66139c00edcaf2a22259fccf031a7bc10e4b859406a700c67adbece48bdc89e");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2011,7 +2011,7 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
     onboarding: {
       status: "empty_vault",
       homePersonConfigured: false,
-      recommendedPlaybookId: "import-whole-tree",
+      recommendedPlaybookId: "start-with-what-you-know",
       familySearchAccess: "browser_required",
     },
   });
@@ -2048,7 +2048,7 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
     homePerson: { fsId: "KWCJ-RN4", vaultPersonId: null },
     onboarding: { homePersonConfigured: true },
   });
-  expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(1);
+  expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(2);
 
   // Legacy mixed-case fsId buried behind 15 newer profiles + 9 archived duplicates still resolves homePerson.
   const legacyMixedId = await t.run(async ctx => {

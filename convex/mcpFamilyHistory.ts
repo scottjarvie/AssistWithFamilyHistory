@@ -1,3 +1,5 @@
+import { assessClaim, assessRelationship, conflictingRelationships, linkRelationshipEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
+import { confidenceBand, confidenceDetails } from "../lib/vault/confidence";
 import { activeDeadEnd, GAP_FACETS, packGapRadar, unverifiedFacets, type Facets, type FacetStatus } from "../lib/mcp/gapRadar";
 import { availableLibraryPrompts } from "../lib/library/prompts";
 import { GENEALOGY_SKILLS } from "../lib/library/skills";
@@ -630,6 +632,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       createdAt: now,
       updatedAt: now,
     });
+    if (input.living !== false) await recordEvidenceDecision(ctx, owner, "living_person", id, "living_person");
     await rememberRecord(ctx, owner, "person", createKey, String(id));
     return { id, created: true, updatedAt: now, createKey };
   }
@@ -645,6 +648,13 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       `Only the person can change ${identityChanges.join(", ")} on a person they entered or imported.`,
       "Propose the correction as a candidate source fact with family_history_save_source_evidence, or record it as a research finding. Research status, priority, notes, tags, spelling variants and harvested/audited proof level can still be updated.",
     );
+  }
+  if (identityChanges.length && (row.living || row.livingStatusUnknown || input.living === true)) {
+    const proposed = Object.fromEntries(identityChanges.map(field => [field, input[field]]));
+    await recordEvidenceDecision(ctx, owner, "living_person", row._id, "living_person", {
+      proposedChange: canonicalJson(proposed).slice(0, 1000),
+    });
+    return { id: row._id, created: false, updatedAt: row.updatedAt, reviewRequired: true };
   }
   const patch = pickDefined(input, [
     "name", "alternateNames", "sex", "living", "birth", "death", "researchStatus", "researchPriority", "notes", "tags",
@@ -678,6 +688,8 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
 }
 
 async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: any, provenance: McpProvenance) {
+  const confidence = confidenceDetails(input);
+  const actor = { clientId: provenance.actorId, operationId: provenance.operationId };
   const now = Date.now();
   await assertOwnedPlaceRefs(ctx, owner, input, "Relationship place");
   if (input.mode === "create") {
@@ -692,6 +704,8 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
     if (input.person1 === input.person2) machineError("VALIDATION_ERROR", "A person cannot be related to themself.", "Choose two different person IDs.");
     const id = await ctx.db.insert("relationships", {
       vaultOwnerId: owner,
+      ...confidence,
+      reviewStatus: "proposed",
       type: input.type,
       childRelationType: input.childRelationType,
       person1: input.person1,
@@ -705,13 +719,16 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
       createdAt: now,
       updatedAt: now,
     });
+    await linkRelationshipEvidence(ctx, owner, id, input.citationIds ?? []);
+    await assessRelationship(ctx, owner, (await ctx.db.get(id))!, actor);
     await rememberRecord(ctx, owner, "relationship", createKey, String(id));
     return { id, created: true, updatedAt: now, createKey };
   }
   const row = await owned(ctx, "relationships", input.relationshipId, owner, "Relationship");
   assertFresh(row, input.expectedUpdatedAt, "Relationship");
-  if (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import") {
-    machineError("FORBIDDEN", "Only the person can change a relationship they entered or imported.", "Propose the correction as a candidate source fact or research finding.");
+  if (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import" ||
+      row.humanEditedAt !== undefined || row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted" || row.reviewStatus === "rejected") {
+    machineError("FORBIDDEN", "Only the person can change a relationship after acceptance, rejection, or human entry.", "Propose the correction as a candidate source fact or research finding.");
   }
   if (input.person1) await owned(ctx, "persons", input.person1, owner, "Relationship person");
   if (input.person2) await owned(ctx, "persons", input.person2, owner, "Relationship person");
@@ -719,7 +736,9 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
   const nextPerson1 = (patch.person1 ?? row.person1) as string;
   const nextPerson2 = (patch.person2 ?? row.person2) as string;
   if (nextPerson1 === nextPerson2) machineError("VALIDATION_ERROR", "A person cannot be related to themself.", "Choose two different person IDs.");
-  await ctx.db.patch(row._id, { ...patch, updatedAt: now });
+  await ctx.db.patch(row._id, { ...patch, ...confidence, updatedAt: now });
+  await linkRelationshipEvidence(ctx, owner, row._id, input.citationIds ?? []);
+  if (input.citationIds?.length || confidence.confidenceScore !== undefined) await assessRelationship(ctx, owner, (await ctx.db.get(row._id))!, actor);
   return { id: row._id, created: false, updatedAt: now };
 }
 
@@ -787,7 +806,7 @@ async function saveEventRecord(ctx: MutationCtx, owner: string, input: any) {
  */
 async function assertFactsAreProposals(ctx: MutationCtx, owner: string, facts: any[]) {
   for (const fact of facts) {
-    if (fact?.status === "accepted") {
+    if ((fact?.status === "accepted" || fact?.status === "ai_accepted")) {
       machineError(
         "FORBIDDEN",
         "Only the person can accept a source fact.",
@@ -796,7 +815,7 @@ async function assertFactsAreProposals(ctx: MutationCtx, owner: string, facts: a
     }
     const mapping = typeof fact?.factKey === "string" ? await mappedRecord(ctx, owner, "source_fact", cleanKey(fact.factKey, "factKey")) : null;
     const existing = mapping ? await ctx.db.get(mapping.recordId as Id<"sourceFacts">) : null;
-    if (existing && matchesVaultOwner(existing.vaultOwnerId, owner) && existing.status === "accepted") {
+    if (existing && matchesVaultOwner(existing.vaultOwnerId, owner) && (existing.humanEditedAt !== undefined || existing.status !== "candidate" && existing.status !== "conflict")) {
       machineError(
         "FORBIDDEN",
         "This source fact is accepted, and an AI cannot overwrite an accepted fact.",
@@ -812,6 +831,7 @@ const PERSON_IDENTITY_FIELDS = ["name", "alternateNames", "sex", "living", "birt
 async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: any, provenance?: McpProvenance) {
   const now = Date.now();
   const sourceInput = input.source;
+  const actor = provenance ? { clientId: provenance.actorId, operationId: provenance.operationId } : undefined;
   await assertFactsAreProposals(ctx, owner, input.facts ?? []);
   await assertOwnedPlaceRefs(ctx, owner, sourceInput, "Source coverage place");
   let sourceId: Id<"sources">;
@@ -860,6 +880,7 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   }
 
   const citationInput = input.citation;
+  const citationConfidence = confidenceDetails(citationInput);
   let citationId: Id<"citations">;
   let citationCreated = false;
   if (citationInput.mode === "create") {
@@ -884,7 +905,8 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
         isEvidence: citationInput.isEvidence ?? true,
         importKey: `mcp:${key}`,
         page: citationInput.page,
-        confidence: citationInput.confidence,
+        ...citationConfidence,
+        confidence: citationConfidence.confidenceScore !== undefined ? confidenceBand(citationConfidence.confidenceScore) : citationInput.confidence ?? "medium",
         extractedText: cleanText(citationInput.extractedText, "citation extracted text", FAMILY_HISTORY_MCP_LIMITS.notes),
         editedText: cleanText(citationInput.editedText, "citation edited text", FAMILY_HISTORY_MCP_LIMITS.notes),
         url: citationInput.url,
@@ -904,15 +926,19 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     for (const key of ["extractedText", "editedText", "notes"]) {
       if (patch[key] !== undefined) patch[key] = cleanText(patch[key], `citation ${key}`, FAMILY_HISTORY_MCP_LIMITS.notes);
     }
-    await ctx.db.patch(row._id, { ...patch, updatedAt: now });
+    if (citationConfidence.confidenceScore !== undefined) patch.confidence = confidenceBand(citationConfidence.confidenceScore);
+    if (citationInput.confidence !== undefined && citationConfidence.confidenceScore === undefined) patch.confidenceScore = undefined;
+    await ctx.db.patch(row._id, { ...patch, ...citationConfidence, updatedAt: now });
     citationId = row._id;
   }
 
   const linkIds: string[] = [];
+  const linkedRelationships = new Set<Id<"relationships">>();
   for (const link of input.links ?? []) {
     const table = ({ person: "persons", relationship: "relationships", event: "events", place: "places" } as const)[link.targetType as "person"];
     if (!table) machineError("VALIDATION_ERROR", "Unsupported citation target.", "Link evidence to a person, relationship, event, or place.");
     await owned(ctx, table, link.targetId, owner, "Citation target");
+    if (link.targetType === "relationship") linkedRelationships.add(link.targetId);
     const rows = await ctx.db
       .query("citationLinks")
       .withIndex("by_citation_and_target", (q) => q.eq("citationId", citationId).eq("targetType", link.targetType).eq("targetId", link.targetId))
@@ -953,6 +979,7 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     const existing = mapping
       ? await owned(ctx, "sourceFacts", mapping.recordId, owner, "Source fact")
       : null;
+    const factConfidence = confidenceDetails(fact);
     const payload = {
       vaultOwnerId: owner,
       personId: fact.personId,
@@ -964,7 +991,8 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
       value: fact.value,
       date: fact.date,
       place: fact.place,
-      confidence: fact.confidence,
+      ...factConfidence,
+      confidence: factConfidence.confidenceScore !== undefined ? confidenceBand(factConfidence.confidenceScore) : fact.confidence ?? existing?.confidence ?? "medium",
       status: fact.status ?? "candidate",
       conflictReason: fact.conflictReason,
       originalText: cleanText(fact.originalText, "fact originalText", FAMILY_HISTORY_MCP_LIMITS.notes),
@@ -973,13 +1001,18 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
       updatedAt: now,
     };
     if (existing) {
-      await ctx.db.patch(existing._id, payload);
+      await ctx.db.patch(existing._id, { ...payload, confidenceScore: factConfidence.confidenceScore ?? (fact.confidence ? undefined : existing.confidenceScore) });
       factIds.push(String(existing._id));
     } else {
       const factId = await ctx.db.insert("sourceFacts", { ...payload, createdAt: now });
+      if (provenance) await assessClaim(ctx, owner, (await ctx.db.get(factId))!, fact, actor);
       await rememberRecord(ctx, owner, "source_fact", factKey, String(factId));
       factIds.push(String(factId));
     }
+  }
+  for (const id of linkedRelationships) {
+    const row = await ctx.db.get(id);
+    if (row) await assessRelationship(ctx, owner, row, actor);
   }
   return { sourceId, citationId, sourceCreated, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
 }
@@ -1119,6 +1152,7 @@ async function saveStoryRecord(ctx: MutationCtx, owner: string, input: any, prov
     if (input.status === "published") await ctx.db.patch(id, { publicSlug: buildStoryPublicSlug({ storyId: String(id), title: input.title }), lastPublishedAt: now });
     if (input.status !== "published") await ctx.db.insert("storyReviewEvents", { vaultOwnerId: owner, storyId: id, personId: input.personId,
       eventType: "status_change", toStatus: input.status ?? "draft", actorRole: "story_writer", actorName: `Your AI via MCP (${provenance.actorId})`, createdAt: now, updatedAt: now });
+    if (input.status === "review") await recordEvidenceDecision(ctx, owner, "publishing", id, "publishing");
     await rememberRecord(ctx, owner, "story", key, String(id));
     return { id, created: true, updatedAt: now, createKey: key };
   }
@@ -1148,6 +1182,7 @@ async function saveStoryRecord(ctx: MutationCtx, owner: string, input: any, prov
   }
   if ((input.status ?? row.status) === "published") { patch.publicSlug = row.publicSlug ?? buildStoryPublicSlug({ storyId: String(row._id), title: input.title ?? row.title }); patch.lastPublishedAt = now; }
   await ctx.db.patch(row._id, { ...patch, generatedBy: row.generatedBy === "human" ? "ai_edited" : row.generatedBy, updatedAt: now });
+  if (input.status === "review") await recordEvidenceDecision(ctx, owner, "publishing", row._id, "publishing");
   if ((patch.status ?? row.status) !== "published") await ctx.db.insert("storyReviewEvents", {
     vaultOwnerId: owner,
     storyId: row._id,
@@ -1390,6 +1425,7 @@ async function saveConnectionRecord(
     createdAt: now,
     updatedAt: now,
   });
+  if (input.relation === "possibly_same_as") await recordEvidenceDecision(ctx, owner, "duplicate", id, "duplicate");
   await rememberRecord(ctx, owner, "connection", createKey, String(id));
   return { id, created: true, updatedAt: now, createKey };
 }
@@ -1708,11 +1744,12 @@ export const getBrief = internalQuery({
           status: "empty_vault" as const,
           canImport: true,
           homePersonConfigured: Boolean(homePerson?.fsId),
-          recommendedPlaybookId: "import-whole-tree",
+          recommendedPlaybookId: homePerson?.fsId ? "import-whole-tree" : "start-with-what-you-know",
           familySearchAccess,
           familySearchNote: "Assist With Family History does not proxy the FamilySearch API yet. Read FamilySearch through the person's signed-in browser (or extension capture), or ask them to sync FamilySearch via RootsMagic Essentials / Ancestral Quest Free to export a GEDCOM 5.5.1/7.0 file and upload it with family_history_import_gedcom.",
           askPerson: [
-            ...(!homePerson?.fsId ? ["What is your starting FamilySearch PID (for example KWCJ-RN4)? You can also save it once under Library -> Personal AI instructions."] : []),
+            "What do you already know about your parents or grandparents? A journal, family Bible, letter, personal record, or old photo is enough to start.",
+            ...(!homePerson?.fsId ? ["If you already have a FamilySearch tree, would you like to share a starting PID? You can save it in Library → Personal AI instructions."] : []),
             "How would you like me to read FamilySearch right now: through your signed-in browser, or by importing a GEDCOM exported via RootsMagic or Ancestral Quest?",
           ],
         } : {
@@ -2652,7 +2689,7 @@ async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personId
     : ctx.db.query("relationships").withIndex("by_person2_review", (q) => q.eq("person2", personId).eq("reviewStatus", status))
   ).take(cap);
   const bucket = (statuses: Status[]) => read(statuses.flatMap(status => [end("person1", status), end("person2", status)]), cap);
-  const [active, rejected] = await Promise.all([bucket(["accepted", undefined, "proposed"]), includeRejected ? bucket(["rejected"]) : { rows: [], full: false }]);
+  const [active, rejected] = await Promise.all([bucket(["accepted", "ai_accepted", undefined, "proposed"]), includeRejected ? bucket(["rejected"]) : { rows: [], full: false }]);
   return { active: active.rows, rejected: rejected.rows, capped: active.full, rejectedCapped: rejected.full };
 }
 
@@ -2700,7 +2737,8 @@ export const getPersonSummary = internalQuery({
       if (!other || other.archivedAt !== undefined || !matchesVaultOwner(other.vaultOwnerId, owner)) return [];
       return [{
         personId: other._id, role: relativeRole(row, person._id),
-        ...(row.reviewStatus === "proposed" ? { reviewStatus: "proposed" as const } : {}),
+        ...(row.reviewStatus === "proposed" || row.reviewStatus === "ai_accepted" ? { reviewStatus: row.reviewStatus } : {}),
+        ...confidenceDetails(row),
         name: [other.name.given, other.name.surname].filter(Boolean).join(" "), living: other.living,
       }];
     });
@@ -2866,7 +2904,7 @@ async function personGapRadar(
     const relevant = facts.filter(row => row.factType === type ||
       (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
     if (relevant.some(row => row.status === "conflict")) return { status: "contested", awaitingReview: false };
-    if (relevant.some(row => row.status === "accepted")) return { status: "ok", awaitingReview: false };
+    if (relevant.some(row => row.status === "accepted" || row.status === "ai_accepted")) return { status: "ok", awaitingReview: false };
     const hasRecorded = recorded || relevant.length > 0;
     return {
       status: hasRecorded || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing",
@@ -2875,8 +2913,12 @@ async function personGapRadar(
   }
   function relativeFacet(type: "Couple" | "ParentChild", needed: number): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = visibleRels.filter(row => row.type === type);
-    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return { status: "ok", awaitingReview: false };
-    const hasUnaccepted = relevant.some(row => row.reviewStatus !== "accepted");
+    if (relevant.some((row, index) => relevant.slice(index + 1).some(other => conflictingRelationships(row, other)))) {
+      return { status: "contested", awaitingReview: false };
+    }
+    const accepted = relevant.filter(row => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted");
+    if (new Set(accepted.map(row => row.person1 === person._id ? row.person2 : row.person1)).size >= needed) return { status: "ok", awaitingReview: false };
+    const hasUnaccepted = relevant.length > accepted.length;
     return {
       status: hasUnaccepted || relationshipCapped || !!selected ? "unverified" : "missing",
       awaitingReview: hasUnaccepted,
@@ -2981,7 +3023,7 @@ export const getGapRadar = internalQuery({
         ? {
           emptyVault: true as const,
           nextRecommendedTool: "family_history_get_playbooks",
-          hint: "No people yet: check family_history_get_brief for homePerson.fsId (or ask for the starting FamilySearch PID), then run family_history_get_playbooks (import-whole-tree) or family_history_import_gedcom.",
+          hint: "Start with what the person knows about parents and grandparents, or with a journal, family Bible, letter, personal record, or old photo. Use family_history_get_playbooks (start-with-what-you-know). If they have a FamilySearch tree, use import-whole-tree or import a GEDCOM.",
         }
         : {
           emptyVault: true as const,

@@ -1,4 +1,5 @@
 "use node";
+import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated internal references are runtime-validated by Convex. */
@@ -38,6 +39,7 @@ const principalValidator = v.object({
 });
 
 const uploadInputValidator = v.object({
+  ...confidenceFields,
   personId: v.string(),
   additionalPersonIds: v.optional(v.array(v.string())),
   sourceId: v.optional(v.string()),

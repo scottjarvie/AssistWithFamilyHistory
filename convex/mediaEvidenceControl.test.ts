@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { seedGrant } from "../lib/mcp/testSupport";
 import schema from "./schema";
+import { internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/*.ts");
 const OWNER = "user_media_control_AAAAAAAAAA";
@@ -91,7 +92,7 @@ describe("connected-AI family evidence sessions", () => {
     expect(await t.run((ctx) => ctx.db.query("mediaUploadSessions").collect())).toHaveLength(1);
   });
 
-  test("commits verified manifests only as private, unreviewed, AI-off evidence", async () => {
+  test.each([false, true])("commits verified manifests and restricts automatic read-back (supported: %s)", async (supported) => {
     const t = convexTest(schema, modules);
     const personId = await t.run((ctx) => ctx.db.insert("persons", {
       vaultOwnerId: OWNER,
@@ -102,10 +103,17 @@ describe("connected-AI family evidence sessions", () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }));
+    const sourceId = supported ? await t.run(async ctx => {
+      const base = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+      const sourceId = await ctx.db.insert("sources", { ...base, title: "Synthetic registry", type: "vital_record" });
+      const citationId = await ctx.db.insert("citations", { ...base, sourceId, isEvidence: true, confidence: "high" });
+      await ctx.db.insert("citationLinks", { vaultOwnerId: OWNER, citationId, targetType: "person", targetId: personId, createdAt: 1 });
+      return sourceId;
+    }) : undefined;
     const grantId = await seedGrant(t, {
       vaultOwnerId: OWNER,
       clientId: "synthetic-media-client",
-      scopes: ["family_history:evidence:write"],
+      scopes: ["family_history:evidence:write", "family_history:evidence:read"],
     });
     await t.mutation(plan, {
       principal: principal(),
@@ -117,7 +125,8 @@ describe("connected-AI family evidence sessions", () => {
       objectKey: "private/v1/development/family-evidence/family_evidence_two/original",
       expiresAt: Date.now() + 60_000,
       input: {
-        personId: String(personId), title: "Synthetic scan", fileName: "scan.jpg",
+        personId: String(personId), sourceId, title: "Synthetic scan", fileName: "scan.jpg",
+        confidenceScore: 9, confidenceBasis: "Image of a cited registry page.",
         contentType: "image/jpeg", sizeBytes: 100, sha256: "a".repeat(64),
       },
     });
@@ -154,8 +163,8 @@ describe("connected-AI family evidence sessions", () => {
     });
     const media = await t.run((ctx) => ctx.db.get(result.mediaId));
     expect(media).toMatchObject({
-      privacyLevel: "private",
-      reviewStatus: "unreviewed",
+      privacyLevel: supported ? "family_review" : "private",
+      reviewStatus: supported ? "ai_accepted" : "unreviewed",
       rightsStatus: "unknown",
       aiUseAllowed: false,
       mediaState: "ready",
@@ -167,6 +176,23 @@ describe("connected-AI family evidence sessions", () => {
       association: "person_media",
       disclosurePrecision: "withheld",
     });
+    const items = [{ kind: "media" as const, id: result.mediaId }];
+    const read = () => t.query(internal.mcpEvidence.getEvidenceBatch, { principal: principal(), grantId, items });
+    if (supported) {
+      const approved = await read();
+      expect(approved.b2Stored).toMatchObject([{ confidenceScore: 9, copies: [{ slot: "medium" }, { slot: "tiny" }] }]);
+      const otherClient = "other-synthetic-ai";
+      const otherGrant = await seedGrant(t, { vaultOwnerId: OWNER, clientId: otherClient, scopes: ["family_history:evidence:read"] });
+      const forbidden = await t.query(internal.mcpEvidence.getEvidenceBatch, {
+        principal: { ...principal(), clientId: otherClient }, grantId: otherGrant, items,
+      });
+      expect(forbidden.b2Stored).toEqual([]);
+      expect(await t.mutation(internal.mcpEvidence.mintOriginalLink, {
+        principal: principal(), grantId, mediaId: result.mediaId, tokenHash: "synthetic-token",
+      })).toBeNull();
+      await t.run(ctx => ctx.db.patch(personId, { living: true }));
+    }
+    expect((await read()).b2Stored).toEqual([]);
   });
 
   test("allows only one concurrent finalizer and rechecks revocation before a finish", async () => {

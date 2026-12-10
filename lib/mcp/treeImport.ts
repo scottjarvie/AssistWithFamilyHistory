@@ -1,3 +1,4 @@
+import { confidenceSchemaFields } from "./confidenceSchema";
 import { z } from "zod";
 import { EVIDENCE_VALUATIONS, PROOF_LEVELS } from "../vault/proofLadder";
 
@@ -66,6 +67,8 @@ export const treePersonSchema = z.object({
 });
 
 export const treeRelationshipSchema = z.object({
+  ...confidenceSchemaFields,
+  citationIds: z.array(z.string().min(1).max(120)).max(12).optional(),
   fsId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
   type: z.enum(["Couple", "ParentChild"]),
   person1FsId: personFsId,
@@ -88,6 +91,7 @@ export const treeEventSchema = z.object({
 }).strict();
 
 const citation = z.object({
+  ...confidenceSchemaFields,
   importKey,
   personFsId: personFsId.optional(),
   eventImportKey: importKey.optional(),
@@ -106,6 +110,7 @@ const sourceContent = z.object({
   madeBy: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]).optional(),
 }).strict().refine(item => Boolean(item.text || item.fields), { message: "Supply verbatim text or indexed fields." });
 const sourceFact = z.object({
+  ...confidenceSchemaFields,
   importKey,
   personFsId,
   citationImportKey: importKey,

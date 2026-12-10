@@ -1,4 +1,5 @@
 "use client";
+import { EvidenceDecisions, type EvidenceDecisionPage } from "./EvidenceDecisions";
 import {queueIdentity} from "@/lib/queue/identity";
 import {QueueReview,QueueOrigin} from "./QueueReview";
 
@@ -542,6 +543,7 @@ function QueueDetail({
 export type QueuePreview={items:QueueItemRecord[];activity:Record<string,QueueActivityRecord[]>;pageSize?:number;activityPageSize?:number;now?:number;problem?:QueueProblem;detailProblem?:QueueProblem};
 type QueueWorkspaceProps = {
   preferenceKey: string;
+  initialDecisions?: EvidenceDecisionPage;
   initialFilters?: QueueFilterInput;
   initial?: Awaited<ReturnType<typeof loadInitialWebsiteQueue>>;
   preview?: QueuePreview;
@@ -557,7 +559,7 @@ export function QueueWorkspace(props:QueueWorkspaceProps){
  const preview=useMemo(()=>serialized?JSON.parse(serialized) as QueuePreview:undefined,[serialized]);
  return <QueueDrafts readonlyPreview={Boolean(preview)}><QueueController {...props} preview={preview}/></QueueDrafts>;
 }
-function QueueController({preferenceKey,initialFilters={},initial,preview}:QueueWorkspaceProps) {
+function QueueController({preferenceKey,initialFilters={},initial,initialDecisions,preview}:QueueWorkspaceProps) {
   const { counts: sharedCounts, publish: publishCounts } = useQueueNavCounts();
   const snapshot=useSyncExternalStore(subscribeQueueURL,queueSnapshot,()=>initialQueueSnapshot(initialFilters));
   const filters=useMemo(()=>JSON.parse(snapshot) as QueueFilters,[snapshot]);
@@ -748,9 +750,11 @@ function QueueController({preferenceKey,initialFilters={},initial,preview}:Queue
 
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <div><h1 className="text-4xl font-semibold sm:text-5xl">Your Queue</h1><p className="mt-2 text-xl">Keep the research thread.</p><p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Your Queue preserves directives, handoffs, next steps, and results across sessions. It is not the Research Queue and it does not run research on its own.</p></div>
+      <h1 className="text-4xl font-semibold sm:text-5xl">Your Queue</h1>
       <Button className="min-h-11" onClick={()=>setShowNew(true)}><Plus/>Leave a directive</Button>
     </header>
+    {!preview ? <EvidenceDecisions initial={initialDecisions}/> : null}
+    <h2 className="mb-2 text-2xl font-semibold">Research handoffs</h2>
     <p className="mb-5 max-w-3xl text-sm leading-6 text-muted-foreground"><Bot className="mr-2 inline h-4 w-4 text-primary"/>A compatible AI can connect through MCP and OAuth. <SafeLink href="/ai" className="text-primary underline">See setup</SafeLink>. Nothing runs until it deliberately claims a directive.</p>
 
     {showNew&&<div className="mb-5"><NewDirectiveForm onCreated={handleCreated} onClose={()=>setShowNew(false)}/></div>}

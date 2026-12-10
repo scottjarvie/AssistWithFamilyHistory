@@ -1,3 +1,5 @@
+import { assessClaim } from "./evidenceDecisions";
+import { confidenceBand, confidenceDetails } from "../../lib/vault/confidence";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../searchServer";
 import { hashMcpInput } from "../../lib/mcp/contract";
@@ -286,7 +288,7 @@ export function treeEvidenceWriter(
       const found = await loadCitation(sourceId, row.importKey);
       const citationId = found?._id ?? await db.insert("citations", {
         vaultOwnerId: owner, sourceId, importKey: await childKey(sourceId, "citation", row.importKey),
-        isEvidence: true, confidence: "medium", page: row.page, extractedText: row.extractedText,
+        isEvidence: true, ...confidenceDetails(row), confidence: row.confidenceScore ? confidenceBand(row.confidenceScore) : "medium", page: row.page, extractedText: row.extractedText,
         url: row.url, createdAt: now, updatedAt: now,
       });
       changed ||= !found;
@@ -317,14 +319,16 @@ export function treeEvidenceWriter(
       const { factType, label, value, date, place, originalText, evidenceValuation, whyLeading } = row;
       const proofLevel = row.proofLevel ?? "harvested";
       const proofProvenance = harvestProvenance(write, now, row.model);
-      await db.insert("sourceFacts", {
+      const id = await db.insert("sourceFacts", {
         vaultOwnerId: owner, personId: people.get(row.personFsId)!.id!, sourceId,
         citationId: knownCitations.get(row.citationImportKey)!, importKey,
-        factType, label, value, date, place, originalText, status: "candidate", confidence: row.confidence ?? "medium",
+        factType, label, value, date, place, originalText, status: "candidate", ...confidenceDetails(row),
+        confidence: row.confidenceScore ? confidenceBand(row.confidenceScore) : row.confidence ?? "medium",
         proofLevel, proofProvenance: { ...proofProvenance, evidenceValuation, whyLeading }, evidenceValuation, whyLeading,
         auditTrail: appendProofAudit([], { level: proofLevel, actorKind: proofProvenance.actorKind, model: row.model, recordedAt: now }),
         createdAt: now, updatedAt: now,
       });
+      if (write.grant) await assessClaim(write.ctx, owner, (await db.get(id))!, row, { grantId: write.grant._id, operationId: write.provenance.operationId, clientId: write.provenance.actorId });
       changed = true;
     }
     return { status: existing ? (changed ? "updated" : "unchanged") : "created", recordId: sourceId };

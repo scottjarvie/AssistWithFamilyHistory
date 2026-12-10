@@ -108,7 +108,7 @@ export function buildEvidenceXRay(snapshot: AtlasSnapshot, sourceId?: string | n
     .map(([id, list]) => ({ person: index.people.get(id), claims: list }))
     .filter((row): row is { person: AtlasPerson; claims: AtlasClaim[] } => Boolean(row.person))
     .sort((a, b) => compareByBirth(a.person, b.person));
-  const claimsByStatus: Record<AtlasClaim["status"], number> = { accepted: 0, candidate: 0, conflict: 0, rejected: 0 };
+  const claimsByStatus: Record<AtlasClaim["status"], number> = { accepted: 0, ai_accepted: 0, candidate: 0, conflict: 0, rejected: 0 };
   for (const claim of claims) claimsByStatus[claim.status] += 1;
   const competing: CompetingClaims[] = [];
   const seen = new Set<string>();

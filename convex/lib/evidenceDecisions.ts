@@ -1,0 +1,214 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../searchServer";
+import { evaluateAutoAccept, type AutoAcceptReason } from "../../lib/vault/autoAccept";
+import { confidenceDetails, effectiveConfidence } from "../../lib/vault/confidence";
+
+type Decision = Doc<"evidenceDecisions">;
+type Evidence = Id<"sources"> | Id<"citations">;
+type Claim = Doc<"sourceFacts">;
+type Relationship = Doc<"relationships">;
+type DecisionActor = Pick<Doc<"evidenceDecisionEvents">, "grantId" | "operationId" | "clientId">;
+const scanLimit = 40;
+
+export function ownedActive<T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null, owner: string): row is T {
+  return row !== null && row.vaultOwnerId === owner && row.archivedAt === undefined;
+}
+
+export function isKnownDeceased(person: Doc<"persons"> | null, owner: string) {
+  return ownedActive(person, owner) && person.living === false && !person.livingStatusUnknown;
+}
+
+export async function activeCitation(ctx: QueryCtx, owner: string, id: Id<"citations">) {
+  const citation = await ctx.db.get(id);
+  if (!ownedActive(citation, owner) || !citation.isEvidence || citation.conflictsWith?.length) return null;
+  const source = await ctx.db.get(citation.sourceId);
+  return ownedActive(source, owner) ? citation : null;
+}
+
+export async function recordEvidenceDecision(
+  ctx: MutationCtx,
+  owner: string,
+  kind: Decision["kind"],
+  targetId: Decision["targetId"],
+  reason: AutoAcceptReason | "supported",
+  options: {
+    competingIds?: Decision["competingIds"];
+    proposedChange?: string;
+    evidenceIds?: Evidence[];
+    record?: { updatedAt: number; confidenceScore?: number; confidenceBasis?: string; confidence?: Claim["confidence"] };
+    actor?: DecisionActor;
+  } = {},
+) {
+  const before = await ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
+    q.eq("vaultOwnerId", owner).eq("targetId", targetId)).unique();
+  const accepted = reason === "supported";
+  const competingIds = options.competingIds ?? [];
+  const patch = { reason, competingIds, proposedChange: options.proposedChange, state: accepted ? "auto_accepted" as const : "open" as const, updatedAt: Date.now() };
+  if (before && before.state !== "open" && !options.proposedChange) return;
+  if (before && !accepted && before.reason === "undone") return;
+  const id = before?._id ?? await ctx.db.insert("evidenceDecisions", { vaultOwnerId: owner, kind, targetId, ...patch });
+  if (before) await ctx.db.patch(id, patch);
+  if (accepted) {
+    await ctx.db.insert("evidenceDecisionEvents", {
+      vaultOwnerId: owner, decisionId: id, targetId, action: "auto_accepted", reason,
+      evidenceIds: options.evidenceIds ?? [], competingIds, recordUpdatedAt: options.record?.updatedAt,
+      ...confidenceDetails({ ...options.record, confidenceScore: effectiveConfidence(options.record ?? {}) }), ...options.actor,
+    });
+  }
+}
+
+const normalize = (input?: string) => input?.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ") ?? "";
+const different = (a?: string, b?: string) => Boolean(a && b && normalize(a) !== normalize(b));
+
+function sameFacet(a: Claim, b: Claim) {
+  if (a.factType !== b.factType) return false;
+  if (a.factType === "other") return normalize(a.label) === normalize(b.label);
+  if (["marriage", "census_residence", "residence", "occupation"].includes(a.factType)) return !different(a.date, b.date);
+  return true;
+}
+
+function conflictingClaims(a: Claim, b: Claim) {
+  return sameFacet(a, b) && (different(a.value, b.value) || different(a.date, b.date) || different(a.place, b.place));
+}
+
+export async function assessClaim(
+  ctx: MutationCtx, owner: string, claim: Claim,
+  supplied: { confidence?: Claim["confidence"]; confidenceScore?: number },
+  actor?: DecisionActor,
+) {
+  if (claim.status !== "candidate" && claim.status !== "conflict") return;
+  const [person, citation, siblings] = await Promise.all([
+    ctx.db.get(claim.personId), activeCitation(ctx, owner, claim.citationId),
+    ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+      q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType)).take(scanLimit + 1),
+  ]);
+  const others = siblings.filter(row => row._id !== claim._id && row.status !== "rejected");
+  const competitors = others.filter(row => conflictingClaims(row, claim) || (sameFacet(row, claim) && row.status === "conflict"));
+  const validCitation = citation?.sourceId === claim.sourceId ? citation : null;
+  const matching = others.filter(row => row.sourceId !== claim.sourceId && sameFacet(row, claim) && !conflictingClaims(row, claim)
+    && normalize(row.value) === normalize(claim.value));
+  const corroborated = (await Promise.all(matching.map(row => activeCitation(ctx, owner, row.citationId))))
+    .some((row, index) => row?.sourceId === matching[index].sourceId);
+  const vital = claim.factType === "birth" ? person?.birth : claim.factType === "death" ? person?.death : undefined;
+  const name = [person?.name.given, person?.name.surname].filter(Boolean).join(" ");
+  const profileConflict = different(claim.date, vital?.date?.original) || different(claim.place, vital?.place?.original)
+    || (claim.factType === "name" && different(claim.value, name))
+    || (claim.factType === "sex" && person?.sex !== "unknown" && different(claim.value, person?.sex));
+  const verdict = evaluateAutoAccept({
+    kind: "claim", confidenceScore: effectiveConfidence(supplied), hasLinkedEvidence: !!validCitation, corroborated,
+    conflict: competitors.length > 0 || claim.status === "conflict" || Boolean(claim.conflictReason) || Boolean(profileConflict),
+    livingOrUnknown: !isKnownDeceased(person, owner),
+    privacyRisk: claim.factType === "other" && !/^(burial|interment)$/i.test(claim.label.trim()),
+    humanOverride: claim.humanEditedAt !== undefined || siblings.length > scanLimit,
+  });
+  if (verdict.accepted) await ctx.db.patch(claim._id, { status: "ai_accepted" });
+  else if (verdict.reason === "conflict" && claim.status !== "conflict") await ctx.db.patch(claim._id, { status: "conflict" });
+  await recordEvidenceDecision(ctx, owner, "claim", claim._id, verdict.accepted ? "supported" : verdict.reason, {
+    competingIds: competitors.map(row => row._id),
+    evidenceIds: validCitation ? [validCitation._id, validCitation.sourceId] : [], record: claim, actor,
+  });
+}
+
+type Edge = Pick<Relationship, "person1" | "person2" | "type" | "childRelationType" | "treeImportParentSlot" | "facts">;
+
+export function conflictingRelationships(a: Edge, b: Edge) {
+  if (a.type !== b.type) return false;
+  const samePair = a.person1 === b.person1 && a.person2 === b.person2 ||
+    a.type === "Couple" && a.person1 === b.person2 && a.person2 === b.person1;
+  if (samePair) {
+    if (different(a.childRelationType, b.childRelationType)) return true;
+    return Boolean(a.facts?.some(fact => b.facts?.some(other => normalize(fact.type) === normalize(other.type) &&
+      (different(fact.date?.original, other.date?.original) || different(fact.place?.original, other.place?.original)))));
+  }
+  if (a.type !== "ParentChild" || a.person2 !== b.person2) return false;
+  if (a.treeImportParentSlot && b.treeImportParentSlot) return a.treeImportParentSlot === b.treeImportParentSlot;
+  return false;
+}
+
+export async function assessRelationship(ctx: MutationCtx, owner: string, edge: Relationship, actor?: DecisionActor) {
+  if (edge.reviewStatus !== "proposed" || edge.creationProvenance?.actorKind !== "chosen_ai" || !ownedActive(edge, owner)) return;
+  const previous = await ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
+    q.eq("vaultOwnerId", owner).eq("targetId", edge._id)).unique();
+  if (previous && (previous.state !== "open" || previous.reason === "undone" || previous.reason === "conflict")) return;
+  const [first, second, links, relationships] = await Promise.all([
+    ctx.db.get(edge.person1), ctx.db.get(edge.person2),
+    ctx.db.query("citationLinks").withIndex("by_owner_target", q => q.eq("vaultOwnerId", owner)
+      .eq("targetType", "relationship").eq("targetId", edge._id)).take(scanLimit + 1),
+    ctx.db.query("relationships").withIndex("by_person2", q => q.eq("person2", edge.person2))
+      .filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("archivedAt"), undefined),
+        q.eq(q.field("type"), edge.type), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1),
+  ]);
+  const otherEdges = relationships.filter(other => other._id !== edge._id);
+  const alternatives = otherEdges.filter(other => conflictingRelationships(edge, other));
+  if (edge.type === "ParentChild" && !alternatives.length) {
+    const sameLineage = otherEdges.filter(other => other.person1 !== edge.person1 &&
+      (!edge.treeImportParentSlot || !other.treeImportParentSlot) &&
+      (!different(edge.childRelationType, other.childRelationType) || other.childRelationType === "Unknown"));
+    const otherParents = await Promise.all(sameLineage.map(other => ctx.db.get(other.person1)));
+    const knownParents = otherParents.filter(row => ownedActive(row, owner));
+    const parentIds = new Set(knownParents.map(row => row._id));
+    for (const prior of sameLineage) {
+      const parent = knownParents.find(row => row._id === prior.person1);
+      if (parentIds.size >= 2 || first && parent && first.sex !== "unknown" && first.sex === parent.sex) alternatives.push(prior);
+    }
+  }
+  if (edge.type === "Couple") {
+    const reverse = await ctx.db.query("relationships").withIndex("by_owner_type_pair", q =>
+      q.eq("vaultOwnerId", owner).eq("type", "Couple").eq("person1", edge.person2).eq("person2", edge.person1))
+      .filter(q => q.and(q.eq(q.field("archivedAt"), undefined), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1);
+    alternatives.push(...reverse.filter(other => conflictingRelationships(edge, other)));
+    if (reverse.length > scanLimit) relationships.push(...reverse);
+  }
+  const citations = (await Promise.all(links.map(link => activeCitation(ctx, owner, link.citationId)))).filter(row => row !== null);
+  const sources = [...new Set(citations.map(row => row.sourceId))];
+  const verdict = evaluateAutoAccept({
+    kind: "relationship", confidenceScore: edge.confidenceScore, hasLinkedEvidence: citations.length > 0,
+    corroborated: sources.length > 1, conflict: alternatives.length > 0,
+    livingOrUnknown: !isKnownDeceased(first, owner) || !isKnownDeceased(second, owner),
+    privacyRisk: !["Couple", "ParentChild"].includes(edge.type) ||
+      edge.type === "ParentChild" && !["Biological", "Step"].includes(edge.childRelationType ?? ""),
+    humanOverride: edge.humanEditedAt !== undefined || relationships.length > scanLimit || links.length > scanLimit,
+  });
+  if (verdict.accepted) await ctx.db.patch(edge._id, { reviewStatus: "ai_accepted" });
+  await recordEvidenceDecision(ctx, owner, "relationship", edge._id, verdict.accepted ? "supported" : verdict.reason, {
+    competingIds: alternatives.slice(0, scanLimit).map(row => row._id),
+    evidenceIds: [...citations.map(row => row._id), ...sources], record: edge, actor,
+  });
+}
+
+export async function linkRelationshipEvidence(ctx: MutationCtx, owner: string, relationshipId: Id<"relationships">, ids: readonly string[]) {
+  for (const id of new Set(ids)) {
+    const citationId = ctx.db.normalizeId("citations", id);
+    if (!citationId || !await activeCitation(ctx, owner, citationId)) throw new Error("Use an active citation from this vault.");
+    const linked = await ctx.db.query("citationLinks").withIndex("by_citation_and_target", q =>
+      q.eq("citationId", citationId).eq("targetType", "relationship").eq("targetId", relationshipId))
+      .filter(q => q.eq(q.field("vaultOwnerId"), owner)).first();
+    if (linked) continue;
+    await ctx.db.insert("citationLinks", {
+      vaultOwnerId: owner, citationId, targetType: "relationship", targetId: relationshipId, createdAt: Date.now(),
+    });
+  }
+}
+
+/** Only verified clean renditions from the original upload are eligible for AI read-back. */
+export async function mediaAcceptanceEvidence(ctx: QueryCtx, owner: string, media: Doc<"media">) {
+  const people = await Promise.all(media.personIds.map(id => ctx.db.get(id)));
+  const livingOrUnknown = !people.length || people.some(person => !isKnownDeceased(person, owner));
+  const rendition = media.b2Renditions?.medium;
+  const clean = rendition?.metadataClean === true && rendition.bucketClass === "private" &&
+    rendition.sourceSha256 !== undefined && rendition.sourceSha256 === media.b2Original?.sha256;
+  const source = media.sourceId ? await ctx.db.get(media.sourceId) : null;
+  const activeSource = ownedActive(source, owner);
+  const supportingCitations = activeSource && !livingOrUnknown && clean ? await Promise.all(media.personIds.map(async personId => {
+    const links = await ctx.db.query("citationLinks").withIndex("by_owner_target", q =>
+      q.eq("vaultOwnerId", owner).eq("targetType", "person").eq("targetId", personId)).take(scanLimit);
+    const citations = await Promise.all(links.map(link => activeCitation(ctx, owner, link.citationId)));
+    return citations.find(row => row?.sourceId === source._id)?._id;
+  })) : [];
+  return {
+    livingOrUnknown,
+    privacyRisk: !clean || !media.recordedVia?.grantId || media.rightsStatus === "restricted",
+    evidenceIds: activeSource && supportingCitations.length && supportingCitations.every(id => id !== undefined)
+      ? [source._id, ...new Set(supportingCitations.filter(id => id !== undefined))] : [],
+  };
+}

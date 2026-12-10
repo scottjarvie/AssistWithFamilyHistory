@@ -16,6 +16,8 @@ import {
   placeRefValidator,
   relationshipFactValidator,
   sourceFactFields,
+  confidenceFields,
+  acceptanceTarget,
 } from "./lib/validators";
 
 /**
@@ -421,6 +423,9 @@ export default defineSchema({
    * - Unknown parents (can have one-sided relationships)
    */
   relationships: defineTable({
+    ...confidenceFields,
+    humanEditedAt: v.optional(v.number()),
+    privateEvidenceReview: v.optional(v.literal(true)),
     ...proofFields,
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
     vaultOwnerId: v.optional(v.string()),
@@ -447,6 +452,7 @@ export default defineSchema({
       v.union(
         v.literal("proposed"),
         v.literal("accepted"),
+        v.literal("ai_accepted"),
         v.literal("rejected")
       )
     ),
@@ -460,6 +466,7 @@ export default defineSchema({
     
     // FamilySearch integration
     familySearchId: v.optional(v.string()),
+    treeImportConflictAlternative: v.optional(v.literal(true)),
     treeImportParentSlot: v.optional(v.union(v.literal("parent1"), v.literal("parent2"))),
     importKey: v.optional(v.string()),
 
@@ -785,6 +792,7 @@ export default defineSchema({
    * - isEvidence: false = researcher's conclusion combining multiple sources
    */
   citations: defineTable({
+    ...confidenceFields,
     vaultOwnerId: v.optional(v.string()),
     sourceId: v.id("sources"),
     
@@ -860,8 +868,10 @@ export default defineSchema({
    */
   sourceFacts: defineTable({
     ...proofFields,
+    humanEditedAt: v.optional(v.number()),
     vaultOwnerId: v.optional(v.string()),
     ...sourceFactFields,
+    status: v.union(sourceFactFields.status, v.literal("ai_accepted")),
     evidenceValuation: v.optional(evidenceValuationValidator),
     whyLeading: v.optional(v.string()),
     auditTrail: v.optional(v.array(proofAuditEntryValidator)),
@@ -881,6 +891,7 @@ export default defineSchema({
   })
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_person", ["vaultOwnerId", "personId"])
+    .index("by_owner_person_fact_type", ["vaultOwnerId", "personId", "factType"])
     .index("by_person", ["personId"])
     .index("by_source", ["sourceId"])
     .index("by_citation", ["citationId"])
@@ -1059,6 +1070,7 @@ export default defineSchema({
    * Photos, documents, scans, videos, audio
    */
   media: defineTable({
+    ...confidenceFields,
     archivedAt:v.optional(v.number()),
     vaultOwnerId: v.optional(v.string()),
     type: v.union(
@@ -1189,6 +1201,7 @@ export default defineSchema({
       v.union(
         v.literal("unreviewed"),
         v.literal("reviewed"),
+        v.literal("ai_accepted"),
         v.literal("redacted"),
         v.literal("rejected")
       )
@@ -1225,6 +1238,7 @@ export default defineSchema({
    * and token hash let the same-origin relay re-resolve every authority fact.
    */
   mediaUploadSessions: defineTable({
+    ...confidenceFields,
     orphanedBytes:v.optional(v.number()),
     vaultOwnerId: v.string(),
     ref: v.string(),
@@ -1625,6 +1639,39 @@ export default defineSchema({
     lastBackfillCursor:v.optional(v.union(v.string(),v.null())),
     lastBackfillResult:v.optional(v.object({scanned:v.number(),changed:v.number(),suggestions:v.number(),needsInput:v.number(),isDone:v.boolean(),continueCursor:v.string()})),
   }).index("by_owner",["vaultOwnerId"]),
+  evidenceDecisions: defineTable({
+    vaultOwnerId: v.string(),
+    kind: v.union(v.literal("claim"), v.literal("relationship"), v.literal("media"),
+      v.literal("duplicate"), v.literal("living_person"), v.literal("publishing")),
+    targetId: acceptanceTarget,
+    reason: v.string(),
+    competingIds: v.array(v.union(v.id("sourceFacts"), v.id("relationships"))),
+    proposedChange: v.optional(v.string()),
+    state: v.union(v.literal("open"), v.literal("auto_accepted"), v.literal("resolved")),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_state", ["vaultOwnerId", "state", "updatedAt"])
+    .index("by_owner_target", ["vaultOwnerId", "targetId"]),
+
+  evidenceDecisionEvents: defineTable({
+    vaultOwnerId: v.string(),
+    decisionId: v.id("evidenceDecisions"),
+    targetId: acceptanceTarget,
+    action: v.union(v.literal("auto_accepted"), v.literal("undone"), v.literal("resolved"), v.literal("dismissed")),
+    reason: v.string(),
+    ...confidenceFields,
+    evidenceIds: v.array(v.union(v.id("citations"), v.id("sources"))),
+    competingIds: v.array(v.union(v.id("sourceFacts"), v.id("relationships"))),
+    recordUpdatedAt: v.optional(v.number()),
+    operationId: v.optional(v.string()),
+    clientId: v.optional(v.string()),
+    grantId: v.optional(v.id("mcpGrants")),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_decision", ["decisionId"])
+    .index("by_owner_action", ["vaultOwnerId", "action"]),
+
   queueItems: defineTable({
     counterIncluded:v.optional(v.boolean()),
     wasDismissed:v.optional(v.boolean()),
