@@ -148,17 +148,19 @@ describe("Origins, Surnames & Lifespans builder", () => {
         persons: [
           person("c1", "Arthur", "Smith Jones", { birthYear: 1880, spellingVariants: ["Smyth Jones"] }),
           person("c2", "Ellen", "Jones", { birthYear: 1882 }),
-          person("c3", "Rose Marie", "Smith Jones", { birthYear: 1885, spellingVariants: ["Rose Jones"] }),
+          person("c3", "Rose Marie", "Smith Jones", { birthYear: 1885, spellingVariants: ["Rose Jones", "Rose Marie Jones"] }),
+          person("c4", "Clara", "Marie Jones", { birthYear: 1888 }),
         ],
       },
       {},
       1,
     );
     const compoundReport = buildOriginsReport(compoundSnap, "c1", { scope: "vault" });
-    assert.equal(compoundReport.surnames.length, 2, "Smith Jones and Jones remain separate clusters even with Rose Jones variant");
+    assert.equal(compoundReport.surnames.length, 3, "Smith Jones, Jones, and Marie Jones remain separate clusters");
     const sj = compoundReport.surnames.find((c) => c.primaryLabel === "Smith Jones")!;
     assert.ok(sj.variants.includes("Smyth Jones"));
     assert.ok(sj.variants.includes("Rose Jones"));
+    assert.ok(sj.variants.includes("Rose Marie Jones"));
   });
 
   test("lifespan & era distributions strictly exclude living and unknown-status people and reject anomalous spans", () => {
@@ -478,13 +480,13 @@ describe("Research-Coverage Matrix & Generational Overlap builder", () => {
     assert.equal(famine.endYear, 1852);
     assert.equal(famine.drawStartYear, famineOverlap.timelineStart);
 
-    // 8. Capped snapshot (persons or personEvents capped) skips event fallback so a dropped living spouse's event year never leaks.
-    const cappedSnap = assembleAtlasSnapshot(
+    // 8. Even on an UNCAPPED snapshot (e.g. archived living co-participant omitted), Overlap never borrows shared event dates.
+    const uncappedOmittedSnap = assembleAtlasSnapshot(
       {
         ...emptySlices(),
         persons: [
-          person("cf", "Focus", "Capped", { birthYear: 1920, deathYear: 1995 }),
-          person("cp", "Undated", "Spouse", { sex: "female" }), // deceased, undated; living co-participant was dropped by cap
+          person("cf", "Focus", "Uncapped", { birthYear: 1920, deathYear: 1995 }),
+          person("cp", "Undated", "Spouse", { sex: "female" }), // deceased, undated; living co-participant was archived/omitted
         ],
         relationships: [
           { id: "cr1", type: "ParentChild", person1: "cp", person2: "cf", childRelationType: null, reviewStatus: "accepted", facts: [] },
@@ -496,11 +498,11 @@ describe("Research-Coverage Matrix & Generational Overlap builder", () => {
           { personId: "cp", eventId: "cev", role: "primary" },
         ],
       },
-      { persons: true },
+      {},
       1,
     );
-    const cappedOverlap = buildGenerationalOverlap(cappedSnap, "cf", { currentYear: 2026 });
-    assert.ok(!cappedOverlap.rows.some((r) => r.person.id === "cp"), "capped persons snapshot disables event-date fallback in Overlap");
+    const uncappedOmittedOverlap = buildGenerationalOverlap(uncappedOmittedSnap, "cf", { currentYear: 2026 });
+    assert.ok(!uncappedOmittedOverlap.rows.some((r) => r.person.id === "cp"), "Overlap relies strictly on personal vital years, never shared events");
 
     // 9. Origins generationFilter keeps edgeProposed & lineages scoped strictly to the filtered generation.
     const collapseSnap = assembleAtlasSnapshot(

@@ -29,7 +29,7 @@ function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
     case "timeline": return <TimelineView {...props} />;
     case "map": return <MigrationMapView {...props} />;
     case "origins": return <OriginsView {...props} />;
-    case "coverage": return <CoverageView {...props} />;
+    case "coverage": return <CoverageView key={props.resetKey} {...props} />;
     case "xray": return <EvidenceXRayView {...props} />;
     case "fanclub": return <FanClubView {...props} />;
     case "detective": return <DetectiveBoardView {...props} />;
@@ -468,6 +468,7 @@ export function VisualAtlas({
             selectedId,
             includeProposed,
             selectionEpoch: current.selectionEpoch,
+            resetKey: current.propKey,
             initialPlaceId: placeId,
             initialLayer: layer,
             initialHeatmapMode: heatmapMode,

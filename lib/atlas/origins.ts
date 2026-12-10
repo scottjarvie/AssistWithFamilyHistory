@@ -215,13 +215,19 @@ export function extractSurnameFromVariant(
   const minSurnameWords = Math.max(1, surnameTokens.length);
 
   const givenTokens = givenName.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (givenTokens.length > 0 && tokens.length >= givenTokens.length + minSurnameWords) {
-    const matchesGiven = givenTokens.every((tok, idx) => tokens[idx].toLowerCase() === tok);
-    if (matchesGiven) {
-      return tokens.slice(givenTokens.length).join(" ");
+  if (givenTokens.length > 0 && tokens.length > givenTokens.length) {
+    const matchesFullGiven = givenTokens.every((tok, idx) => tokens[idx].toLowerCase() === tok);
+    if (matchesFullGiven) {
+      const remainder = tokens.slice(givenTokens.length);
+      return remainder.length >= minSurnameWords ? remainder.join(" ") : null;
     }
   }
-  if (givenTokens.length > 0 && tokens.length >= 1 + minSurnameWords && tokens[0].toLowerCase() === givenTokens[0]) {
+  if (
+    givenTokens.length > 1 &&
+    tokens.length === 1 + minSurnameWords &&
+    tokens[0].toLowerCase() === givenTokens[0] &&
+    !givenTokens.slice(1).includes(tokens[1].toLowerCase())
+  ) {
     return tokens.slice(1).join(" ");
   }
 

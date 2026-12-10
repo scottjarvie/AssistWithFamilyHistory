@@ -781,31 +781,14 @@ export type GenerationalOverlap = {
 const ESTIMATED_LIFESPAN = 72;
 const MAX_SENSIBLE_LIFESPAN = 115;
 
-function eventTouchesLivingPerson(index: AtlasIndex, eventId: string): boolean {
-  for (const participant of index.peopleByEvent.get(eventId) ?? []) {
-    const other = index.people.get(participant.personId);
-    if (other && isLivingPrivate(other)) return true;
-  }
-  return false;
-}
-
 function resolveDeceasedSpan(
-  index: AtlasIndex,
   person: AtlasPerson,
   currentYear: number,
-  allowEventFallback: boolean,
 ): { startYear: number; endYear: number; startEstimated: boolean; endEstimated: boolean } | null {
   if (isLivingPrivate(person)) return null;
 
-  // Never borrow dates from events shared with any living or unknown-status participant.
-  // When persons or personEvents were capped, skip event fallback altogether so a truncated
-  // living co-participant cannot hide behind a retained event.
-  const eventYears = allowEventFallback
-    ? (index.eventsByPerson.get(person.id) ?? [])
-        .filter((link) => link.role === "primary" && link.event.year !== null && !eventTouchesLivingPerson(index, link.event.id))
-        .map((link) => link.event.year as number)
-    : [];
-
+  // Strictly use the deceased person's own vital years (never borrow dates from shared
+  // events, which could involve a living, capped, or archived co-participant).
   let startYear = person.birthYear;
   let endYear = person.deathYear;
   let startEstimated = false;
@@ -817,19 +800,14 @@ function resolveDeceasedSpan(
   }
 
   if (startYear === null && endYear === null) {
-    if (!eventYears.length) return null;
-    startYear = Math.min(...eventYears);
-    endYear = Math.max(...eventYears);
-    startEstimated = true;
-    endEstimated = true;
-  } else if (startYear !== null && endYear === null) {
-    const latestEvent = eventYears.length ? Math.max(...eventYears) : startYear;
-    endYear = Math.min(currentYear, Math.max(latestEvent, startYear + ESTIMATED_LIFESPAN));
+    return null;
+  }
+  if (startYear !== null && endYear === null) {
+    endYear = Math.min(currentYear, startYear + ESTIMATED_LIFESPAN);
     if (endYear < startYear) endYear = startYear;
     endEstimated = true;
   } else if (startYear === null && endYear !== null) {
-    const earliestEvent = eventYears.length ? Math.min(...eventYears) : endYear;
-    startYear = Math.min(earliestEvent, endYear - ESTIMATED_LIFESPAN);
+    startYear = endYear - ESTIMATED_LIFESPAN;
     if (startYear > endYear) startYear = endYear;
     startEstimated = true;
   }
@@ -947,14 +925,12 @@ export function buildGenerationalOverlap(
     endEstimated: boolean;
   })[] = [];
 
-  const allowEventFallback = !snapshot.limits.persons.capped && !snapshot.limits.personEvents.capped;
-
   for (const entry of [...seen.values()].sort((a, b) => a.ahnentafel - b.ahnentafel)) {
     if (isLivingPrivate(entry.person)) {
       excludedLivingCount += 1;
       continue;
     }
-    const span = resolveDeceasedSpan(index, entry.person, currentYear, allowEventFallback);
+    const span = resolveDeceasedSpan(entry.person, currentYear);
     if (!span) {
       undatedDeceasedCount += 1;
       continue;

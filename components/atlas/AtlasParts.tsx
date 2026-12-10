@@ -33,6 +33,8 @@ export type AtlasViewProps = {
   includeProposed?: boolean;
   /** Monotonically incremented when focus or includeProposed changes in the host shell. */
   selectionEpoch?: number;
+  /** Route prop key so prop-only transitions remount stateful views cleanly. */
+  resetKey?: string;
   initialPlaceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;

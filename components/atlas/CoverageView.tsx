@@ -609,7 +609,7 @@ export function CoverageView({
               </div>
 
               <p className="mt-3 text-[11px] text-muted-foreground">
-                Solid bars use recorded birth/death years; dashed borders show spans estimated from a single recorded vital or dated events.
+                Solid bars use recorded birth and death years; dashed borders show spans estimated from a single recorded vital year.
               </p>
             </div>
           </div>
