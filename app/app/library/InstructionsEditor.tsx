@@ -10,6 +10,7 @@ import { saveInstructions } from "./actions";
 
 export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields & { updatedAt: number }) | null }) {
   const [state, action, pending] = useActionState(saveInstructions, { updatedAt: saved?.updatedAt ?? null });
+  const [homePersonFsId, setHomePersonFsId] = useState(saved?.homePersonFsId ?? "");
   const [instructions, setInstructions] = useState(saved?.instructionsMarkdown ?? "");
   const [citationStyle, setCitationStyle] = useState(saved?.citationStyle ?? "");
   const [priorities, setPriorities] = useState(saved?.priorityLines.join("\n") ?? "");
@@ -24,6 +25,12 @@ export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields &
       <CardContent>
         <form action={action} className="space-y-4">
           <fieldset disabled={pending} className="grid gap-4 md:grid-cols-2">
+            <label className="grid content-start gap-1 text-sm font-medium md:col-span-2">
+              Starting FamilySearch PID (Home person)
+              <Input name="homePersonFsId" maxLength={INSTRUCTION_LIMITS.homePersonFsId} placeholder="e.g. KWCJ-RN4"
+                value={homePersonFsId} onChange={event => setHomePersonFsId(event.target.value)} />
+              <span className="font-normal text-stone-600">Optional. Connected AIs read this in the workspace brief so they know where to start harvesting your tree.</span>
+            </label>
             <label className="grid gap-1 text-sm font-medium md:col-span-2">
               Research instructions
               <Textarea name="instructionsMarkdown" rows={5} maxLength={INSTRUCTION_LIMITS.instructionsMarkdown}

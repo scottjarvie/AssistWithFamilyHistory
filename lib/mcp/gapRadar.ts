@@ -48,6 +48,9 @@ type VaultRadar = {
   subject: { kind: "vault" | "selected_people" };
   priorities: { id: string; name: string; proofLevel: ProofLevel | null; gaps: GapFacet[]; conflicts: GapFacet[] }[];
   candidatesCapped?: true;
+  emptyVault?: true;
+  hint?: string;
+  nextRecommendedTool?: string;
 };
 type RadarBody = PersonRadar | VaultRadar;
 
@@ -66,11 +69,16 @@ export function packGapRadar(radar: RadarBody) {
       schema: GAP_RADAR_SCHEMA, ...radar, priorities: radar.priorities.map(row => ({
         id: radarText(row.id, 110), name: radarText(row.name, 144), proofLevel: row.proofLevel,
         gaps: boundedFacets(row.gaps), conflicts: boundedFacets(row.conflicts),
-      })), truncated: false,
+      })),
+      ...(radar.hint !== undefined ? { hint: radarText(radar.hint, 280) } : {}),
+      ...(radar.nextRecommendedTool !== undefined ? { nextRecommendedTool: radarText(radar.nextRecommendedTool, 64) } : {}),
+      truncated: false,
     };
     while (jsonUtf8Bytes(out) > GAP_RADAR_MAX_BYTES) {
       out.truncated = true;
-      out.priorities.pop();
+      if (out.priorities.length > 0) out.priorities.pop();
+      else if (out.hint !== undefined) delete out.hint;
+      else break;
     }
     return out;
   }

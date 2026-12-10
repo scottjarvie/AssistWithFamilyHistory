@@ -542,6 +542,47 @@ function withOperation(schema: z.ZodType) {
   });
 }
 
+/**
+ * Flatten a discriminated union keyed by `action` into a single strict top-level
+ * `type: "object"` schema so generic MCP clients (which ignore top-level `oneOf`)
+ * display `action` enum, required shared keys, and all optional per-action keys,
+ * while server-side validation still enforces the exact original branch rules.
+ */
+function flattenActionUnion(
+  schema: z.ZodDiscriminatedUnion<any, any>,
+  options: { requiredKeys?: readonly string[]; overrides?: Record<string, z.ZodType> } = {},
+) {
+  const requiredSet = new Set(options.requiredKeys ?? []);
+  const actions: string[] = [];
+  const shape: Record<string, z.ZodType> = {};
+  const optional = (field: z.ZodType) => (field instanceof z.ZodOptional ? field : field.optional());
+  for (const option of schema.options as z.ZodObject[]) {
+    for (const [key, rawField] of Object.entries(option.shape)) {
+      const field = rawField as z.ZodType;
+      if (key === "action") {
+        if (field instanceof z.ZodLiteral) actions.push(...[...field.values].map(String));
+        else if (field instanceof z.ZodEnum) actions.push(...(field.options as readonly string[]).map(String));
+        continue;
+      }
+      if (options.overrides?.[key]) {
+        shape[key] = options.overrides[key];
+      } else {
+        shape[key] ??= requiredSet.has(key) ? field : optional(field);
+      }
+    }
+  }
+  shape.action = z.enum(actions as [string, ...string[]]);
+  return z.object(shape).strict()
+    .describe("Per-action required fields and limits are enforced server-side (inspect exact branch rules via describe_tools).")
+    .superRefine((value, ctx) => {
+      const exact = schema.safeParse(value);
+      if (exact.success) return;
+      for (const issue of exact.error.issues) {
+        ctx.addIssue({ code: "custom", message: issue.message, path: issue.path as PropertyKey[] });
+      }
+    });
+}
+
 /* ------------------------------------------------------------ batch schemas */
 
 const batchPersonSave = personSave;
@@ -737,7 +778,7 @@ export function createFamilyHistoryServer(
     sections: [
       "When using family_history_limit_connection, include the current revision and a unique opId. A retry of the same operation is safe.",
       QUEUE_AI_INSTRUCTIONS,
-      "Read counter-only storage in upload replies and in the brief when available. A USAGE_LIMIT_REACHED refusal affects one upload; keep this connection and retry the same operation after room is available. Start research with family_history_get_brief if tools/list includes it. Use permitted search and context tools to find and hydrate stable IDs before editing.",
+      "Read counter-only storage in upload replies and in the brief when available. A USAGE_LIMIT_REACHED refusal affects one upload; keep this connection and retry the same operation after room is available. Start research with family_history_get_brief if tools/list includes it; if emptyVault is true, follow brief.onboarding and family_history_get_playbooks. Use permitted search and context tools to find and hydrate stable IDs before editing.",
     ],
   });
 
@@ -760,12 +801,12 @@ export function createFamilyHistoryServer(
   /** The transport dispatches old names to these canonical registrations. */
   const registerTool = (
     canonicalName: string,
-    config: { inputSchema: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
+    config: { inputSchema: z.ZodType; describeSchema?: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
     handler: (input: any) => Promise<any>,
   ) => {
     const tool = findTool(canonicalName);
     if (!tool || !permittedNames.has(tool.name)) return;
-    registeredSchemas.set(tool.name, { schema: config.inputSchema, annotations: config.annotations });
+    registeredSchemas.set(tool.name, { schema: config.describeSchema ?? config.inputSchema, annotations: config.annotations });
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
@@ -986,6 +1027,7 @@ export function createFamilyHistoryServer(
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
     queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
     wholeWorkspace: grant?.boundary.kind !== "selected_people",
+    canWriteResearch: permittedNames.has("family_history_import_gedcom") || permittedNames.has("family_history_import_tree_batch"),
   })));
 
   registerTool("family_history_get_gap_radar", {
@@ -1318,17 +1360,22 @@ export function createFamilyHistoryServer(
       ...queueConnection, idempotencyKey: operationId, command: { action: "withdraw", ...command },
     }));
   });
+  const getQueueUnion = z.discriminatedUnion("action", [
+    z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
+    z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
+  ]);
   registerTool("family_history_get_queue", {
-    inputSchema: z.discriminatedUnion("action", [
-      z.object({ action: z.literal("list"), suggestions:z.boolean().optional(), archived:z.boolean().optional(), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
-      z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
-    ]),
+    inputSchema: flattenActionUnion(getQueueUnion, {
+      overrides: { limit: z.number().int().min(1).max(100).optional().describe("Page size (1-50 for list, default 25; 1-100 for detail, default 50).") },
+    }),
+    describeSchema: getQueueUnion,
     annotations: readOnly,
   }, async (input: any) => {
     const decision = decideToolAccess({ toolName: "family_history_get_queue", resolution, now: Date.now(), input });
     if (!decision.allowed) return refusalResult(decision);
     return read("family_history_get_queue", async () => {
       if (input.action === "list") {
+        const limit = input.limit ?? 25;
         return await actionCtx.runAction(queue.agentListQueueItems, {
           principal: queuePrincipal,
           state: input.state,
@@ -1338,14 +1385,15 @@ export function createFamilyHistoryServer(
           archived: input.archived,
           // A connection narrowed to named Queue items lists only those.
           queueItemIds: grant?.boundary?.queueItemIds?.length ? grant.boundary.queueItemIds : undefined,
-          paginationOpts: { numItems: input.limit, cursor: input.cursor ?? null },
+          paginationOpts: { numItems: limit, cursor: input.cursor ?? null },
         });
       }
+      const limit = input.limit ?? 50;
       await assertSuggestionReach(input.queueItemId);
       return await actionCtx.runAction(queue.agentGetQueueItem, {
         principal: queuePrincipal,
         queueItemId: input.queueItemId as any,
-        activityPagination: { numItems: input.limit, cursor: input.cursor ?? null },
+        activityPagination: { numItems: limit, cursor: input.cursor ?? null },
       });
     });
   });
@@ -1392,8 +1440,12 @@ export function createFamilyHistoryServer(
     return toolResult({ results, counts: { ok, failed: results.length - ok } });
   });
 
+  const updateQueueUnion = z.discriminatedUnion("action", [...queueUpdates]);
   registerTool("family_history_update_queue", {
-    inputSchema: z.discriminatedUnion("action", [...queueUpdates]),
+    inputSchema: flattenActionUnion(updateQueueUnion, {
+      requiredKeys: ["operationId", "queueItemId", "expectedVersion"],
+    }),
+    describeSchema: updateQueueUnion,
     annotations: writeSafe,
   }, async (input: any) => {
     const decision = decideToolAccess({ toolName: "family_history_update_queue", resolution, now: Date.now(), input });

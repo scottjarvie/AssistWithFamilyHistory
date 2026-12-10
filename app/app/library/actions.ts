@@ -15,6 +15,7 @@ export async function saveInstructions(previous: InstructionsState, form: FormDa
     const client = await getAuthedConvexClient({ requireAuthentication: true });
     const result = await client.mutation(api.yourData.saveVaultInstructions, {
       vaultOwnerId, expectedUpdatedAt: previous.updatedAt,
+      homePersonFsId: field("homePersonFsId"),
       instructionsMarkdown: field("instructionsMarkdown"), citationStyle: field("citationStyle"),
       priorityLines: field("priorityLines").split(/\r?\n/), storyVoice: field("storyVoice"),
     });

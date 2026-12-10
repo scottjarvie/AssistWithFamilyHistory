@@ -18,6 +18,7 @@ import type { MutationCtx, QueryCtx } from "./searchServer";
 import { mutation, internalMutation, internalQuery } from "./searchServer";
 import { anyApi } from "convex/server";
 import { canonicalJson, FAMILY_HISTORY_MCP_LIMITS, GAP_RADAR_LIMIT, GAP_RADAR_TOOL } from "../lib/mcp/contract";
+import { effectiveScopes } from "../lib/mcp/grantDefaults";
 import { findPersonByIdentifier, matchesVaultOwner } from "./vaultCore";
 import { countsReady, ownerTableCounter, type CountTable } from "./vaultCounts";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
@@ -605,7 +606,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       living: input.living,
       birth: input.birth,
       death: input.death,
-      fsId: input.fsId,
+      fsId: typeof input.fsId === "string" && input.fsId.trim() ? input.fsId.trim().toUpperCase() : undefined,
       researchStatus: input.researchStatus ?? "basic",
       researchPriority: input.researchPriority,
       notes: cleanText(input.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes),
@@ -1602,8 +1603,8 @@ async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: st
 }
 
 export const getBrief = internalQuery({
-  args: { principal: principalValidator, queueRead: v.optional(v.boolean()), queueItemIds: v.optional(v.array(v.id("queueItems"))), suggestionPersonIds: v.optional(v.array(v.string())), wholeWorkspace: v.optional(v.boolean()) },
-  handler: async (ctx, { principal, queueRead = false, queueItemIds, suggestionPersonIds, wholeWorkspace = true }) => {
+  args: { principal: principalValidator, queueRead: v.optional(v.boolean()), queueItemIds: v.optional(v.array(v.id("queueItems"))), suggestionPersonIds: v.optional(v.array(v.string())), wholeWorkspace: v.optional(v.boolean()), canWriteResearch: v.optional(v.boolean()) },
+  handler: async (ctx, { principal, queueRead = false, queueItemIds, suggestionPersonIds, wholeWorkspace = true, canWriteResearch = true }) => {
     const owner = ownerFromPrincipal(principal);
     const limit = FAMILY_HISTORY_MCP_LIMITS.briefRows;
     const researchScan = FAMILY_HISTORY_MCP_LIMITS.searchScanPerType;
@@ -1657,15 +1658,74 @@ export const getBrief = internalQuery({
       ...(person.proofLevel ? { proofLevel: person.proofLevel } : {}),
       updatedAt: person.updatedAt,
     });
+    const allowWholeVault = wholeWorkspace && suggestionPersonIds === undefined;
+    const homePerson = allowWholeVault && instructions?.homePersonFsId
+      ? await (async () => {
+        const targetUpper = instructions.homePersonFsId!;
+        const targetLower = targetUpper.toLowerCase();
+        const queries = [
+          ctx.db.query("persons")
+            .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", targetUpper))
+            .filter(q => q.eq(q.field("archivedAt"), undefined))
+            .take(8),
+          ...(targetLower !== targetUpper ? [
+            ctx.db.query("persons")
+              .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", targetLower))
+              .filter(q => q.eq(q.field("archivedAt"), undefined))
+              .take(8),
+          ] : []),
+        ];
+        const indexedMatches = (await Promise.all(queries)).flat();
+        const fallbackMatches = indexedMatches.length === 0
+          ? (await ctx.db.query("persons")
+            .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).gt("fsId", ""))
+            .filter(q => q.eq(q.field("archivedAt"), undefined))
+            .take(500))
+            .filter(row => row.fsId?.trim().toUpperCase() === targetUpper)
+          : [];
+        const active = [...indexedMatches, ...fallbackMatches]
+          .sort((a, b) => b.updatedAt - a.updatedAt || String(a._id).localeCompare(String(b._id)))[0];
+        return { fsId: targetUpper, vaultPersonId: active ? active._id : null };
+      })()
+      : null;
+    const emptyVault = people.length === 0;
+    const familySearchAccess = "browser_required" as const;
     return {
       storage,
       uploadFileCaps,
       batchLimits,
       ...(vaultCounts ? { vaultCounts } : {}),
+      homePerson,
+      emptyVault,
+      familySearchAccess,
       ...(instructions ? { vaultInstructions: {
+        ...(allowWholeVault && instructions.homePersonFsId ? { homePersonFsId: instructions.homePersonFsId } : {}),
         instructionsMarkdown: instructions.instructionsMarkdown, citationStyle: instructions.citationStyle,
         priorityLines: instructions.priorityLines, storyVoice: instructions.storyVoice, updatedAt: instructions.updatedAt,
       } } : {}),
+      ...(emptyVault ? {
+        onboarding: canWriteResearch ? {
+          status: "empty_vault" as const,
+          canImport: true,
+          homePersonConfigured: Boolean(homePerson?.fsId),
+          recommendedPlaybookId: "import-whole-tree",
+          familySearchAccess,
+          familySearchNote: "Assist With Family History does not proxy the FamilySearch API yet. Read FamilySearch through the person's signed-in browser (or extension capture), or ask them to sync FamilySearch via RootsMagic Essentials / Ancestral Quest Free to export a GEDCOM 5.5.1/7.0 file and upload it with family_history_import_gedcom.",
+          askPerson: [
+            ...(!homePerson?.fsId ? ["What is your starting FamilySearch PID (for example KWCJ-RN4)? You can also save it once under Library -> Personal AI instructions."] : []),
+            "How would you like me to read FamilySearch right now: through your signed-in browser, or by importing a GEDCOM exported via RootsMagic or Ancestral Quest?",
+          ],
+        } : {
+          status: "empty_vault" as const,
+          canImport: false,
+          homePersonConfigured: Boolean(homePerson?.fsId),
+          familySearchAccess,
+          familySearchNote: "This connection currently has read-only access (family_history:research:write is not granted). Ask the person to enable research writes in AI Settings before importing people or GEDCOM files.",
+          askPerson: [
+            "Would you like to enable research write access in AI Settings so I can start importing your family tree?",
+          ],
+        },
+      } : {}),
       workspace: "Assist With Family History",
       privacy: "Private owner vault. Living-person notes and unreviewed private context are not returned in broad discovery.",
       recentPeople: people.slice(0, limit).map(personSummary),
@@ -1676,7 +1736,9 @@ export const getBrief = internalQuery({
       queueAvailable:queueRead!==false,
       questionsForPerson:queueView.questions.map(item=>({id:item._id,state:item.state,question:item.needsInput!.question,url:`/app/queue?item=${encodeURIComponent(item._id)}`,personActions:["Answer","Archive"]})),
       truncated: queueView.truncated || people.length > limit || stories.length > limit || tasks.filter((task) => task.status !== "done").length > limit || tasks.length > researchScan || findings.length > limit,
-      nextRecommendedTool: "family_history_search",
+      nextRecommendedTool: emptyVault
+        ? (canWriteResearch ? "family_history_get_playbooks" : "family_history_connection")
+        : "family_history_search",
     };
   },
 });
@@ -2882,10 +2944,30 @@ export const getGapRadar = internalQuery({
       rank: candidates[index].researchPriority ?? 0, id: result.subject.id, name: "name" in result.subject ? result.subject.name : "",
       proofLevel: result.proofLevel, gaps: result.gaps, conflicts: result.conflicts,
     }] : []).sort((a, b) => b.rank - a.rank || b.conflicts.length - a.conflicts.length || b.gaps.length - a.gaps.length);
+    const canWriteResearch = grant ? effectiveScopes(grant).includes("family_history:research:write") : false;
+    const emptyVault = !selected && candidates.length === 0
+      ? (await ctx.db.query("persons").withIndex("by_owner_living_priority", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).take(1)).length === 0
+      : false;
+    const emptyHint = emptyVault
+      ? canWriteResearch
+        ? {
+          emptyVault: true as const,
+          nextRecommendedTool: "family_history_get_playbooks",
+          hint: "No people yet: check family_history_get_brief for homePerson.fsId (or ask for the starting FamilySearch PID), then run family_history_get_playbooks (import-whole-tree) or family_history_import_gedcom.",
+        }
+        : {
+          emptyVault: true as const,
+          nextRecommendedTool: "family_history_connection",
+          hint: "No people in this vault yet, and this connection is read-only. Ask the person to enable research writes in AI Settings or add people first.",
+        }
+      : priorities.length === 0 && candidates.length === 0
+        ? { hint: "No deceased people with open gaps yet; living or unknown-status people stay redacted in broad Gap Radar." }
+        : {};
     return packGapRadar({
       subject: { kind: selected ? "selected_people" : "vault" },
       priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, conflicts }) => ({ id, name, proofLevel, gaps, conflicts })),
       ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
+      ...emptyHint,
     });
   },
 });

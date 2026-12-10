@@ -196,6 +196,9 @@ describe("stateless Family History MCP transport", () => {
     const schemaDigests: Record<string, string> = {};
     for (const tool of tools) {
       expect(tool.description.length).toBeLessThanOrEqual(1_024);
+      // Every tool must expose a top-level object schema (never bare oneOf) so generic MCP clients render its properties.
+      expect(tool.inputSchema.type).toBe("object");
+      expect(tool.inputSchema.properties).toBeDefined();
       expect(tool.annotations).toEqual({
         readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
         destructiveHint: false,
@@ -230,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("36508864282aa6e02b22a9653aad8ffd68811ede844a135d7d7cb1a81dec1f21");
+      .toBe("4cc3ab17a7af858a175b5606a15048a2083b96cee18ade4b92fba1039b6bf1c8");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1984,4 +1987,187 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
     partNumber: 1,
   });
   expect(retriedRelay?.multipartUploadId).toBe("mp-test-1");
+});
+
+test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAccess, queue object schemas, and Gap Radar hint", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const token = await accessToken();
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await (await t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: args }, name))).json()).result;
+
+  // 1. Connection & empty-vault brief surface explicit onboarding and browser_required FamilySearch status.
+  const conn = await call("family_history_connection", {});
+  expect(conn.isError).not.toBe(true);
+  expect(conn.structuredContent.familySearchAccess).toBe("browser_required");
+
+  const emptyBrief = await call("family_history_get_brief", {});
+  expect(emptyBrief.isError).not.toBe(true);
+  expect(emptyBrief.structuredContent).toMatchObject({
+    emptyVault: true,
+    homePerson: null,
+    familySearchAccess: "browser_required",
+    nextRecommendedTool: "family_history_get_playbooks",
+    onboarding: {
+      status: "empty_vault",
+      homePersonConfigured: false,
+      recommendedPlaybookId: "import-whole-tree",
+      familySearchAccess: "browser_required",
+    },
+  });
+  expect(emptyBrief.structuredContent.onboarding.askPerson.length).toBeGreaterThanOrEqual(2);
+  expect(emptyBrief.structuredContent.onboarding.familySearchNote).toContain("RootsMagic");
+
+  // 2. Empty-vault Gap Radar returns an actionable hint under 2,048 bytes.
+  const emptyRadar = await call("family_history_get_gap_radar", {});
+  expect(emptyRadar.isError).not.toBe(true);
+  expect(emptyRadar.structuredContent).toMatchObject({
+    emptyVault: true,
+    nextRecommendedTool: "family_history_get_playbooks",
+    priorities: [],
+  });
+  expect(emptyRadar.structuredContent.hint).toContain("import-whole-tree");
+  expect(new TextEncoder().encode(JSON.stringify(emptyRadar.structuredContent)).byteLength).toBeLessThanOrEqual(2_048);
+
+  // 3. Configuring Home Person PID updates brief before and after that person is imported.
+  const owner = t.withIdentity({ subject: SUBJECT });
+  const badPid = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: SUBJECT, homePersonFsId: "bad pid with spaces!",
+    instructionsMarkdown: "", citationStyle: "", priorityLines: [], storyVoice: "", expectedUpdatedAt: null,
+  });
+  expect(badPid.ok).toBe(false);
+  const savedPid = await owner.mutation(api.yourData.saveVaultInstructions, {
+    vaultOwnerId: SUBJECT, homePersonFsId: "kwcj-rn4",
+    instructionsMarkdown: "Focus on 4 generations first.", citationStyle: "", priorityLines: [], storyVoice: "", expectedUpdatedAt: null,
+  });
+  expect(savedPid.ok).toBe(true);
+
+  const briefWithHomePid = await call("family_history_get_brief", {});
+  expect(briefWithHomePid.structuredContent).toMatchObject({
+    emptyVault: true,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: null },
+    onboarding: { homePersonConfigured: true },
+  });
+  expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(1);
+
+  // Legacy mixed-case fsId buried behind 15 newer profiles + 9 archived duplicates still resolves homePerson.
+  const legacyMixedId = await t.run(async ctx => {
+    for (let i = 0; i < 9; i++) {
+      await ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT, fsId: "KWCJ-RN4", name: { given: `Archived ${i}`, surname: "Reed" },
+        sex: "unknown", living: false, researchStatus: "basic", archivedAt: 100 + i, createdAt: 100 + i, updatedAt: 100 + i,
+      });
+    }
+    const id = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT, fsId: "KwCj-Rn4", name: { given: "Morgan", surname: "Reed" },
+      sex: "unknown", living: true, researchStatus: "basic", createdAt: 200, updatedAt: 200,
+    });
+    for (let i = 0; i < 15; i++) {
+      await ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT, name: { given: `Newer ${i}`, surname: "Reed" },
+        sex: "unknown", living: true, researchStatus: "basic", createdAt: 300 + i, updatedAt: 300 + i,
+      });
+    }
+    return id;
+  });
+  const briefLegacyMixed = await call("family_history_get_brief", {});
+  expect(briefLegacyMixed.structuredContent).toMatchObject({
+    emptyVault: false,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: String(legacyMixedId) },
+    nextRecommendedTool: "family_history_search",
+  });
+  expect(briefLegacyMixed.structuredContent.onboarding).toBeUndefined();
+
+  // Saving a newer person with lowercase fsId normalizes to uppercase and takes precedence by updatedAt.
+  const createdHome = await call("family_history_save_person", {
+    operationId: "home-person-create",
+    mode: "create",
+    createKey: "home-person-create",
+    fsId: "kwcj-rn4",
+    name: { given: "Morgan", surname: "Reed" },
+    sex: "unknown",
+    living: true,
+  });
+  expect(createdHome.isError).not.toBe(true);
+  const homeId = createdHome.structuredContent.person.id;
+  const savedHomeDoc = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("persons", homeId)!));
+  expect(savedHomeDoc?.fsId).toBe("KWCJ-RN4");
+
+  const briefPopulated = await call("family_history_get_brief", {});
+  expect(briefPopulated.structuredContent).toMatchObject({
+    emptyVault: false,
+    homePerson: { fsId: "KWCJ-RN4", vaultPersonId: homeId },
+    nextRecommendedTool: "family_history_search",
+  });
+  expect(briefPopulated.structuredContent.onboarding).toBeUndefined();
+
+  // Restricted internal brief must not leak homePersonFsId inside vaultInstructions.
+  const restrictedBrief = await t.query(internal.mcpFamilyHistory.getBrief, {
+    principal: { subject: SUBJECT, issuer: ISSUER, clientId: CLIENT_ID, scopes: [] },
+    wholeWorkspace: false,
+    suggestionPersonIds: [],
+  });
+  expect(restrictedBrief.homePerson).toBeNull();
+  expect(restrictedBrief.vaultInstructions?.homePersonFsId).toBeUndefined();
+
+  // Read-only grant on an empty vault never recommends write tools in get_brief or get_gap_radar.
+  const tReadOnly = convexTest(schema, modules);
+  await seedGrant(tReadOnly, { vaultOwnerId: SUBJECT, clientId: "ro-onboard", issuer: ISSUER, scopes: ["family_history:context:read"] });
+  const roToken = await accessToken("ro-onboard");
+  const roCall = async (name: string, args: Record<string, unknown>) =>
+    (await (await tReadOnly.fetch("/mcp", modernRequest("tools/call", roToken, { name, arguments: args }, name))).json()).result;
+  const roBrief = await roCall("family_history_get_brief", {});
+  expect(roBrief.structuredContent).toMatchObject({
+    emptyVault: true,
+    nextRecommendedTool: "family_history_connection",
+    onboarding: { canImport: false },
+  });
+  expect(roBrief.structuredContent.onboarding.familySearchNote).not.toContain("family_history_import_gedcom");
+  const roRadar = await roCall("family_history_get_gap_radar", {});
+  expect(roRadar.structuredContent).toMatchObject({ emptyVault: true, nextRecommendedTool: "family_history_connection" });
+  expect(roRadar.structuredContent.hint).not.toContain("family_history_import_gedcom");
+
+  const livingOnlyRadar = await call("family_history_get_gap_radar", {});
+  expect(livingOnlyRadar.structuredContent.emptyVault).toBeUndefined();
+  expect(livingOnlyRadar.structuredContent.hint).toContain("living");
+
+  // 4. Queue tools expose top-level type: "object" with action enums in tools/list,
+  // while family_history_describe_tools exposes exact per-action branch schemas.
+  const listed = await (await t.fetch("/mcp", modernRequest("tools/list", token))).json();
+  const tools = listed.result.tools as Array<{ name: string; inputSchema: Record<string, unknown> }>;
+  const getQueueTool = tools.find(tool => tool.name === "family_history_get_queue")!;
+  const updateQueueTool = tools.find(tool => tool.name === "family_history_update_queue")!;
+  expect(getQueueTool.inputSchema).toMatchObject({
+    type: "object",
+    required: ["action"],
+    properties: { action: { enum: ["list", "detail"] } },
+  });
+  expect(updateQueueTool.inputSchema).toMatchObject({
+    type: "object",
+    required: expect.arrayContaining(["action", "operationId", "queueItemId", "expectedVersion"]),
+    properties: { action: { enum: expect.arrayContaining(["archive", "restore", "claim", "checkpoint", "request_user_action", "complete", "fail"]) } },
+  });
+  const describedQueue = await call("family_history_describe_tools", { names: ["family_history_get_queue", "family_history_update_queue"] });
+  expect(describedQueue.isError).not.toBe(true);
+  const describedGetQueue = describedQueue.structuredContent.tools[0].inputSchema;
+  const describedUpdateQueue = describedQueue.structuredContent.tools[1].inputSchema;
+  expect(Array.isArray(describedGetQueue.oneOf)).toBe(true);
+  expect(Array.isArray(describedUpdateQueue.oneOf)).toBe(true);
+
+  // Valid list without explicit limit succeeds using default 25; list with limit > 50 or foreign queueItemId fails; empty {} fails.
+  const queueOk = await call("family_history_get_queue", { action: "list" });
+  expect(queueOk.isError).not.toBe(true);
+  const queueEmpty = await call("family_history_get_queue", {});
+  expect(queueEmpty.isError).toBe(true);
+  const queueBadLimit = await call("family_history_get_queue", { action: "list", limit: 60 });
+  expect(queueBadLimit.isError).toBe(true);
+  const queueWrongField = await call("family_history_get_queue", { action: "list", queueItemId: homeId });
+  expect(queueWrongField.isError).toBe(true);
+  // Playbook text spells out browser requirement, RootsMagic fallback, all descendants, and closing report.
+  const playbook = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
+  expect(playbook.structuredContent.playbook.text).toContain("familySearchAccess");
+  expect(playbook.structuredContent.playbook.text).toContain("RootsMagic");
+  expect(playbook.structuredContent.playbook.text).toContain("all descendant branches");
+  expect(playbook.structuredContent.playbook.text).toContain("Report the four-generation coverage");
+  expect(playbook.structuredContent.playbook.tools).toContain("family_history_get_playbooks");
 });
