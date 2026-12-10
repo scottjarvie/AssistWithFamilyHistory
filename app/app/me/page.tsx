@@ -90,7 +90,7 @@ export default async function YourStatsPage() {
             <li key={tile.label}>
               <Link
                 href={tile.href}
-                className="block min-h-[44px] rounded-lg border border-border bg-card p-4 hover:border-border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700"
+                className="block min-h-[44px] rounded-lg border border-border bg-card p-4 hover:border-border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span className="block text-sm text-muted-foreground">{tile.label}</span>
                 <span className="block text-2xl font-semibold text-foreground">{tile.value}</span>

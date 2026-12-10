@@ -492,7 +492,7 @@ export function MigrationMapView({
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               showHeatmap
                 ? "border-accent/70 bg-annotation-surface text-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                : "border-edge bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
             <Flame className="size-4" aria-hidden="true" /> Heat Map
@@ -504,7 +504,7 @@ export function MigrationMapView({
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               showPins
                 ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                : "border-edge bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
             <MapPin className="size-4" aria-hidden="true" /> Pins
@@ -516,7 +516,7 @@ export function MigrationMapView({
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               showArcs
                 ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                : "border-edge bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
             <Route className="size-4" aria-hidden="true" /> Migration Paths
@@ -531,7 +531,7 @@ export function MigrationMapView({
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               hasEraFilter || eraOpen
                 ? "border-primary/60 bg-primary/10 text-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                : "border-edge bg-card text-muted-foreground hover:text-foreground"
             }`}
           >
             <SlidersHorizontal className="size-4" aria-hidden="true" />
@@ -556,8 +556,8 @@ export function MigrationMapView({
               <button
                 type="button"
                 onClick={() => applyEraPreset(null, null)}
-                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                  !hasEraFilter ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                className={`min-h-11 rounded-md border px-2.5 text-xs font-medium ${
+                  !hasEraFilter ? "border-primary bg-primary/10 text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
                 All years
@@ -565,8 +565,8 @@ export function MigrationMapView({
               <button
                 type="button"
                 onClick={() => applyEraPreset(Math.min(boundsMin, 1600), 1849)}
-                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                  toYear === 1849 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                className={`min-h-11 rounded-md border px-2.5 text-xs font-medium ${
+                  toYear === 1849 ? "border-primary bg-primary/10 text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Before 1850
@@ -574,8 +574,8 @@ export function MigrationMapView({
               <button
                 type="button"
                 onClick={() => applyEraPreset(1850, 1900)}
-                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                  fromYear === 1850 && toYear === 1900 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                className={`min-h-11 rounded-md border px-2.5 text-xs font-medium ${
+                  fromYear === 1850 && toYear === 1900 ? "border-primary bg-primary/10 text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
                 1850–1900
@@ -583,8 +583,8 @@ export function MigrationMapView({
               <button
                 type="button"
                 onClick={() => applyEraPreset(1901, Math.max(boundsMax, 2026))}
-                className={`min-h-9 rounded-md border px-2.5 text-xs font-medium ${
-                  fromYear === 1901 ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                className={`min-h-11 rounded-md border px-2.5 text-xs font-medium ${
+                  fromYear === 1901 ? "border-primary bg-primary/10 text-foreground" : "border-edge bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
                 1901+
@@ -647,7 +647,7 @@ export function MigrationMapView({
           <button
             type="button"
             onClick={clearRegionFilter}
-            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md border border-edge bg-card px-2.5 text-xs font-medium text-foreground hover:bg-muted"
           >
             <X className="size-3.5" aria-hidden="true" /> Clear region filter
           </button>
@@ -1119,7 +1119,7 @@ export function MigrationMapView({
                   <button
                     type="button"
                     onClick={() => setShowAllRegions((v) => !v)}
-                    className="mt-2 inline-flex min-h-9 w-full items-center justify-center rounded-md border border-border bg-card px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                    className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-edge bg-card px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     {showAllRegions ? "Show top 24" : `Show all ${summaryRows.length} ${breakdownMode}`}
                   </button>
@@ -1147,7 +1147,7 @@ export function MigrationMapView({
                     type="button"
                     onClick={() => handleSelectCatalogPlace(null)}
                     aria-label="Clear selected place"
-                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -1234,7 +1234,7 @@ export function MigrationMapView({
                       handleSelectCatalogPlace(null);
                     }}
                     aria-label="Clear selected place"
-                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -1293,7 +1293,7 @@ export function MigrationMapView({
                     type="button"
                     onClick={() => handleSelectCatalogPlace(null)}
                     aria-label="Clear selected place"
-                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -1342,7 +1342,7 @@ export function MigrationMapView({
                     type="button"
                     onClick={clearRegionFilter}
                     aria-label="Clear selected region"
-                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -1386,7 +1386,7 @@ export function MigrationMapView({
                     <button
                       type="button"
                       onClick={() => onSelect(id)}
-                      className="min-h-9 truncate text-left text-foreground hover:underline"
+                      className="min-h-11 truncate text-left text-foreground hover:underline"
                     >
                       {personName(index.people.get(id))}
                     </button>

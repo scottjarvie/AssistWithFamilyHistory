@@ -78,7 +78,7 @@ function prefersReducedMotion() {
 }
 
 const CONTROL =
-  "grid size-9 place-items-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:size-11";
+  "grid size-9 place-items-center rounded-md border border-edge bg-card/95 text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary max-md:size-11 pointer-coarse:size-11";
 
 /**
  * An SVG canvas with a real gesture engine: one-finger or mouse drag pans with
