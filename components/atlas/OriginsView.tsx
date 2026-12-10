@@ -248,10 +248,10 @@ export function OriginsView({
             type="button"
             aria-pressed={generationFilter === null}
             onClick={() => setGenerationFilter(null)}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
               generationFilter === null
                 ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-foreground hover:bg-muted"
+                : "border-edge bg-card text-foreground hover:bg-muted"
             }`}
           >
             All Gen 1–{report.maxGenerations}
@@ -266,10 +266,10 @@ export function OriginsView({
                 disabled={disabled}
                 aria-pressed={active}
                 onClick={() => setGenerationFilter(active ? null : row.generation)}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45 ${
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45 ${
                   active
                     ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-foreground hover:bg-muted"
+                    : "border-edge bg-card text-foreground hover:bg-muted"
                 }`}
               >
                 <span>Gen {row.generation}</span>
@@ -382,7 +382,7 @@ export function OriginsView({
                     aria-pressed={selected}
                     onClick={() => setSelectedOriginKey(selected ? null : bucket.key)}
                     className={`group grid min-h-11 gap-1 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      selected ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-muted/60"
+                      selected ? "border-primary bg-primary/5" : "border-edge bg-card hover:bg-muted/60"
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -425,7 +425,7 @@ export function OriginsView({
                 <button
                   type="button"
                   onClick={() => setShowAllOrigins((prev) => !prev)}
-                  className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-edge bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {showAllOrigins
                     ? "Show top 12 origins"
@@ -438,10 +438,10 @@ export function OriginsView({
                   type="button"
                   aria-pressed={selectedOriginKey === "__unknown__"}
                   onClick={() => setSelectedOriginKey(selectedOriginKey === "__unknown__" ? null : "__unknown__")}
-                  className={`flex min-h-10 items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                  className={`flex min-h-11 items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
                     selectedOriginKey === "__unknown__"
                       ? "border-primary bg-primary/5 text-foreground"
-                      : "border-border bg-card/60 text-muted-foreground hover:bg-muted"
+                      : "border-edge bg-card/60 text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <span>Unrecorded birthplace (needs research)</span>
@@ -516,7 +516,7 @@ export function OriginsView({
               <button
                 type="button"
                 onClick={() => setSelectedOriginKey(null)}
-                className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="size-3.5" aria-hidden="true" /> Clear
               </button>
@@ -546,7 +546,7 @@ export function OriginsView({
                     </button>
                     <SafeLink
                       href={personHref(entry.id)}
-                      className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-border px-2 text-xs font-medium text-primary hover:bg-muted"
+                      className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-edge px-2 text-xs font-medium text-primary hover:bg-muted"
                     >
                       Open →
                     </SafeLink>
@@ -582,7 +582,7 @@ export function OriginsView({
                 value={surnameQuery}
                 onChange={(event) => setSurnameQuery(event.target.value)}
                 placeholder="Filter surnames…"
-                className="min-h-10 w-44 rounded-md border border-input bg-card pl-8 pr-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                className="min-h-11 w-44 rounded-md border border-input bg-card pl-8 pr-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
               />
             </div>
             {hasAnyVariants && (
@@ -590,10 +590,10 @@ export function OriginsView({
                 type="button"
                 aria-pressed={variantsOnly}
                 onClick={() => setVariantsOnly((v) => !v)}
-                className={`min-h-10 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${
+                className={`min-h-11 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${
                   variantsOnly
                     ? "border-annotation bg-annotation-surface text-foreground"
-                    : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                    : "border-edge bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 With spelling variants
@@ -623,7 +623,7 @@ export function OriginsView({
                     aria-pressed={selected}
                     onClick={() => setSelectedSurnameId(selected ? null : cluster.id)}
                     className={`grid min-h-11 gap-1.5 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      selected ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "border-border bg-card hover:bg-muted/60"
+                      selected ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "border-edge bg-card hover:bg-muted/60"
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -664,7 +664,7 @@ export function OriginsView({
                 <button
                   type="button"
                   onClick={() => setShowAllSurnames((prev) => !prev)}
-                  className="inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-edge bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {showAllSurnames
                     ? "Show top 40 surnames"
@@ -706,7 +706,7 @@ export function OriginsView({
                     <button
                       type="button"
                       onClick={() => setSelectedSurnameId(null)}
-                      className="inline-flex min-h-9 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:bg-muted"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-muted-foreground hover:bg-muted"
                     >
                       <X className="size-3.5" aria-hidden="true" /> Clear
                     </button>
@@ -742,7 +742,7 @@ export function OriginsView({
                           </button>
                           <SafeLink
                             href={personHref(entry.id)}
-                            className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-border px-2 text-xs font-medium text-primary hover:bg-muted"
+                            className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-edge px-2 text-xs font-medium text-primary hover:bg-muted"
                           >
                             Open →
                           </SafeLink>
