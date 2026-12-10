@@ -65,7 +65,7 @@ export default async function LibraryPage() {
         <Link href="/app/archive" className="inline-flex min-h-11 items-center text-primary underline">Open the archive to restore records</Link>
         <nav aria-label="Shelves" className="flex flex-wrap gap-2 pt-2 text-sm">
           {[["#instructions", "AI instructions"], ["#prompts", "Playbooks"], ["#skills", "Skills"], ["#archives", "Archive directory"], ["#research", "Research"], ["#resources", "Resources"]].map(([href, label]) => (
-            <SafeAnchor key={href} href={href} className="inline-flex min-h-[44px] items-center rounded-full border border-border bg-card px-4 hover:border-border-strong">
+            <SafeAnchor key={href} href={href} className="inline-flex min-h-[44px] items-center rounded-full border border-edge bg-card px-4 hover:border-foreground/60">
               {label}
             </SafeAnchor>
           ))}

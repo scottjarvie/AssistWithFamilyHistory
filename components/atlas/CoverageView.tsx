@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Clock, Crosshair, FileSearch, Grid3X3, Minus, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, Crosshair, FileSearch, Minus, ShieldCheck } from "lucide-react";
+import { HelpToggle, InlineFilterRows, type FilterCategory, type FilterSelection } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import {
   buildCoverageMatrix,
@@ -14,44 +15,81 @@ import {
   type CoverageRow,
 } from "@/lib/atlas/coverage";
 import { privacySafeLifespan, type OriginLineageFilter } from "@/lib/atlas/origins";
-import { personHref, Segmented, type AtlasViewProps } from "./AtlasParts";
+import { personHref, type AtlasViewProps } from "./AtlasParts";
 
 type RowFilter = "all" | "needs_work" | "conflicts";
 type OverlapFilter = "all" | "overlapped";
 
-const GENERATION_OPTIONS = [
-  { value: 3, label: "Gen 1–3" },
-  { value: 4, label: "Gen 1–4" },
-  { value: 5, label: "Gen 1–5" },
-  { value: 6, label: "Gen 1–6" },
-] as const;
+export const DEFAULT_COVERAGE_GENERATIONS = 4;
 
-const LINEAGE_OPTIONS: readonly { value: OriginLineageFilter; label: string }[] = [
-  { value: "all", label: "All lines" },
-  { value: "paternal", label: "Paternal" },
-  { value: "maternal", label: "Maternal" },
+/** Coverage filters as InlineFilterRows categories; only non-default choices are ever selected. */
+export const COVERAGE_FILTER_CATEGORIES: FilterCategory[] = [
+  {
+    id: "generations",
+    label: "Generations",
+    multiple: false,
+    options: [
+      { value: "3", label: "Gen 1–3" },
+      { value: "5", label: "Gen 1–5" },
+      { value: "6", label: "Gen 1–6" },
+    ],
+  },
+  {
+    id: "lineage",
+    label: "Lineage",
+    multiple: false,
+    options: [
+      { value: "paternal", label: "Paternal" },
+      { value: "maternal", label: "Maternal" },
+    ],
+  },
+  {
+    id: "show",
+    label: "Show",
+    multiple: false,
+    options: [
+      { value: "needs_work", label: "Needs work" },
+      { value: "conflicts", label: "Conflicts" },
+    ],
+  },
 ];
 
-const ROW_FILTER_OPTIONS: readonly { value: RowFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "needs_work", label: "Needs work" },
-  { value: "conflicts", label: "Conflicts" },
-];
+export type CoverageFilterState = { maxGenerations: number; lineage: OriginLineageFilter; rowFilter: RowFilter };
 
+export function coverageFilterSelection(state: CoverageFilterState): FilterSelection {
+  const selection: FilterSelection = {};
+  if (state.maxGenerations !== DEFAULT_COVERAGE_GENERATIONS) selection.generations = [String(state.maxGenerations)];
+  if (state.lineage !== "all") selection.lineage = [state.lineage];
+  if (state.rowFilter !== "all") selection.show = [state.rowFilter];
+  return selection;
+}
+
+export function applyCoverageFilterSelection(next: FilterSelection): CoverageFilterState {
+  const generations = Number(next.generations?.[0]);
+  const lineageValue = next.lineage?.[0];
+  const showValue = next.show?.[0];
+  return {
+    maxGenerations: generations >= 3 && generations <= 6 ? generations : DEFAULT_COVERAGE_GENERATIONS,
+    lineage: lineageValue === "paternal" || lineageValue === "maternal" ? lineageValue : "all",
+    rowFilter: showValue === "needs_work" || showValue === "conflicts" ? showValue : "all",
+  };
+}
+
+/** Ink & Pencil trust colours: ink/evidence proves, pencil records, red pencil flags conflicts. */
 const CELL_STYLES: Record<CoverageCellStatus, string> = {
-  verified: "border-evidence/50 bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
-  recorded: "border-accent/55 bg-annotation-surface text-annotation hover:ring-1 hover:ring-accent",
-  missing: "border-border bg-muted/70 text-muted-foreground hover:bg-muted",
-  conflict: "border-destructive/60 bg-destructive/15 text-destructive hover:ring-1 hover:ring-destructive",
-  exempt: "border-dashed border-border/70 bg-card/50 text-muted-foreground/70",
+  verified: "border-evidence bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
+  recorded: "border-pencil-stroke bg-surface-1 text-pencil hover:ring-1 hover:ring-pencil-stroke",
+  missing: "border-dashed border-edge bg-transparent text-muted-foreground hover:bg-muted/60",
+  conflict: "border-red-pencil bg-red-pencil-surface text-red-pencil hover:ring-1 hover:ring-red-pencil",
+  exempt: "border-transparent bg-transparent text-muted-foreground",
 };
 
 const STATUS_BADGE_STYLES: Record<CoverageCellStatus, string> = {
-  verified: "border-evidence/50 bg-evidence-surface text-evidence",
-  recorded: "border-accent/55 bg-annotation-surface text-annotation",
-  missing: "border-border bg-muted text-muted-foreground",
-  conflict: "border-destructive/60 bg-destructive/15 text-destructive",
-  exempt: "border-dashed border-border bg-card text-muted-foreground",
+  verified: "text-evidence",
+  recorded: "text-pencil",
+  missing: "text-muted-foreground",
+  conflict: "text-red-pencil",
+  exempt: "text-muted-foreground",
 };
 
 function CellGlyph({ status }: { status: CoverageCellStatus }) {
@@ -87,7 +125,7 @@ export function CoverageView({
   onSelect,
   onFocus,
 }: AtlasViewProps) {
-  const [maxGenerations, setMaxGenerations] = useState<number>(4);
+  const [maxGenerations, setMaxGenerations] = useState<number>(DEFAULT_COVERAGE_GENERATIONS);
   const [lineage, setLineage] = useState<OriginLineageFilter>("all");
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
   const [localResetEpoch, setLocalResetEpoch] = useState<number>(0);
@@ -102,14 +140,15 @@ export function CoverageView({
     setOverlapAnchorState(anchorId ? { key: filterKey, anchorId } : null);
   const [overlapFilter, setOverlapFilter] = useState<OverlapFilter>("all");
 
-  const handleGenerationsChange = (next: number) => {
-    setMaxGenerations(next);
-    setLocalResetEpoch((v) => v + 1);
-  };
-
-  const handleLineageChange = (next: OriginLineageFilter) => {
-    setLineage(next);
-    setLocalResetEpoch((v) => v + 1);
+  const handleFilterChange = (next: FilterSelection) => {
+    const updated = applyCoverageFilterSelection(next);
+    // Changing generations or lineage rebuilds the grid, so cell and anchor picks reset (as before).
+    if (updated.maxGenerations !== maxGenerations || updated.lineage !== lineage) {
+      setMaxGenerations(updated.maxGenerations);
+      setLineage(updated.lineage);
+      setLocalResetEpoch((v) => v + 1);
+    }
+    setRowFilter(updated.rowFilter);
   };
 
   const matrix = useMemo(
@@ -165,109 +204,109 @@ export function CoverageView({
   const widthPct = (from: number, to: number) => `${((Math.max(1, to - from) / span) * 100).toFixed(3)}%`;
 
   return (
-    <section aria-labelledby="coverage-heading" className="grid gap-5">
-      {/* Header & Controls */}
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="coverage-heading" className="font-display text-2xl font-semibold text-foreground">
-            Research Coverage &amp; Overlap
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            <span className="font-mono tabular-nums text-foreground">{matrix.totals.people}</span>{" "}
-            {matrix.totals.people === 1 ? "ancestor" : "ancestors"} across 8 evidence facets ·{" "}
-            <span className="font-mono tabular-nums text-evidence">{matrix.totals.verifiedPct}%</span> verified ·{" "}
-            <span className="font-mono tabular-nums text-foreground">{matrix.totals.coveredPct}%</span> recorded or verified
+    <section aria-labelledby="coverage-heading" className="grid gap-3">
+      {/* The Atlas tab already says Coverage & Overlap; the heading stays for screen readers only. */}
+      <h2 id="coverage-heading" className="sr-only">
+        Research Coverage &amp; Overlap
+      </h2>
+
+      {/* One compact filter row + quiet help */}
+      <div className="flex min-w-0 items-start gap-2">
+        <InlineFilterRows
+          label="Filters"
+          categories={COVERAGE_FILTER_CATEGORIES}
+          selected={coverageFilterSelection({ maxGenerations, lineage, rowFilter })}
+          onChange={handleFilterChange}
+          className="min-w-0 flex-1"
+        />
+        <HelpToggle
+          label="How to read Coverage & Overlap"
+          title="Coverage & overlap"
+          className="mt-1 shrink-0 pointer-coarse:mt-0"
+          legend={[
+            { mark: <span className="text-evidence"><CellGlyph status="verified" /></span>, label: "Verified — cited or accepted evidence (or a catalogued place link for Places)" },
+            { mark: <span className="text-pencil"><CellGlyph status="recorded" /></span>, label: "Recorded — entered, not yet verified" },
+            { mark: <span className="text-muted-foreground"><CellGlyph status="missing" /></span>, label: "Missing — nothing recorded yet" },
+            { mark: <span className="text-red-pencil"><CellGlyph status="conflict" /></span>, label: "Conflict — sources disagree" },
+          ]}
+        >
+          <p>The heat grid checks eight evidence facets for each ancestor. Click any cell to open that ancestor&apos;s dossier and jump straight to their Research or Sources tab.</p>
+          <p>Who Could Have Met? lines up deceased lifespans against one anchor ancestor and historical eras. Living relatives never contribute dates.</p>
+        </HelpToggle>
+      </div>
+
+      {/* 1. Ancestor Proof & Evidence Heat Grid — leads the view */}
+      <section aria-labelledby="heatgrid-heading" className="grid gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <h3 id="heatgrid-heading" className="font-display text-lg font-semibold text-foreground">
+            Ancestor Proof &amp; Evidence Heat Grid
+          </h3>
+          <p className="figure min-w-0 text-xs text-muted-foreground">
+            {matrix.totals.people} {matrix.totals.people === 1 ? "ancestor" : "ancestors"} · Gen 1–{maxGenerations} ·{" "}
+            <span className="text-evidence">{matrix.totals.verifiedPct}% verified</span> · {matrix.totals.coveredPct}% recorded or verified
             {matrix.totals.conflict > 0 && (
               <>
-                {" "}· <span className="font-mono tabular-nums text-destructive">{matrix.totals.conflict}</span>{" "}
-                {matrix.totals.conflict === 1 ? "conflict" : "conflicts"}
+                {" "}· <span className="text-red-pencil">{matrix.totals.conflict} {matrix.totals.conflict === 1 ? "conflict" : "conflicts"}</span>
               </>
             )}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Generations" value={maxGenerations} options={GENERATION_OPTIONS} onChange={handleGenerationsChange} />
-          <Segmented label="Lineage" value={lineage} options={LINEAGE_OPTIONS} onChange={handleLineageChange} />
-        </div>
-      </header>
 
-      {/* 1. Ancestor Proof & Evidence Heat Grid */}
-      <section aria-labelledby="heatgrid-heading" className="folio-tray grid gap-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Grid3X3 className="size-5 text-primary" aria-hidden="true" />
-            <div>
-              <h3 id="heatgrid-heading" className="font-display text-xl font-semibold text-foreground">
-                Ancestor Proof &amp; Evidence Heat Grid
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Click any cell to open that ancestor&apos;s dossier and jump straight to their Research or Sources tab.
-              </p>
-            </div>
-          </div>
-          <Segmented label="Show" value={rowFilter} options={ROW_FILTER_OPTIONS} onChange={setRowFilter} />
-        </div>
-
-        {/* Status Legend Ribbon */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        {/* Quiet status key with counts — glyph + word, no pills */}
+        <ul aria-label="Coverage status counts" className="figure flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {(["verified", "recorded", "missing", "conflict"] as const).map((status) => (
-            <span
-              key={status}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${STATUS_BADGE_STYLES[status]}`}
-            >
+            <li key={status} className={`inline-flex items-center gap-1 ${STATUS_BADGE_STYLES[status]}`}>
               <CellGlyph status={status} />
               <span>{COVERAGE_STATUS_LABELS[status]}</span>
-              <span className="font-mono text-[11px] tabular-nums">{matrix.totals[status]}</span>
-            </span>
+              <span className="text-muted-foreground">{matrix.totals[status]}</span>
+            </li>
           ))}
           {matrix.totals.exempt > 0 && (
-            <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${STATUS_BADGE_STYLES.exempt}`}>
+            <li className="inline-flex items-center gap-1 text-muted-foreground">
               <CellGlyph status="exempt" />
               <span>Living · N/A</span>
-              <span className="font-mono text-[11px] tabular-nums">{matrix.totals.exempt}</span>
-            </span>
+              <span>{matrix.totals.exempt}</span>
+            </li>
           )}
-        </div>
+        </ul>
 
         {/* Selected Cell Inspector Strip */}
         {inspectedSelection && (
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-card px-3.5 py-3"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-l-2 border-primary py-1 pl-3"
           >
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="font-semibold text-foreground">{inspectedSelection.row.name}</span>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {COVERAGE_FACETS.find((f) => f.id === inspectedSelection.cell.facet)?.label}
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATUS_BADGE_STYLES[inspectedSelection.cell.status]}`}
-                >
+                <span className={`inline-flex items-center gap-1 text-xs font-medium ${STATUS_BADGE_STYLES[inspectedSelection.cell.status]}`}>
                   <CellGlyph status={inspectedSelection.cell.status} />
                   {COVERAGE_STATUS_LABELS[inspectedSelection.cell.status]}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">{inspectedSelection.cell.detail}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{inspectedSelection.cell.detail}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <SafeLink
                 href={personHref(inspectedSelection.row.person.id)}
-                className="inline-flex min-h-10 items-center rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted"
+                className="inline-flex min-h-11 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted pointer-fine:min-h-9"
               >
                 Open dossier →
               </SafeLink>
               <SafeLink
                 href={`${personHref(inspectedSelection.row.person.id)}#record-section-research`}
-                className="inline-flex min-h-10 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                className="inline-flex min-h-11 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 pointer-fine:min-h-9"
               >
                 <FileSearch className="size-3.5" aria-hidden="true" />
                 Research tab
               </SafeLink>
               <SafeLink
                 href={`${personHref(inspectedSelection.row.person.id)}#record-section-sources`}
-                className="inline-flex min-h-10 items-center rounded-md border border-border bg-card px-3 text-xs font-medium text-primary hover:bg-muted"
+                className="inline-flex min-h-11 items-center rounded-md px-3 text-xs font-medium text-primary hover:bg-muted pointer-fine:min-h-9"
               >
                 Sources tab
               </SafeLink>
@@ -275,7 +314,7 @@ export function CoverageView({
                 <button
                   type="button"
                   onClick={() => onFocus(inspectedSelection.row.person.id)}
-                  className="inline-flex min-h-10 items-center gap-1 rounded-md border border-border px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground pointer-fine:min-h-9"
                 >
                   <Crosshair className="size-3.5" aria-hidden="true" /> Recentre
                 </button>
@@ -284,21 +323,21 @@ export function CoverageView({
           </div>
         )}
 
-        {/* Heat Grid Table */}
+        {/* Heat Grid Table — names stay pinned while the facets scroll sideways on phones */}
         {visibleGroups.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="border-y border-dashed border-border-subtle py-4 text-sm text-muted-foreground">
             {matrix.rows.length === 0
               ? "No ancestors in this lineage slice yet. Switch lineage or include proposed links to inspect more lines."
               : rowFilter === "conflicts"
                 ? "No open facet conflicts in these generations."
                 : "Every applicable facet in these generations is verified."}
-          </div>
+          </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+          <div className="-mx-1 overflow-x-auto px-1">
+            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-border bg-muted/50">
-                  <th scope="col" className="w-56 px-3 py-2.5 text-xs font-semibold text-foreground">
+                <tr className="border-b border-border-subtle">
+                  <th scope="col" className="sticky left-0 z-10 w-40 bg-background px-2 py-2 text-xs font-semibold text-foreground sm:w-56">
                     Ancestor
                   </th>
                   {COVERAGE_FACETS.map((facet) => {
@@ -308,10 +347,10 @@ export function CoverageView({
                     const rPct = applicable > 0 && sum ? (sum.recorded / applicable) * 100 : 0;
                     const cPct = applicable > 0 && sum ? (sum.conflict / applicable) * 100 : 0;
                     return (
-                      <th key={facet.id} scope="col" className="px-1.5 py-2 text-center text-[11px] font-semibold text-foreground">
+                      <th key={facet.id} scope="col" className="px-1 py-2 text-center text-[11px] font-semibold text-foreground">
                         <span className="block">{facet.shortLabel}</span>
                         <span
-                          className="mx-auto mt-1 flex h-1.5 w-11 overflow-hidden rounded-full bg-muted"
+                          className="mx-auto mt-1 flex h-1 w-10 overflow-hidden rounded-full bg-muted"
                           title={
                             sum
                               ? `${facet.label}: ${sum.verified} verified, ${sum.recorded} recorded, ${sum.missing} missing, ${sum.conflict} conflict`
@@ -319,13 +358,13 @@ export function CoverageView({
                           }
                         >
                           {vPct > 0 && <span className="h-full bg-evidence" style={{ width: `${vPct}%` }} />}
-                          {rPct > 0 && <span className="h-full bg-accent" style={{ width: `${rPct}%` }} />}
-                          {cPct > 0 && <span className="h-full bg-destructive" style={{ width: `${cPct}%` }} />}
+                          {rPct > 0 && <span className="h-full bg-pencil-stroke" style={{ width: `${rPct}%` }} />}
+                          {cPct > 0 && <span className="h-full bg-red-pencil" style={{ width: `${cPct}%` }} />}
                         </span>
                       </th>
                     );
                   })}
-                  <th scope="col" className="w-20 px-2.5 py-2 text-right text-[11px] font-semibold text-muted-foreground">
+                  <th scope="col" className="w-16 px-2 py-2 text-right text-[11px] font-semibold text-muted-foreground">
                     Verified
                   </th>
                 </tr>
@@ -355,19 +394,16 @@ export function CoverageView({
       </section>
 
       {/* 2. "Who Could Have Met?" Generational Overlap Lens */}
-      <section aria-labelledby="overlap-heading" className="folio-tray grid gap-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Clock className="size-5 text-primary" aria-hidden="true" />
-            <div>
-              <h3 id="overlap-heading" className="font-display text-xl font-semibold text-foreground">
-                Who Could Have Met? — Generational Overlap
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Parallel lifespans showing which deceased ancestors lived at the same time as{" "}
-                <strong className="text-foreground">{overlap.anchor?.name ?? "the selected anchor"}</strong> alongside historical eras.
-              </p>
-            </div>
+      <section aria-labelledby="overlap-heading" className="grid gap-2.5 border-t border-border-subtle pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0">
+            <h3 id="overlap-heading" className="font-display text-lg font-semibold text-foreground">
+              Who Could Have Met? — Generational Overlap
+            </h3>
+            <p className="figure text-xs text-muted-foreground">
+              Compared with <strong className="font-medium text-foreground">{overlap.anchor?.name ?? "the selected anchor"}</strong> ·{" "}
+              {overlap.overlappedCount} could have met
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -380,7 +416,7 @@ export function CoverageView({
                   id="overlap-anchor-select"
                   value={overlap.anchor?.person.id ?? ""}
                   onChange={(event) => setOverlapAnchorId(event.target.value || null)}
-                  className="min-h-10 rounded-md border border-input bg-card px-2.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-11 max-w-[14rem] rounded-md border border-border bg-surface-1 px-2.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-10"
                 >
                   {overlap.anchorCandidates.map((cand) => (
                     <option key={cand.id} value={cand.id}>
@@ -390,27 +426,41 @@ export function CoverageView({
                 </select>
               </div>
             )}
-            <Segmented
-              label="Filter"
-              value={overlapFilter}
-              options={[
-                { value: "all" as const, label: `All (${overlap.rows.length})` },
-                { value: "overlapped" as const, label: `Could meet (${overlap.overlappedCount})` },
-              ]}
-              onChange={setOverlapFilter}
-            />
+            <div role="group" aria-label="Overlap filter" className="inline-flex items-center gap-1">
+              {(
+                [
+                  { value: "all" as const, label: `All (${overlap.rows.length})` },
+                  { value: "overlapped" as const, label: `Could meet (${overlap.overlappedCount})` },
+                ]
+              ).map((option) => {
+                const active = overlapFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setOverlapFilter(option.value)}
+                    className={`figure inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-8 ${
+                      active ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Privacy & completeness banner */}
+        {/* Privacy & completeness note — one quiet line, always in view */}
         {(overlap.excludedLivingCount > 0 || overlap.anchorFallbackFromLiving || overlap.undatedDeceasedCount > 0) && (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card/70 px-3 py-2 text-xs text-muted-foreground">
-            <ShieldCheck className="size-4 shrink-0 text-evidence" aria-hidden="true" />
-            <p className="min-w-0 flex-1">
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <ShieldCheck className="mt-px size-3.5 shrink-0 text-evidence" aria-hidden="true" />
+            <span className="min-w-0">
               {overlap.anchorFallbackFromLiving && overlap.anchor && (
                 <>
                   Living relatives&apos; dates stay private, so this lens is anchored on{" "}
-                  <strong className="text-foreground">{overlap.anchor.name}</strong>.{" "}
+                  <strong className="font-medium text-foreground">{overlap.anchor.name}</strong>.{" "}
                 </>
               )}
               {overlap.excludedLivingCount > 0 && (
@@ -425,53 +475,47 @@ export function CoverageView({
                   {overlap.undatedDeceasedCount === 1 ? "ancestor has" : "ancestors have"} no recorded dates yet.
                 </>
               )}
-            </p>
-          </div>
+            </span>
+          </p>
         )}
 
-        {/* Historical Era Chips Legend */}
+        {/* Historical era markers — quiet text, not pills */}
         {overlap.eras.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Historical era markers">
-            <span className="inline-flex items-center gap-1 font-mono text-muted-foreground">
-              <Sparkles className="size-3" aria-hidden="true" /> Eras:
-            </span>
-            {overlap.eras.map((era) => (
-              <span
-                key={era.id}
-                className={`rounded-full border px-2 py-0.5 font-mono ${
-                  era.kind === "vault"
-                    ? "border-evidence/40 bg-evidence-surface text-evidence"
-                    : "border-border bg-muted/60 text-muted-foreground"
-                }`}
-              >
-                {era.shortLabel} ({era.startYear === era.endYear ? era.startYear : `${era.startYear}–${era.endYear}`})
+          <p className="figure text-[11px] text-muted-foreground" aria-label="Historical era markers">
+            <span className="font-medium text-foreground">Eras:</span>{" "}
+            {overlap.eras.map((era, idx) => (
+              <span key={era.id}>
+                {idx > 0 ? " · " : ""}
+                <span className={era.kind === "vault" ? "text-evidence" : undefined}>
+                  {era.shortLabel} ({era.startYear === era.endYear ? era.startYear : `${era.startYear}–${era.endYear}`})
+                </span>
               </span>
             ))}
-          </div>
+          </p>
         )}
 
         {!overlap.anchor || visibleOverlapRows.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="border-y border-dashed border-border-subtle py-4 text-sm text-muted-foreground">
             No dated deceased ancestors are available in this slice yet. Add birth or death years to deceased ancestors to see who could have met.
-          </div>
+          </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
-            <div className="min-w-[680px] p-3.5">
+          <div className="-mx-1 overflow-x-auto px-1">
+            <div className="min-w-[680px] py-1">
               {/* Year Axis + Era Markers Header */}
-              <div className="grid grid-cols-[12.5rem_minmax(0,1fr)_13rem] items-end gap-3 border-b border-border pb-2">
-                <span className="font-mono text-[11px] text-muted-foreground">Ancestor</span>
+              <div className="grid grid-cols-[12.5rem_minmax(0,1fr)_13rem] items-end gap-3 border-b border-border-subtle pb-2">
+                <span className="text-[11px] text-muted-foreground">Ancestor</span>
                 <div className="relative h-6">
                   {overlap.ticks.map((year) => (
                     <span
                       key={year}
-                      className="absolute bottom-0 -translate-x-1/2 font-mono text-[10px] text-muted-foreground"
+                      className="figure absolute bottom-0 -translate-x-1/2 text-[10px] text-muted-foreground"
                       style={{ left: pct(year) }}
                     >
                       {year}
                     </span>
                   ))}
                 </div>
-                <span className="text-right font-mono text-[11px] text-muted-foreground">Overlap window</span>
+                <span className="text-right text-[11px] text-muted-foreground">Overlap window</span>
               </div>
 
               {/* Parallel Lifespan Strips */}
@@ -530,13 +574,13 @@ export function CoverageView({
                           type="button"
                           onClick={() => onSelect(row.person.id)}
                           onDoubleClick={() => onFocus(row.person.id)}
-                          className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                          className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                         >
                           <p className="truncate text-xs font-semibold text-foreground">
                             {row.name}
-                            {row.edgeProposed && <span className="ml-1 font-mono text-[10px] font-normal text-annotation">· prop</span>}
+                            {row.edgeProposed && <span className="ml-1 text-[10px] font-normal text-hearsay">· prop</span>}
                           </p>
-                          <p className="truncate font-mono text-[10px] text-muted-foreground">
+                          <p className="figure truncate text-[10px] text-muted-foreground">
                             Gen {row.generation} · {row.startYear}
                             {row.startEstimated ? "?" : ""}–{row.endYear}
                             {row.endEstimated ? "?" : ""}
@@ -551,7 +595,7 @@ export function CoverageView({
                               setOverlapAnchorId(row.person.id);
                               onSelect(row.person.id);
                             }}
-                            className="inline-flex size-7 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                            className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary pointer-fine:size-8"
                           >
                             <Crosshair className="size-3.5" aria-hidden="true" />
                           </button>
@@ -600,7 +644,7 @@ export function CoverageView({
                           {row.overlapSummary}
                         </p>
                         {row.anchorAgeRange && (
-                          <p className="truncate font-mono text-[10px] text-muted-foreground">{row.anchorAgeRange}</p>
+                          <p className="figure truncate text-[10px] text-muted-foreground">{row.anchorAgeRange}</p>
                         )}
                       </div>
                     </div>
@@ -642,11 +686,11 @@ function FragmentGroup({
 }) {
   return (
     <>
-      <tr className="border-y border-border bg-muted/35">
-        <th colSpan={COVERAGE_FACETS.length + 2} scope="colgroup" className="px-3 py-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-mono font-semibold text-foreground">{label}</span>
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+      <tr className="border-b border-border-subtle">
+        <th colSpan={COVERAGE_FACETS.length + 2} scope="colgroup" className="px-2 pb-1 pt-3">
+          <div className="sticky left-0 flex w-fit max-w-[calc(100vw-3rem)] flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
+            <span className="font-semibold text-foreground">{label}</span>
+            <span className="figure text-[11px] font-normal text-muted-foreground">
               {rows.length} {rows.length === 1 ? "person" : "people"} · {verifiedPct}% verified · {coveredPct}% covered
             </span>
           </div>
@@ -658,21 +702,21 @@ function FragmentGroup({
         return (
           <tr
             key={row.person.id}
-            className={`border-b border-border/70 transition-colors ${isSelectedRow ? "bg-primary/[0.04]" : "hover:bg-muted/30"}`}
+            className={`border-b border-border-subtle transition-colors ${isSelectedRow ? "bg-primary/[0.04]" : "hover:bg-muted/30"}`}
           >
-            <th scope="row" className="px-3 py-2 font-normal">
+            <th scope="row" className="sticky left-0 z-10 bg-background px-2 py-1.5 font-normal">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => onSelectPerson(row.person.id)}
                   onDoubleClick={() => onFocusPerson(row.person.id)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span className="block truncate text-sm font-medium text-foreground">{row.name}</span>
-                  <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                  <span className="figure block truncate text-[11px] text-muted-foreground">
                     {privacySafeLifespan(row.person)}
                     {lTag ? ` · ${lTag}` : ""}
-                    {row.edgeProposed ? " · proposed" : ""}
+                    {row.edgeProposed ? <span className="text-hearsay"> · proposed</span> : null}
                   </span>
                 </button>
               </div>
@@ -681,21 +725,21 @@ function FragmentGroup({
               const cell = row.cells[facet.id];
               const isActive = activeCell?.personId === row.person.id && activeCell.facet === facet.id;
               return (
-                <td key={facet.id} className="p-1 text-center">
+                <td key={facet.id} className="p-0.5 text-center">
                   <button
                     type="button"
                     onClick={() => onSelectCell(row.person.id, facet.id)}
                     title={`${row.name} · ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]} — ${cell.detail}`}
                     aria-label={`${row.name}, ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]}. ${cell.detail}`}
                     aria-pressed={isActive}
-                    className={`mx-auto inline-flex min-h-10 w-full min-w-10 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-primary ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
+                    className={`mx-auto inline-flex min-h-11 w-full min-w-11 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-10 pointer-fine:min-w-10 ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
                   >
                     <CellGlyph status={cell.status} />
                   </button>
                 </td>
               );
             })}
-            <td className="px-2.5 py-2 text-right font-mono text-xs tabular-nums text-muted-foreground">
+            <td className="figure px-2 py-1.5 text-right text-xs text-muted-foreground">
               <span className={row.verifiedPct >= 75 ? "font-semibold text-evidence" : "text-foreground"}>
                 {row.verifiedPct}%
               </span>

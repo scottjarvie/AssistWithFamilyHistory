@@ -10,6 +10,8 @@ import {
 } from "@/lib/convex/server";
 import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
+import type { AtlasSnapshot } from "@/lib/atlas/types";
+import { loadAtlasSnapshot } from "./atlas/loadAtlas";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Workspace",
@@ -36,6 +38,12 @@ export default async function DashboardPage() {
     getAuthedConvexClient(),
     getVaultAccessContext(),
   ]);
+  // The fan hero and anniversaries read the same authorized Atlas snapshot as
+  // /app/atlas. It loads alongside the summary and is optional: any failure
+  // leaves the dashboard working with a sketch in its place.
+  const snapshotRead: Promise<AtlasSnapshot | null> = loadAtlasSnapshot()
+    .then(({ snapshot }) => snapshot)
+    .catch(() => null);
   let summary;
 
   try {
@@ -50,5 +58,13 @@ export default async function DashboardPage() {
     );
   }
 
-  return <DashboardView summary={summary} showFirstAiSetup={mode === "user" && summary.firstAiSetupEligible === true} />;
+  const snapshot = summary.firstStartEligible ? null : await snapshotRead;
+
+  return (
+    <DashboardView
+      summary={summary}
+      snapshot={snapshot}
+      showFirstAiSetup={mode === "user" && summary.firstAiSetupEligible === true}
+    />
+  );
 }

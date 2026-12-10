@@ -8,6 +8,15 @@ interface VaultStateCardProps {
   actions?: ReactNode;
 }
 
+/**
+ * Backend issue titles are also returned as the JSON `error` string by the API
+ * routes, so they stay exactly as written in lib/convex/server.ts. Friendlier,
+ * sentence-case wording is applied here, where a person reads it.
+ */
+const DISPLAY_TITLES: Record<string, string> = {
+  "Convex Deployment Needs Update": "Vault deployment needs an update",
+};
+
 export function VaultStateCard({
   title,
   description,
@@ -17,7 +26,7 @@ export function VaultStateCard({
   return (
     <WorkspaceStateCard
       kind="unavailable"
-      title={title}
+      title={DISPLAY_TITLES[title] ?? title}
       description={description}
       badge={badge}
       actions={actions}

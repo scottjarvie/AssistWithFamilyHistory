@@ -32,6 +32,17 @@ import {
 import { buildFanChartArcs, buildPedigreeTree, layoutPedigree } from "../lib/atlas/family";
 import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
 import { emptySlices, fixture, person } from "./lib/atlasFixture";
+import { ChartExportControls } from "../components/atlas/ChartExportControls";
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ZoomPanSvg,
+  clampZoomFactor,
+  clientToSvgPoint,
+  inertiaStep,
+  pinchViewBox,
+} from "../components/atlas/ZoomPanSvg";
+import AtlasLoading from "../app/app/atlas/loading";
 
 const HEADINGS: Record<string, string> = {
   pedigree: "Pedigree",
@@ -165,12 +176,16 @@ test("fresh proposed-only harvest offers explicit proposed-links opt-in and rend
     ],
   }, {}, 1);
   const defaultRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} />);
-  assert.match(defaultRender, /Show proposed links in views/);
-  assert.match(defaultRender, /0<\/span> accepted relationships/);
-  assert.match(defaultRender, /1<\/span> proposed/);
+  // A brand-new harvest gets one compact strip with an obvious one-tap opt-in, and the full counts live in the `?` panel.
+  assert.match(defaultRender, /data-atlas-chrome-row="harvest"[\s\S]*?>Show proposed links<\/button>/);
+  assert.match(defaultRender, /<dt>Accepted links<\/dt><dd[^>]*>0<\/dd>/);
+  assert.match(defaultRender, /<dt>Proposed links<\/dt><dd[^>]*>1<\/dd>/);
+  assert.match(defaultRender, /aria-pressed="false" aria-label="Include proposed links \(1\)"/);
 
   const proposedRender = renderToStaticMarkup(<VisualAtlas snapshot={harvest} initialView="pedigree" initialPersonId={null} initialIncludeProposed />);
-  assert.match(proposedRender, /Showing proposed links/);
+  assert.match(proposedRender, /aria-pressed="true" aria-label="Showing proposed links \(1\)"/);
+  assert.doesNotMatch(proposedRender, /data-atlas-chrome-row="harvest"/, "the opt-in strip disappears once proposed links are shown");
+  assert.doesNotMatch(proposedRender, /Viewing proposed links alongside established family/, "no amber warning paragraph under the header");
   assert.match(proposedRender, /Dad Harvest/);
   assert.match(proposedRender, /· proposed/);
 
@@ -204,8 +219,9 @@ test("legacy unreviewed links never count as accepted, keep opt-in banner visibl
 
   const atlasMarkup = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="pedigree" initialPersonId="p1" />);
   assert.doesNotMatch(atlasMarkup, /1<\/span> accepted relationship/);
-  assert.match(atlasMarkup, /0<\/span> accepted, <span[^>]*>1<\/span> unreviewed relationship/);
-  assert.match(atlasMarkup, /Show proposed links in views/);
+  assert.match(atlasMarkup, /<dt>Accepted links<\/dt><dd[^>]*>0<\/dd>/);
+  assert.match(atlasMarkup, /<dt>Unreviewed links<\/dt><dd[^>]*>1<\/dd>/);
+  assert.match(atlasMarkup, />Show proposed links<\/button>/);
 
   const timelineMarkup = renderToStaticMarkup(<TimelineWorkspace snapshot={mixed} initialPersonId="p1" />);
   assert.match(timelineMarkup, /Show proposed family/);
@@ -684,4 +700,207 @@ test("Origins & Surnames and Coverage & Overlap views render honestly and keep l
   assert.match(coverageAda, /Could have met/);
   assert.match(coverageAda, /WWI/);
   assert.doesNotMatch(coverageAda, /undefined|NaN/);
+});
+
+/** Everything the Atlas draws above the active view (the tabpanel). */
+function chromeAbovePanel(markup: string): string {
+  const panelAt = markup.indexOf('id="atlas-view-panel"');
+  assert.ok(panelAt > 0, "the view panel renders");
+  // Drop the closed `?` panel: it is hidden until asked for.
+  return markup.slice(0, panelAt).replace(/<span id="[^"]+" role="region"[^>]*hidden=""[\s\S]*?<\/ul><\/span>/, "");
+}
+
+test("the Atlas header is a compact 2-row shell: title row, one lens strip with the Lab toggle, then the Focus chip", () => {
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="pedigree" initialPersonId="ada" />);
+  const chrome = chromeAbovePanel(markup);
+  // Mobile height budget: three ~44px rows plus 8px gaps stays under 180px above the view.
+  const rows = chrome.match(/data-atlas-chrome-row="[^"]+"/g) ?? [];
+  assert.deepEqual(rows, ['data-atlas-chrome-row="title"', 'data-atlas-chrome-row="lenses"', 'data-atlas-chrome-row="focus"']);
+  assert.ok(rows.length * 44 + (rows.length - 1) * 8 + 12 < 180, "header rows fit the 180px phone budget");
+
+  // Old bloat is gone: no kicker, no summary paragraphs, no native tooltips on tabs.
+  assert.doesNotMatch(markup, /Vault · read-only/);
+  assert.doesNotMatch(markup, /Your family drawn twelve ways/);
+  assert.doesNotMatch(chrome, /<p class="[^"]*text-muted-foreground[^"]*">/, "no explanatory paragraph sits above the view");
+  assert.doesNotMatch(markup, /role="tab"[^>]*title=/, "view tabs carry no native title tooltips");
+  assert.doesNotMatch(chrome, /Ancestor tree you can zoom, pan and recentre\.<\/p><\/nav>/);
+
+  // One sideways strip holds all eight primary tabs and, at its end, the Lab toggle.
+  const strip = chrome.match(/<div data-atlas-lens-strip=""[\s\S]*?aria-controls="atlas-lab-views"[\s\S]*?<\/button><\/div>/)?.[0] ?? "";
+  assert.ok(strip, "lens strip renders");
+  assert.equal((strip.match(/role="tab"/g) ?? []).length, PRIMARY_ATLAS_VIEWS.length);
+  assert.match(strip, /<span class="sr-only">Explorer <\/span><span>Lab<\/span><span class="font-mono text-\[11px\]">4<\/span>/);
+  assert.match(strip, /aria-expanded="false"/);
+
+  // The view summary, how-to-read guidance, Ink & Pencil key and vault counts live behind `?`.
+  assert.match(markup, /aria-label="About Pedigree and the Atlas key"/);
+  assert.match(markup, /<p>Ancestor tree you can zoom, pan and recentre\.<\/p>/);
+  assert.match(markup, /Solid ink: sourced, established/);
+  assert.match(markup, /Dashed pencil: unsourced or proposed/);
+  assert.match(markup, /Conflicting claims/);
+  assert.match(markup, /Hearsay or family tradition/);
+  for (const label of ["People", "Accepted links", "Unreviewed links", "Proposed links", "Events", "Sources"]) {
+    assert.match(markup, new RegExp(`<dt>${label}</dt><dd[^>]*>\\d+</dd>`));
+  }
+
+  // Lab views open inline as a compact strip under the main one.
+  const lab = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="fanclub" initialPersonId="ada" />);
+  const labChrome = chromeAbovePanel(lab);
+  assert.match(labChrome, /id="atlas-lab-views" role="tablist" aria-label="Explorer Lab views"/);
+  assert.match(labChrome, /aria-expanded="true"/);
+  assert.match(lab, /Explorer Lab experiment\. Friends, associates/);
+});
+
+test("the Focus chip collapses search into one compact control that names the focus person", () => {
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="fan" initialPersonId="ada" />);
+  const chip = markup.match(/<button type="button" data-focus-chip=""[\s\S]*?<\/button>/)?.[0] ?? "";
+  assert.ok(chip, "Focus chip renders");
+  assert.match(chip, /<span class="sr-only">Focus: <\/span><span[^>]*>Ada Reed<\/span>/);
+  assert.match(chip, /Change focus person/);
+  assert.doesNotMatch(markup, /placeholder="Find a person by name or FamilySearch ID"/, "the search input stays collapsed until asked for");
+  assert.doesNotMatch(markup, /role="combobox"/);
+
+  const timeline = renderToStaticMarkup(<TimelineWorkspace snapshot={fixture()} initialPersonId="ada" />);
+  assert.match(timeline, /data-focus-chip=""/, "the standalone Timeline shares the same chip");
+});
+
+test("the dossier names relatives by true role and pencils in proposed links", () => {
+  const snap = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("kid", "Ann", "Role", { sex: "female", birthYear: 1920, deathYear: 1990 }),
+      person("pa", "Bob", "Role", { sex: "male", birthYear: 1890, deathYear: 1960 }),
+      person("ma", "Cat", "Role", { sex: "female", birthYear: 1892, deathYear: 1970 }),
+      person("hub", "Dan", "Other", { sex: "male", birthYear: 1918, deathYear: 1985 }),
+      person("son", "Ed", "Other", { sex: "male", birthYear: 1945, deathYear: 2001 }),
+    ],
+    relationships: [
+      { id: "r1", type: "ParentChild", person1: "pa", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      { id: "r2", type: "ParentChild", person1: "ma", person2: "kid", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      { id: "r3", type: "Couple", person1: "hub", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      { id: "r4", type: "ParentChild", person1: "kid", person2: "son", childRelationType: "Adopted", reviewStatus: "accepted", facts: [] },
+    ],
+  }, {}, 1);
+  const markup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="family" initialPersonId="kid" />);
+  const dossier = markup.match(/<aside aria-label="Dossier for Ann Role"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  assert.ok(dossier, "dossier renders");
+  assert.match(dossier, />Father<\/span><span[^>]*>Bob Role</);
+  assert.match(dossier, />Mother<\/span><span[^>]*>Cat Role<[\s\S]*?Proposed<\/span>/, "a pending link still reads Mother, pencilled in");
+  assert.match(dossier, />Husband<\/span><span[^>]*>Dan Other</);
+  assert.match(dossier, />Adopted son<\/span><span[^>]*>Ed Other</);
+  assert.doesNotMatch(dossier, /Proposed relationship|Parent\/child/);
+
+  // Duplicate rows: an accepted row must win over an earlier proposed row for the same pair.
+  const duplicateSnap = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      person("kid", "Ann", "Role", { sex: "female", birthYear: 1920, deathYear: 1990 }),
+      person("pa", "Bob", "Role", { sex: "male", birthYear: 1890, deathYear: 1960 }),
+      person("hub", "Dan", "Other", { sex: "male", birthYear: 1918, deathYear: 1985 }),
+    ],
+    relationships: [
+      { id: "r1-prop", type: "ParentChild", person1: "pa", person2: "kid", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      { id: "r1-acc", type: "ParentChild", person1: "pa", person2: "kid", childRelationType: "Adopted", reviewStatus: "accepted", facts: [] },
+      { id: "r2-prop", type: "Couple", person1: "hub", person2: "kid", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      { id: "r2-acc", type: "Couple", person1: "hub", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+    ],
+  }, {}, 1);
+  const dupMarkup = renderToStaticMarkup(<VisualAtlas snapshot={duplicateSnap} initialView="family" initialPersonId="kid" />);
+  const dupDossier = dupMarkup.match(/<aside aria-label="Dossier for Ann Role"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  assert.match(dupDossier, />Adoptive father<\/span><span[^>]*>Bob Role</, "accepted row preserves childRelationType over earlier proposed row");
+  assert.match(dupDossier, />Husband<\/span><span[^>]*>Dan Other</);
+  assert.doesNotMatch(dupDossier, />Proposed<\/span>/, "established links never display as Proposed when a duplicate proposed row exists");
+  assert.doesNotMatch(dupDossier, /border-dashed border-annotation\/70/);
+});
+
+test("chart export controls are one compact icon strip that keeps living people hidden by default", () => {
+  const noop = () => {};
+  const hidden = renderToStaticMarkup(
+    <ChartExportControls chartLabel="Pedigree chart" redactLiving livingCount={2} onToggleRedactLiving={noop} onDownloadSvg={noop} onPrint={noop} />,
+  );
+  assert.match(hidden, /role="group" aria-label="Export Pedigree chart"/);
+  assert.match(hidden, /aria-pressed="true" aria-label="Living hidden in export \(2 living\)"/);
+  assert.match(hidden, />Hidden</);
+  assert.match(hidden, /aria-label="Download SVG"/);
+  assert.match(hidden, /aria-label="Print"/);
+  assert.match(hidden, /Living people are redacted as “Living” in SVG exports and printouts/);
+  assert.doesNotMatch(hidden, /\stitle=/, "no native tooltips");
+
+  const shown = renderToStaticMarkup(
+    <ChartExportControls chartLabel="Fan Chart" redactLiving={false} livingCount={0} onToggleRedactLiving={noop} onDownloadSvg={noop} onPrint={noop} />,
+  );
+  assert.match(shown, /aria-pressed="false" aria-label="Living shown in export"/);
+  assert.match(shown, />Shown</);
+});
+
+test("ZoomPanSvg drops the instruction sentence, keeps a quiet zoom badge and fits wide drawings without dead space", () => {
+  const fitted = renderToStaticMarkup(
+    <ZoomPanSvg initialViewBox={{ x: 0, y: 0, width: 1200, height: 400 }} label="Wide chart">{() => <g />}</ZoomPanSvg>,
+  );
+  assert.match(fitted, /aria-label="Zoom in"/);
+  assert.match(fitted, /aria-label="Zoom out"/);
+  assert.match(fitted, /aria-label="Fit to view"/);
+  assert.match(fitted, /size-9[^"]*pointer-coarse:size-11/, "fine pointers get 36px controls, coarse pointers 44px");
+  assert.match(fitted, /data-zoom-badge=""[^>]*><span class="sr-only">Zoom <\/span>100%<\/p>/);
+  assert.doesNotMatch(fitted, /drag to pan|scroll or buttons to zoom/);
+  assert.match(fitted, /aspect-ratio:3/, "no-height callers fit the drawing's own proportions");
+
+  const fixed = renderToStaticMarkup(
+    <ZoomPanSvg initialViewBox={{ x: 0, y: 0, width: 100, height: 100 }} label="Fixed" height="400px">{() => <g />}</ZoomPanSvg>,
+  );
+  assert.match(fixed, /style="height:400px"/, "explicit heights still work for existing callers");
+  const ratio = renderToStaticMarkup(
+    <ZoomPanSvg initialViewBox={{ x: 0, y: 0, width: 100, height: 100 }} label="Ratio" aspectRatio={1.5}>{() => <g />}</ZoomPanSvg>,
+  );
+  assert.match(ratio, /aspect-ratio:1\.5;max-height:72vh/);
+});
+
+test("the gesture engine pinches around the midpoint, pans, clamps zoom and lets momentum settle", () => {
+  const vb = { x: 0, y: 0, width: 200, height: 100 };
+  const rect = { left: 10, top: 20, width: 400, height: 200 };
+  // A square-scaled canvas maps screen pixels to user units at 0.5 per pixel.
+  assert.deepEqual(clientToSvgPoint(vb, rect, { x: 210, y: 120 }), { x: 100, y: 50 });
+  // Letterboxed (meet): a 400×400 box around a 2:1 drawing pads 100px top and bottom.
+  assert.deepEqual(clientToSvgPoint(vb, { left: 0, top: 0, width: 400, height: 400 }, { x: 0, y: 100 }), { x: 0, y: 0 });
+
+  // Pure zoom keeps the pinch point fixed under the fingers.
+  const point = { x: 50, y: 25 };
+  const zoomed = pinchViewBox(vb, point, point, 2);
+  assert.deepEqual(zoomed, { x: 25, y: 12.5, width: 100, height: 50 });
+  // Pure pan (factor 1) moves the content with the fingers.
+  assert.deepEqual(pinchViewBox(vb, { x: 50, y: 25 }, { x: 60, y: 25 }, 1), { x: -10, y: 0, width: 200, height: 100 });
+  // Pinch + pan: the point under the old midpoint lands under the new midpoint.
+  const moved = pinchViewBox(vb, { x: 50, y: 25 }, { x: 80, y: 40 }, 2);
+  const underNewMid = { x: moved.x + (80 - vb.x) / 2, y: moved.y + (40 - vb.y) / 2 };
+  assert.deepEqual(underNewMid, { x: 50, y: 25 });
+
+  // Zoom is clamped to MIN_ZOOM..MAX_ZOOM.
+  assert.equal(clampZoomFactor(vb, 200, 100), MAX_ZOOM);
+  assert.equal(clampZoomFactor(vb, 200, 0.01), MIN_ZOOM);
+  assert.equal(clampZoomFactor({ ...vb, width: 200 / MAX_ZOOM }, 200, 1.3), 1, "already at max zoom");
+  assert.equal(clampZoomFactor(vb, 200, Number.NaN), 1);
+
+  // Momentum decays and settles.
+  let velocity: { x: number; y: number } | null = { x: 1.5, y: 0 };
+  let frames = 0;
+  while (velocity && frames < 500) {
+    velocity = inertiaStep(velocity, 16);
+    frames += 1;
+  }
+  assert.equal(velocity, null);
+  assert.ok(frames > 5 && frames < 120, `momentum settles in a short glide (${frames} frames)`);
+});
+
+test("the Atlas loading skeleton paints the compact shell with one polite status", () => {
+  const markup = renderToStaticMarkup(<AtlasLoading />);
+  assert.match(markup, /<p role="status" aria-live="polite" aria-atomic="true" class="sr-only">Loading Visual Atlas…<\/p>/);
+  assert.match(markup, /data-atlas-skeleton="" aria-hidden="true"[^>]*motion-safe:animate-pulse/);
+  assert.match(markup, /bg-surface-2/);
+  assert.match(markup, /border-border-subtle/);
+  assert.match(markup, /<svg viewBox="0 0 320 200"/);
+});
+
+test("the Visualization launch strip relies on its styled tip, not a native title tooltip", () => {
+  const markup = renderToStaticMarkup(<VisualizationLaunchBar context="dashboard" />);
+  assert.doesNotMatch(markup, /<a[^>]*\stitle=/);
 });

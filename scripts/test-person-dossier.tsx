@@ -19,7 +19,13 @@ import {
   type VitalSourceFact,
 } from "../components/vault/PersonHeader";
 import { CaptureCompletenessBanner } from "../components/vault/CaptureCompletenessBanner";
-import { PromoteRelationshipsBanner, promotionSummary, type PromoteRelationshipActions } from "../components/vault/PromoteRelationshipsBanner";
+import { readFileSync } from "node:fs";
+import {
+  EMPTY_LEDGER, PromoteRelationshipsBanner, promotionLedgerStore, promotionSummary, recordPromotion, recordUndo, undoIdsFor,
+  type PromoteRelationshipActions,
+} from "../components/vault/PromoteRelationshipsBanner";
+import { hasMarriageEvidence } from "../components/vault/PersonHeader";
+import { runPromotion, runUndo, type PromotionPage } from "../app/app/people/[personId]/promotion";
 
 const html = (node: React.ReactElement) => renderToStaticMarkup(node);
 const FOCAL = "person_focal";
@@ -33,10 +39,10 @@ const ROWS: RelationshipRow[] = [
   row("son", "ParentChild", FOCAL, "p_son", "male"),
   row("father", "ParentChild", "p_father", FOCAL, "male", { reviewStatus: "proposed" }),
   row("mother", "ParentChild", "p_mother", FOCAL, "female", { reviewStatus: "accepted" }),
-  row("wife", "Couple", FOCAL, "p_wife", "female", { reviewStatus: "proposed" }),
+  row("wife", "Couple", FOCAL, "p_wife", "female", { reviewStatus: "proposed", facts: [{ type: "Marriage" }] }),
   row("stepfather", "ParentChild", "p_step", FOCAL, "male", { childRelationType: "Step", reviewStatus: "ai_accepted" }),
   row("adopted", "ParentChild", FOCAL, "p_adopted", "female", { childRelationType: "Adopted" }),
-  row("partner", "Couple", "p_partner", FOCAL, "unknown", { coupleType: "unmarried partner" }),
+  row("partner", "Couple", "p_partner", FOCAL, "unknown", { facts: [] }),
   row("rejected", "ParentChild", "p_rejected", FOCAL, "female", { reviewStatus: "rejected" }),
 ];
 
@@ -202,4 +208,125 @@ test("the accept summary is honest about what was kept for review", () => {
   assert.equal(promotionSummary({ promotedCount: 3, skippedConflictCount: 1, skippedUnsourcedCount: 1, skippedReviewCount: 0 }), "Accepted 3 sourced family links · 2 kept for review");
   assert.equal(promotionSummary({ promotedCount: 1, skippedConflictCount: 0, skippedUnsourcedCount: 0, skippedReviewCount: 0 }), "Accepted 1 sourced family link");
   assert.equal(promotionSummary({ promotedCount: 0, skippedConflictCount: 0, skippedUnsourcedCount: 4, skippedReviewCount: 0 }), "No links were ready to accept · 4 kept for review");
+});
+
+test("a stored Couple link never invents a marriage: Partner unless a marriage fact is recorded", () => {
+  const roles = (facts?: { type: string }[] | null, sex = "female") =>
+    describeRelatives(FOCAL, [row("c", "Couple", FOCAL, "p_c", sex, { facts })])[0].role.label;
+  assert.equal(roles(undefined), "Partner");
+  assert.equal(roles(null, "male"), "Partner");
+  assert.equal(roles([]), "Partner");
+  assert.equal(roles([{ type: "Divorce" }]), "Partner");
+  assert.equal(roles([{ type: "Engagement" }], "male"), "Partner");
+  assert.equal(roles([{ type: "Unmarried partnership" }]), "Partner");
+  assert.equal(roles([{ type: "Marriage" }]), "Wife");
+  assert.equal(roles([{ type: "Marriage" }], "male"), "Husband");
+  assert.equal(roles([{ type: "Married" }, { type: "Divorce" }], "male"), "Husband");
+  assert.equal(hasMarriageEvidence([{ type: "Marriage banns" }]), false);
+  // A pending Couple without evidence keeps the dashed pencil treatment and reads Partner.
+  const pending = describeRelatives(FOCAL, [row("c", "Couple", FOCAL, "p_c", "female", { reviewStatus: "proposed" })])[0];
+  assert.equal(pending.role.label, "Partner");
+  assert.equal(pending.role.needsReview, true);
+});
+
+test("the lifespan keeps date qualifiers and ranges instead of cutting to the first year", () => {
+  const markup = header({ living: false, birth: { date: { original: "BET 1852 AND 1855" } }, death: { date: { original: "ABT 1921" } } }, { sourceFacts: [] });
+  assert.match(markup, /between 1852 and 1855 – about 1921/);
+  assert.doesNotMatch(markup, />1852–/);
+});
+
+const accepted = (ids: string[], extra: Partial<{ hasMore: boolean; nextCursor: string | null; interrupted: boolean }> = {}) => ({
+  ok: true as const, promotedCount: ids.length, skippedConflictCount: 0, skippedUnsourcedCount: 1, skippedReviewCount: 0,
+  decisionIds: ids, hasMore: false, nextCursor: null, interrupted: false, ...extra,
+});
+
+test("every promotion click is kept in order; a later click never overwrites an earlier Undo", () => {
+  let ledger = recordPromotion(EMPTY_LEDGER, accepted(["a1", "a2"], { hasMore: true, nextCursor: "c1" }));
+  ledger = recordPromotion(ledger, accepted(["b1"], { hasMore: true, nextCursor: "c2" }));
+  ledger = recordPromotion(ledger, accepted(["c1"]));
+  assert.deepEqual(ledger.batches.map(batch => batch.decisionIds), [["a1", "a2"], ["b1"], ["c1"]]);
+  assert.deepEqual(ledger.batches.map(batch => batch.id), [1, 2, 3]);
+  ledger = recordUndo(ledger, 1, { ok: true, undoneCount: 2, skippedCount: 0, completedIds: ["a1", "a2"], remainingIds: [] });
+  assert.deepEqual(ledger.batches.map(batch => undoIdsFor(batch)), [[], ["b1"], ["c1"]]);
+  assert.equal(ledger.batches[0].undoneCount, 2);
+  // A failed click records an error without dropping earlier batches.
+  const failed = recordPromotion(ledger, { ok: false, message: "Nope" });
+  assert.equal(failed.batches.length, 3);
+  assert.equal(failed.error, "Nope");
+});
+
+test("a partial Undo keeps what was reverted and a retry sends only the remaining ids", async () => {
+  const ids = Array.from({ length: 12 }, (_, index) => `d${index}`);
+  const sent: string[][] = [];
+  let calls = 0;
+  const first = await runUndo(async page => { sent.push(page); if (++calls === 2) throw new Error("boom"); return { undoneCount: page.length - 1 }; }, ids);
+  assert.equal(first.ok, false);
+  assert.equal(first.undoneCount, 7);
+  assert.equal(first.skippedCount, 1);
+  assert.deepEqual(first.completedIds, ids.slice(0, 8));
+  assert.deepEqual(first.remainingIds, ids.slice(8));
+  assert.match(first.error!, /Undid 7, then stopped/);
+
+  let ledger = recordPromotion(EMPTY_LEDGER, accepted(ids));
+  ledger = recordUndo(ledger, 1, first);
+  assert.deepEqual(undoIdsFor(ledger.batches[0]), ids.slice(8));
+  assert.equal(ledger.batches[0].undoneCount, 7);
+
+  promotionLedgerStore.set("ada", () => ledger);
+  const partial = html(<PromoteRelationshipsBanner personId="ada" pendingCount={0} actions={ACTIONS} />);
+  assert.match(partial, />Undo the rest</);
+  assert.match(partial, /7 links back in review so far · 4 still accepted/);
+
+  sent.length = 0;
+  const retry = await runUndo(async page => { sent.push(page); return { undoneCount: page.length }; }, undoIdsFor(ledger.batches[0]));
+  assert.deepEqual(sent, [ids.slice(8)]);
+  ledger = recordUndo(ledger, 1, retry);
+  assert.equal(ledger.batches[0].undoneCount, 11);
+  assert.deepEqual(undoIdsFor(ledger.batches[0]), []);
+  promotionLedgerStore.set("ada", () => ledger);
+  const done = html(<PromoteRelationshipsBanner personId="ada" pendingCount={0} actions={ACTIONS} />);
+  assert.match(done, /Undone\. 11 links are back in review\./);
+  assert.doesNotMatch(done, /Nothing needed undoing|>Undo</);
+  promotionLedgerStore.reset();
+});
+
+test("vault-wide promotion advances the cursor and keeps 'Check more links' while more remain", async () => {
+  const page = (n: number, next: string | null): PromotionPage => ({ promotedCount: 0, skippedConflictCount: 0, skippedUnsourcedCount: 8, skippedReviewCount: 0, promotionDecisionIds: [], hasMore: next !== null, nextCursor: next });
+  const seen: (string | null)[] = [];
+  const run = await runPromotion(async cursor => { seen.push(cursor); return page(seen.length, `cur${seen.length}`); }, "start");
+  assert.deepEqual(seen, ["start", "cur1", "cur2", "cur3", "cur4", "cur5"]);
+  assert.equal(run.hasMore, true);
+  assert.equal(run.nextCursor, "cur6");
+  // The next click resumes from that cursor, never the start.
+  const resumed: (string | null)[] = [];
+  const last = await runPromotion(async cursor => { resumed.push(cursor); return page(1, null); }, run.nextCursor);
+  assert.deepEqual(resumed, ["cur6"]);
+  assert.equal(last.hasMore, false);
+  assert.equal(last.nextCursor, null);
+  // An interruption resumes from the last finished page.
+  let n = 0;
+  const cut = await runPromotion(async cursor => { if (++n === 3) throw new Error("x"); return page(n, `p${n}`); }, null);
+  assert.equal(cut.interrupted, true);
+  assert.equal(cut.nextCursor, "p2");
+
+  const ledger = recordPromotion(EMPTY_LEDGER, { ok: true, ...run });
+  assert.equal(ledger.nextCursor, "cur6");
+  promotionLedgerStore.set("ada", () => ledger);
+  const markup = html(<PromoteRelationshipsBanner personId="ada" pendingCount={0} actions={ACTIONS} />);
+  assert.match(markup, />Check more links</);
+  promotionLedgerStore.reset();
+});
+
+test("dossier contrast and touch targets: no translucent danger fills, a 3:1 menu edge and 44px Source Loupe targets", () => {
+  const sources = ["components/vault/PersonWorkspaceView.tsx", "components/vault/PersonHeader.tsx", "components/vault/PromoteRelationshipsBanner.tsx", "components/records/RecordSections.tsx", "components/design/Fact.tsx"]
+    .map(file => readFileSync(file, "utf8")).join("\n");
+  assert.doesNotMatch(sources, /bg-destructive\/10/);
+  assert.match(readFileSync("components/vault/PersonWorkspaceView.tsx", "utf8"), /"rejected"\s*\?\s*"[^"]*bg-destructive-surface text-destructive/);
+  assert.match(readFileSync("components/records/RecordSections.tsx", "utf8"), /<summary className="[^"]*border border-edge/);
+
+  const fact = html(<Fact value="1852" status="sourced" claimsHref="#claims" citations={[{ id: "c", title: "Census", href: "#record-section-sources" }]} defaultOpen />);
+  assert.match(fact, /<button[^>]*class="group\/fact inline-flex min-h-11[^"]*items-center[^"]*md:pointer-fine:min-h-0 md:pointer-fine:items-baseline/);
+  assert.match(fact, /<a[^>]*class="inline-flex min-h-11 items-center[^"]*md:pointer-fine:min-h-0"[^>]*>Census</);
+  assert.match(fact, /<a[^>]*class="mt-3 inline-flex min-h-11[^"]*md:pointer-fine:min-h-8"/);
+  assert.doesNotMatch(fact, /pointer-coarse:min-h-11/);
 });

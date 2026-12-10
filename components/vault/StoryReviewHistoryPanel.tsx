@@ -74,7 +74,7 @@ export function StoryReviewHistoryPanel({ events, initialLimit }: { events: Stor
             aria-pressed={filter===value}
             onClick={() => {setFilter(value);setShowAll(false);}}
             className={`min-h-11 rounded-md border px-3 py-2 text-xs font-medium ${
-              filter === value ? "border-primary bg-secondary text-foreground" : "border-border bg-card text-foreground"
+              filter === value ? "border-primary bg-secondary text-foreground" : "border-edge bg-card text-foreground"
             }`}
           >
             {value === "all" ? "All" : eventLabels[value]}

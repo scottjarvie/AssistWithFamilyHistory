@@ -1,6 +1,8 @@
 "use client";
 
+import { useId } from "react";
 import { Download, EyeOff, Printer, ShieldCheck } from "lucide-react";
+import { IconAction, IconTip } from "@/components/design";
 
 export const CHART_PRINT_CSS = `@media print {
   body * { visibility: hidden !important; }
@@ -31,6 +33,12 @@ export const CHART_PRINT_CSS = `@media print {
   }
 }`;
 
+/**
+ * One tight icon-first strip: export privacy, SVG download and print. Living
+ * people are hidden in exports by default; the privacy toggle keeps its full
+ * state in its accessible name ("Living hidden in export") and a short visible
+ * word, so nothing about what leaves the vault is hidden from anyone.
+ */
 export function ChartExportControls({
   chartLabel,
   redactLiving,
@@ -46,49 +54,44 @@ export function ChartExportControls({
   onDownloadSvg: () => void;
   onPrint: () => void;
 }) {
+  const explainId = useId();
+  const privacyLabel = redactLiving ? "Living hidden in export" : "Living shown in export";
   return (
-    <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-      <button
-        type="button"
-        aria-pressed={redactLiving}
-        onClick={onToggleRedactLiving}
-        title={
-          redactLiving
-            ? "Living people are redacted as “Living” in SVG exports and printouts. Click to include living details for a private copy."
-            : "SVG exports and printouts currently include living people. Click to redact living people."
-        }
-        className={`inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-          redactLiving
-            ? "border-evidence/50 bg-evidence-surface text-evidence"
-            : "border-annotation/60 bg-annotation-surface text-annotation"
-        }`}
-      >
-        {redactLiving ? (
-          <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
-        ) : (
-          <EyeOff className="size-4 shrink-0" aria-hidden="true" />
-        )}
-        <span>{redactLiving ? "Living hidden in export" : "Living shown in export"}</span>
-        {livingCount > 0 && <span className="font-mono text-[11px]">{livingCount}</span>}
-      </button>
-      <button
-        type="button"
-        onClick={onDownloadSvg}
-        title={`Download ${chartLabel} as a standalone SVG file`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <Download className="size-4 shrink-0" aria-hidden="true" />
-        <span>Download SVG</span>
-      </button>
-      <button
-        type="button"
-        onClick={onPrint}
-        title={`Print ${chartLabel}`}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <Printer className="size-4 shrink-0" aria-hidden="true" />
-        <span>Print</span>
-      </button>
+    <div
+      role="group"
+      aria-label={`Export ${chartLabel}`}
+      className="inline-flex items-center gap-1 rounded-lg border border-edge bg-card p-0.5 print:hidden"
+    >
+      <IconTip label={privacyLabel}>
+        <button
+          type="button"
+          aria-pressed={redactLiving}
+          aria-label={livingCount > 0 ? `${privacyLabel} (${livingCount} living)` : privacyLabel}
+          aria-describedby={explainId}
+          onClick={onToggleRedactLiving}
+          className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 md:min-w-9 pointer-coarse:min-h-11 ${
+            redactLiving
+              ? "text-evidence hover:bg-evidence-surface"
+              : "border border-dashed border-annotation/70 bg-annotation-surface text-annotation"
+          }`}
+        >
+          {redactLiving ? (
+            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <EyeOff className="size-4 shrink-0" aria-hidden="true" />
+          )}
+          <span aria-hidden="true">{redactLiving ? "Hidden" : "Shown"}</span>
+          {livingCount > 0 && <span aria-hidden="true" className="font-mono text-[11px] tabular-nums">{livingCount}</span>}
+        </button>
+      </IconTip>
+      <span id={explainId} className="sr-only">
+        {redactLiving
+          ? "Living people are redacted as “Living” in SVG exports and printouts. Press to include living details for a private copy."
+          : "SVG exports and printouts currently include living people. Press to redact them."}
+      </span>
+      <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border-subtle" />
+      <IconAction icon={<Download />} label="Download SVG" shortLabel="SVG" onClick={onDownloadSvg} className="border border-edge bg-card" />
+      <IconAction icon={<Printer />} label="Print" onClick={onPrint} className="border border-edge bg-card" />
     </div>
   );
 }

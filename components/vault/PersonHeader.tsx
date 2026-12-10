@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { Fact, IconTip, ProvenanceIcon, TrustMark, UtcDate, type FactCitation, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
 import { Button } from "@/components/ui/button";
+import { lifespanLabel } from "@/lib/vault/lifespan";
 import type { api } from "@/convex/_generated/api";
 import { relatedPositionInRow, relationshipRole, type RelationshipRole } from "@/lib/people/relationshipRole";
 import { ChevronRight, FileJson, FileText } from "lucide-react";
@@ -72,10 +73,16 @@ export function buildVital(kind: VitalKind, person: Pick<Person,"living"|"living
 }
 
 export type RelationshipRow = {
-  _id: string; type: string; person1: string; person2: string; childRelationType?: string; reviewStatus?: string; coupleType?: string;
+  _id: string; type: string; person1: string; person2: string; childRelationType?: string; reviewStatus?: string;
+  /** Stored relationship facts (Marriage, Divorce, Engagement…) — the only marriage evidence a Couple link carries. */
+  facts?: readonly { type: string }[] | null;
   relatedName: string; relatedPerson: { _id: string; fsId?: string; sex?: string };
 };
 export type Relative = { id: string; name: string; href: string; fsId?: string; role: RelationshipRole; rejected: boolean };
+const UNMARRIED_FACT = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engag\w*|fianc\w*|betroth\w*|banns)\b/i;
+/** A Couple link reads Husband/Wife only when a stored fact records a marriage; otherwise it is a neutral Partner. */
+export const hasMarriageEvidence = (facts?: readonly { type: string }[] | null) =>
+  (facts ?? []).some(fact => !UNMARRIED_FACT.test(fact.type) && /\bmarri\w*\b/i.test(fact.type));
 const GROUP_ORDER: RelationshipRole["group"][] = ["parent", "partner", "sibling", "child", "other"];
 
 /** Every relative with their true human role (Father, Wife, Stepson…). Review state rides beside the role, never instead of it. */
@@ -87,7 +94,7 @@ export function describeRelatives(focalId: string, rows: readonly (RelationshipR
       relatedPosition: relatedPositionInRow(focalId, { person1: String(row.person1), person2: String(row.person2) }),
       relatedSex: row.relatedPerson.sex,
       childRelationType: row.childRelationType,
-      coupleType: row.coupleType,
+      coupleType: row.type === "Couple" ? (hasMarriageEvidence(row.facts) ? "married" : "partner") : null,
       reviewStatus: row.reviewStatus,
     });
     const route = row.relatedPerson.fsId || String(row.relatedPerson._id);
@@ -158,13 +165,12 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
   const encodedRoute=encodeURIComponent(routeId);
   return <>
     <SafeLink href="/app/people" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="m7 3-5 5 5 5 M2 8h12"/></svg>Back to People</SafeLink>
-    <section aria-labelledby="person-dossier-name" className="min-w-0">
+    <section aria-label={`${person.displayName}, person dossier`} className="min-w-0">
       <div className="flex items-start gap-2">
-        <h1 id="person-dossier-name" className="min-w-0 flex-1 text-3xl leading-tight [overflow-wrap:anywhere]">{person.displayName}</h1>
+        <h1 className="min-w-0 flex-1 text-4xl leading-[1.1] [overflow-wrap:anywhere]">{person.displayName}</h1>
         {showHistory && <PersonHistory key={person._id} personId={person._id} />}
       </div>
-      <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-        <span className="figure">{lifespan(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}</span>
+      <p className="figure mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}
         <span aria-hidden="true">·</span>
         <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span>
         {person.fsId ? <><span aria-hidden="true">·</span><span className="figure">{person.fsId}</span></> : null}
@@ -212,12 +218,4 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
       </div>
     </section>
   </>;
-}
-
-/** "1852–1921" from free-text dates; unknown ends stay as "?" so the span still reads at a glance. */
-function lifespan(birth?: string, death?: string, living?: boolean) {
-  const year = (value?: string) => value?.match(/\b(1[0-9]{3}|20[0-9]{2})\b/)?.[1];
-  const start = year(birth) ?? "?";
-  const end = living ? "living" : year(death) ?? "?";
-  return `${start}–${end}`;
 }
