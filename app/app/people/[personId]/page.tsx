@@ -6,6 +6,7 @@ import { VaultStateCard } from "@/components/vault/VaultStateCard";
 import { getAuthedConvexClient, getConvexUnavailableState, getConvexRuntimeIssue, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { api } from "@/convex/_generated/api";
+import { promoteSourcedFamilyLinksAction, undoPromotedFamilyLinksAction } from "./actions";
 
 interface PageProps {
   params: Promise<{ personId: string }>;
@@ -61,7 +62,13 @@ export default async function PersonWorkspacePage({ params }: PageProps) {
         coverage={workspace.person.captureCoverage}
         sourceAvailabilities={sourceAvailabilities}
       />
-      <PersonWorkspaceView key={`${vaultOwnerId}:${workspace.person._id}`} workspace={workspace} personId={personId} documentsOwner={vaultOwnerId} />
+      <PersonWorkspaceView
+        key={`${vaultOwnerId}:${workspace.person._id}`}
+        workspace={workspace}
+        personId={personId}
+        documentsOwner={vaultOwnerId}
+        relationshipActions={{ promote: promoteSourcedFamilyLinksAction, undo: undoPromotedFamilyLinksAction }}
+      />
     </>
   );
 }

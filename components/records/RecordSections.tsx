@@ -38,6 +38,26 @@ export function RecordSections({ aside, overview, sections, aliases=[] }: { asid
   useEffect(()=>{const node=strip.current;if(!node)return;const observer=new ResizeObserver(updateEdges);observer.observe(node);return()=>observer.disconnect();},[updateEdges]);
   const mask=stripFocused?undefined:edges.left&&edges.right?"linear-gradient(to right,transparent,black 14px,black calc(100% - 14px),transparent)":edges.right?"linear-gradient(to right,black calc(100% - 14px),transparent)":edges.left?"linear-gradient(to right,transparent,black 14px)":undefined;
   const choose = (key:string,replace=false) => {navigateRecord(`record-section-${key}`,replace);allMenu.current?.removeAttribute("open");};
+  // Next <Link> changes a same-page hash with pushState, which fires no
+  // hashchange, so its record links (e.g. a Source Loupe citation) would not
+  // switch tabs. Route every same-page record link through navigateRecord.
+  useEffect(()=>{
+    const onClick=(event:MouseEvent)=>{
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      const link=(event.target as Element|null)?.closest?.("a[href*='#record-']");
+      if(!(link instanceof HTMLAnchorElement)||(link.target&&link.target!=="_self"))return;
+      const url=new URL(link.href,window.location.href);
+      if(url.origin!==window.location.origin||url.pathname!==window.location.pathname||url.search!==window.location.search)return;
+      const fragment=url.hash.slice(1);
+      if(!fragment.startsWith("record-"))return;
+      event.preventDefault();
+      event.stopPropagation();
+      navigateRecord(fragment);
+      allMenu.current?.removeAttribute("open");
+    };
+    document.addEventListener("click",onClick,true);
+    return()=>document.removeEventListener("click",onClick,true);
+  },[]);
   useEffect(()=>{
     if(!fragment)return;
     const frame=requestAnimationFrame(()=>{
@@ -49,7 +69,7 @@ export function RecordSections({ aside, overview, sections, aliases=[] }: { asid
     });
     return()=>cancelAnimationFrame(frame);
   },[fragment,active,id]);
-  return <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
     <aside className="min-w-0 self-stretch"><FitSticky>{aside}</FitSticky></aside>
     <div className="min-w-0">
       <div ref={bar} className="sticky top-0 z-20 mb-5 flex min-w-0 gap-2 border-b border-border bg-background/95 py-2 backdrop-blur">
