@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { AlertTriangle, ArrowRight, Copy, Loader2, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { STORY_WRITER_MODES, STORY_WRITER_SYSTEM_PROMPT, buildStoryWriterPrompt, getStoryTitle, type StoryWriterMode } from "@/lib/ai/storyWriter";
-import { getAiPrivacyDisclosure } from "@/lib/ai/privacy";
-import { Badge } from "@/components/ui/badge";
+import { TrustMark } from "@/components/design/ProvenanceMark";
+import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { getAiPrivacyDisclosure } from "@/lib/ai/privacy";
+import {
+  STORY_WRITER_MODES,
+  STORY_WRITER_SYSTEM_PROMPT,
+  buildStoryWriterPrompt,
+  getStoryTitle,
+  type StoryWriterMode,
+} from "@/lib/ai/storyWriter";
 import { ContextPackResponseSchema, type ContextPackResponse } from "@/lib/context/contextPackResponse";
 
 type LocalSettings = {
@@ -179,20 +184,21 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-[320px] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-annotation" />
+      <div className="flex min-h-[320px] items-center justify-center" role="status" aria-live="polite">
+        <Loader2 className="h-6 w-6 animate-spin text-annotation" aria-hidden="true" />
+        <span className="sr-only">Loading Story Writer…</span>
       </div>
     );
   }
 
   if (error || !contextPack) {
     return (
-      <Card className="border-dashed border-border">
-        <CardHeader>
-          <CardTitle>Story Writer unavailable</CardTitle>
-          <CardDescription>{error || "Could not load the person context pack."}</CardDescription>
-        </CardHeader>
-      </Card>
+      <section className="border-l-2 border-destructive bg-destructive-surface/50 px-5 py-4" role="alert">
+        <h2 className="text-xl font-semibold text-foreground">Story Writer unavailable</h2>
+        <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+          {error || "Could not load the person context pack."}
+        </p>
+      </section>
     );
   }
 
@@ -204,7 +210,9 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
       .slice(0, 3)
       .join("; ") || "None";
   const privacyWarnings = [
-    contextPack.structured.person.living ? "This person is marked living. Use manual review; in-app AI generation is blocked." : null,
+    contextPack.structured.person.living
+      ? "This person is marked living. Use manual review; in-app AI generation is blocked."
+      : null,
     (contextPack.structured.storyClaimReadiness?.unresolvedProvisionalRelatives ?? 0) > 0
       ? "Unresolved provisional relatives are present. Keep relationship claims tentative."
       : null,
@@ -214,147 +222,187 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
     (contextPack.structured.storyClaimReadiness?.mediaNeedingPrivacyReview?.length ?? 0) > 0
       ? "Media or memory items still need privacy, rights, or AI-use review. In-app AI generation is blocked."
       : null,
-  ].filter(Boolean);
+  ].filter((warning): warning is string => Boolean(warning));
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[2rem] border border-border bg-card px-6 py-6 shadow-sm">
-        <Badge variant="secondary" className="mb-4">Context-pack driven</Badge>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Story writer</h1>
-            <p className="mt-2 max-w-3xl text-muted-foreground">
-              Turn {personName}&apos;s context pack into a short story, a longer narrative draft, or research-gap notes without leaving the vault.
+    <div className="space-y-8">
+      <header className="border-b border-border-subtle pb-6">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <Link
+              href={`/app/people/${personId}`}
+              className="mb-2 inline-flex min-h-11 items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              ← Back to Person Workspace
+            </Link>
+            <h1 className="text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl">
+              Story writer
+            </h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground sm:text-base">
+              Turn {personName}&apos;s context pack into a short story, a longer narrative draft, or
+              research-gap notes without leaving the vault.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+
+          <dl className="grid shrink-0 grid-cols-2 divide-border-subtle border-y border-border-subtle py-3 sm:grid-cols-4 sm:divide-x">
             {[
               ["Sources", contextPack.structured.stats.sources],
               ["Memories", contextPack.structured.stats.memories],
               ["Places", contextPack.structured.stats.places],
               ["Packs", researchPackCount],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-2xl bg-muted px-4 py-4 text-center">
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
+              <div key={String(label)} className="px-4 py-1 text-center">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="figure mt-1 text-2xl font-semibold text-foreground">{value}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
+      </header>
+
+      <section
+        aria-label="AI privacy review"
+        className="border-l-2 border-annotation bg-annotation-surface/60 px-4 py-3.5"
+      >
+        <div className="flex items-center gap-2 text-annotation">
+          <TrustMark
+            status={privacyWarnings.length > 0 ? "conflict" : "unsourced"}
+            label={privacyWarnings.length > 0 ? "Privacy warnings active" : "AI privacy review"}
+          />
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <h2 className="text-lg font-semibold text-foreground">AI privacy review</h2>
+        </div>
+        <p className="mt-1.5 text-sm leading-6 text-annotation">
+          {getAiPrivacyDisclosure("original_reviewed")}
+        </p>
+        {privacyWarnings.length > 0 ? (
+          <ul className="mt-3 divide-y divide-annotation/20 border-t border-annotation/20 text-sm text-annotation">
+            {privacyWarnings.map((warning) => (
+              <li key={warning} className="py-2 leading-6">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </section>
 
-      <Card className="border-annotation/30 bg-annotation-surface">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-annotation">
-            <AlertTriangle className="h-5 w-5" />
-            AI Privacy Review
-          </CardTitle>
-          <CardDescription className="text-annotation">
-            {getAiPrivacyDisclosure("original_reviewed")}
-          </CardDescription>
-        </CardHeader>
-        {privacyWarnings.length > 0 ? (
-          <CardContent className="space-y-2 text-sm text-annotation">
-            {privacyWarnings.map((warning) => (
-              <p key={warning} className="rounded-xl border border-annotation/30 bg-card/60 px-3 py-2">
-                {warning}
-              </p>
-            ))}
-          </CardContent>
-        ) : null}
-      </Card>
-
-      <Card className="border-border">
-        <CardHeader>
-          <CardTitle>Research Packs</CardTitle>
-          <CardDescription>
+      <section className="border-t border-border-subtle pt-5">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+          <h2 className="text-xl font-semibold text-foreground">Research packs</h2>
+          <p className="text-sm text-muted-foreground">
             {researchPackCount > 0
               ? researchPackLabels
               : "No reviewed AI-allowed locality or historical context packs are available for this person."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm leading-6 text-muted-foreground">
-          Research packs provide background setting only. Person-specific claims still need source-backed facts or citations before publication.
-        </CardContent>
-      </Card>
+          </p>
+        </div>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+          Research packs provide background setting only. Person-specific claims still need
+          source-backed facts or citations before publication.
+        </p>
+      </section>
 
-      <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Card className="border-border">
-          <CardHeader>
-            <CardTitle>Choose Output</CardTitle>
-            <CardDescription>Each mode uses the same context pack but aims at a different deliverable.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {MODE_ORDER.map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setMode(option)}
-                className={`w-full rounded-2xl border px-4 py-4 text-left transition ${
-                  mode === option
-                    ? "border-annotation/30 bg-annotation-surface"
-                    : "border-border bg-card hover:border-annotation/30"
-                }`}
+      <div className="grid gap-8 border-t border-border-subtle pt-6 xl:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
+        <section className="min-w-0 space-y-4">
+          <div>
+            <h2 className="text-2xl font-semibold text-foreground">Choose output</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Each mode uses the same context pack but aims at a different deliverable.
+            </p>
+          </div>
+
+          <div className="divide-y divide-border-subtle border-y border-border-subtle">
+            {MODE_ORDER.map((option) => {
+              const selected = mode === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setMode(option)}
+                  className={`block min-h-11 w-full border-l-2 px-4 py-3.5 text-left transition-colors ${
+                    selected
+                      ? "border-l-primary bg-surface-2"
+                      : "border-l-transparent bg-transparent hover:bg-surface-1"
+                  }`}
+                >
+                  <p className="font-semibold text-foreground">{STORY_WRITER_MODES[option].title}</p>
+                  <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                    {STORY_WRITER_MODES[option].description}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="border-l-2 border-dashed border-border-strong pl-4 text-sm leading-6 text-muted-foreground">
+            If you don&apos;t want to use in-app generation, copy the prompt, run it in your
+            preferred AI tool, then paste the result here and save it back into the vault.
+          </p>
+        </section>
+
+        <section className="min-w-0 space-y-4 xl:border-l xl:border-border-subtle xl:pl-8">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Sparkles className="h-5 w-5 text-annotation" aria-hidden="true" />
+              <h2 className="text-2xl font-semibold text-foreground">
+                {STORY_WRITER_MODES[mode].title}
+              </h2>
+            </div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              The current draft stays editable, so you can refine an AI output or paste a manual
+              result before saving.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 border-y border-border-subtle py-3">
+            <Button onClick={handleGenerate} disabled={generating} className="min-h-11">
+              {generating ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+              )}
+              Generate In App
+            </Button>
+            <Button onClick={handleCopyPrompt} variant="outline" className="min-h-11">
+              <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
+              Copy Prompt
+            </Button>
+            <Button
+              onClick={handleSave}
+              variant="outline"
+              disabled={saving || !draft.trim()}
+              className="min-h-11"
+            >
+              {saving ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="mr-2 h-4 w-4" aria-hidden="true" />
+              )}
+              Save Draft
+            </Button>
+            {savedStoryId ? (
+              <Button
+                asChild
+                className="min-h-11 bg-primary text-primary-foreground hover:bg-primary/90"
               >
-                <p className="font-medium text-foreground">{STORY_WRITER_MODES[option].title}</p>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{STORY_WRITER_MODES[option].description}</p>
-              </button>
-            ))}
+                <Link href={`/app/stories/${savedStoryId}`}>
+                  Review Saved Story
+                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : null}
+          </div>
 
-            <div className="rounded-2xl border border-dashed border-border bg-muted px-4 py-4 text-sm leading-6 text-muted-foreground">
-              If you don&apos;t want to use in-app generation, copy the prompt, run it in your preferred AI tool, then paste the result here and save it back into the vault.
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border">
-          <CardHeader>
-            <div className="flex flex-wrap items-center gap-3">
-              <Sparkles className="h-5 w-5 text-annotation" />
-              <CardTitle>{STORY_WRITER_MODES[mode].title}</CardTitle>
-            </div>
-            <CardDescription>
-              The current draft stays editable, so you can refine an AI output or paste a manual result before saving.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-3">
-              <Button onClick={handleGenerate} disabled={generating}>
-                {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                Generate In App
-              </Button>
-              <Button onClick={handleCopyPrompt} variant="outline">
-                <Copy className="mr-2 h-4 w-4" />
-                Copy Prompt
-              </Button>
-              <Button onClick={handleSave} variant="outline" disabled={saving || !draft.trim()}>
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                Save Draft
-              </Button>
-              {savedStoryId ? (
-                <Button asChild className="bg-primary hover:bg-stone-800">
-                  <Link href={`/app/stories/${savedStoryId}`}>
-                    Review Saved Story
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Link>
-                </Button>
-              ) : null}
-              <Button asChild variant="ghost">
-                <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
-              </Button>
-            </div>
-
-            <Textarea
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setSavedStoryId(null);
-              }}
-              className="min-h-[460px] text-sm leading-6"
-              placeholder="Generate a draft in-app or paste a manual result here."
-            />
-          </CardContent>
-        </Card>
+          <Textarea
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setSavedStoryId(null);
+            }}
+            className="min-h-[460px] rounded-md border-border bg-card text-sm leading-7 text-foreground"
+            placeholder="Generate a draft in-app or paste a manual result here."
+          />
+        </section>
       </div>
     </div>
   );
