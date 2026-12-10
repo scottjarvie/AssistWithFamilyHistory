@@ -71,10 +71,15 @@ export function originsFilterSelection(state: OriginsFilterState): FilterSelecti
   return selection;
 }
 
-/** Map an InlineFilterRows selection back to view state. Hidden categories keep their value unless everything is cleared. */
+/**
+ * Map an InlineFilterRows selection back to view state. Hidden ancestor filters
+ * stay preserved when toggling Whole vault off; clearing multiple active filters
+ * resets everything to defaults.
+ */
 export function applyOriginsFilterSelection(current: OriginsFilterState, next: FilterSelection): OriginsFilterState {
-  const cleared = Object.keys(next).length === 0;
-  if (cleared) return { ...DEFAULT_ORIGINS_FILTERS };
+  const nextKeys = Object.keys(next);
+  const prevKeys = Object.keys(originsFilterSelection(current));
+  if (nextKeys.length === 0 && prevKeys.length > 1) return { ...DEFAULT_ORIGINS_FILTERS };
   const ancestorCategoriesVisible = current.scope === "ancestors";
   const scope: OriginScope = next.scope?.includes("vault") ? "vault" : "ancestors";
   const lineageValue = next.lineage?.[0];

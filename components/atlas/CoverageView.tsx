@@ -224,8 +224,8 @@ export function CoverageView({
           title="Coverage & overlap"
           className="mt-1 shrink-0 pointer-coarse:mt-0"
           legend={[
-            { mark: <span className="text-evidence"><CellGlyph status="verified" /></span>, label: "Verified — a reviewed source proves it" },
-            { mark: <span className="text-pencil"><CellGlyph status="recorded" /></span>, label: "Recorded — entered, not yet proven" },
+            { mark: <span className="text-evidence"><CellGlyph status="verified" /></span>, label: "Verified — cited or accepted evidence (or a catalogued place link for Places)" },
+            { mark: <span className="text-pencil"><CellGlyph status="recorded" /></span>, label: "Recorded — entered, not yet verified" },
             { mark: <span className="text-muted-foreground"><CellGlyph status="missing" /></span>, label: "Missing — nothing recorded yet" },
             { mark: <span className="text-red-pencil"><CellGlyph status="conflict" /></span>, label: "Conflict — sources disagree" },
           ]}
@@ -293,20 +293,20 @@ export function CoverageView({
             <div className="flex flex-wrap items-center gap-1.5">
               <SafeLink
                 href={personHref(inspectedSelection.row.person.id)}
-                className="inline-flex min-h-10 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted"
+                className="inline-flex min-h-11 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted pointer-fine:min-h-9"
               >
                 Open dossier →
               </SafeLink>
               <SafeLink
                 href={`${personHref(inspectedSelection.row.person.id)}#record-section-research`}
-                className="inline-flex min-h-10 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                className="inline-flex min-h-11 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 pointer-fine:min-h-9"
               >
                 <FileSearch className="size-3.5" aria-hidden="true" />
                 Research tab
               </SafeLink>
               <SafeLink
                 href={`${personHref(inspectedSelection.row.person.id)}#record-section-sources`}
-                className="inline-flex min-h-10 items-center rounded-md px-3 text-xs font-medium text-primary hover:bg-muted"
+                className="inline-flex min-h-11 items-center rounded-md px-3 text-xs font-medium text-primary hover:bg-muted pointer-fine:min-h-9"
               >
                 Sources tab
               </SafeLink>
@@ -314,7 +314,7 @@ export function CoverageView({
                 <button
                   type="button"
                   onClick={() => onFocus(inspectedSelection.row.person.id)}
-                  className="inline-flex min-h-10 items-center gap-1 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground pointer-fine:min-h-9"
                 >
                   <Crosshair className="size-3.5" aria-hidden="true" /> Recentre
                 </button>
@@ -416,7 +416,7 @@ export function CoverageView({
                   id="overlap-anchor-select"
                   value={overlap.anchor?.person.id ?? ""}
                   onChange={(event) => setOverlapAnchorId(event.target.value || null)}
-                  className="min-h-10 max-w-[14rem] rounded-md border border-border bg-surface-1 px-2.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-11 max-w-[14rem] rounded-md border border-border bg-surface-1 px-2.5 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-10"
                 >
                   {overlap.anchorCandidates.map((cand) => (
                     <option key={cand.id} value={cand.id}>
@@ -595,7 +595,7 @@ export function CoverageView({
                               setOverlapAnchorId(row.person.id);
                               onSelect(row.person.id);
                             }}
-                            className="inline-flex size-7 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                            className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary pointer-fine:size-8"
                           >
                             <Crosshair className="size-3.5" aria-hidden="true" />
                           </button>
@@ -732,7 +732,7 @@ function FragmentGroup({
                     title={`${row.name} · ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]} — ${cell.detail}`}
                     aria-label={`${row.name}, ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]}. ${cell.detail}`}
                     aria-pressed={isActive}
-                    className={`mx-auto inline-flex min-h-10 w-full min-w-10 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-primary ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
+                    className={`mx-auto inline-flex min-h-11 w-full min-w-11 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-10 pointer-fine:min-w-10 ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
                   >
                     <CellGlyph status={cell.status} />
                   </button>

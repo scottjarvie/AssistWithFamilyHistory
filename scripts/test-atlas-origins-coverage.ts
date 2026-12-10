@@ -574,7 +574,16 @@ describe("Origins & Coverage compact layout (facelift Wave 2E)", () => {
     assert.equal(gen1.generationFilter, 1);
     assert.equal(applyOriginsFilterSelection(gen1, { generation: ["1"], lineage: ["maternal"] }).generationFilter, null);
 
-    // Whole vault hides lineage/generation chips but keeps their values; Clear resets everything.
+    // Whole vault hides lineage/generation chips but keeps their values; toggling Whole vault off restores them while Clear (multiple active) resets everything.
+    const vaultOnly = applyOriginsFilterSelection(paternalGen3, { ...originsFilterSelection(paternalGen3), scope: ["vault"] });
+    assert.deepEqual(vaultOnly, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "regions" });
+    assert.deepEqual(originsFilterSelection(vaultOnly), { scope: ["vault"] });
+    assert.deepEqual(
+      applyOriginsFilterSelection(vaultOnly, {}),
+      { scope: "ancestors", lineage: "paternal", generationFilter: 3, granularity: "regions" },
+      "toggling Whole vault off restores paused lineage and generation filters",
+    );
+
     const vault = applyOriginsFilterSelection(paternalGen3, { ...originsFilterSelection(paternalGen3), scope: ["vault"], group: ["countries"] });
     assert.deepEqual(vault, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "countries" });
     assert.deepEqual(originsFilterSelection(vault), { scope: ["vault"], group: ["countries"] });
@@ -625,6 +634,11 @@ describe("Origins & Coverage compact layout (facelift Wave 2E)", () => {
     for (const category of ["Generations", "Lineage", "Show"]) assert.match(markup, new RegExp(`<span>${category}</span>`));
     assert.match(markup, /Living relatives&#x27; dates stay private/);
     assert.match(markup, /Living · N\/A/);
+    assert.match(markup, /catalogued place link for Places/);
+    assert.doesNotMatch(markup, /a reviewed source proves it/);
+    assert.match(markup, /id="overlap-anchor-select"[^>]*min-h-11/);
+    assert.match(markup, /Anchor overlap lens on [^"]*"[^>]*size-11/);
+    assert.match(markup, /min-h-11 w-full min-w-11/);
     const grid = markup.indexOf("<table");
     const overlap = markup.indexOf('id="overlap-heading"');
     assert.ok(grid > 0 && overlap > grid, "the heat grid renders before the overlap lens");
