@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { CaptureCompletenessBanner } from "@/components/vault/CaptureCompletenessBanner";
+import { isFamilySearchMemory, isFamilySearchSource } from "@/lib/vault/captureCompleteness";
 import { PersonWorkspaceView } from "@/components/vault/PersonWorkspaceView";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
 import { getAuthedConvexClient, getConvexUnavailableState, getConvexRuntimeIssue, isConvexConfigured } from "@/lib/convex/server";
@@ -50,11 +51,15 @@ export default async function PersonWorkspacePage({ params }: PageProps) {
   }
 
   const sourceAvailabilities = workspace.sources.map((entry) => entry.source.originalAvailability);
+  const fsSourcesCount = workspace.sources.filter((entry) => isFamilySearchSource(entry.source)).length;
+  const fsMemoriesCount = workspace.media.filter((item) => isFamilySearchMemory(item)).length;
   return (
     <>
       <CaptureCompletenessBanner
-        importedSources={workspace.sources.length}
-        importedMemories={workspace.media.length}
+        importedSources={fsSourcesCount}
+        importedMemories={fsMemoriesCount}
+        totalVaultSources={workspace.sources.length}
+        totalVaultMemories={workspace.media.length}
         coverage={workspace.person.captureCoverage}
         sourceAvailabilities={sourceAvailabilities}
       />

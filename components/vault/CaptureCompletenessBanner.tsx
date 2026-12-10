@@ -8,17 +8,23 @@ import {
 export function CaptureCompletenessBanner({
   importedSources,
   importedMemories,
+  totalVaultSources,
+  totalVaultMemories,
   coverage,
   sourceAvailabilities,
 }: {
   importedSources: number;
   importedMemories: number;
+  totalVaultSources?: number;
+  totalVaultMemories?: number;
   coverage?: CaptureCoverage;
   sourceAvailabilities?: readonly (SourceOriginalAvailability | undefined)[];
 }) {
   const summary = summarizeCaptureCompleteness({
     importedSources,
     importedMemories,
+    totalVaultSources,
+    totalVaultMemories,
     coverage,
     sourceAvailabilities,
   });

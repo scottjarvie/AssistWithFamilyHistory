@@ -30,14 +30,17 @@ const vital = z.object({ date: detail.optional(), place: detail.optional(), plac
 const captureCount = z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT);
 const captureCoverage = z.object({
   expectedSources: captureCount.optional(),
+  capturedSources: captureCount.optional(),
   expectedMemories: captureCount.optional(),
+  capturedMemories: captureCount.optional(),
   deferredMediaCount: captureCount.optional(),
   knownGapCount: captureCount.optional(),
   note: z.string().trim().min(1).max(CAPTURE_COVERAGE_MAX_NOTE).optional(),
 }).strict().refine(
-  value => value.expectedSources !== undefined || value.expectedMemories !== undefined ||
+  value => value.expectedSources !== undefined || value.capturedSources !== undefined ||
+    value.expectedMemories !== undefined || value.capturedMemories !== undefined ||
     value.deferredMediaCount !== undefined || value.knownGapCount !== undefined || Boolean(value.note),
-  { message: "Supply at least one expected/deferred/known-gap count or a note." },
+  { message: "Supply at least one expected/captured/deferred/known-gap count or a note." },
 );
 
 export const treePersonSchema = z.object({

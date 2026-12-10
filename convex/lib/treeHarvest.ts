@@ -1,4 +1,5 @@
 import { assessClaim } from "./evidenceDecisions";
+import type { SourceOriginalAvailability } from "../../lib/vault/captureCompleteness";
 import { confidenceBand, confidenceDetails } from "../../lib/vault/confidence";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../searchServer";
@@ -76,9 +77,16 @@ export type PreviewEventState = {
   canEnrich: boolean;
 };
 
+export type PreviewSourceState = {
+  fsId?: string;
+  importKey?: string;
+  originalAvailability?: SourceOriginalAvailability;
+};
+
 export type EvidencePreviewCarry = {
   events: [string, PreviewEventState][];
   previewRoles: string[];
+  sources?: [string, PreviewSourceState][];
 };
 
 async function placeSummaryForPreview(place?: ResolvedPlace): Promise<{ placeState: "none" | "linked" | "unlinked"; unlinkedPlaceHash?: string }> {
@@ -117,6 +125,7 @@ export function treeEvidenceWriter(
 ) {
   const events = new Map<string, PreviewEventState>(initialPreview?.events ?? []);
   const previewRoles = new Set<string>(initialPreview?.previewRoles ?? []);
+  const previewSources = new Map<string, PreviewSourceState>(initialPreview?.sources ?? []);
   const now = Date.now();
 
   const dbEvent = (key: string) => ctx.db.query("events").withIndex("by_owner_import_key",
@@ -245,9 +254,13 @@ export function treeEvidenceWriter(
       if (!known) return failed("UNRESOLVED_CITATION");
       knownCitations.set(key, known._id);
     }
-    const newIdentity = existing && ((!existing.fsId && input.fsId) || (!existing.importKey && input.importKey));
+    const existingPreview = existing ? previewSources.get(String(existing._id)) : undefined;
+    const effectiveFsId = existingPreview?.fsId ?? existing?.fsId;
+    const effectiveImportKey = existingPreview?.importKey ?? existing?.importKey;
+    const effectiveAvailability = existingPreview?.originalAvailability ?? existing?.originalAvailability;
+    const newIdentity = existing && ((!effectiveFsId && input.fsId) || (!effectiveImportKey && input.importKey));
     const availabilityChanged = Boolean(
-      existing && input.originalAvailability !== undefined && input.originalAvailability !== existing.originalAvailability,
+      existing && input.originalAvailability !== undefined && input.originalAvailability !== effectiveAvailability,
     );
     async function linked(citationId: Id<"citations">, targetType: "person" | "event", targetId: string, field?: string) {
       return ctx.db.query("citationLinks").withIndex("by_citation_and_target",
@@ -261,7 +274,14 @@ export function treeEvidenceWriter(
 
     if (!write) {
       if (!existing) return { status: "created" };
-      if (newIdentity || availabilityChanged) return { status: "updated" };
+      if (newIdentity || availabilityChanged) {
+        previewSources.set(String(existing._id), {
+          fsId: effectiveFsId ?? input.fsId,
+          importKey: effectiveImportKey ?? input.importKey,
+          originalAvailability: input.originalAvailability ?? effectiveAvailability,
+        });
+        return { status: "updated" };
+      }
       for (const row of citations) {
         const prior = await loadCitation(existing._id, row.importKey);
         if (!prior) return { status: "updated" };
@@ -356,6 +376,7 @@ export function treeEvidenceWriter(
     snapshotPreview: (): EvidencePreviewCarry => ({
       events: [...events.entries()],
       previewRoles: [...previewRoles],
+      ...(previewSources.size > 0 ? { sources: [...previewSources.entries()] } : {}),
     }),
   };
 }

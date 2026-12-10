@@ -303,6 +303,14 @@ export async function writeSourceFact(
   };
 
   if (existing) {
+    const humanDecided =
+      existing.status === "accepted" ||
+      existing.status === "rejected" ||
+      existing.proofLevel === "accepted" ||
+      existing.proofLevel === "proof_ready";
+    if (humanDecided && args.status !== "accepted" && args.status !== "rejected") {
+      return { sourceFactId: existing._id, created: false };
+    }
     await ctx.db.patch(existing._id, payload);
     return { sourceFactId: existing._id, created: false };
   }

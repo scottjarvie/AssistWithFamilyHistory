@@ -19,7 +19,9 @@ export const CAPTURE_COVERAGE_MAX_NOTE = 300;
 
 export type CaptureCoverage = {
   expectedSources?: number;
+  capturedSources?: number;
   expectedMemories?: number;
+  capturedMemories?: number;
   deferredMediaCount?: number;
   knownGapCount?: number;
   note?: string;
@@ -42,10 +44,61 @@ export type CaptureCompletenessSummary = {
 
 const COUNT_KEYS = [
   "expectedSources",
+  "capturedSources",
   "expectedMemories",
+  "capturedMemories",
   "deferredMediaCount",
   "knownGapCount",
 ] as const;
+
+export function isFamilySearchHost(rawUrl?: string): boolean {
+  if (!rawUrl) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === "familysearch.org" || host.endsWith(".familysearch.org");
+  } catch {
+    return false;
+  }
+}
+
+export function isFamilySearchSource(source: {
+  fsId?: string;
+  url?: string;
+  importKey?: string;
+}): boolean {
+  return Boolean(
+    source.fsId?.trim() ||
+    isFamilySearchHost(source.url) ||
+    source.importKey?.startsWith("fs-source:"),
+  );
+}
+
+export function isFamilySearchMemory(item: {
+  familySearchUrl?: string;
+  url?: string;
+  importKey?: string;
+  sourceId?: string;
+}): boolean {
+  return Boolean(
+    isFamilySearchHost(item.familySearchUrl) ||
+    (item.sourceId === undefined && isFamilySearchHost(item.url)) ||
+    item.importKey?.startsWith("fs-memory:"),
+  );
+}
+
+export function redactCaptureCoverageNote(
+  coverage: CaptureCoverage | undefined,
+): CaptureCoverage | undefined {
+  if (!coverage) return undefined;
+  const out: CaptureCoverage = {};
+  for (const key of COUNT_KEYS) {
+    if (coverage[key] !== undefined) out[key] = coverage[key];
+  }
+  if (coverage.checkedAt !== undefined && Object.keys(out).length > 0) {
+    out.checkedAt = coverage.checkedAt;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export function normalizeCaptureCoverage(
   input: CaptureCoverage | null | undefined,
@@ -73,7 +126,7 @@ export function normalizeCaptureCoverage(
   }
   const hasPayload = COUNT_KEYS.some((key) => out[key] !== undefined) || out.note !== undefined;
   if (!hasPayload) {
-    throw new Error("captureCoverage must include at least one expected/gap/deferred count or a non-blank note.");
+    throw new Error("captureCoverage must include at least one expected/captured/gap/deferred count or a non-blank note.");
   }
   if (input.checkedAt !== undefined) {
     if (typeof input.checkedAt !== "number" || !Number.isFinite(input.checkedAt) || input.checkedAt <= 0) {
@@ -94,7 +147,9 @@ export function sameCaptureCoverage(
   if (!a || !b) return false;
   return (
     a.expectedSources === b.expectedSources &&
+    a.capturedSources === b.capturedSources &&
     a.expectedMemories === b.expectedMemories &&
+    a.capturedMemories === b.capturedMemories &&
     a.deferredMediaCount === b.deferredMediaCount &&
     a.knownGapCount === b.knownGapCount &&
     (a.note ?? undefined) === (b.note ?? undefined)
@@ -107,10 +162,23 @@ const plural = (count: number, one: string, many: string) =>
 export function summarizeCaptureCompleteness(args: {
   importedSources: number;
   importedMemories: number;
+  totalVaultSources?: number;
+  totalVaultMemories?: number;
   coverage?: CaptureCoverage;
   sourceAvailabilities?: readonly (SourceOriginalAvailability | undefined)[];
 }): CaptureCompletenessSummary {
   const { importedSources, importedMemories, coverage } = args;
+  const maxSources = args.totalVaultSources ?? importedSources;
+  const maxMemories = args.totalVaultMemories ?? importedMemories;
+  const effectiveSources =
+    coverage?.capturedSources !== undefined
+      ? Math.min(coverage.capturedSources, maxSources)
+      : importedSources;
+  const effectiveMemories =
+    coverage?.capturedMemories !== undefined
+      ? Math.min(coverage.capturedMemories, maxMemories)
+      : importedMemories;
+
   let externalOnlySources = 0;
   let pendingUploadSources = 0;
   let unavailableSources = 0;
@@ -131,10 +199,10 @@ export function summarizeCaptureCompleteness(args: {
 
   const segments: string[] = [];
   if (coverage?.expectedSources !== undefined) {
-    segments.push(`Sources ${importedSources}/${coverage.expectedSources}`);
+    segments.push(`FS sources ${effectiveSources}/${coverage.expectedSources}`);
   }
   if (coverage?.expectedMemories !== undefined) {
-    segments.push(`Memories ${importedMemories}/${coverage.expectedMemories}`);
+    segments.push(`FS memories ${effectiveMemories}/${coverage.expectedMemories}`);
   }
   if (knownGapCount > 0) {
     segments.push(plural(knownGapCount, "known gap", "known gaps"));
@@ -154,9 +222,9 @@ export function summarizeCaptureCompleteness(args: {
   let status: CaptureCompletenessSummary["status"] = "untracked";
   if (hasAnySignal) {
     const sourcesComplete =
-      coverage?.expectedSources === undefined || importedSources >= coverage.expectedSources;
+      coverage?.expectedSources === undefined || effectiveSources >= coverage.expectedSources;
     const memoriesComplete =
-      coverage?.expectedMemories === undefined || importedMemories >= coverage.expectedMemories;
+      coverage?.expectedMemories === undefined || effectiveMemories >= coverage.expectedMemories;
     status =
       hasExpectedTotals &&
       sourcesComplete &&
@@ -171,11 +239,11 @@ export function summarizeCaptureCompleteness(args: {
   return {
     status,
     sources: {
-      imported: importedSources,
+      imported: effectiveSources,
       ...(coverage?.expectedSources !== undefined ? { expected: coverage.expectedSources } : {}),
     },
     memories: {
-      imported: importedMemories,
+      imported: effectiveMemories,
       ...(coverage?.expectedMemories !== undefined ? { expected: coverage.expectedMemories } : {}),
     },
     deferredMediaCount,

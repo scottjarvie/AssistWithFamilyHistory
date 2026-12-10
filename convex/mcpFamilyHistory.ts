@@ -1,6 +1,7 @@
 import { assessClaim, assessRelationship, conflictingRelationships, linkRelationshipEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
 import {
   normalizeCaptureCoverage,
+  redactCaptureCoverageNote,
   SOURCE_ORIGINAL_AVAILABILITIES,
   type CaptureCoverage,
   type SourceOriginalAvailability,
@@ -2106,9 +2107,13 @@ export const getRecordContext = internalQuery({
         .filter((row): row is Doc<"citations"> => Boolean(row && matchesVaultOwner(row.vaultOwnerId, owner)));
       const sources = (await Promise.all(citations.map((citation) => ctx.db.get(citation.sourceId))))
         .filter((row): row is Doc<"sources"> => Boolean(row && matchesVaultOwner(row.vaultOwnerId, owner)));
+      const livingOrUnknown = person.living !== false || person.livingStatusUnknown === true;
+      const safePerson = livingOrUnknown
+        ? { ...person, notes: undefined, captureCoverage: redactCaptureCoverageNote(person.captureCoverage) }
+        : person;
       return {
         kind: "person",
-        person,
+        person: safePerson,
         relationships,
         events,
         eventRoles: roles,
@@ -2784,7 +2789,7 @@ export const getPersonSummary = internalQuery({
     const relativeLimit = Math.max(0, Math.min(Math.floor(args.relativeLimit ?? 20), 20));
     const person = await findPersonByIdentifier(ctx, owner, args.personIdentifier);
     if (!person) return null;
-    const living = person.living !== false;
+    const living = person.living !== false || person.livingStatusUnknown === true;
     const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
       rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
     const [scan, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
@@ -2843,15 +2848,7 @@ export const getPersonSummary = internalQuery({
       person: living ? {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
         ...(person.livingStatusUnknown ? { livingStatusUnknown: true } : {}),
-        ...(person.captureCoverage ? {
-          captureCoverage: {
-            ...(person.captureCoverage.expectedSources !== undefined ? { expectedSources: person.captureCoverage.expectedSources } : {}),
-            ...(person.captureCoverage.expectedMemories !== undefined ? { expectedMemories: person.captureCoverage.expectedMemories } : {}),
-            ...(person.captureCoverage.deferredMediaCount !== undefined ? { deferredMediaCount: person.captureCoverage.deferredMediaCount } : {}),
-            ...(person.captureCoverage.knownGapCount !== undefined ? { knownGapCount: person.captureCoverage.knownGapCount } : {}),
-            ...(person.captureCoverage.checkedAt !== undefined ? { checkedAt: person.captureCoverage.checkedAt } : {}),
-          },
-        } : {}),
+        ...(redactCaptureCoverageNote(person.captureCoverage) ? { captureCoverage: redactCaptureCoverageNote(person.captureCoverage) } : {}),
         researchStatus: person.researchStatus, researchPriority: person.researchPriority, updatedAt: person.updatedAt,
       } : {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,

@@ -564,6 +564,11 @@ async function buildEventFromSource(
     ? await ensurePlace(client, vaultOwnerId, cache, eventPlaceField.value.trim())
     : null;
 
+  const hasDeathDateField = source.indexed.fields.some((field) => /death date/i.test(field.label));
+  const rawDate =
+    eventDateField?.value ||
+    (eventType.type === "burial" && hasDeathDateField ? undefined : source.date);
+
   return {
     importKey: `fs-event:${source.sourceKey}`,
     type: eventType.type,
@@ -571,7 +576,7 @@ async function buildEventFromSource(
       "customType" in eventType && typeof eventType.customType === "string"
         ? eventType.customType
         : undefined,
-    date: parseDate(eventDateField?.value || source.date),
+    date: parseDate(rawDate),
     place: normalizedPlace
       ? {
           original: normalizedPlace.place.fullName,
@@ -594,6 +599,7 @@ function inferEventType(source: CaptureSource) {
   if (explicitType.includes("death")) return { type: "death" as const };
   if (normalized.includes("marriage")) return { type: "marriage" as const };
   if (normalized.includes("census")) return { type: "census" as const };
+  if (hasDeathField && !hasBurialField) return { type: "death" as const };
   if ((/burial|interment|cemetery/.test(title) && !title.includes("death")) || (hasBurialField && !hasDeathField && !title.includes("death"))) {
     return { type: "burial" as const };
   }

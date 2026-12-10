@@ -40,7 +40,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "personHistory 4cf54d251319db5d4be8193c764b284d424596971ee216fdc43cf64c701cb316",
     "personScoreReviews 0c0ad35746290effb2bf2653bfc861634531e5a8a23ee4960c1a97d2699a2efa",
     "personScoreRows a7c248facfcfe5c8e34d4ec90883c928457012d9de221352d4d9bff7ddb9d1c9",
-    "persons 985c05b3e32859dea92efcde2271af5d77eb9f4a1849b57257eb3a5a531e3305",
+    "persons 5ad482230a6fb4562de25ee4069a77f868ce512eb8f6b705501b5940b009e3ff",
     "placeCounterShards fb2b2ecd5e24b8ed495fdec939065a49e0eaf49d10d60e44d937c2d053b3eb25",
     "placeMediaConnectionEdges 1c0ec28abe70caa39d598983d3d6bdb8601bbe227c3c895ea4ffa23449d7ddff",
     "placeMediaMembers 4d583cbefed44dc14343e1f473bd260dd35e5d04ee7a4b8a1d11e0b024e0b807",

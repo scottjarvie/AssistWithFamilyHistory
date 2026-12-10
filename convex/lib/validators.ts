@@ -58,7 +58,9 @@ export const sourceOriginalAvailabilityValidator = v.union(
 
 export const captureCoverageValidator = v.object({
   expectedSources: v.optional(v.number()),
+  capturedSources: v.optional(v.number()),
   expectedMemories: v.optional(v.number()),
+  capturedMemories: v.optional(v.number()),
   deferredMediaCount: v.optional(v.number()),
   knownGapCount: v.optional(v.number()),
   note: v.optional(v.string()),

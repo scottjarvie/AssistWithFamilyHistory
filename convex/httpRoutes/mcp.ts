@@ -3,7 +3,9 @@ import { confidenceDetails } from "../../lib/vault/confidence";
 import {
   CAPTURE_COVERAGE_MAX_COUNT,
   CAPTURE_COVERAGE_MAX_NOTE,
+  redactCaptureCoverageNote,
   SOURCE_ORIGINAL_AVAILABILITIES,
+  type CaptureCoverage,
 } from "../../lib/vault/captureCompleteness";
 import { QUEUE_LIMITS } from "../../lib/queue/contract";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
@@ -311,14 +313,17 @@ const personFields = {
   spellingVariants: z.array(z.object({ variant: z.string().trim().min(1).max(160), note: z.string().trim().max(500).optional() }).strict()).max(30).optional(),
   captureCoverage: z.object({
     expectedSources: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    capturedSources: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
     expectedMemories: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    capturedMemories: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
     deferredMediaCount: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
     knownGapCount: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
     note: z.string().trim().min(1).max(CAPTURE_COVERAGE_MAX_NOTE).optional(),
   }).strict().refine(
-    value => value.expectedSources !== undefined || value.expectedMemories !== undefined ||
+    value => value.expectedSources !== undefined || value.capturedSources !== undefined ||
+      value.expectedMemories !== undefined || value.capturedMemories !== undefined ||
       value.deferredMediaCount !== undefined || value.knownGapCount !== undefined || Boolean(value.note),
-    { message: "Supply at least one expected/deferred/known-gap count or a note." },
+    { message: "Supply at least one expected/captured/deferred/known-gap count or a note." },
   ).optional(),
   notes: optionalNotes,
   tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
@@ -483,18 +488,31 @@ const storySave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), storyId: id, expectedUpdatedAt: z.number(), ...storyFields }).strict(),
 ]);
 
+function isLivingOrUnknown(person: { living?: boolean; livingStatusUnknown?: boolean }) {
+  return person.living !== false || person.livingStatusUnknown === true;
+}
+
+function scrubLivingPersonNotes<T extends { living?: boolean; livingStatusUnknown?: boolean; notes?: string; captureCoverage?: CaptureCoverage }>(person: T): T {
+  if (!isLivingOrUnknown(person)) return person;
+  return {
+    ...person,
+    notes: undefined,
+    captureCoverage: redactCaptureCoverageNote(person.captureCoverage),
+  };
+}
+
 function compactPersonWorkspace(
   workspace: FunctionReturnType<typeof internal.vault.getPersonWorkspace>,
   personIds?: readonly string[],
 ) {
   if (!workspace) return null;
   const cap = FAMILY_HISTORY_MCP_LIMITS.contextRows;
-  const living = workspace.person.living !== false;
+  const living = isLivingOrUnknown(workspace.person);
   const relationships = personIds ? workspace.relationships.filter(relationship =>
     relationship && personIds.includes(relationship.relatedPerson._id),
   ) : workspace.relationships;
   const deceasedRelationships = new Set(relationships.flatMap(relationship =>
-    relationship?.relatedPerson.living === false && relationship.relatedPerson.archivedAt === undefined ? [relationship._id] : [],
+    relationship && !isLivingOrUnknown(relationship.relatedPerson) && relationship.relatedPerson.archivedAt === undefined ? [relationship._id] : [],
   ));
   const checks = workspace.researchChecks.map(check => ({
     checkKey: check.checkKey,
@@ -506,8 +524,8 @@ function compactPersonWorkspace(
     summary: RESEARCH_CHECK_DEFINITIONS.find(definition => definition.key === check.checkKey)?.label,
   }));
   return {
-    person: living ? { ...workspace.person, notes: undefined } : workspace.person,
-    relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: relationship.relatedPerson.living !== false ? { ...relationship.relatedPerson, notes: undefined } : relationship.relatedPerson })),
+    person: scrubLivingPersonNotes(workspace.person),
+    relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: scrubLivingPersonNotes(relationship.relatedPerson) })),
     events: (workspace.events ?? []).slice(0, cap),
     sources: (workspace.sources ?? []).slice(0, cap),
     citations: (workspace.citations ?? []).slice(0, cap),

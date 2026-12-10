@@ -627,6 +627,27 @@ const listQueueArgs = {
   paginationOpts: paginationOptsValidator,
 };
 
+function parseReadyCursor<T>(raw: string, validateInner: (inner: unknown) => inner is T): { cutoff: number; inner: T } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid Queue continuation cursor; restart pagination.");
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    (parsed as { v?: unknown }).v !== 1 ||
+    typeof (parsed as { cutoff?: unknown }).cutoff !== "number" ||
+    !Number.isFinite((parsed as { cutoff: number }).cutoff) ||
+    (parsed as { cutoff: number }).cutoff <= 0 ||
+    !validateInner((parsed as { cursor?: unknown }).cursor)
+  ) {
+    throw new Error("Invalid Queue continuation cursor; restart pagination.");
+  }
+  return { cutoff: (parsed as { cutoff: number }).cutoff, inner: (parsed as { cursor: T }).cursor };
+}
+
 export const listQueueItemsInternal = internalQuery({
   args: { ...listQueueArgs, includeCounts: v.optional(v.boolean()), now: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -636,7 +657,19 @@ export const listQueueItemsInternal = internalQuery({
     if(args.suggestionCredentialId)query=query.filter(q=>q.eq(q.field("raisedByCredentialId"),args.suggestionCredentialId));
     if(args.suggestionPersonIds!==undefined)query=query.filter(q=>q.or(q.and(q.neq(q.field("addedBy"),"ai_suggestion"),q.eq(q.field("suggestionStatus"),undefined)),...args.suggestionPersonIds!.map(id=>q.and(q.eq(q.field("fromRecord.kind"),"person"),q.eq(q.field("fromRecord.refId"),id)))));
     if(args.actionable)query=query.filter(q=>q.and(q.eq(q.field("needsInput"),undefined),q.neq(q.field("state"),"needs_you")));
-    if(args.readyOnly){const cutoff=args.now??Date.now();query=query.filter(q=>q.or(q.neq(q.field("condition"),"retry_scheduled"),q.eq(q.field("nextRetryAt"),undefined),q.lte(q.field("nextRetryAt"),cutoff)));}
+    let readyCutoff: number | undefined;
+    let innerCursor = args.paginationOpts.cursor;
+    if (args.readyOnly) {
+      if (innerCursor !== null) {
+        const parsed = parseReadyCursor(innerCursor, (value): value is string => typeof value === "string" && value.length > 0);
+        readyCutoff = parsed.cutoff;
+        innerCursor = parsed.inner;
+      } else {
+        readyCutoff = args.now ?? Date.now();
+      }
+      const cutoff = readyCutoff;
+      query = query.filter(q => q.or(q.neq(q.field("condition"), "retry_scheduled"), q.eq(q.field("nextRetryAt"), undefined), q.lte(q.field("nextRetryAt"), cutoff)));
+    }
     if(args.priority)query=query.filter(q=>q.eq(q.field("priority"),args.priority));
     if(args.state)query=query.filter(q=>{
       if(args.state==="needs_you")return q.or(q.neq(q.field("needsInput"),undefined),q.eq(q.field("state"),"needs_you"));
@@ -645,11 +678,14 @@ export const listQueueItemsInternal = internalQuery({
       return q.or(q.eq(q.field("state"),args.state),q.and(q.eq(q.field("state"),"needs_you"),legacy));
     });
     const [page, counts] = await Promise.all([
-      query.paginate({...args.paginationOpts,numItems:Math.min(args.paginationOpts.numItems,QUEUE_LIMITS.itemPage)}),
+      query.paginate({...args.paginationOpts, cursor: innerCursor, numItems:Math.min(args.paginationOpts.numItems,QUEUE_LIMITS.itemPage)}),
       args.includeCounts ? readQueueCounts(ctx, args.vaultOwnerId) : undefined,
     ]);
     const projected = await Promise.all(page.page.map(item => queueForPerson(ctx, item, !!args.originTitles)));
-    return { ...page, page: projected, ...(counts ? { counts } : {}) };
+    const continueCursor = args.readyOnly
+      ? (page.isDone || !page.continueCursor ? "" : JSON.stringify({ v: 1, cutoff: readyCutoff!, cursor: page.continueCursor }))
+      : page.continueCursor;
+    return { ...page, continueCursor, page: projected, ...(counts ? { counts } : {}) };
   },
 });
 
@@ -662,7 +698,32 @@ export const listQueueItemsInternal = internalQuery({
 export const listAllowedQueueItemsInternal = internalQuery({
   args: { ...listQueueArgs, queueItemIds: v.array(v.string()), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
-    const cutoff = args.now ?? Date.now();
+    const cursor = args.paginationOpts.cursor;
+    let cutoff = args.now ?? Date.now();
+    let keyTuple: [number, string] | null = null;
+    if (cursor !== null) {
+      if (args.readyOnly) {
+        const parsed = parseReadyCursor(
+          cursor,
+          (value): value is [number, string] =>
+            Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && Number.isFinite(value[0]) && typeof value[1] === "string" && Boolean(ctx.db.normalizeId("queueItems", value[1])),
+        );
+        cutoff = parsed.cutoff;
+        keyTuple = parsed.inner;
+      } else {
+        let key: unknown;
+        try {
+          key = JSON.parse(cursor);
+        } catch {
+          throw new Error("Invalid Queue continuation cursor; restart pagination.");
+        }
+        if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "number" ||
+            !Number.isFinite(key[0]) || typeof key[1] !== "string" || !ctx.db.normalizeId("queueItems", key[1])) {
+          throw new Error("Invalid Queue continuation cursor; restart pagination.");
+        }
+        keyTuple = key as [number, string];
+      }
+    }
     const rows: QueueItem[] = [];
     for (const raw of new Set(args.queueItemIds)) {
       const id = ctx.db.normalizeId("queueItems", raw);
@@ -681,28 +742,21 @@ export const listAllowedQueueItemsInternal = internalQuery({
     }
     rows.sort((a, b) => b._creationTime - a._creationTime || (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
     let remaining = rows;
-    const cursor = args.paginationOpts.cursor;
-    if (cursor !== null) {
-      let key: unknown;
-      try {
-        key = JSON.parse(cursor);
-      } catch {
-        throw new Error("Invalid Queue continuation cursor; restart pagination.");
-      }
-      if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "number" ||
-          !Number.isFinite(key[0]) || typeof key[1] !== "string" || !ctx.db.normalizeId("queueItems", key[1])) {
-        throw new Error("Invalid Queue continuation cursor; restart pagination.");
-      }
-      const [createdAt, id] = key as [number, string];
+    if (keyTuple !== null) {
+      const [createdAt, id] = keyTuple;
       remaining = rows.filter((item) => item._creationTime < createdAt ||
         (item._creationTime === createdAt && item._id < id));
     }
     const page = remaining.slice(0, Math.min(args.paginationOpts.numItems, QUEUE_LIMITS.itemPage));
+    const isDone = page.length >= remaining.length;
     const last = page.at(-1);
+    const continueCursor = args.readyOnly
+      ? (isDone || !last ? "" : JSON.stringify({ v: 1, cutoff, cursor: [last._creationTime, last._id] }))
+      : (last ? JSON.stringify([last._creationTime, last._id]) : cursor ?? "");
     return {
       page,
-      isDone: page.length >= remaining.length,
-      continueCursor: last ? JSON.stringify([last._creationTime, last._id]) : cursor ?? "",
+      isDone,
+      continueCursor,
     };
   },
 });

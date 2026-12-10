@@ -121,25 +121,36 @@ describe("FamilySearch source-backed fact extraction", () => {
     }
   });
 
-  test("treats burial-database dates as burial facts rather than conflicting death dates", () => {
-    const burialSource = source(
+  test("treats burial-database dates as burial facts and keeps death vs burial dates and places separate", () => {
+    const certificate = source(
       [
-        { label: "Death Date", value: "17 Mar 1899" },
-        { label: "Burial Date", value: "20 Mar 1899" },
-        { label: "Cemetery", value: "Salt Lake City Cemetery" },
+        { label: "Burial Date", value: "2 January 1900" },
+        { label: "Burial Place", value: "Oak Cemetery" },
+        { label: "Death Date", value: "31 December 1899" },
+        { label: "Death Place", value: "Mercy Hospital" },
       ],
-      { title: "Utah Cemeteries and Burials Database" },
+      { title: "Utah Death and Burial Certificate" },
     );
-    const extracted = extractFactsFromSource(burialSource);
-    assert.deepEqual(
-      extracted.map((entry) => [entry.label, entry.factType]),
-      [
-        ["Death Date", "death"],
-        ["Burial Date", "burial"],
-        ["Cemetery", "burial"],
-      ],
-    );
-    const conflicts = findSourceFactConflicts(capture({ deathDate: "17 Mar 1899" }), extracted);
+    const extracted = extractFactsFromSource(certificate);
+    const deathDate = extracted.find((entry) => entry.label === "Death Date");
+    const deathPlace = extracted.find((entry) => entry.label === "Death Place");
+    const burialDate = extracted.find((entry) => entry.label === "Burial Date");
+    const burialPlace = extracted.find((entry) => entry.label === "Burial Place");
+
+    assert.equal(deathDate?.factType, "death");
+    assert.equal(deathDate?.date, "31 December 1899");
+    assert.equal(deathDate?.place, "Mercy Hospital");
+    assert.equal(deathPlace?.factType, "death");
+    assert.equal(deathPlace?.date, "31 December 1899");
+    assert.equal(deathPlace?.place, "Mercy Hospital");
+    assert.equal(burialDate?.factType, "burial");
+    assert.equal(burialDate?.date, "2 January 1900");
+    assert.equal(burialDate?.place, "Oak Cemetery");
+    assert.equal(burialPlace?.factType, "burial");
+    assert.equal(burialPlace?.date, "2 January 1900");
+    assert.equal(burialPlace?.place, "Oak Cemetery");
+
+    const conflicts = findSourceFactConflicts(capture({ deathDate: "31 December 1899" }), extracted);
     assert.equal(conflicts.length, 0);
   });
 

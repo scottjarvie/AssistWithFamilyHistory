@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("552f674296a75eaa79bde1ece4ee36e9e0297de95bb087880ef449f9a51dabe3");
+      .toBe("e40d817203258292f0a51ba65034feab1af3da8b3e3f5db948bd0594b2dcb480");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2852,6 +2852,99 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     expect(livingCov).toMatchObject({ expectedSources: 1, expectedMemories: 2, knownGapCount: 0 });
     expect(livingCov?.note).toBeUndefined();
 
+    // Full view and deceased-relative relationships section must ALSO redact living/unknown captureCoverage.note!
+    const livingFull = await call("family_history_get_context", { kind: "person", id: livingId, view: "full" });
+    expect((livingFull.person as { captureCoverage?: Record<string, unknown> }).captureCoverage?.note).toBeUndefined();
+    await t.run(async ctx => {
+      await ctx.db.insert("relationships", {
+        vaultOwnerId: SUBJECT,
+        type: "ParentChild",
+        person1: ctx.db.normalizeId("persons", mercyId)!,
+        person2: ctx.db.normalizeId("persons", livingId)!,
+        reviewStatus: "accepted",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      // Seed an unknown-status row where living=false + livingStatusUnknown=true.
+      await ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT,
+        fsId: "GEN4-UNK",
+        name: { given: "Unknown", surname: "Status" },
+        sex: "unknown",
+        living: false,
+        livingStatusUnknown: true,
+        researchStatus: "basic",
+        captureCoverage: { expectedSources: 2, note: "Unknown status note must stay private" },
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const mercyRels = await call("family_history_get_context", { kind: "person", id: mercyId, sections: ["relationships"] });
+    const livingRel = (mercyRels.relationships as Array<{ relatedPerson: { _id: string; captureCoverage?: Record<string, unknown> } }>)
+      .find(r => r.relatedPerson._id === livingId);
+    expect(livingRel?.relatedPerson.captureCoverage?.note).toBeUndefined();
+    const unknownSummary = await call("family_history_get_context", { kind: "person", id: "GEN4-UNK", view: "summary" });
+    expect((unknownSummary.person as { captureCoverage?: Record<string, unknown> }).captureCoverage?.note).toBeUndefined();
+
+    // Dual-identifier source dryRun/write parity: same source updated via fsId and importKey in one batch -> updated, unchanged.
+    await t.run(async ctx => {
+      await ctx.db.insert("sources", {
+        vaultOwnerId: SUBJECT,
+        title: "Dual Key Archive Source",
+        type: "census",
+        fsId: "DUAL-FS-1",
+        importKey: "dual-key-1",
+        originalAvailability: "pending_upload",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    const dualBatch = {
+      importKey: "gen4-dual-source-parity",
+      batchIndex: 0,
+      sources: [
+        { fsId: "DUAL-FS-1", title: "Dual Key Archive Source", originalAvailability: "attached" as const },
+        { importKey: "dual-key-1", title: "Dual Key Archive Source", originalAvailability: "attached" as const },
+      ],
+    };
+    const dualDry = await call("family_history_import_tree_batch", { ...dualBatch, dryRun: true });
+    const dualWrite = await call("family_history_import_tree_batch", dualBatch);
+    expect((dualDry.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "unchanged"]);
+    expect((dualWrite.results as Array<{ status: string }>).map(r => r.status)).toEqual(["updated", "unchanged"]);
+
+    // Legacy other/Burial conflicts with incoming first-class burial claim!
+    const legacyBurialTest = await call("family_history_import_tree_batch", {
+      importKey: "gen4-legacy-burial",
+      batchIndex: 0,
+      people: [{ fsId: "GEN4-LEGBUR", name: { given: "Legacy", surname: "Burial" }, living: false, death: { date: "17 Mar 1899" } }],
+    });
+    const legBurId = (legacyBurialTest.results as Array<{ personId?: string }>)[0]!.personId!;
+    await call("family_history_save_records", {
+      operationId: "gen4-legacy-burial-other",
+      summary: "Seed legacy other/Burial claim dated March 20",
+      evidence: [
+        {
+          source: { mode: "create", createKey: "leg-bur-src-1", title: "Cemetery Index 1", type: "headstone" },
+          citation: { mode: "create", createKey: "leg-bur-cit-1", confidence: "high" },
+          facts: [{ factKey: "leg-bur-fact-1", personId: legBurId, factType: "other", label: "Burial", value: "20 Mar 1899", date: "20 Mar 1899", confidenceScore: 8 }],
+        },
+      ],
+    });
+    await call("family_history_save_records", {
+      operationId: "gen4-legacy-burial-firstclass",
+      summary: "Add conflicting first-class burial claim dated March 22",
+      evidence: [
+        {
+          source: { mode: "create", createKey: "leg-bur-src-2", title: "Cemetery Index 2", type: "headstone" },
+          citation: { mode: "create", createKey: "leg-bur-cit-2", confidence: "high" },
+          facts: [{ factKey: "leg-bur-fact-2", personId: legBurId, factType: "burial", label: "Burial", value: "22 Mar 1899", date: "22 Mar 1899", confidenceScore: 8 }],
+        },
+      ],
+    });
+    const legBurRadar = await call("family_history_get_gap_radar", { personId: legBurId });
+    expect(legBurRadar.facets).toMatchObject({ burial: "contested" });
+    expect(legBurRadar.conflicts).toContain("burial");
+
     // 4. save_records supports originalAvailability, captureCoverage update, and conflicting burial-vs-burial claims.
     const mercyUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("persons", mercyId)!))!.updatedAt);
     const savedExtra = await call("family_history_save_records", {
@@ -2911,6 +3004,11 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
       directive: "Check FreeBMD for Edward Bargery",
       addedBy: "ai_on_request",
     });
+    const queuedReady2 = await call("family_history_add_queue", {
+      operationId: "gen4-wikitree-ready-2",
+      directive: "Check FreeCEN for Edward Bargery",
+      addedBy: "ai_on_request",
+    });
     const queuedCooldown = await call("family_history_add_queue", {
       operationId: "gen4-wikitree-429",
       directive: "Retry WikiTree lookup for Mercy Tolton after HTTP 429",
@@ -2923,12 +3021,22 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
 
     const allQueue = await call("family_history_get_queue", { action: "list" });
     expect((allQueue.page as Array<{ _id: string }>).map(i => i._id)).toEqual(
-      expect.arrayContaining([(queuedReady.item as { _id: string })._id, cooldownItem._id]),
+      expect.arrayContaining([(queuedReady.item as { _id: string })._id, (queuedReady2.item as { _id: string })._id, cooldownItem._id]),
     );
     const readyQueue = await call("family_history_get_queue", { action: "list", readyOnly: true });
     const readyIds = (readyQueue.page as Array<{ _id: string }>).map(i => i._id);
-    expect(readyIds).toContain((queuedReady.item as { _id: string })._id);
+    expect(readyIds).toEqual(expect.arrayContaining([(queuedReady.item as { _id: string })._id, (queuedReady2.item as { _id: string })._id]));
     expect(readyIds).not.toContain(cooldownItem._id);
+
+    // Unrestricted readyOnly continuation cursor stays valid across subsequent pages even when wall-clock time advances.
+    const page1 = await call("family_history_get_queue", { action: "list", readyOnly: true, limit: 1 });
+    expect((page1.page as Array<{ _id: string }>).length).toBe(1);
+    expect(page1.isDone).toBe(false);
+    expect(typeof page1.continueCursor).toBe("string");
+    const page2 = await call("family_history_get_queue", { action: "list", readyOnly: true, limit: 1, cursor: page1.continueCursor });
+    expect((page2.page as Array<{ _id: string }>).length).toBe(1);
+    expect((page2.page as Array<{ _id: string }>)[0]!._id).not.toBe((page1.page as Array<{ _id: string }>)[0]!._id);
+    expect((page2.page as Array<{ _id: string }>)[0]!._id).not.toBe(cooldownItem._id);
 
     // Claiming while still in cooldown fails.
     const earlyClaim = await client.callTool({

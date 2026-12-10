@@ -59,8 +59,11 @@ export async function recordEvidenceDecision(
 
 const normalize = (input?: string) => input?.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ") ?? "";
 const different = (a?: string, b?: string) => Boolean(a && b && normalize(a) !== normalize(b));
+const isBurialClaim = (claim: Pick<Claim, "factType" | "label">) =>
+  claim.factType === "burial" || (claim.factType === "other" && /^(burial|interment)$/i.test(claim.label.trim()));
 
 function sameFacet(a: Claim, b: Claim) {
+  if (isBurialClaim(a) && isBurialClaim(b)) return true;
   if (a.factType !== b.factType) return false;
   if (a.factType === "other") return normalize(a.label) === normalize(b.label);
   if (["census_residence", "residence", "occupation"].includes(a.factType)) return !different(a.date, b.date);
@@ -72,6 +75,9 @@ function conflictingClaims(a: Claim, b: Claim) {
   if (different(a.date, b.date) || different(a.place, b.place)) return true;
   const sameLabel = normalize(a.label) === normalize(b.label);
   const bothUnstructured = !a.date && !a.place && !b.date && !b.place;
+  if (isBurialClaim(a) && isBurialClaim(b) && !a.place && !b.place && different(a.date ?? a.value, b.date ?? b.value)) {
+    return true;
+  }
   return (sameLabel || bothUnstructured) && different(a.value, b.value);
 }
 
@@ -81,11 +87,20 @@ export async function assessClaim(
   actor?: DecisionActor,
 ) {
   if (claim.status !== "candidate" && claim.status !== "conflict") return;
-  const [person, citation, siblings] = await Promise.all([
+  const burialClaim = isBurialClaim(claim);
+  const [person, citation, primarySiblings, legacyBurialSiblings] = await Promise.all([
     ctx.db.get(claim.personId), activeCitation(ctx, owner, claim.citationId),
     ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
       q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType)).take(scanLimit + 1),
+    burialClaim
+      ? ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+          q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType === "burial" ? "other" : "burial")).take(scanLimit + 1)
+      : Promise.resolve([]),
   ]);
+  const siblingsOverflow = primarySiblings.length > scanLimit || legacyBurialSiblings.length > scanLimit;
+  const siblings = burialClaim
+    ? [...primarySiblings, ...legacyBurialSiblings.filter(row => isBurialClaim(row))]
+    : primarySiblings;
   const priorHumanDecision = siblings.some(row => row._id !== claim._id &&
     (row.status === "rejected" || row.status === "candidate" && row.humanEditedAt !== undefined) &&
     sameFacet(row, claim) && normalize(row.value) === normalize(claim.value) && !conflictingClaims(row, claim));
@@ -108,7 +123,7 @@ export async function assessClaim(
     conflict: competitors.length > 0 || claim.status === "conflict" || Boolean(claim.conflictReason) || Boolean(profileConflict),
     livingOrUnknown: !isKnownDeceased(person, owner),
     privacyRisk: claim.factType === "other" && !/^(burial|interment)$/i.test(claim.label.trim()),
-    humanOverride: claim.humanEditedAt !== undefined || priorHumanDecision || siblings.length > scanLimit,
+    humanOverride: claim.humanEditedAt !== undefined || priorHumanDecision || siblingsOverflow,
   });
   if (verdict.accepted) await ctx.db.patch(claim._id, { status: "ai_accepted" });
   else if (verdict.reason === "conflict" && claim.status !== "conflict") await ctx.db.patch(claim._id, { status: "conflict" });
