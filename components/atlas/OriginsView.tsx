@@ -72,14 +72,11 @@ export function originsFilterSelection(state: OriginsFilterState): FilterSelecti
 }
 
 /**
- * Map an InlineFilterRows selection back to view state. Hidden ancestor filters
- * stay preserved when toggling Whole vault off; clearing multiple active filters
- * resets everything to defaults.
+ * Map an InlineFilterRows chip toggle back to view state. Hidden ancestor filters
+ * stay preserved while in Whole vault; clicking Clear uses `onClear` to reset
+ * every filter to `DEFAULT_ORIGINS_FILTERS`.
  */
 export function applyOriginsFilterSelection(current: OriginsFilterState, next: FilterSelection): OriginsFilterState {
-  const nextKeys = Object.keys(next);
-  const prevKeys = Object.keys(originsFilterSelection(current));
-  if (nextKeys.length === 0 && prevKeys.length > 1) return { ...DEFAULT_ORIGINS_FILTERS };
   const ancestorCategoriesVisible = current.scope === "ancestors";
   const scope: OriginScope = next.scope?.includes("vault") ? "vault" : "ancestors";
   const lineageValue = next.lineage?.[0];
@@ -283,6 +280,12 @@ export function OriginsView({
     setFilters(updated);
   };
 
+  const handleClearFilters = () => {
+    if (scope !== DEFAULT_ORIGINS_FILTERS.scope) setSelectedSurnameId(null);
+    setSelectedOriginKey(null);
+    setFilters({ ...DEFAULT_ORIGINS_FILTERS });
+  };
+
   const scopeLabel =
     scope === "vault"
       ? "Whole vault"
@@ -302,6 +305,7 @@ export function OriginsView({
           categories={filterCategories}
           selected={filterSelection}
           onChange={handleFilterChange}
+          onClear={handleClearFilters}
           className="min-w-0 flex-1"
         />
         <HelpToggle label="How to read Origins, Surnames & Lifespans" title="Origins, surnames & lifespans" className="mt-1 shrink-0 pointer-coarse:mt-0">

@@ -29,6 +29,8 @@ export type InlineFilterRowsProps = {
   categories: FilterCategory[];
   selected: FilterSelection;
   onChange: (next: FilterSelection) => void;
+  /** Optional explicit Clear handler; defaults to `onChange({})`. */
+  onClear?: () => void;
   /** Region name, e.g. "Filter people". */
   label?: string;
   /** Show the inline finder when a category has more options than this. */
@@ -102,7 +104,7 @@ const STRIP = "flex min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-co
  *   Row 2: the open category's options with counts, plus a finder for long lists.
  *   Row 3: sub-options of the selected option, when it has any. Never more rows.
  */
-export function InlineFilterRows({ categories, selected, onChange, label = "Filters", finderThreshold = 8, defaultCollapsed = false, defaultOpenCategory = null, className }: InlineFilterRowsProps) {
+export function InlineFilterRows({ categories, selected, onChange, onClear, label = "Filters", finderThreshold = 8, defaultCollapsed = false, defaultOpenCategory = null, className }: InlineFilterRowsProps) {
   const id = useId();
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [openId, setOpenId] = useState<string | null>(defaultOpenCategory);
@@ -176,7 +178,7 @@ export function InlineFilterRows({ categories, selected, onChange, label = "Filt
             <p className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block" title={summary}>{summary}</p>
             <button
               type="button"
-              onClick={() => { onChange({}); setParentValue(null); }}
+              onClick={() => { if (onClear) onClear(); else onChange({}); setParentValue(null); }}
               aria-label={`Clear ${activeCount} filter${activeCount === 1 ? "" : "s"}`}
               className={cn(CHIP, "border-transparent px-2 text-primary hover:bg-muted")}
             >

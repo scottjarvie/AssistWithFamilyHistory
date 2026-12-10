@@ -574,7 +574,7 @@ describe("Origins & Coverage compact layout (facelift Wave 2E)", () => {
     assert.equal(gen1.generationFilter, 1);
     assert.equal(applyOriginsFilterSelection(gen1, { generation: ["1"], lineage: ["maternal"] }).generationFilter, null);
 
-    // Whole vault hides lineage/generation chips but keeps their values; toggling Whole vault off restores them while Clear (multiple active) resets everything.
+    // Whole vault hides lineage/generation chips but keeps their values when toggling back to Ancestors; Clear uses onClear to reset everything.
     const vaultOnly = applyOriginsFilterSelection(paternalGen3, { ...originsFilterSelection(paternalGen3), scope: ["vault"] });
     assert.deepEqual(vaultOnly, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "regions" });
     assert.deepEqual(originsFilterSelection(vaultOnly), { scope: ["vault"] });
@@ -588,7 +588,12 @@ describe("Origins & Coverage compact layout (facelift Wave 2E)", () => {
     assert.deepEqual(vault, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "countries" });
     assert.deepEqual(originsFilterSelection(vault), { scope: ["vault"], group: ["countries"] });
     assert.deepEqual(applyOriginsFilterSelection(vault, { scope: ["vault"] }), { ...vault, granularity: "regions" });
-    assert.deepEqual(applyOriginsFilterSelection(vault, {}), DEFAULT_ORIGINS_FILTERS);
+    assert.deepEqual(applyOriginsFilterSelection(vault, { group: ["countries"] }), {
+      scope: "ancestors",
+      lineage: "paternal",
+      generationFilter: 3,
+      granularity: "countries",
+    });
   });
 
   test("Coverage filters map generations, lineage and row filter with Gen 1–4 · All lines · All as defaults", () => {
