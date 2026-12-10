@@ -2557,4 +2557,24 @@ export default defineSchema({
     .index("by_function_timestamp", ["functionName", "timestamp"])
     .index("by_reason_timestamp", ["reason", "timestamp"])
     .index("by_caller_timestamp", ["caller", "timestamp"]),
+
+  /**
+   * ADMIN DAILY ROLLUPS (Admin Command Center, read-only admin)
+   *
+   * Pre-summed numbers, one row per metric, day and optional subject (a tool,
+   * a client, a record type or an account id). Written only by the internal
+   * rollup in convex/adminRollups.ts from existing counters and time-ranged
+   * operational rows; read only by guarded admin queries in
+   * convex/adminCommandCenter.ts. `day` is a UTC day "YYYY-MM-DD" or an hour
+   * "YYYY-MM-DDTHH". Never holds anything a person wrote. Additive table.
+   */
+  adminDaily: defineTable({
+    day: v.string(),
+    metric: v.string(),
+    value: v.number(),
+    subject: v.optional(v.string()),
+    detail: v.optional(v.record(v.string(), v.number())),
+  })
+    .index("by_metric_day", ["metric", "day"])
+    .index("by_metric_day_subject", ["metric", "day", "subject"]),
 });

@@ -4,6 +4,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
 {
   "schemaValidation": true,
   "tables": [
+    "adminDaily 32b0f99fe95f9343086ce09d1bee710aafa8bc7739d36fc1c65c440f589e81c3",
     "agentActivity 45b16abc18a9e60b394e6d9696b3307d03cd5e6f09ff781d28d7171874ca5c61",
     "apiKeys cb75c760c0dfd50d1ecd572dd68667fad037c5e7ff3e7da5107a31a5cc419fb9",
     "citationLinks ad6bbab15a3d96d9cf67090228baad6eb547189fb3e19efa2287685849fe9268",
@@ -151,6 +152,23 @@ exports[`connector tool listings and compatibility aliases 1`] = `
 
 exports[`registered Convex function names, kinds, visibility and HTTP routes 1`] = `
 [
+  "adminCommandCenter:ai public query",
+  "adminCommandCenter:health public query",
+  "adminCommandCenter:overview public query",
+  "adminCommandCenter:shell public query",
+  "adminCommandCenter:siteNumbers public query",
+  "adminCommandCenter:usage public query",
+  "adminCommandCenter:users public query",
+  "adminCommandCenter:viewerStatus public query",
+  "adminRollups:accountSnapshot internal query",
+  "adminRollups:clientNames internal query",
+  "adminRollups:dedupePage internal query",
+  "adminRollups:nextOwners internal query",
+  "adminRollups:pruneExpired internal mutation",
+  "adminRollups:run internal action",
+  "adminRollups:scanWindow internal query",
+  "adminRollups:storagePage internal query",
+  "adminRollups:writeRows internal mutation",
   "apiKeys:listKeys public action",
   "apiKeys:listKeysInternal internal query",
   "apiKeys:mintKey public mutation",

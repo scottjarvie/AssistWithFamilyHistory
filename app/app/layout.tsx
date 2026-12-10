@@ -27,6 +27,7 @@ import type { Metadata } from "next";
 import { isClerkEnabled } from "@/lib/clerk/config";
 import { createPageMetadata } from "@/lib/seo";
 import { getVaultAccessContext } from "@/lib/vault/server";
+import { getAdminViewerStatus } from "@/lib/admin/server";
 
 // Every /app route depends on the signed-in vault owner, so never prerender it.
 export const dynamic = "force-dynamic";
@@ -43,6 +44,8 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const accessContext = await getVaultAccessContext();
+  // Convex's admin check, on the server, so the Admin link never flashes for anyone else.
+  const isAdmin = accessContext.mode === "user" && isClerkEnabled() ? await getAdminViewerStatus() : false;
 
   return (
     <HomeTheme>
@@ -52,11 +55,13 @@ export default async function AppLayout({
         accountMode={accessContext.mode}
         vaultOwnerId={accessContext.vaultOwnerId}
         clerkEnabled={isClerkEnabled()}
+        isAdmin={isAdmin}
       />
       <AppMobileNav
         accountMode={accessContext.mode}
         vaultOwnerId={accessContext.vaultOwnerId}
         clerkEnabled={isClerkEnabled()}
+        isAdmin={isAdmin}
       />
       {/* Only mount when Clerk is enabled: the gate calls useUser() (needs
           ClerkProvider), and guest->signed-in migration is meaningless without
@@ -66,7 +71,7 @@ export default async function AppLayout({
       {/* Binds a friend or tester Pro pass given by email to this account. */}
       {accessContext.mode === "user" && <ProPassClaimGate accountId={accessContext.vaultOwnerId} />}
       <main className="min-h-screen min-w-0 overflow-x-clip transition-all duration-300 md:ml-64">
-        <AppTopBar clerkEnabled={isClerkEnabled()} />
+        <AppTopBar clerkEnabled={isClerkEnabled()} isAdmin={isAdmin} />
         {children}
         <div className="pb-[env(safe-area-inset-bottom)]"><AppFamilyRow signedIn={accessContext.mode === "user"} /><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-0 md:gap-y-2">

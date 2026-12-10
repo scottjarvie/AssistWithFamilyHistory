@@ -52,6 +52,22 @@ const PUBLIC_QUERY_ALLOWLIST: Record<string, string> = {
     "Anonymous sitemap lookup. Returns canonical slugs for published stories with indexing enabled and a public-eligible subject.",
   "trustBoundary.getShadowLogSummary":
     "Always-enforced control-plane summary guarded by the configured Convex super-admin allowlist.",
+  "adminCommandCenter.viewerStatus":
+    "Admin gate: runs the Admin Command Center guard (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) and returns only { isAdmin }.",
+  "adminCommandCenter.shell":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.overview":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.users":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.usage":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.ai":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.health":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.siteNumbers":
+    "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
 };
 
 // Public system mutations are exceptional. Add one only when it cannot be an
