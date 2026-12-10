@@ -32,6 +32,7 @@ import {
 } from "./lib/usageLimits/core";
 import { defineProPlanConfig, planKey, storageLimitInputs, type Access } from "./lib/usageLimits";
 import { enforcementValidator, limitPatchValidator, nullableLimitPatch } from "./usageLimitsSchema";
+import { activeBoundProPassFor, activeProPassFor, isDeletedProPassAccount } from "./lib/proPassAccess";
 
 /**
  * Per-owner upload and usage limits.
@@ -77,9 +78,27 @@ async function overrideFor(ctx: Ctx, ownerId: string) {
 
 type OwnerProPass = Pick<Access, "proPass" | "proExpiresAt">;
 
-/** Passes supplied here must already be resolved for the owner by trusted server code. */
+/**
+ * The owner's effective limits. A supplied pass must already be resolved for the
+ * owner by trusted server code; otherwise the owner's friend or tester Pro pass
+ * is looked up here, so website uploads, the AI connector and background work
+ * all get the same plan.
+ */
 export async function limitsFor(ctx: Ctx, ownerId: string, proPass?: OwnerProPass): Promise<EffectiveLimits> {
-  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, proPass);
+  const resolved = proPass ?? { proPass: await activeProPassFor(ctx, ownerId, Date.now()) };
+  return ownerLimits(await siteSettings(ctx), await overrideFor(ctx, ownerId), ownerId, resolved);
+}
+
+/**
+ * Each displayed owner's live bound pass, for the admin overview: one indexed
+ * read of unrevoked, unended passes per owner, so no number of other passes can
+ * hide one. Email-only passes count once bound (see convex/lib/proPassAccess.ts).
+ */
+async function livePassesByOwner(ctx: Ctx, ownerIds: readonly string[], now: number) {
+  const found = await Promise.all(ownerIds.map(async (ownerId) => [ownerId, await activeBoundProPassFor(ctx, ownerId, now)] as const));
+  const byOwner = new Map<string, OwnerProPass>();
+  for (const [ownerId, pass] of found) if (pass) byOwner.set(ownerId, { proPass: pass });
+  return byOwner;
 }
 
 function ownerLimits(
@@ -317,7 +336,9 @@ const labelOf = (ownerId: string) => `Account …${ownerId.slice(-8)}`;
  */
 async function adminSubject(ctx: QueryCtx): Promise<string | null> {
   const subject = (await requireWebsitePerson(ctx)).subject;
-  return isConvexAdmin(subject) ? subject! : null;
+  if (!isConvexAdmin(subject)) return null;
+  // A deleted admin account is refused even while its sign-in token is still valid.
+  return (await isDeletedProPassAccount(ctx, subject ?? null)) ? null : subject!;
 }
 async function requireAdmin(ctx: QueryCtx): Promise<string> {
   const subject = await adminSubject(ctx);
@@ -337,9 +358,11 @@ export const adminOverviewInternal = internalQuery({
     const overrideBy = new Map(overrides.map((row) => [row.ownerId, normalizedUploadSettings(row)]));
     const labels = new Map(rows.map((row) => [row.ownerId, labelOf(row.ownerId)]));
     const byCounter = new Map(rows.map((row) => [String(row._id), labelOf(row.ownerId)]));
-    const people = rows.slice(0, ADMIN_ROW_LIMIT).map((row) => {
+    const shown = rows.slice(0, ADMIN_ROW_LIMIT);
+    const passBy = await livePassesByOwner(ctx, shown.map((row) => row.ownerId), now);
+    const people = shown.map((row) => {
       const override = overrideBy.get(row.ownerId) ?? null;
-      const effective = ownerLimits(settings, override, row.ownerId);
+      const effective = ownerLimits(settings, override, row.ownerId, passBy.get(row.ownerId));
       const counters = rollBuckets(countersOf(row), now);
       return {
         id: row._id,
@@ -358,7 +381,7 @@ export const adminOverviewInternal = internalQuery({
     const events = (await ctx.db.query("usageLimitEvents").withIndex("by_at", (q) => q.gt("at", now - EVENT_WINDOW_MS)).order("desc").take(50))
       .map((event) => ({ id: event._id, at: event.at, label: labels.get(event.ownerId) ?? "An account not counted yet", limit: event.limit, mode: event.mode, source: event.source, used: event.used, cap: event.cap }));
     const audit = (await ctx.db.query("usageLimitAudit").withIndex("by_at").order("desc").take(50))
-      .map((entry) => ({ id: entry._id, at: entry.at, target: entry.target === "site" ? "Site" : byCounter.get(entry.target) ?? "An account", field: entry.field, before: entry.before, after: entry.after, reason: entry.reason }));
+      .map((entry) => ({ id: entry._id, at: entry.at, target: entry.target === "site" ? "Site" : entry.field === "proPass" ? "Pro pass" : byCounter.get(entry.target) ?? "An account", field: entry.field, before: entry.before, after: entry.after, reason: entry.reason }));
     return {
       site: { planStoredBytes:{...PRO_PLAN_DEFAULTS.planStoredBytes,...settings?.planStoredBytes}, maxFileBytes:settings?.maxFileBytes ?? {}, limits: site.limits, enforcement: site.enforcement, downloadEnforcement: site.downloadEnforcement, saved: settings !== null },
       people,

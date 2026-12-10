@@ -122,3 +122,5 @@ pnpm check:convex-client-auth
 ```
 
 | `/api/usage-limits` | GET, POST | Counter-only storage policy administration | Existing administrator allowlist and authenticated Convex guard | Internal person-only route | Audited settings; no media contents |
+| `/api/usage-limits/pro-passes` | GET, POST | Friend and tester Pro passes: list, count, grant, extend, revoke, give again (no billing) | Operator allowlist (`ADMIN_USER_IDS`) plus the Convex control-plane admin check on every call | Internal operator-only route | Audit rows hold pass id and action only, never the recipient email or note |
+| `/api/usage-limits/claim-pro-pass` | POST | Bind the signed-in person's own email-only Pro pass to their account | Website session; Convex reads the verified email from the person's own Clerk token | Internal person-only route | Returns a boolean only |

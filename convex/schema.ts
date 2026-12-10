@@ -7,6 +7,7 @@ import { scoreRowFields } from "./personScoreModel";
 import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { defineSchema, defineTable } from "convex/server";
 import { usageLimitTables } from "./usageLimitsSchema";
+import { proPassesTable } from "./lib/usageLimits/proPassConvex";
 import { v } from "convex/values";
 import {
   eventDateValidator,
@@ -102,6 +103,110 @@ const mediaMetadataProposalValidator = v.object({
 
 export default defineSchema({
   ...usageLimitTables,
+  // Complimentary friend and tester Pro passes (no billing). Additive table from
+  // the shared kit; see convex/proPasses.ts. The two site indexes read only
+  // live (unrevoked, not yet ended) passes for an account or unbound email.
+  proPasses: proPassesTable
+    .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
+    .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"])
+    // Account deletion scrubs a deleted admin's id from the passes they gave.
+    .index("by_grantedBy", ["grantedBy"])
+    // While a revoke cut-off is active: only passes given or renewed after it count.
+    .index("by_userId_revokedAt_grantedAt", ["userId", "revokedAt", "grantedAt"])
+    .index("by_userId_revokedAt_lastExtendedAt", ["userId", "revokedAt", "lastExtendedAt"]),
+  // Each email-only pass bound to an account because Clerk showed that account
+  // held its address (never an admin's explicit account id): which account,
+  // which address (hash), when, and which of the account's passes the binding
+  // replaced. A later signed Clerk event showing the account had already given
+  // the address up, or that another account held it, undoes the binding.
+  // A "renew" record is an email-only grant that added time to a pass the
+  // account already had: undoing it takes that time back and gives it to the
+  // address's real owner as an invitation. After the account is deleted a
+  // record of a live pass names "deleted-account", keeps no email, and keeps
+  // when that account proved the address, so a late event can still move the
+  // pass to the real owner.
+  proPassEmailBindings: defineTable({
+    passId: v.string(),
+    userId: v.string(),
+    emailHash: v.string(),
+    boundAt: v.number(),
+    replaced: v.array(v.string()),
+    kind: v.optional(v.union(v.literal("bind"), v.literal("renew"))),
+    email: v.optional(v.string()),
+    durationDays: v.optional(v.number()),
+    beforeExpiresAt: v.optional(v.number()),
+    beforeRevokedAt: v.optional(v.union(v.number(), v.null())),
+    beforeRevokedReason: v.optional(v.union(v.string(), v.null())),
+    afterExpiresAt: v.optional(v.number()),
+    // A renewal also keeps the pass's note and length before it and the note the
+    // email grant set (omitted: it kept the note), so undoing it restores the
+    // account's own note and gives the grant's note to the real owner.
+    beforeNote: v.optional(v.union(v.string(), v.null())),
+    beforeDurationDays: v.optional(v.number()),
+    note: v.optional(v.union(v.string(), v.null())),
+    operationHash: v.optional(v.string()),
+    proofVerifiedAt: v.optional(v.number()),
+  })
+    .index("by_passId", ["passId"])
+    .index("by_userId", ["userId"])
+    .index("by_userId_emailHash", ["userId", "emailHash"])
+    .index("by_emailHash_boundAt", ["emailHash", "boundAt"]),
+  // Which account holds a verified email, from signed Clerk account events: a
+  // SHA-256 hash of the normalized email, never the email. An email-only pass
+  // is bound only to the account that holds its address now. On deletion the
+  // account id becomes "deleted-account" and the proof is marked given up.
+  proPassEmailOwners: defineTable({
+    emailHash: v.string(),
+    userId: v.string(),
+    // Clerk's time for the newest snapshot that listed the address.
+    verifiedAt: v.number(),
+    // Clerk's time for the first later snapshot that no longer listed it.
+    removedAt: v.optional(v.number()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_userId_removedAt", ["userId", "removedAt"])
+    .index("by_emailHash_userId", ["emailHash", "userId"])
+    .index("by_emailHash_verifiedAt", ["emailHash", "verifiedAt"]),
+  // Clerk's time for the newest signed snapshot applied per account (a hash of
+  // the account id), so an older snapshot delivered later is never applied.
+  proPassClerkSnapshots: defineTable({
+    userIdHash: v.string(),
+    at: v.number(),
+  }).index("by_userIdHash", ["userIdHash"]),
+  // While a revoke is still ending an account's other live passes in batches:
+  // no pass that started at or before `revokedThrough` counts for that account.
+  proPassRevokeCutoffs: defineTable({
+    userIdHash: v.string(),
+    revokedThrough: v.number(),
+  }).index("by_userIdHash", ["userIdHash"]),
+  // Clerk accounts that were deleted, as a SHA-256 hash of the account id (never
+  // the id), so no pass is given again to, re-activated for, or claimed by an
+  // account that no longer exists, even on a still-valid sign-in token.
+  proPassDeletedAccounts: defineTable({
+    userIdHash: v.string(),
+    deletedAt: v.number(),
+  }).index("by_userIdHash", ["userIdHash"]),
+  // Admin operation ids from erased passes, as SHA-256 hashes, so replaying an
+  // erased grant can never recreate its email and note.
+  proPassRetiredOperations: defineTable({
+    operationHash: v.string(),
+    retiredAt: v.number(),
+  }).index("by_operationHash", ["operationHash"]),
+  // Every grant's operation id (as a SHA-256 hash) and the pass it made, so a
+  // replay is recognised however old it is, and is retired when the pass is erased.
+  proPassGrantOperations: defineTable({
+    operationHash: v.string(),
+    passId: v.string(),
+    at: v.number(),
+    // SHA-256 of the request (a grant's recipient, length and note, or a row
+    // action and its arguments), so a reused operation id with a different
+    // request is refused instead of reported as done.
+    requestHash: v.optional(v.string()),
+    // What the operation did (create, extend, regrant or revoke), returned on a retry.
+    action: v.optional(v.string()),
+  })
+    .index("by_operationHash", ["operationHash"])
+    .index("by_passId", ["passId"]),
   // Short-lived bearer capabilities for exact originals. Authority is read
   // again from the grant and media rows whenever the link is used.
   mcpEvidenceOriginalLinks: defineTable({

@@ -63,7 +63,9 @@ export const usageLimitTables = {
     reason: v.string(),
     updatedAt: v.number(),
     updatedBy: v.string(),
-  }).index("by_owner", ["ownerId"]),
+  }).index("by_owner", ["ownerId"])
+    // Account deletion scrubs a deleted admin's id.
+    .index("by_updatedBy", ["updatedBy"]),
 
   /** Append-only record of every limit change. */
   usageLimitAudit: defineTable({
@@ -74,7 +76,10 @@ export const usageLimitTables = {
     before: v.optional(v.union(v.number(), v.string())),
     after: v.optional(v.union(v.number(), v.string())),
     reason: v.string(),
-  }).index("by_at", ["at"]),
+  }).index("by_at", ["at"])
+    // Account deletion moves a pass's receipts to its erased copy and scrubs a deleted admin's id.
+    .index("by_target", ["target"])
+    .index("by_actor", ["actor"]),
 
   /** One row per owner: derived numbers only, never file names or content. */
   usageCounters: defineTable({

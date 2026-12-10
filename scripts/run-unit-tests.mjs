@@ -26,6 +26,7 @@ const tests = [
   "test-audit-records.ts",
   "test-local-auth.ts",
   "test-usage-limits-copy.ts",
+  "test-pro-pass-admin.ts",
   "test-family-row.ts",
   "test-home-drawn.ts",
   "test-source-guards.ts",
