@@ -245,7 +245,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
               <ul className="mt-1 flex flex-wrap gap-1">
                 {tree.nodes.filter((node) => node.generation === generation && node.person).map((node) => (
                   <li key={node.ahnentafel}>
-                    <button type="button" onClick={() => onSelect(node.person!.id)} onDoubleClick={() => onFocus(node.person!.id)} className={`min-h-11 rounded-md border px-3 text-left text-sm ${node.person!.id === selectedId ? "border-primary bg-secondary" : "border-border bg-card"}`}>
+                    <button type="button" onClick={() => onSelect(node.person!.id)} onDoubleClick={() => onFocus(node.person!.id)} className={`min-h-11 rounded-md border px-3 text-left text-sm ${node.person!.id === selectedId ? "border-primary bg-secondary" : "border-edge bg-card"}`}>
                       {personName(node.person)} <span className="font-mono text-[11px] text-muted-foreground">{lifespanLabel(node.person!)}</span>
                     </button>
                   </li>
