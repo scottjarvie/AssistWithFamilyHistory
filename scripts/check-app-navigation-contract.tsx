@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -8,7 +8,6 @@ import {
   ClipboardList,
   Compass,
   Database,
-  ExternalLink,
   FileUp,
   FlaskConical,
   Gauge,
@@ -22,7 +21,6 @@ import {
   TableProperties,
   UserRound,
   Users,
-  Clock,
 } from "lucide-react";
 import { AppNavigationList } from "../components/layout/AppNavigationList";
 import {
@@ -61,13 +59,8 @@ const expectedSections = [
     items: [
       { href: "/app/stories", label: "Story Studio", icon: BookOpen },
       { href: "/app/story-writer", label: "Story Writer", icon: PenTool },
-      {
-        href: "/app/stories?status=published",
-        label: "Published Stories",
-        icon: ExternalLink,
-      },
-      // The Timeline is live (comparative multi-person view over the Atlas snapshot).
-      { href: "/app/timeline", label: "Timeline", icon: Clock },
+      // Published Stories and Timeline were folded out of the sidebar. Their
+      // URLs still work: see the route-preservation assertions below.
     ],
   },
   {
@@ -97,6 +90,36 @@ const expectedSections = [
 
 assert.deepEqual(appNavigationSections, expectedSections);
 
+// Streamlining the sidebar must never lose a destination.
+const navigationHrefs = appNavigationSections.flatMap((section) =>
+  section.items.map((item) => item.href as string)
+);
+assert.ok(!navigationHrefs.includes("/app/timeline"), "Timeline lives inside the Visual Atlas, not its own sidebar row");
+assert.ok(
+  !navigationHrefs.includes("/app/stories?status=published"),
+  "Published stories are a Story Studio filter tab, not their own sidebar row"
+);
+const repoFile = (path: string) => new URL(`../${path}`, import.meta.url);
+// /app/timeline stays a real route for bookmarks and direct links.
+assert.ok(existsSync(repoFile("app/app/timeline/page.tsx")), "/app/timeline must keep its page");
+// /app/timeline is still reachable from the Visual Atlas timeline lens.
+assert.match(
+  readFileSync(repoFile("components/atlas/VisualizationLaunchBar.tsx"), "utf8"),
+  /view: "timeline"/,
+  "The Visual Atlas must keep its Timeline lens"
+);
+// /app/stories?status=published still routes through /app/stories, which reads
+// the status param and offers a Published filter tab.
+assert.ok(existsSync(repoFile("app/app/stories/page.tsx")), "/app/stories must keep its page");
+assert.match(
+  readFileSync(repoFile("app/app/stories/page.tsx"), "utf8"),
+  /status=\{params\.status\}/,
+  "/app/stories must pass ?status= through to the collection"
+);
+const storiesCollectionSource = readFileSync(repoFile("components/vault/StoriesCollectionView.tsx"), "utf8");
+assert.match(storiesCollectionSource, /\["draft","review","published"\]\.includes\(requestedStatus\)/);
+assert.match(storiesCollectionSource, /\/app\/stories\?\$\{new URLSearchParams/);
+
 assert.equal(isNavItemActive("/app", "/app", true), true);
 assert.equal(isNavItemActive("/app/people", "/app", true), false);
 assert.equal(isNavItemActive("/app/people/person-123", "/app/people"), true);
@@ -125,7 +148,8 @@ assert.match(mobileMarkup, /<a aria-current="page"[^>]*href="\/app\/people"/);
 assert.equal([...mobileMarkup.matchAll(/aria-current="page"/g)].length, 1, "Only the current destination is marked active");
 assert.match(mobileMarkup, /text-rail-muted hover:bg-rail-raised hover:text-rail-foreground/);
 // Every destination is a real page: the navigation has no placeholder state.
-assert.match(mobileMarkup, /href="\/app\/timeline"/);
+assert.doesNotMatch(mobileMarkup, /href="\/app\/timeline"/);
+assert.doesNotMatch(mobileMarkup, /Published Stories/);
 assert.match(mobileMarkup, /href="\/app\/atlas"/);
 assert.doesNotMatch(mobileMarkup, /href="#"/);
 assert.doesNotMatch(mobileMarkup, /coming soon|>Soon</i);

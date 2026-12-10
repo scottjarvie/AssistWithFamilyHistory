@@ -27,7 +27,7 @@ import {
   ChevronRight,
   Menu,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AppNavigationList } from "@/components/layout/AppNavigationList";
 import {
@@ -56,16 +56,96 @@ interface SidebarAccessProps {
   isAdmin?: boolean;
 }
 
+/** Height of the mobile app bar in px; keep in sync with the `h-12` class below. */
+const MOBILE_BAR_HEIGHT = 48;
+
+/**
+ * Watches the current page's `<h1>` inside `<main>` and returns its text once
+ * the heading has scrolled up under the mobile app bar, or null while it is
+ * still visible (or when the page has no `<h1>`). Re-binds when the route
+ * changes or the heading is replaced after streaming, and cleans up on unmount.
+ */
+function useScrolledPageTitle(pathname: string): string | null {
+  const [state, setState] = useState<{ path: string; text: string | null }>({
+    path: pathname,
+    text: null,
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    const main = document.querySelector("main");
+    let heading: HTMLHeadingElement | null = null;
+    let headingObserver: IntersectionObserver | null = null;
+
+    const bind = () => {
+      const next = main?.querySelector("h1") ?? null;
+      if (next === heading) return;
+      headingObserver?.disconnect();
+      headingObserver = null;
+      heading = next;
+      if (!heading) {
+        setState({ path: pathname, text: null });
+        return;
+      }
+      headingObserver = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry) return;
+          const barBottom = entry.rootBounds?.top ?? MOBILE_BAR_HEIGHT;
+          const scrolledAbove = !entry.isIntersecting && entry.boundingClientRect.top < barBottom;
+          const text = entry.target.textContent?.replace(/\s+/g, " ").trim() || null;
+          setState({ path: pathname, text: scrolledAbove ? text : null });
+        },
+        { rootMargin: `-${MOBILE_BAR_HEIGHT}px 0px 0px 0px`, threshold: 0 }
+      );
+      headingObserver.observe(heading);
+    };
+
+    // Defer the first bind so it runs after the route's content has painted.
+    const frame = window.requestAnimationFrame(bind);
+    // Streaming routes swap loading.tsx for the page later; re-bind when the h1 appears.
+    const mutations = main ? new MutationObserver(bind) : null;
+    if (main) mutations?.observe(main, { childList: true, subtree: true });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      mutations?.disconnect();
+      headingObserver?.disconnect();
+    };
+  }, [pathname]);
+
+  return state.path === pathname ? state.text : null;
+}
+
 export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePath, isAdmin = false }: SidebarAccessProps) {
   const actualPath = usePathname();
   const pathname = activePath ?? actualPath;
+  const scrolledTitle = useScrolledPageTitle(pathname);
 
   return (
     <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
-      <div className="flex h-16 items-center justify-between px-4">
-        <SafeLink href="/" className="flex items-center gap-2">
-          <SiteMark className="w-8 h-8 rounded-lg flex-shrink-0" />
-          <span className="font-semibold text-sm">Family History</span>
+      <div className="flex h-12 items-center justify-between gap-3 pl-4 pr-1">
+        <SafeLink href="/" className="flex min-w-0 flex-1 items-center gap-2">
+          <SiteMark className="w-7 h-7 rounded-lg flex-shrink-0" />
+          <span className="relative h-5 min-w-0 flex-1 overflow-hidden">
+            <span
+              className={cn(
+                "absolute inset-0 truncate text-sm font-semibold leading-5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
+                scrolledTitle ? "-translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+              )}
+            >
+              Family History
+            </span>
+            <span
+              aria-hidden="true"
+              data-scrolled-page-title=""
+              className={cn(
+                "absolute inset-0 truncate text-sm font-semibold leading-5 transition-[opacity,transform] duration-200 motion-reduce:transition-none",
+                scrolledTitle ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
+              )}
+            >
+              {scrolledTitle ?? ""}
+            </span>
+          </span>
         </SafeLink>
 
         <Sheet>

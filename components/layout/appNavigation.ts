@@ -4,8 +4,6 @@ import {
   ClipboardList,
   Compass,
   Database,
-  Clock,
-  ExternalLink,
   FileUp,
   FlaskConical,
   Gauge,
@@ -102,6 +100,10 @@ export const appNavigationSections = [
     ],
   },
   {
+    // Published stories are a filter tab inside Story Studio
+    // (/app/stories?status=published) and the Timeline is a lens inside the
+    // Visual Atlas (/app/atlas?view=timeline). Both URLs keep working; they
+    // simply no longer need their own sidebar rows.
     label: "Story Studio",
     items: [
       {
@@ -113,16 +115,6 @@ export const appNavigationSections = [
         href: "/app/story-writer",
         label: "Story Writer",
         icon: PenTool,
-      },
-      {
-        href: "/app/stories?status=published",
-        label: "Published Stories",
-        icon: ExternalLink,
-      },
-      {
-        href: "/app/timeline",
-        label: "Timeline",
-        icon: Clock,
       },
     ],
   },

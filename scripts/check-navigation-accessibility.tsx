@@ -100,6 +100,43 @@ const settingsIndex = sidebarSource.indexOf('href="/app/settings"');
 const accountIndex = sidebarSource.indexOf("<VaultAccountPanel", settingsIndex);
 assert.ok(navIndex >= 0 && navIndex < settingsIndex && settingsIndex < accountIndex);
 
+// The mobile app bar is a slim 48px (h-12) rail-token bar with a 44px menu
+// trigger, so charts sit higher above the fold on phones.
+const mobileNavSource = sidebarSource.slice(
+  sidebarSource.indexOf("export function AppMobileNav"),
+  sidebarSource.indexOf("export function AppSidebar")
+);
+assert.match(
+  mobileNavSource,
+  /<header className="[^"]*border-rail-border[^"]*bg-rail[^"]*text-rail-foreground[^"]*md:hidden[^"]*">\s*<div className="flex h-12 items-center/,
+  "The mobile app bar must be the 48px (h-12) rail-token bar"
+);
+assert.doesNotMatch(mobileNavSource, /\bh-16\b/, "The mobile app bar must not return to 64px");
+assert.doesNotMatch(
+  mobileNavSource,
+  /\b(?:bg|text|border|hover:bg|hover:text)-(?:stone|amber|zinc)-\d/,
+  "The mobile app bar must use rail tokens, not hard-coded palette colors"
+);
+assert.match(
+  mobileNavSource,
+  /aria-label="Open app navigation"\s*className="[^"]*\bh-11 w-11\b[^"]*"/,
+  "The menu trigger must keep a 44px touch target"
+);
+assert.match(mobileNavSource, /<SiteMark className="w-7 h-7/);
+// Scrolled page title: decorative, so screen readers keep the link name.
+assert.match(mobileNavSource, /useScrolledPageTitle\(pathname\)/);
+assert.match(mobileNavSource, /<SafeLink href="\/"/, "The mobile brand link must still go home");
+assert.match(mobileNavSource, />\s*Family History\s*</, "The mobile brand link keeps its visible name");
+assert.match(
+  mobileNavSource,
+  /aria-hidden="true"\s*data-scrolled-page-title=""/,
+  "The scrolled page title must be hidden from screen readers"
+);
+assert.match(sidebarSource, /querySelector\("h1"\)/);
+assert.match(sidebarSource, /document\.querySelector\("main"\)/);
+assert.match(sidebarSource, /new IntersectionObserver\(/);
+assert.match(sidebarSource, /headingObserver\?\.disconnect\(\);[\s\S]*\}, \[pathname\]\);/, "The heading observer must clean up and re-bind on route changes");
+
 assert.match(sidebarSource, /<SheetTrigger asChild>/);
 assert.match(sidebarSource, /aria-label="Open app navigation"/);
 assert.match(sidebarSource, /<SheetClose\s+asChild>\s*\{link\}\s*<\/SheetClose>/);
