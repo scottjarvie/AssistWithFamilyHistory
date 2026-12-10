@@ -5,11 +5,11 @@
  * admin guard); the route also refuses anyone outside the operator allowlist.
  */
 import { z } from "zod";
+import { PRO_PASS_MAX_SEARCH_LENGTH } from "../../convex/lib/usageLimits/proPassAdmin";
 
 export const PRO_PASS_PAGE_DEFAULT = 50;
 export const PRO_PASS_PAGE_MAX = 200;
 const MAX_CURSOR = 4096;
-const MAX_SEARCH = 200;
 
 const FILTERS = ["all", "live", "active", "expiring_soon", "expired", "revoked"] as const;
 export type ProPassListFilter = (typeof FILTERS)[number];
@@ -54,7 +54,7 @@ export function parseProPassQuery(params: URLSearchParams): ProPassListQuery | P
   if (!(FILTERS as readonly string[]).includes(statusText)) return null;
   const status = statusText as ProPassListFilter;
   const search = params.get("search") ?? "";
-  if (search.length > MAX_SEARCH) return null;
+  if (search.length > PRO_PASS_MAX_SEARCH_LENGTH) return null;
   if (params.get("kind") === "count") return { kind: "count", status, search };
   const numText = params.get("numItems");
   const numItems = numText === null ? PRO_PASS_PAGE_DEFAULT : Number(numText);

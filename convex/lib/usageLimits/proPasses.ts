@@ -1,4 +1,4 @@
-// assist-usage-limits-pro-passes v1.0.0 sha256:39d4d047ee20e44d82ab9f637a0ac333282f571bd914e561cb71f12a70b3fc9e
+// assist-usage-limits-pro-passes v1.1.0 sha256:f5a9af639219e31a1679be34ff601651f57742699ed20624b625ab4b4d8a75ae
 // Synced from assistwithlife shared/usage-limits/pro-passes.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family friend and tester Pro passes — framework-free, no payments.
@@ -14,7 +14,7 @@
  * Self-contained on purpose (no imports): sites copy it under a different file name.
  */
 
-export const USAGE_LIMITS_PRO_PASSES_VERSION = "1.0.0";
+export const USAGE_LIMITS_PRO_PASSES_VERSION = "1.1.0";
 
 // Object.hasOwn, captured once and typed here so sites whose Convex tsconfig uses lib ES2021 still
 // compile, and so neither a replaced Object.prototype.hasOwnProperty nor a later Object.hasOwn
@@ -55,6 +55,13 @@ export type ProPassRecord = {
   revokedAt: number | null;
   revokedReason?: string | null;
   lastExtendedAt?: number | null;
+  /**
+   * Set when a grant folded this pass into the same person's other pass: that pass's id. Explicitly
+   * null on a pass an admin revoked by hand. Absent on passes written before the marker existed,
+   * which `isProPassFolded` still reads by their revoke reason. Optional, so a site that does not
+   * write it keeps working.
+   */
+  foldedIntoPassId?: string | null;
 };
 
 export type ProPassStatus = "active" | "expiring_soon" | "expired" | "revoked";
@@ -73,6 +80,7 @@ export type ProPassErrorCode =
   | "email_mismatch"
   | "inactive"
   | "identity_conflict"
+  | "email_linked"
   | "invalid_pass";
 
 /** Every refusal from this module. `code` is stable; `message` is plain English for an admin page. */
@@ -156,6 +164,17 @@ function cleanText(value: unknown, code: "invalid_note", label: string): string 
   const text = value.trim();
   if (text.length > MAX_PRO_PASS_NOTE_LENGTH) throw new ProPassError(code, `${label} must be ${MAX_PRO_PASS_NOTE_LENGTH} characters or fewer`);
   return text || null;
+}
+
+/**
+ * The note a renewal writes: `keep` when no note was given or the given one is blank (an empty form
+ * field never wipes a stored note), the cleaned text for a real note, and null only for an explicit
+ * `null` (clear it). Anything else is refused as `invalid_note`.
+ */
+function renewalNote(input: unknown): { keep: true } | { keep: false; note: string | null } {
+  const raw = ownField(input, "note");
+  if (raw === undefined || (typeof raw === "string" && !raw.trim())) return { keep: true };
+  return { keep: false, note: cleanText(raw, "invalid_note", "The note") };
 }
 
 function requireGrantedBy(value: unknown): string {
@@ -304,7 +323,7 @@ export type RegrantProPassInput = {
   durationDays?: number;
   grantedBy: string;
   now: number;
-  /** Replaces the note when given; the old note stays otherwise. */
+  /** Replaces the note when it is real text, clears it when null; a blank or missing note keeps the old one. */
   note?: string | null;
 };
 
@@ -318,9 +337,8 @@ export function regrantProPass(pass: ProPassRecord, input: RegrantProPassInput):
   const durationDays = requireDays(ownField(input, "durationDays") ?? DEFAULT_PRO_PASS_DAYS);
   const grantedBy = requireGrantedBy(ownField(input, "grantedBy"));
   requireStored(pass);
-  const note = hasOwn(input, "note") && ownField(input, "note") !== undefined
-    ? cleanText(ownField(input, "note"), "invalid_note", "The note")
-    : ((ownField(pass, "note") as string | null | undefined) ?? null);
+  const given = renewalNote(input);
+  const note = given.keep ? ((ownField(pass, "note") as string | null | undefined) ?? null) : given.note;
   return {
     ...pass,
     grantedAt: now,
@@ -415,6 +433,21 @@ const endOf = (p: unknown) => {
   return isTime(e) ? e : Number.NEGATIVE_INFINITY;
 };
 const latest = <T>(passes: T[]): T => passes.reduce((a, b) => (endOf(b) > endOf(a) ? b : a));
+/** When a pass ended: its revocation time if revoked, else its end date. */
+const endedAt = (p: unknown) => {
+  const r = ownField(p, "revokedAt");
+  return isTime(r) ? r : endOf(p);
+};
+/**
+ * The pass that ended last: the latest `revokedAt` among revoked passes, the latest `expiresAt`
+ * among the rest, ties to the later end date. A site can find it in two indexed reads, one for
+ * revoked passes ordered by (revokedAt, expiresAt) and one for the rest ordered by expiresAt.
+ */
+const lastEnded = <T>(passes: T[]): T => passes.reduce((a, b) => {
+  const ea = endedAt(a);
+  const eb = endedAt(b);
+  return eb > ea || (eb === ea && endOf(b) > endOf(a)) ? b : a;
+});
 
 /**
  * The active pass for an account, or null. A pass bound to a user id matches that user id only;
@@ -443,6 +476,26 @@ export function findActiveProPass<T extends ProPassRecord>(
 
 // ---- Granting without duplicates ------------------------------------------------
 
+/** The revoke reason on a waiting pass a grant folded into the person's other pass. */
+export const PRO_PASS_MERGED_REASON = "Combined into this person's other pass";
+
+/**
+ * A revoked pass a grant folded into the same person's other pass. It never comes back: neither a
+ * fresh grant nor "Give Pro again" may revive it, only that other pass. The explicit
+ * `foldedIntoPassId` marker decides: an id means folded, an own null means an admin revoked it by
+ * hand (even with a reason that reads like the fold reason). Only a pass with no marker at all,
+ * written before the marker existed, is read by its revoke reason.
+ */
+export function isProPassFolded(pass: unknown): boolean {
+  if (!isRevoked(pass)) return false;
+  if (pass !== null && typeof pass === "object" && hasOwn(pass, "foldedIntoPassId")) {
+    const marker = ownField(pass, "foldedIntoPassId");
+    if (marker === null) return false;
+    if (typeof marker === "string" && marker.trim()) return true;
+  }
+  return ownField(pass, "revokedReason") === PRO_PASS_MERGED_REASON;
+}
+
 export type ProPassGrantPlan<T extends ProPassRecord> =
   | { action: "create" }
   | {
@@ -450,6 +503,11 @@ export type ProPassGrantPlan<T extends ProPassRecord> =
     pass: T;
     /** Set when an unbound email pass is renewed for a named account: bind it in the same write. */
     bindUserId: string | null;
+    /**
+     * Live passes still waiting for the same email that this grant folds into `pass`: revoke each in
+     * the same write, so the person is left with exactly one live pass (see planProPassGrant).
+     */
+    supersede: T[];
   };
 
 export type ProPassGrantTarget = {
@@ -465,12 +523,26 @@ export type ProPassGrantTarget = {
 
 /**
  * What an admin "give Pro" should do with the passes that already exist. Passes bound to the
- * given user id win (active ones are extended, else the latest is re-granted). Otherwise an
+ * given user id win (the active one that ends last is extended, else the one that ended last is
+ * re-granted). Otherwise an
  * unbound pass with the given email is renewed; the plan says to bind it (`bindUserId`) only when a
- * user id was given with `userEmailVerified: true`, and leaves it unbound otherwise. A pass with the given email bound to a different or unnamed account
- * throws `identity_conflict`, and a record with a missing or invalid user id field throws
- * `invalid_pass`, so a grant never renews someone else's pass. Read `passes` in the same
- * transaction as the write; `applyProPassGrant` does the whole thing.
+ * user id was given with `userEmailVerified: true`, and leaves it unbound otherwise. A pass bound
+ * to a different account is left alone even when it carries the same email (the address may have
+ * moved to a new owner since): it is that account's pass, so the grant renews or creates a pass for
+ * the recipient it names instead. The exception is a grant by email alone while a live pass carrying
+ * that email is already bound to an account: it throws `email_linked`, because a second, waiting
+ * pass would give the same person Pro twice (and outlive a revoke of the first). Renew that pass,
+ * or give Pro by account id. A record with a missing or invalid user id field throws
+ * `invalid_pass`. A grant never renews someone else's pass. Read `passes` in the same transaction
+ * as the write; `applyProPassGrant` does the whole thing.
+ *
+ * One live pass per person: when a grant names an account and an email the account is proven to
+ * own (`userEmailVerified: true`), a live pass still waiting for that email is the same person's,
+ * so the plan lists it in `supersede` alongside the account's pass it renews. Otherwise revoking the
+ * account's pass would leave the waiting pass live. Any other live pass waiting for the same email
+ * as the one renewed is listed too. `applyProPassGrant` revokes them and keeps the later end date.
+ * A pass folded that way (`isProPassFolded`) is never picked again: with no other pass to renew,
+ * the grant creates a new one.
  */
 export function planProPassGrant<T extends ProPassRecord>(
   passes: Iterable<T> | null | undefined, target: ProPassGrantTarget, now: number,
@@ -497,24 +569,26 @@ export function planProPassGrant<T extends ProPassRecord>(
     if (mine && !hasRevokeState(pass)) {
       throw new ProPassError("invalid_pass", "A matching pass has a missing or invalid revokedAt field");
     }
+    // Folded into the person's other pass: never renewed, so a fresh grant cannot revive it.
+    if (isProPassFolded(pass)) continue;
     if (b.kind === "bound") {
       if (userId !== null && b.userId === userId) byUser.push(pass);
-      else if (emailMatch) {
-        throw new ProPassError("identity_conflict", "That email already has a pass on another account. Use that account's user id.");
+      else if (userId === null && emailMatch && isProPassActive(pass, at)) {
+        throw new ProPassError("email_linked", "A live pass for this email is already linked to an account. Use +1 year on that pass, or give Pro by account id.");
       }
     } else if (emailMatch) {
       byEmail.push(pass);
     }
   }
-  const pick = (list: T[], bindUserId: string | null): ProPassGrantPlan<T> => {
+  const waitingLive = byEmail.filter((p) => isProPassActive(p, at));
+  const pick = (list: T[], bindUserId: string | null, fold: T[]): ProPassGrantPlan<T> => {
     const active = list.filter((p) => isProPassActive(p, at));
-    return active.length
-      ? { action: "extend", pass: latest(active), bindUserId }
-      : { action: "regrant", pass: latest(list), bindUserId };
+    const pass = active.length ? latest(active) : lastEnded(list);
+    return { action: active.length ? "extend" : "regrant", pass, bindUserId, supersede: fold.filter((p) => p !== pass) };
   };
-  if (byUser.length) return pick(byUser, null);
   const proven = userId !== null && email !== null && ownField(target, "userEmailVerified") === true;
-  if (byEmail.length) return pick(byEmail, proven ? userId : null);
+  if (byUser.length) return pick(byUser, null, proven ? waitingLive : []);
+  if (byEmail.length) return pick(byEmail, proven ? userId : null, waitingLive);
   return { action: "create" };
 }
 
@@ -530,10 +604,15 @@ export type ApplyProPassGrantInput = ProPassGrantTarget & {
  * One admin "give Pro" as a pure step: plans against the existing passes and returns the record
  * to write. `previous` is the row being replaced (null for a new pass). Binding an unbound pass to
  * the named account happens in the same returned record, so the site writes it in one transaction.
+ * `superseded` lists the waiting passes the plan folds in, each with its revoked record to write in
+ * that same transaction; the returned `pass` ends no earlier than any of them.
  */
 export function applyProPassGrant<T extends ProPassRecord>(
   passes: Iterable<T> | null | undefined, input: ApplyProPassGrantInput,
-): { action: "create" | "extend" | "regrant"; previous: T | null; pass: ProPassRecord } {
+): {
+  action: "create" | "extend" | "regrant"; previous: T | null; pass: ProPassRecord;
+  superseded: { previous: T; pass: ProPassRecord }[];
+} {
   const now = requireTime(ownField(input, "now"));
   const durationDays = requireDays(ownField(input, "durationDays") ?? DEFAULT_PRO_PASS_DAYS);
   const grantedBy = requireGrantedBy(ownField(input, "grantedBy"));
@@ -549,11 +628,24 @@ export function applyProPassGrant<T extends ProPassRecord>(
         email: ownField(input, "email") as string | null | undefined, userId: ownField(input, "userId") as string | null | undefined,
         durationDays, note: ownField(input, "note") as string | null | undefined, grantedBy, now,
       }),
+      superseded: [],
     };
   }
-  const noteGiven = hasOwn(input, "note") && ownField(input, "note") !== undefined;
+  // A blank note keeps the renewed pass's note; only real text replaces it and only null clears it.
+  const given = renewalNote(input);
   const renewed = plan.action === "extend"
-    ? { ...extendProPass(plan.pass, durationDays, now), ...(noteGiven ? { note: cleanText(ownField(input, "note"), "invalid_note", "The note") } : {}) }
-    : regrantProPass(plan.pass, { durationDays, grantedBy, now, ...(noteGiven ? { note: ownField(input, "note") as string | null } : {}) });
-  return { action: plan.action, previous: plan.pass, pass: plan.bindUserId ? { ...renewed, userId: plan.bindUserId } : renewed };
+    ? { ...extendProPass(plan.pass, durationDays, now), ...(given.keep ? {} : { note: given.note }) }
+    : regrantProPass(plan.pass, { durationDays, grantedBy, now, ...(given.keep ? {} : { note: given.note }) });
+  let pass: ProPassRecord = plan.bindUserId ? { ...renewed, userId: plan.bindUserId } : renewed;
+  for (const folded of plan.supersede) {
+    // Never shorten what the person already had: keep the later end, counting the added days.
+    const end = ownField(folded, "expiresAt");
+    if (isTime(end) && end > pass.expiresAt) {
+      pass = { ...pass, expiresAt: end, durationDays: pass.durationDays + Math.ceil((end - pass.expiresAt) / DAY_MS) };
+    }
+  }
+  return {
+    action: plan.action, previous: plan.pass, pass,
+    superseded: plan.supersede.map((previous) => ({ previous, pass: revokeProPass(previous, now, PRO_PASS_MERGED_REASON) })),
+  };
 }

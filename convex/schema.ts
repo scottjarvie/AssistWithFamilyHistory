@@ -7,7 +7,7 @@ import { scoreRowFields } from "./personScoreModel";
 import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { defineSchema, defineTable } from "convex/server";
 import { usageLimitTables } from "./usageLimitsSchema";
-import { proPassesTable } from "./lib/usageLimits/proPassConvex";
+import { proPassFields, proPassReceiptsTable } from "./lib/usageLimits/proPassConvex";
 import { v } from "convex/values";
 import {
   eventDateValidator,
@@ -106,7 +106,12 @@ export default defineSchema({
   // Complimentary friend and tester Pro passes (no billing). Additive table from
   // the shared kit; see convex/proPasses.ts. The two site indexes read only
   // live (unrevoked, not yet ended) passes for an account or unbound email.
-  proPasses: proPassesTable
+  proPasses: defineTable(proPassFields)
+    .index("by_email", ["email"])
+    .index("by_userId", ["userId"])
+    .index("by_expiresAt", ["expiresAt"])
+    .index("by_grantedAt", ["grantedAt"])
+    .index("by_email_open", ["email", "revokedAt", "expiresAt"])
     .index("by_userId_revokedAt_expiresAt", ["userId", "revokedAt", "expiresAt"])
     .index("by_email_userId_revokedAt_expiresAt", ["email", "userId", "revokedAt", "expiresAt"])
     // Account deletion scrubs a deleted admin's id from the passes they gave.
@@ -114,6 +119,7 @@ export default defineSchema({
     // While a revoke cut-off is active: only passes given or renewed after it count.
     .index("by_userId_revokedAt_grantedAt", ["userId", "revokedAt", "grantedAt"])
     .index("by_userId_revokedAt_lastExtendedAt", ["userId", "revokedAt", "lastExtendedAt"]),
+  proPassReceipts: proPassReceiptsTable.index("by_passId", ["passId"]),
   // Each email-only pass bound to an account because Clerk showed that account
   // held its address (never an admin's explicit account id): which account,
   // which address (hash), when, and which of the account's passes the binding

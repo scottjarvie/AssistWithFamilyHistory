@@ -4,9 +4,16 @@ import schema from "./schema";
 import { internal } from "./_generated/api";
 import { reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, limitsFor } from "./usageLimits";
 import { ADMIN_UNBOUNDED_BYTES } from "./lib/usageLimits/proGates";
+import { DEFAULT_PLAN_STORED_BYTES, PRO_PLAN_STORED_BYTES_PRESETS } from "./lib/usageLimits/core";
 const modules=import.meta.glob("./**/*.ts");
 afterEach(()=>vi.unstubAllEnvs());
 const setup=()=>convexTest(schema,modules);
+test("the core default and standard preset give Free 1 GB and Pro 50 GB", () => {
+  const standard = { free: 1_000_000_000, pro: 50_000_000_000 };
+  expect(DEFAULT_PLAN_STORED_BYTES).toEqual(standard);
+  expect(PRO_PLAN_STORED_BYTES_PRESETS.standard).toEqual(standard);
+});
+
 test("administrators get Pro and bypass the Pro storage cap by default", async () => {
   vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", "synthetic-admin");
   const t = setup();

@@ -55,6 +55,48 @@ export const proPassRequestHash = (request: string) => sha256Hex(`awfh-pro-pass-
 /** One-way key for an erased pass's admin operation id in `proPassRetiredOperations`. */
 export const proPassOperationHash = (operationId: string) => sha256Hex(`awfh-pro-pass-operation:v1:${operationId}`);
 
+/** Opaque identifiers for the kit's receipts, including ids rolled off older pass rows. */
+export const proPassReceiptOperationId = (operationHash: string) => `op:${operationHash}`;
+export async function proPassReceiptOperationHash(id: string): Promise<string> {
+  return /^op:[a-f0-9]{64}$/.test(id) ? id.slice(3) : proPassOperationHash(id);
+}
+
+/** Keep operator attribution in pass audits without recording the raw Clerk subject. */
+export const proPassAuditActor = async (userId: string) => `admin:${await proPassAccountHash(userId)}`;
+
+/** Translate the kit's index names to the equivalent indexes already deployed on this site. */
+export function withProPassKitIndexes(ctx: MutationCtx): MutationCtx {
+  return {
+    ...ctx,
+    db: {
+      ...ctx.db,
+      async insert(table, value) {
+        if (table === "proPassReceipts" && "operationId" in value && typeof value.operationId === "string") {
+          const operationId = proPassReceiptOperationId(await proPassReceiptOperationHash(value.operationId));
+          if (operationId !== value.operationId) {
+            const existing = await ctx.db.query("proPassReceipts").withIndex("by_operationId", (q) => q.eq("operationId", operationId)).first();
+            if (existing) return existing._id as Awaited<ReturnType<typeof ctx.db.insert<typeof table>>>;
+            return ctx.db.insert(table, { ...value, operationId });
+          }
+        }
+        return ctx.db.insert(table, value);
+      },
+      query(table) {
+        const query = ctx.db.query(table);
+        if (table !== "proPasses") return query;
+        const withIndex = query.withIndex.bind(query);
+        return Object.assign(query, {
+          withIndex(index: string, range?: Parameters<typeof withIndex>[1]) {
+            const name = index === "by_userId_live" ? "by_userId_revokedAt_expiresAt"
+              : index === "by_email_live" ? "by_email_userId_revokedAt_expiresAt" : index;
+            return withIndex(name as Parameters<typeof withIndex>[0], range);
+          },
+        });
+      },
+    },
+  };
+}
+
 /** When this Clerk account was deleted, or null if it was not. */
 export async function proPassAccountDeletedAt(ctx: Pick<Ctx, "db">, userId: string | null): Promise<number | null> {
   if (!userId) return null;

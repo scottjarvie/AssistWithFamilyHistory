@@ -1,4 +1,4 @@
-// assist-usage-limits-pro-pass-admin v1.1.0 sha256:b215fd9284ee1c511426598b3f0a8cc9836906ff747086227b8ca55a9bc82f70
+// assist-usage-limits-pro-pass-admin v1.2.0 sha256:b4baac6af14a820296669dc18bc8338923a0d0b26b2e8c5c156e08e6fc916d3d
 // Synced from assistwithlife shared/usage-limits/pro-pass-admin.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family "Give Pro to a friend" admin card — the framework-free part.
@@ -15,6 +15,8 @@ import {
   MAX_PRO_PASS_DAYS,
   MAX_PRO_PASS_NOTE_LENGTH,
   PRO_PASS_DURATION_PRESETS,
+  PRO_PASS_MERGED_REASON,
+  isProPassFolded,
   normalizeProPassEmail,
   normalizeProPassUserId,
   proPassStatus,
@@ -22,7 +24,7 @@ import {
   type ProPassStatus,
 } from "./proPasses";
 
-export const PRO_PASS_ADMIN_VERSION = "1.1.0";
+export const PRO_PASS_ADMIN_VERSION = "1.2.0";
 
 // ---- Copy -----------------------------------------------------------------------
 
@@ -162,7 +164,11 @@ export type ProPassGrantRequest = {
   email: string | null;
   userId: string | null;
   durationDays: number;
-  note: string | null;
+  /**
+   * The note to save. Left out when the form's note is blank, so renewing a pass never wipes the
+   * note it already has; `null` (clear the note) is only ever sent on purpose by a site's own code.
+   */
+  note?: string | null;
 };
 
 /** Exactly the `grantFriendProPass` arguments: the request plus its idempotency key. */
@@ -213,7 +219,7 @@ export function validateProPassForm(state: ProPassFormState): ProPassFormValidat
   const note = state.note.trim();
   if (note.length > MAX_PRO_PASS_NOTE_LENGTH) errors.note = `Keep the note to ${MAX_PRO_PASS_NOTE_LENGTH} characters or fewer`;
   if (Object.keys(errors).length || durationDays === null) return { ok: false, errors };
-  return { ok: true, request: { email, userId, durationDays, note: note || null } };
+  return { ok: true, request: { email, userId, durationDays, ...(note ? { note } : {}) } };
 }
 
 export function proPassGrantSuccessMessage(request: ProPassGrantRequest, action?: "create" | "extend" | "regrant"): string {
@@ -238,6 +244,12 @@ export type ProPassAdminRow = {
   grantedBy: string;
   revokedAt: number | null;
   revokedReason: string | null;
+  /**
+   * True for a pass a grant folded into the person's other pass (`isProPassFolded`), read from the
+   * stored marker, so a hand-revoked pass whose reason happens to read the same is never mistaken
+   * for one. Optional for rows a site builds itself; those fall back to the revoke reason.
+   */
+  consolidated?: boolean;
   status: ProPassStatus;
   daysRemaining: number;
   /** proPassRevision at read time: send it back as `expectedRevision`. */
@@ -257,6 +269,7 @@ export function toProPassAdminRow(pass: ProPassRecord & { id: string }, now: num
     grantedBy: pass.grantedBy,
     revokedAt: pass.revokedAt ?? null,
     revokedReason: pass.revokedReason ?? null,
+    consolidated: isProPassFolded(pass),
     status: info.status,
     daysRemaining: info.daysRemaining,
     revision: proPassRevision(pass),
@@ -324,12 +337,119 @@ export function formatProPassDate(ms: number): string {
 
 /**
  * A live pass can be extended or revoked. An ended or revoked pass can only be given again, the
- * one deliberate way back. Nothing un-revokes a pass without its own confirmed click.
+ * one deliberate way back. Nothing un-revokes a pass without its own confirmed click. A waiting pass
+ * a grant combined into the person's other pass offers nothing: giving it Pro again would undo that
+ * and leave the person two live passes (the server refuses it too, as `consolidated`). Nor does an
+ * ended pass while the same person has another live pass on the list (the server refuses that as
+ * `already_live`): that pass gets +1 year instead.
  */
 export type ProPassRowAction = "extend" | "revoke" | "regrant";
 
-export function proPassRowActions(row: Pick<ProPassAdminRow, "status">): ProPassRowAction[] {
-  return isLiveProPassStatus(row.status) ? ["extend", "revoke"] : ["regrant"];
+/** A revoked pass a grant folded into the same person's other pass. */
+export function isProPassConsolidated(row: Partial<Pick<ProPassAdminRow, "status" | "revokedReason" | "consolidated">>): boolean {
+  if (row.status !== "revoked") return false;
+  if (typeof row.consolidated === "boolean") return row.consolidated;
+  return row.revokedReason === PRO_PASS_MERGED_REASON;
+}
+
+/** Shown on a consolidated row in place of its actions. */
+export const PRO_PASS_CONSOLIDATED_NOTE = "Combined into this person's other pass. Manage Pro from that pass.";
+/** Shown on an ended row in place of "Give Pro again" while the same person has another live pass on the list. */
+export const PRO_PASS_ALREADY_LIVE_NOTE = "This person already has a live pass. Use +1 year on that pass instead.";
+
+/** The row fields that say who a pass gives Pro to, and whether it does now. */
+export type ProPassSiblingFields = Pick<ProPassAdminRow, "id" | "status" | "email" | "userId">;
+
+/**
+ * For each row, whether another row in `rows` gives the same person Pro right now, by the server's
+ * `already_live` rule: a live pass bound to the row's account, a live pass still waiting for the
+ * row's email, or (for a row still waiting itself) any live pass carrying its email. One pass over
+ * the rows, so a long list stays cheap.
+ */
+function otherLiveChecker(rows: readonly ProPassSiblingFields[]): (row: ProPassSiblingFields) => boolean {
+  const byUser = new Map<string, string[]>();
+  const waitingByEmail = new Map<string, string[]>();
+  const byEmail = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, key: string, id: string) => {
+    const ids = map.get(key);
+    if (ids) ids.push(id); else map.set(key, [id]);
+  };
+  for (const other of rows) {
+    if (!isLiveProPassStatus(other.status)) continue;
+    if (other.userId) add(byUser, other.userId, other.id);
+    if (other.email) {
+      add(byEmail, other.email, other.id);
+      if (!other.userId) add(waitingByEmail, other.email, other.id);
+    }
+  }
+  const elsewhere = (map: Map<string, string[]>, key: string | null, id: string) =>
+    key !== null && (map.get(key) ?? []).some((other) => other !== id);
+  return (row) => (row.userId
+    ? elsewhere(byUser, row.userId, row.id) || elsewhere(waitingByEmail, row.email, row.id)
+    : elsewhere(byEmail, row.email, row.id));
+}
+
+/** Whether another row in `rows` gives the same person as `row` Pro right now (see PRO_PASS_ALREADY_LIVE_NOTE). */
+export function hasOtherLiveProPass(row: ProPassSiblingFields, rows: readonly ProPassSiblingFields[]): boolean {
+  return otherLiveChecker(rows)(row);
+}
+
+/** What one row offers: its action buttons, and a plain-English line when an ended row offers none. */
+export type ProPassRowEligibility = { actions: ProPassRowAction[]; note: string | null };
+
+type EligibilityRow = Pick<ProPassAdminRow, "status"> & Partial<Pick<ProPassAdminRow, "revokedReason">>;
+
+function eligibility(row: EligibilityRow, otherLive: boolean): ProPassRowEligibility {
+  if (isLiveProPassStatus(row.status)) return { actions: ["extend", "revoke"], note: null };
+  if (isProPassConsolidated(row)) return { actions: [], note: PRO_PASS_CONSOLIDATED_NOTE };
+  if (otherLive) return { actions: [], note: PRO_PASS_ALREADY_LIVE_NOTE };
+  return { actions: ["regrant"], note: null };
+}
+
+/**
+ * The actions a row offers. Pass the rows on the list as `rows` and an ended row whose person has
+ * another live pass among them offers no "Give Pro again". Without `rows` only the row itself is
+ * judged (the server still refuses `already_live`).
+ */
+export function proPassRowActions(row: EligibilityRow & Partial<ProPassSiblingFields>, rows?: readonly ProPassSiblingFields[]): ProPassRowAction[] {
+  return proPassRowEligibility(row, rows).actions;
+}
+
+/** A row's actions and note, judged against the other rows on the list when `rows` is given. */
+export function proPassRowEligibility(row: EligibilityRow & Partial<ProPassSiblingFields>, rows?: readonly ProPassSiblingFields[]): ProPassRowEligibility {
+  const otherLive = rows !== undefined && typeof row.id === "string"
+    && otherLiveChecker(rows)({ id: row.id, status: row.status, email: row.email ?? null, userId: row.userId ?? null });
+  return eligibility(row, otherLive);
+}
+
+/** Every row's actions and note, by row id, in one pass over the list: what the panel renders. */
+export function proPassRowEligibilities<T extends ProPassSiblingFields & EligibilityRow>(rows: readonly T[]): Map<string, ProPassRowEligibility> {
+  const otherLive = otherLiveChecker(rows);
+  return new Map(rows.map((row) => [row.id, eligibility(row, !isLiveProPassStatus(row.status) && otherLive(row))]));
+}
+
+/**
+ * Who a row is for. A pass linked to an account belongs to that account, named by its account id;
+ * the email it was first given to is only shown as the original grant email (the address may
+ * belong to someone else now). A pass still waiting for sign-in is named by its email.
+ */
+export function proPassRecipient(row: Pick<ProPassAdminRow, "email" | "userId">): { name: string; detail: string | null } {
+  if (row.userId) return { name: `Account ${row.userId}`, detail: row.email ? `Original grant email: ${row.email}` : null };
+  return { name: row.email ?? "Unknown", detail: null };
+}
+
+/** The longest search the list and count accept: a whole email address. Longer is refused, never cut short. */
+export const PRO_PASS_MAX_SEARCH_LENGTH = 254;
+
+/**
+ * Why a typed search can't run, or null when it can. The search box has no `maxLength` (a browser
+ * would cut a long paste before the page saw it, and the list would quietly answer a shorter
+ * search); it keeps what was typed and shows this instead of results.
+ */
+export function proPassSearchProblem(search: string): string | null {
+  return search.length > PRO_PASS_MAX_SEARCH_LENGTH
+    ? `Search is ${search.length} characters. Shorten it to ${PRO_PASS_MAX_SEARCH_LENGTH} or fewer to see passes.`
+    : null;
 }
 
 /** Revoke and "Give Pro again" both ask once to confirm; +1 year is one click (it only adds time). */
@@ -349,7 +469,8 @@ export function proPassConfirmCopy(action: "revoke" | "regrant", row: Pick<ProPa
   question: string;
   confirm: string;
 } {
-  const who = row.email ?? row.userId ?? "this person";
+  // A bound pass belongs to its account, whatever address it was first given to.
+  const who = row.userId ? `account ${row.userId}` : row.email ?? "this person";
   return action === "revoke"
     ? { question: `End Pro for ${who} now? They keep all their data.`, confirm: "Yes, revoke" }
     : { question: `Give ${who} Pro again for 1 year from today?`, confirm: "Yes, give Pro again" };
@@ -357,10 +478,13 @@ export function proPassConfirmCopy(action: "revoke" | "regrant", row: Pick<ProPa
 
 /**
  * Whether a confirmed action may run on a row as it is now. A row whose status changed after the
- * confirm opened (revoked in another tab, say) is refused, so a stale button never acts.
+ * confirm opened (revoked in another tab, say) is refused, so a stale button never acts; with
+ * `rows`, so is "Give Pro again" once another live pass for the same person is on the list.
  */
-export function canRunProPassAction(row: Pick<ProPassAdminRow, "status">, action: ProPassRowAction): boolean {
-  return proPassRowActions(row).includes(action);
+export function canRunProPassAction(
+  row: EligibilityRow & Partial<ProPassSiblingFields>, action: ProPassRowAction, rows?: readonly ProPassSiblingFields[],
+): boolean {
+  return proPassRowActions(row, rows).includes(action);
 }
 
 /**

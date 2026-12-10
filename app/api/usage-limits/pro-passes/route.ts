@@ -13,6 +13,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
+import { proPassSearchProblem } from "@/convex/lib/usageLimits/proPassAdmin";
 import { getAuthedConvexClient, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { isAdminUser } from "@/lib/auth/admin";
@@ -39,6 +40,8 @@ async function operatorClient() {
 export async function GET(request: NextRequest) {
   const client = await operatorClient();
   if (!client) return refuse(403, "not_admin", "Only an admin can manage Pro passes");
+  const searchProblem = proPassSearchProblem(request.nextUrl.searchParams.get("search") ?? "");
+  if (searchProblem) return refuse(400, "invalid_search", searchProblem);
   const query = parseProPassQuery(request.nextUrl.searchParams);
   if (!query) return refuse(400, "invalid_request", "That request is not valid");
   try {

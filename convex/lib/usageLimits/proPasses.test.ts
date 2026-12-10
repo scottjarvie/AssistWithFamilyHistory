@@ -72,13 +72,14 @@ test("renewing extends an active pass and regrants a revoked pass from the new d
   });
 });
 
-test("grant planning rejects an email already bound to another account", () => {
+test("grant planning refuses an email-only grant when that email already has a live linked pass", () => {
   const pass = createProPass({ email, userId, grantedBy, now });
-  const conflict = expect.objectContaining({ code: "identity_conflict" });
 
-  expect(() => planProPassGrant([pass], { email }, now)).toThrow(conflict);
-  expect(() => planProPassGrant([pass], { email, userId: "user_test_other", userEmailVerified: true }, now))
-    .toThrow(conflict);
+  expect(() => planProPassGrant([pass], { email }, now))
+    .toThrow(expect.objectContaining({ code: "email_linked" }));
+  // A caller naming an account plans against that account's passes only.
+  expect(planProPassGrant([pass], { email, userId: "user_test_other", userEmailVerified: true }, now))
+    .toEqual({ action: "create" });
 });
 
 const activePass = createProPass({ userId, grantedBy, now });
