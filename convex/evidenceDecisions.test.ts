@@ -341,3 +341,118 @@ test("owner promotion paginates sourced family links, skips unsafe options and s
   expect(await t.run(ctx => ctx.db.get(ids.eligible[0]))).toMatchObject({ reviewStatus: "accepted" });
   expect(await t.run(ctx => ctx.db.get(ids.eligible[1]))).toMatchObject({ reviewStatus: "proposed" });
 });
+
+test("disjoint person citations and low-confidence citations never auto-accept or batch-promote", async () => {
+  const { t, grantId, website, list } = await setup();
+  const seeded = await t.run(async ctx => {
+    const mkPerson = (given: string) => ctx.db.insert("persons", {
+      ...base, name: { given, surname: "Audit" }, living: false, sex: "unknown", researchStatus: "basic",
+    });
+    const mkSource = (title: string) => ctx.db.insert("sources", { ...base, title, type: "vital_record" });
+    const mkCitation = (
+      sourceId: Awaited<ReturnType<typeof mkSource>>,
+      confidence: "very_low" | "low" | "medium" | "high",
+      confidenceScore?: number,
+    ) => ctx.db.insert("citations", { ...base, sourceId, confidence, confidenceScore, isEvidence: true });
+    const link = (targetType: "person" | "relationship", targetId: string, citationId: Awaited<ReturnType<typeof mkCitation>>) =>
+      ctx.db.insert("citationLinks", { vaultOwnerId: owner, targetType, targetId, citationId, createdAt: 1 });
+
+    // Case 1: Disjoint person citations (two unrelated high-confidence sources on A and B).
+    const pA = await mkPerson("DisjointA");
+    const pB = await mkPerson("DisjointB");
+    await link("person", pA, await mkCitation(await mkSource("Draft card A"), "high", 9));
+    await link("person", pB, await mkCitation(await mkSource("City directory B"), "high", 9));
+
+    // Case 2: Two direct very_low / low citations from two different sources, omitted edge.confidenceScore.
+    const pC = await mkPerson("LowDirectA");
+    const pD = await mkPerson("LowDirectB");
+    const lowDirect1 = await mkCitation(await mkSource("Weak index 1"), "very_low", 1);
+    const lowDirect2 = await mkCitation(await mkSource("Weak index 2"), "low", 2);
+
+    // Case 3: Shared source with asymmetric confidence (first=9, second=2) plus an unrelated high-confidence citation on first.
+    const pE = await mkPerson("AsymA");
+    const pF = await mkPerson("AsymB");
+    const sharedSource = await mkSource("Shared register");
+    await link("person", pE, await mkCitation(sharedSource, "high", 9));
+    await link("person", pE, await mkCitation(await mkSource("Unrelated strong source"), "high", 10));
+    await link("person", pF, await mkCitation(sharedSource, "low", 2));
+
+    // Case 4: Shared source where both people cite at medium+ (9 and 8) -> MUST still auto-accept!
+    const pG = await mkPerson("SharedGoodA");
+    const pH = await mkPerson("SharedGoodB");
+    const goodShared = await mkSource("Strong shared census");
+    await link("person", pG, await mkCitation(goodShared, "high", 9));
+    await link("person", pH, await mkCitation(goodShared, "high", 8));
+
+    // Foreign owner decision to verify reference_owner_mismatch on undoSourcedRelationshipPromotions.
+    const foreignP1 = await ctx.db.insert("persons", {
+      vaultOwnerId: "user_foreign", name: { given: "Foreign", surname: "One" },
+      living: false, sex: "unknown", researchStatus: "basic", createdAt: 1, updatedAt: 1,
+    });
+    const foreignP2 = await ctx.db.insert("persons", {
+      vaultOwnerId: "user_foreign", name: { given: "Foreign", surname: "Two" },
+      living: false, sex: "unknown", researchStatus: "basic", createdAt: 1, updatedAt: 1,
+    });
+    const foreignEdgeId = await ctx.db.insert("relationships", {
+      vaultOwnerId: "user_foreign", person1: foreignP1, person2: foreignP2, type: "ParentChild",
+      reviewStatus: "accepted", createdAt: 1, updatedAt: 1,
+    });
+    const foreignDecisionId = await ctx.db.insert("evidenceDecisions", {
+      vaultOwnerId: "user_foreign", kind: "relationship", targetId: foreignEdgeId,
+      state: "resolved", reason: "owner_batch_accepted", competingIds: [], updatedAt: 1,
+    });
+
+    return { pA, pB, pC, pD, lowDirect1, lowDirect2, pE, pF, pG, pH, foreignDecisionId };
+  });
+
+  const saveEdge = (key: string, person1: typeof seeded.pA, person2: typeof seeded.pA, citationIds?: typeof seeded.lowDirect1[]) =>
+    t.mutation(internal.mcpFamilyHistory.saveRelationship, {
+      principal, grantId, operationId: key, requestHash: key,
+      input: { mode: "create", createKey: key, type: "ParentChild", person1, person2, ...(citationIds ? { citationIds } : {}) },
+    });
+
+  const disjoint = await saveEdge("disjoint-edge", seeded.pA, seeded.pB);
+  const lowDirect = await saveEdge("low-direct-edge", seeded.pC, seeded.pD, [seeded.lowDirect1, seeded.lowDirect2]);
+  const asymShared = await saveEdge("asym-shared-edge", seeded.pE, seeded.pF);
+  const goodShared = await saveEdge("good-shared-edge", seeded.pG, seeded.pH);
+
+  // Only the strong shared-source edge may auto-accept.
+  const rows = await t.run(async ctx => ({
+    disjoint: await ctx.db.get(disjoint.relationship.id),
+    lowDirect: await ctx.db.get(lowDirect.relationship.id),
+    asymShared: await ctx.db.get(asymShared.relationship.id),
+    goodShared: await ctx.db.get(goodShared.relationship.id),
+  }));
+  expect(rows.disjoint?.reviewStatus).toBe("proposed");
+  expect(rows.lowDirect?.reviewStatus).toBe("proposed");
+  expect(rows.asymShared?.reviewStatus).toBe("proposed");
+  expect(rows.goodShared?.reviewStatus).toBe("ai_accepted");
+
+  const openDecisions = await t.run(ctx =>
+    ctx.db.query("evidenceDecisions").withIndex("by_owner_state", q =>
+      q.eq("vaultOwnerId", owner).eq("state", "open")).collect(),
+  );
+  const openReasons = Object.fromEntries(openDecisions.map(row => [row.targetId, row.reason]));
+  expect(openReasons[disjoint.relationship.id]).toBe("missing_evidence");
+  expect(openReasons[lowDirect.relationship.id]).toBe("low_confidence");
+  expect(openReasons[asymShared.relationship.id]).toBe("low_confidence");
+  expect((await list("open")).page).toHaveLength(3);
+
+  // Owner batch promotion must also refuse disjoint and low-confidence relationships.
+  const promoted = await website.mutation(api.queue.promoteSourcedProposedRelationships, { vaultOwnerId: owner });
+  expect(promoted).toMatchObject({
+    promotedCount: 0,
+    skippedConflictCount: 0,
+    skippedUnsourcedCount: 1,
+    skippedReviewCount: 2,
+    hasMore: false,
+  });
+
+  // Passing a foreign decisionId with the caller's own vaultOwnerId must fail with reference_owner_mismatch.
+  for (const mode of ["shadow", "enforce"]) {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", mode);
+    await expect(website.mutation(api.queue.undoSourcedRelationshipPromotions, {
+      vaultOwnerId: owner, decisionIds: [seeded.foreignDecisionId],
+    })).rejects.toThrow(/reference_owner_mismatch/);
+  }
+});

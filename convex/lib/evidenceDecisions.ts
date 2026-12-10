@@ -1,5 +1,6 @@
 import { getConvexSize, type Value } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
+import { authorizeOwnedReferenceMutation } from "../access";
 import type { MutationCtx, QueryCtx } from "../searchServer";
 import { evaluateAutoAccept, type AutoAcceptReason } from "../../lib/vault/autoAccept";
 import { confidenceDetails, effectiveConfidence } from "../../lib/vault/confidence";
@@ -319,28 +320,69 @@ export async function reviewProposedRelationship(
       return citations;
     }
 
-    let citations = await citationsFor("relationship", edge._id);
-    if (!citations.length) {
+    const directCitations = await citationsFor("relationship", edge._id);
+    const sourceScores = new Map<Id<"sources">, number>();
+    let citations: Doc<"citations">[] = [];
+    if (directCitations.length) {
+      citations = directCitations;
+      for (const row of directCitations) {
+        const score = effectiveConfidence(row) ?? 0;
+        const prior = sourceScores.get(row.sourceId) ?? 0;
+        if (score > prior) sourceScores.set(row.sourceId, score);
+      }
+    } else {
       const firstCitations = await citationsFor("person", first._id);
       const secondCitations = firstCitations.length ? await citationsFor("person", second._id) : [];
-      if (secondCitations.length) {
-        citations = [...new Map([...firstCitations, ...secondCitations].map(row => [row._id, row])).values()];
+      const firstMaxBySource = new Map<Id<"sources">, number>();
+      for (const row of firstCitations) {
+        const score = effectiveConfidence(row) ?? 0;
+        const prior = firstMaxBySource.get(row.sourceId) ?? 0;
+        if (score > prior) firstMaxBySource.set(row.sourceId, score);
+      }
+      const secondMaxBySource = new Map<Id<"sources">, number>();
+      for (const row of secondCitations) {
+        const score = effectiveConfidence(row) ?? 0;
+        const prior = secondMaxBySource.get(row.sourceId) ?? 0;
+        if (score > prior) secondMaxBySource.set(row.sourceId, score);
+      }
+      for (const [sourceId, firstScore] of firstMaxBySource) {
+        const secondScore = secondMaxBySource.get(sourceId);
+        if (secondScore !== undefined) {
+          sourceScores.set(sourceId, Math.min(firstScore, secondScore));
+        }
+      }
+      if (sourceScores.size) {
+        citations = [...new Map(
+          [...firstCitations, ...secondCitations]
+            .filter(row => sourceScores.has(row.sourceId))
+            .map(row => [row._id, row]),
+        ).values()];
       }
     }
-    const sources = [...new Set(citations.map(row => row.sourceId))];
-    const inferredScore = sources.length > 1 || citations.some(row => (effectiveConfidence(row) ?? 0) >= 7)
-      ? 7 : undefined;
+    if (!citations.length) {
+      return { reason: "missing_evidence", evidenceIds: [], confidenceScore: edge.confidenceScore };
+    }
+    const qualifyingSourceScores = [...sourceScores.entries()].filter(([, score]) => score >= 6);
+    const qualifyingSourceIds = new Set(qualifyingSourceScores.map(([sourceId]) => sourceId));
+    const qualifyingCitations = citations.filter(
+      row => qualifyingSourceIds.has(row.sourceId) && (effectiveConfidence(row) ?? 0) >= 6,
+    );
+    const sources = [...qualifyingSourceIds];
+    const inferredScore =
+      qualifyingSourceScores.length > 1 || qualifyingSourceScores.some(([, score]) => score >= 7)
+        ? 7 : undefined;
     const confidenceScore = edge.confidenceScore ?? inferredScore;
+    const ownerPromotedScore = ownerTriggered && qualifyingSourceScores.length > 0 ? 7 : undefined;
     const verdict = evaluateAutoAccept({
       kind: "relationship",
-      confidenceScore: confidenceScore ?? (ownerTriggered ? 7 : undefined),
-      hasLinkedEvidence: citations.length > 0,
+      confidenceScore: confidenceScore ?? ownerPromotedScore,
+      hasLinkedEvidence: qualifyingCitations.length > 0,
       livingOrUnknown: !isKnownDeceased(first, owner) || !isKnownDeceased(second, owner),
       privateVaultRelationship: true,
     });
     return {
       reason: verdict.accepted ? "supported" : verdict.reason,
-      evidenceIds: [...citations.map(row => row._id), ...sources],
+      evidenceIds: [...qualifyingCitations.map(row => row._id), ...sources],
       confidenceScore,
     };
   } catch (error) {
@@ -391,7 +433,9 @@ export async function recordOwnerRelationshipPromotion(
 
 export async function undoOwnerRelationshipPromotion(ctx: MutationCtx, owner: string, id: Id<"evidenceDecisions">) {
   const decision = await ctx.db.get(id);
-  if (!ownedActive(decision, owner) || decision.kind !== "relationship" || decision.state !== "resolved" ||
+  if (!decision) return false;
+  await authorizeOwnedReferenceMutation(ctx, "queue.undoSourcedRelationshipPromotions", owner, decision, "Evidence decision");
+  if (decision.kind !== "relationship" || decision.state !== "resolved" ||
       decision.reason !== ownerBatchAccepted) return false;
   const event = await ctx.db.query("evidenceDecisionEvents").withIndex("by_decision", q =>
     q.eq("decisionId", id)).order("desc").first();

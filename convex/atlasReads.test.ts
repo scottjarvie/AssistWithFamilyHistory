@@ -176,3 +176,29 @@ test("Atlas falls back when another table reaches cap plus one", async () => {
   expect(snapshot.events).toHaveLength(ATLAS_FAST_CAPS.events + 1);
   expect(snapshot.capped).toBe(false);
 });
+
+test("empty-string originalText on a deceased person is omitted identically in fast and paged Atlas paths", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  await t.run(async ctx => {
+    const personId = await ctx.db.insert("persons", {
+      vaultOwnerId: owner, name: { given: "Empty", surname: "Excerpt" },
+      living: false, sex: "female", researchStatus: "basic", createdAt: 0, updatedAt: 0,
+    });
+    const sourceId = await ctx.db.insert("sources", {
+      vaultOwnerId: owner, type: "vital_record", title: "Empty excerpt source", createdAt: 0, updatedAt: 0,
+    });
+    const citationId = await ctx.db.insert("citations", {
+      vaultOwnerId: owner, sourceId, isEvidence: true, confidence: "high", createdAt: 0, updatedAt: 0,
+    });
+    await ctx.db.insert("sourceFacts", {
+      vaultOwnerId: owner, personId, sourceId, citationId, factType: "birth", label: "Birth",
+      importKey: "empty-excerpt", value: "1875", confidence: "high", status: "accepted",
+      originalText: "", createdAt: 0, updatedAt: 0,
+    });
+  });
+  const fast = await t.query(internal.atlasReads.fastAtlasSnapshotQuery, { vaultOwnerId: owner });
+  const paged = await t.query(internal.atlasReads.sourceFactsPage, { vaultOwnerId: owner, cursor: null });
+  expect(fast?.claims[0]?.originalText).toBeUndefined();
+  expect(paged.rows[0]?.originalText).toBeUndefined();
+  expect(fast?.claims).toEqual(paged.rows);
+});

@@ -329,7 +329,7 @@ export function claimExcerpt(originalText: string | undefined, person: {
   living: boolean;
   livingStatusUnknown?: boolean;
 }) {
-  return person.living === false && !person.livingStatusUnknown ? originalText?.slice(0, 800) : undefined;
+  return person.living === false && !person.livingStatusUnknown && originalText ? originalText.slice(0, 800) : undefined;
 }
 
 export const projectClaim = (row: ClaimInput): AtlasClaim => ({
@@ -347,7 +347,7 @@ export const projectClaim = (row: ClaimInput): AtlasClaim => ({
   ...(row.confidenceScore !== undefined ? { confidenceScore: row.confidenceScore } : {}),
   ...(row.confidenceBasis ? { confidenceBasis: row.confidenceBasis } : {}),
   status: row.status,
-  originalText: row.originalText?.slice(0, 800),
+  originalText: row.originalText ? row.originalText.slice(0, 800) : undefined,
   informationKind: row.informationKind,
 });
 
