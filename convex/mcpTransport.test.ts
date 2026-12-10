@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("4cc3ab17a7af858a175b5606a15048a2083b96cee18ade4b92fba1039b6bf1c8");
+      .toBe("337bc63f44d37acc47be3682980260b96fa21819020b2b141b0cf7d541c78212");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2170,4 +2170,228 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   expect(playbook.structuredContent.playbook.text).toContain("all descendant branches");
   expect(playbook.structuredContent.playbook.text).toContain("Report the four-generation coverage");
   expect(playbook.structuredContent.playbook.tools).toContain("family_history_get_playbooks");
+});
+
+test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/placeId/auto-place/uppercase PID regex, archive flags, and upload storageNote", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT", "development");
+  vi.stubEnv("CONVEX_SITE_URL", "https://relay.example.test");
+  for (const kind of ["PRIVATE", "PUBLIC"]) {
+    for (const [key, value] of Object.entries({ ENDPOINT: "https://storage.example.test", REGION: "synthetic", BUCKET: `synthetic-${kind.toLowerCase()}`, KEY_ID: "synthetic-test-key", APPLICATION_KEY: "synthetic-test-value" })) {
+      vi.stubEnv(`B2_${kind}_${key}`, value);
+    }
+  }
+  const token = await accessToken();
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await (await t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: args }, name))).json()).result;
+
+  // 1. Published JSON Schema for import_tree_batch accepts uppercase PIDs like KWCJ-4XD.
+  const described = await call("family_history_describe_tools", { names: ["family_history_import_tree_batch"] });
+  type SchemaNode = { $ref?: string; pattern?: string; items?: SchemaNode; properties?: Record<string, SchemaNode>; $defs?: Record<string, SchemaNode> };
+  const batchSchema = described.structuredContent.tools[0].inputSchema as SchemaNode;
+  const resolveSchema = (node: SchemaNode | undefined): SchemaNode =>
+    node?.$ref && batchSchema.$defs ? batchSchema.$defs[node.$ref.slice("#/$defs/".length)] : (node ?? {});
+  const personSchema = resolveSchema(resolveSchema(batchSchema.properties?.people).items);
+  const fsIdPattern = resolveSchema(personSchema.properties?.fsId).pattern!;
+  expect(new RegExp(fsIdPattern).test("KWCJ-4XD")).toBe(true);
+  expect(new RegExp(fsIdPattern).test("kwcj-4xd")).toBe(true);
+
+  // 2. Archive directory includes high-yield free sources with truthful capability flags & URLs.
+  const playbooksWithArchives = await call("family_history_get_playbooks", { includeArchives: true });
+  type ArchiveEntry = { name: string; era: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
+  const allArchiveEntries = (playbooksWithArchives.structuredContent.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
+  const byName = new Map(allArchiveEntries.map(e => [e.name, e]));
+  expect([...byName.keys()]).toEqual(expect.arrayContaining([
+    "Find a Grave",
+    "BillionGraves",
+    "NARA 1950 U.S. Census",
+    "Chronicling America (Library of Congress)",
+    "Utah State Archives — Death Certificates",
+    "Missouri Digital Heritage — Death Certificates",
+  ]));
+  expect(byName.get("BillionGraves")).toMatchObject({ needsLogin: true, freeImages: false });
+  expect(byName.get("Chronicling America (Library of Congress)")?.href).toContain("www.loc.gov/collections/chronicling-america");
+  expect(byName.get("Missouri Digital Heritage — Death Certificates")).toMatchObject({
+    era: "1910–1975",
+    href: "https://s1.sos.mo.gov/records/Archives/ArchivesMvc/DeathCertificates",
+  });
+  expect(byName.get("Utah State Archives — Death Certificates")).toMatchObject({
+    era: "1905–1970",
+    href: "https://archives.utah.gov/research/index-death/",
+  });
+  expect(byName.get("National Archives of Ireland genealogy collections")?.freeImages).toBe(false);
+  for (const entry of allArchiveEntries) {
+    expect(typeof entry.needsLogin).toBe("boolean");
+    expect(typeof entry.needsBrowserJS).toBe("boolean");
+    expect(typeof entry.freeImages).toBe("boolean");
+  }
+
+  // 3. Seed two owned geocoded places linked explicitly via placeId on birth, death, and events.
+  const [explicitPlaceId, cemeteryPlaceId] = await t.run(async ctx => {
+    const p1 = await ctx.db.insert("places", {
+      vaultOwnerId: SUBJECT, name: "Logan", fullName: "Logan, Cache, Utah, United States", type: "city",
+      latitude: 41.737, longitude: -111.8338, createdAt: 1, updatedAt: 1,
+    });
+    const p2 = await ctx.db.insert("places", {
+      vaultOwnerId: SUBJECT, name: "Salt Lake City Cemetery", fullName: "Salt Lake City Cemetery, Salt Lake, Utah", type: "cemetery",
+      latitude: 40.774, longitude: -111.860, createdAt: 1, updatedAt: 1,
+    });
+    return [String(p1), String(p2)];
+  });
+
+  // 4. import_tree_batch returns fsId + personId/recordId on people and links explicit placeId on vitals & events.
+  const imported = await call("family_history_import_tree_batch", {
+    importKey: "r2-ergonomics",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "KWCJ-4XD",
+        name: { given: "John", surname: "Jarvie" },
+        sex: "male",
+        living: false,
+        birth: { date: "1870", placeId: explicitPlaceId },
+        death: { date: "1945", place: "Logan, Cache, Utah, United States", placeId: explicitPlaceId },
+      },
+      {
+        fsId: "KWCJ-5XE",
+        name: { given: "Jennie", surname: "Jarvie" },
+        sex: "female",
+        living: false,
+        death: { date: "1950" },
+      },
+    ],
+    relationships: [
+      { fsId: "rel-couple-1", type: "Couple", person1FsId: "KWCJ-4XD", person2FsId: "KWCJ-5XE" },
+    ],
+    events: [
+      { importKey: "burial-1", personFsId: "KWCJ-4XD", type: "burial", date: "1945", place: "Salt Lake City Cemetery, Salt Lake, Utah", placeId: cemeteryPlaceId },
+    ],
+    sources: [
+      { importKey: "fg-1", title: "Find a Grave Memorial", type: "headstone", citations: [{ importKey: "fg-c1", personFsId: "KWCJ-4XD" }] },
+    ],
+  });
+  expect(imported.isError).not.toBe(true);
+  const johnRes = (imported.structuredContent.results as Array<{ kind: string; fsId?: string; personId?: string; recordId?: string }>)
+    .find(r => r.kind === "person" && r.fsId === "KWCJ-4XD")!;
+  expect(johnRes.personId).toBeTruthy();
+  expect(johnRes.recordId).toBe(johnRes.personId);
+
+  const [johnDoc, burialEvent] = await t.run(async ctx => [
+    await ctx.db.get(ctx.db.normalizeId("persons", johnRes.personId!)!),
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", SUBJECT).eq("importKey", "burial-1")).unique(),
+  ]);
+  expect(johnDoc?.birth?.place).toEqual({ original: "Logan, Cache, Utah, United States", placeId: explicitPlaceId });
+  expect(johnDoc?.death?.place).toEqual({ original: "Logan, Cache, Utah, United States", placeId: explicitPlaceId });
+  expect(burialEvent?.place).toEqual({ original: "Salt Lake City Cemetery, Salt Lake, Utah", placeId: cemeteryPlaceId });
+
+  // 5. Gap Radar splits truly missing (`gaps`) vs recorded awaiting review (`awaitingReview`).
+  const johnRadar = await call("family_history_get_gap_radar", { personId: johnRes.personId });
+  expect(johnRadar.isError).not.toBe(true);
+  expect(johnRadar.structuredContent.facets).toMatchObject({
+    birth: "unverified",
+    death: "unverified",
+    spouses: "unverified",
+    burial: "unverified",
+    places: "ok",
+    sources: "ok",
+    parents: "missing",
+    census: "missing",
+  });
+  expect(johnRadar.structuredContent.gaps).toEqual(["parents", "census"]);
+  expect(johnRadar.structuredContent.awaitingReview).toEqual(["birth", "death", "spouses", "burial"]);
+  expect(johnRadar.structuredContent.conflicts).toEqual([]);
+
+  const overviewRadar = await call("family_history_get_gap_radar", {});
+  const johnOverview = (overviewRadar.structuredContent.priorities as Array<{ id: string; gaps: string[]; awaitingReview: string[]; conflicts: string[] }>)
+    .find(p => p.id === johnRes.personId);
+  expect(johnOverview).toMatchObject({
+    gaps: ["parents", "census"],
+    awaitingReview: ["birth", "death", "spouses", "burial"],
+    conflicts: [],
+  });
+
+  // 5b. Selected-people grant must NOT fabricate awaitingReview for zero-relationship facets marked unverified by scope.
+  const isolatedDeceasedId = await t.run(async ctx =>
+    String(await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Solo", surname: "Ancestor" },
+      sex: "male",
+      living: false,
+      death: { date: { original: "1920", year: 1920 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+  );
+  await seedGrant(t, {
+    vaultOwnerId: SUBJECT,
+    clientId: "r2-selected-scope",
+    issuer: ISSUER,
+    boundary: { kind: "selected_people", personIds: [isolatedDeceasedId] },
+  });
+  const scopedClient = await connectOfficialClient(t, await accessToken("r2-selected-scope"));
+  try {
+    const scopedRadar = await scopedClient.callTool({ name: "family_history_get_gap_radar", arguments: { personId: isolatedDeceasedId } });
+    expect(scopedRadar.structuredContent).toMatchObject({
+      facets: { parents: "unverified", spouses: "unverified" },
+    });
+    expect(scopedRadar.structuredContent.awaitingReview).not.toContain("parents");
+    expect(scopedRadar.structuredContent.awaitingReview).not.toContain("spouses");
+    expect(scopedRadar.structuredContent.awaitingReview).toContain("death");
+  } finally {
+    await scopedClient.close();
+  }
+
+  // 5c. Whole-workspace deceased person with ONE accepted biological parent and zero other parent links still flags parents as a missing gap.
+  const oneParentChildId = await t.run(async ctx => {
+    const parentId = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Accepted", surname: "Father" },
+      sex: "male",
+      living: false,
+      death: { date: { original: "1910", year: 1910 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const childId = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Half", surname: "Linked" },
+      sex: "female",
+      living: false,
+      death: { date: { original: "1950", year: 1950 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("relationships", {
+      vaultOwnerId: SUBJECT,
+      type: "ParentChild",
+      person1: parentId,
+      person2: childId,
+      reviewStatus: "accepted",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    return String(childId);
+  });
+  const oneParentRadar = await call("family_history_get_gap_radar", { personId: oneParentChildId });
+  expect(oneParentRadar.structuredContent.facets).toMatchObject({ parents: "missing" });
+  expect(oneParentRadar.structuredContent.gaps).toContain("parents");
+  expect(oneParentRadar.structuredContent.awaitingReview).not.toContain("parents");
+
+  // 6. Media upload replies include storageNote explaining originals + cleaned viewing copies + in-flight holds.
+  const uploadBegin = await call("family_history_begin_evidence_upload", {
+    operationId: "r2-upload-note-1",
+    personId: johnRes.personId,
+    title: "Headstone Photo",
+    fileName: "headstone.jpg",
+    contentType: "image/jpeg",
+    sizeBytes: 2048,
+    sha256: "d".repeat(64),
+  });
+  expect(uploadBegin.isError).not.toBe(true);
+  expect(uploadBegin.structuredContent.storageNote).toContain("viewing copies");
+  expect(uploadBegin.structuredContent.storageNote).toContain("in-flight");
 });

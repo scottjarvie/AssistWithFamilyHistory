@@ -50,8 +50,9 @@ test("previews a mixed batch with no writes and retains separate same-name ident
     history: await ctx.db.query("agentActivity").collect(),
   }))).toEqual({ people: [], links: [], suggestions: [], receipts: [], history: [] });
   const result = await send(input);
-  expect(result.results).toEqual(preview.results);
+  expect(result.results.map(({ recordId: _r, personId: _p, ...rest }) => rest)).toEqual(preview.results);
   expect(result.results.map(row => row.status)).toEqual(["created", "created", "created", "failed", "created", "failed", "failed"]);
+  expect(result.results[0]).toMatchObject({ kind: "person", fsId: person(0).fsId, personId: expect.any(String), recordId: expect.any(String) });
   expect(result.results[1].suggestions).toBe(1);
   const { people, links, suggestions } = await t.run(async ctx => ({
     people: await ctx.db.query("persons").collect(),
@@ -586,4 +587,331 @@ test("enforces 3 MiB combined GEDCOM cap, bounded active staging per grant, and 
   expect(warnResult).toMatchObject({ status: "imported", added: { person: 1 } });
   const warnEvents = await t.run(ctx => ctx.db.query("usageLimitEvents").collect());
   expect(warnEvents.some(e => e.mode === "warn" && e.source === "gedcom_import" && e.limit === "mcpBatchMaxBytes")).toBe(true);
+});
+
+test("import_tree_batch validates explicit placeId (rejects foreign/archived) and guards placeholder placeId enrichment", async () => {
+  const { t, send } = await setup();
+  const [ownedPlace, archivedPlace, foreignPlace, secondPlace] = await t.run(async ctx => [
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "Boston", fullName: "Boston, Suffolk, Massachusetts", type: "city", createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "Archived", fullName: "Archived Town", type: "city", archivedAt: 2, createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: "other-owner", name: "Foreign", fullName: "Foreign Town", type: "city", createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "London", fullName: "London, England", type: "city", createdAt: 1, updatedAt: 1 }),
+  ]);
+
+  const batch0 = await send({
+    importKey: "place-guards",
+    batchIndex: 0,
+    people: [
+      { ...person(1), birth: { date: "1880", place: "Boston, Suffolk, Massachusetts", placeId: String(ownedPlace) } },
+      { ...person(2), birth: { date: "1882", placeId: String(foreignPlace) } },
+      { ...person(3), death: { date: "1940", placeId: String(archivedPlace) } },
+      { ...person(4), birth: { date: "1885", place: "Unmatched Hamlet" } },
+      { ...person(5), birth: { date: "1887", place: "London" } },
+    ],
+    events: [
+      { importKey: "ev-good", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) },
+      { importKey: "ev-bad", personFsId: person(1).fsId, type: "residence", placeId: String(foreignPlace) },
+    ],
+  });
+  expect(batch0.results.map(r => [r.kind, r.status, r.code])).toEqual([
+    ["person", "created", undefined],
+    ["person", "failed", "UNRESOLVED_PLACE"],
+    ["person", "failed", "UNRESOLVED_PLACE"],
+    ["person", "created", undefined],
+    ["person", "created", undefined],
+    ["event", "created", undefined],
+    ["event", "failed", "UNRESOLVED_PLACE"],
+  ]);
+  const p1 = await t.run(ctx => ctx.db.get(batch0.results[0].personId as Id<"persons">));
+  expect(p1?.birth?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+
+  // Trying to enrich Unmatched Hamlet with a different place text + London placeId must NOT bind London to Unmatched Hamlet.
+  const batch1 = await send({
+    importKey: "place-guards",
+    batchIndex: 1,
+    people: [
+      { ...person(4), birth: { place: "London, England", placeId: String(secondPlace) } },
+    ],
+  });
+  expect(batch1.results[0].status).toBe("unchanged");
+  const p4 = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
+  expect(p4?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
+
+  // ID-only update on Unmatched Hamlet must NOT bind London, whereas ID-only update on matching "London" DOES bind London.
+  const batch2 = await send({
+    importKey: "place-guards",
+    batchIndex: 2,
+    people: [
+      { ...person(4), birth: { placeId: String(secondPlace) } },
+      { ...person(5), birth: { placeId: String(secondPlace) } },
+    ],
+  });
+  expect(batch2.results.map(r => r.status)).toEqual(["unchanged", "updated"]);
+  const [p4AfterIdOnly, p5AfterIdOnly] = await t.run(async ctx => [
+    await ctx.db.get(batch0.results[3].personId as Id<"persons">),
+    await ctx.db.get(batch0.results[4].personId as Id<"persons">),
+  ]);
+  expect(p4AfterIdOnly?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
+  expect(p5AfterIdOnly?.birth?.place).toEqual({ original: "London", placeId: secondPlace });
+
+  // ID-only death place without death date, place text, or deceasedEvidenceNote must be rejected when marking deceased.
+  await expect(send({
+    importKey: "place-guards",
+    batchIndex: 3,
+    people: [
+      { fsId: "NO-EVID-1", name: { given: "Mystery", surname: "Person" }, living: false, death: { placeId: String(secondPlace) } },
+    ],
+  })).rejects.toThrow(/explicit death date\/place text or deceasedEvidenceNote/i);
+
+  // First row with TWO explicit vital placeIds resolves BOTH cleanly.
+  const batch3 = await send({
+    importKey: "place-guards-dual-vital",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "DUAL-PLACE-1",
+        name: { given: "Dual", surname: "Vital" },
+        living: false,
+        birth: { date: "1875", placeId: String(ownedPlace) },
+        death: { date: "1940", place: "London, England", placeId: String(secondPlace) },
+      },
+    ],
+  });
+  expect(batch3.results[0].status).toBe("created");
+  const dualPerson = await t.run(ctx => ctx.db.get(batch3.results[0].personId as Id<"persons">));
+  expect(dualPerson?.birth?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+  expect(dualPerson?.death?.place).toEqual({ original: "London, England", placeId: secondPlace });
+
+  // Existing events without a place gain placeId on resubmit (same participant -> updated) and when adding a second participant (-> linked).
+  const evBatch0 = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 0,
+    events: [
+      { importKey: "ev-res-1", personFsId: person(1).fsId, type: "residence" },
+      { importKey: "ev-res-2", personFsId: person(1).fsId, type: "residence" },
+      { importKey: "ev-res-unmatched", personFsId: person(1).fsId, type: "residence", place: "Unmatched Hamlet" },
+    ],
+  });
+  expect(evBatch0.results.map(r => r.status)).toEqual(["created", "created", "created"]);
+  const evBatch1 = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 1,
+    events: [
+      { importKey: "ev-res-1", personFsId: person(1).fsId, type: "residence", placeId: String(secondPlace) },
+      { importKey: "ev-res-2", personFsId: person(4).fsId, type: "residence", placeId: String(ownedPlace) },
+      { importKey: "ev-res-unmatched", personFsId: person(1).fsId, type: "residence", placeId: String(secondPlace) },
+    ],
+  });
+  expect(evBatch1.results.map(r => r.status)).toEqual(["updated", "linked", "unchanged"]);
+  const [ev1Doc, ev2Doc, evUnmatchedDoc] = await t.run(async ctx => [
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-1")).unique(),
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-2")).unique(),
+    await ctx.db.query("events").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ev-res-unmatched")).unique(),
+  ]);
+  expect(ev1Doc?.place).toEqual({ original: "London, England", placeId: secondPlace });
+  expect(ev2Doc?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+  expect(evUnmatchedDoc?.place).toEqual({ original: "Unmatched Hamlet" });
+
+  // A stored event with a blank whitespace-only place object is preserved verbatim (never treated as missing).
+  const blankEvId = await t.run(async ctx => {
+    const eid = await ctx.db.insert("events", {
+      vaultOwnerId: owner, importKey: "ev-res-blank", type: "residence",
+      place: { original: "   " }, proofLevel: "harvested", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.insert("personEvents", {
+      vaultOwnerId: owner, personId: batch0.results[0].personId as Id<"persons">, eventId: eid, role: "primary", createdAt: 1,
+    });
+    return eid;
+  });
+  const blankDry = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 2,
+    dryRun: true,
+    events: [{ importKey: "ev-res-blank", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) }],
+  });
+  expect(blankDry.results[0].status).toBe("unchanged");
+  const blankWrite = await send({
+    importKey: "event-place-enrich",
+    batchIndex: 2,
+    events: [{ importKey: "ev-res-blank", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) }],
+  });
+  expect(blankWrite.results[0].status).toBe("unchanged");
+  expect((await t.run(ctx => ctx.db.get(blankEvId)))?.place).toEqual({ original: "   " });
+
+  // Pre-release batch receipt stored without recordId still hydrates personId + recordId on replay.
+  await t.run(async ctx => {
+    const receipts = await ctx.db.query("treeImportBatches").collect();
+    const target = receipts.find(r => r.batchIndex === 0 && r.outcomes.length === 1 && r.outcomes[0].status === "created" && r.outcomes[0].recordId === batch3.results[0].personId);
+    expect(target).toBeTruthy();
+    await ctx.db.patch(target!._id, { outcomes: [{ status: "created" }] });
+  });
+  const replayedLegacy = await send({
+    importKey: "place-guards-dual-vital",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "DUAL-PLACE-1",
+        name: { given: "Dual", surname: "Vital" },
+        living: false,
+        birth: { date: "1875", placeId: String(ownedPlace) },
+        death: { date: "1940", place: "London, England", placeId: String(secondPlace) },
+      },
+    ],
+  });
+  expect(replayedLegacy.replayed).toBe(true);
+  expect(replayedLegacy.results[0]).toMatchObject({
+    kind: "person",
+    status: "created",
+    fsId: "DUAL-PLACE-1",
+    recordId: batch3.results[0].personId,
+    personId: batch3.results[0].personId,
+  });
+});
+
+test("chunked dryRun and weighted placeId chunks stay under Convex 16 MiB read limits with 550 KB places and GEDCOM imports", async () => {
+  const { t, identity, send } = await setup();
+  const bigDescription = "D".repeat(550_000);
+  const placeIds: Id<"places">[] = [];
+  for (let i = 0; i < 36; i++) {
+    placeIds.push(await t.run(async ctx => ctx.db.insert("places", {
+      vaultOwnerId: owner, name: `Big-${i}`, fullName: `Big-${i}, Region`,
+      description: bigDescription, type: "city", createdAt: 1, updatedAt: 1,
+    })));
+  }
+
+  // 18 people x 2 distinct 550 KB placeIds = 19.8 MiB total; chunked dryRun and write stay well under 16 MiB per transaction.
+  const people18 = Array.from({ length: 18 }, (_, i) => ({
+    fsId: `BIG-ID-${i}`,
+    name: { given: `Big${i}`, surname: "Place" },
+    living: false,
+    birth: { date: "1880", placeId: String(placeIds[i * 2]) },
+    death: { date: "1950", place: `Big-${i * 2 + 1}, Region`, placeId: String(placeIds[i * 2 + 1]) },
+  }));
+  const dryRes = await send({ importKey: "big-place-ids", batchIndex: 0, dryRun: true, people: people18 });
+  expect(dryRes.results).toHaveLength(18);
+  expect(dryRes.results.every(r => r.status === "created")).toBe(true);
+
+  const writeRes = await send({ importKey: "big-place-ids", batchIndex: 0, people: people18 });
+  expect(writeRes.results).toHaveLength(18);
+  expect(writeRes.results.every(r => r.status === "created" && Boolean(r.personId))).toBe(true);
+
+  // 32-person GEDCOM referencing 32 distinct 550 KB place names does zero place-table scans and imports cleanly.
+  const gedLines = ["0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8"];
+  for (let i = 0; i < 32; i++) {
+    gedLines.push(
+      `0 @I${i}@ INDI`,
+      `1 NAME Ged${i} /Place/`,
+      "1 SEX M",
+      "1 BIRT", "2 DATE 1885", `2 PLAC Big-${i}, Region`,
+      "1 DEAT", "2 DATE 1955",
+    );
+  }
+  gedLines.push("0 TRLR");
+  const gedRes = await t.action(internal.treeImport.importGedcom, {
+    principal: identity.principal, grantId: identity.grantId, input: { importKey: "ged-32-big-places", text: gedLines.join("\n") },
+  });
+  expect(gedRes).toMatchObject({ status: "imported", added: { person: 32 } });
+
+  // 7 existing 900 KB people + 7 existing 900 KB events + 5 distinct 900 KB placeIds succeed in both dryRun and write.
+  const huge = "H".repeat(900_000);
+  const bigPlaceIds: Id<"places">[] = [];
+  for (let i = 0; i < 5; i++) {
+    bigPlaceIds.push(await t.run(async ctx => ctx.db.insert("places", {
+      vaultOwnerId: owner, name: `Heavy-${i}`, fullName: `Heavy-${i}, State`,
+      description: huge, type: "city", createdAt: 1, updatedAt: 1,
+    })));
+  }
+  for (let i = 0; i < 7; i++) {
+    await t.run(async ctx => {
+      const pid = await ctx.db.insert("persons", {
+        vaultOwnerId: owner, fsId: `HEAVY-P-${i}`, name: { given: `Heavy${i}`, surname: "Doc" },
+        sex: "male", living: false, death: { date: { original: "1940", year: 1940 } },
+        notes: huge, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+      });
+      const eid = await ctx.db.insert("events", {
+        vaultOwnerId: owner, importKey: `heavy-ev-${i}`, type: "residence",
+        notes: huge, proofLevel: "harvested", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("personEvents", { vaultOwnerId: owner, personId: pid, eventId: eid, role: "primary", createdAt: 1 });
+    });
+  }
+  const heavyEvents = Array.from({ length: 7 }, (_, i) => ({
+    importKey: `heavy-ev-${i}`,
+    personFsId: `HEAVY-P-${i}`,
+    type: "residence" as const,
+    ...(i < 5 ? { placeId: String(bigPlaceIds[i]) } : {}),
+  }));
+  const heavyDry = await send({ importKey: "heavy-ev-batch", batchIndex: 0, dryRun: true, events: heavyEvents });
+  expect(heavyDry.results.map(r => r.status)).toEqual(["updated", "updated", "updated", "updated", "updated", "unchanged", "unchanged"]);
+  const heavyWrite = await send({ importKey: "heavy-ev-batch", batchIndex: 0, events: heavyEvents });
+  expect(heavyWrite.results.map(r => r.status)).toEqual(["updated", "updated", "updated", "updated", "updated", "unchanged", "unchanged"]);
+
+  // 45 distinct ID-only event rows referencing a place with a 400 KB fullName keep preview carry compact (<16 MiB return limit).
+  const giantNamePlaceId = await t.run(async ctx => ctx.db.insert("places", {
+    vaultOwnerId: owner, name: "Giant", fullName: "G".repeat(400_000), type: "city", createdAt: 1, updatedAt: 1,
+  }));
+  const giantPreview = await send({
+    importKey: "giant-fullname-preview",
+    batchIndex: 0,
+    dryRun: true,
+    events: Array.from({ length: 45 }, (_, i) => ({
+      importKey: `giant-ev-${i}`,
+      personFsId: "HEAVY-P-0",
+      type: "residence" as const,
+      placeId: String(giantNamePlaceId),
+    })),
+  });
+  expect(giantPreview.results).toHaveLength(45);
+  expect(giantPreview.results.every(r => r.status === "created")).toBe(true);
+});
+
+test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 500 personIds without hitting 16 MiB", async () => {
+  const { t, send } = await setup();
+  // Import 500 people in one valid batch, then enlarge each person to ~48 KB and strip recordId from the stored receipt.
+  const people500 = Array.from({ length: 500 }, (_, i) => ({
+    fsId: `LEG-${i}`,
+    name: { given: `Legacy${i}`, surname: "Hydrate" },
+    living: false,
+    death: { date: "1940" },
+  }));
+  const initial = await send({ importKey: "legacy-500-replay", batchIndex: 0, people: people500 });
+  expect(initial.results).toHaveLength(500);
+  const expectedIds = initial.results.map(r => r.personId!);
+  expect(expectedIds.every(Boolean)).toBe(true);
+
+  const fatAltNames = Array.from({ length: 24 }, (_, k) => ({
+    given: "G".repeat(100),
+    surname: "S".repeat(100),
+    type: `alt-${k}-${"T".repeat(400)}`,
+  }));
+  const fatVariants = Array.from({ length: 24 }, (_, k) => ({
+    variant: `V${k}-${"X".repeat(490)}`,
+    note: "N".repeat(490),
+  }));
+  const fatNotes = "Z".repeat(4_000);
+  for (let start = 0; start < 500; start += 50) {
+    await t.run(async ctx => {
+      for (let i = start; i < Math.min(start + 50, 500); i++) {
+        await ctx.db.patch(expectedIds[i] as Id<"persons">, {
+          alternateNames: fatAltNames,
+          spellingVariants: fatVariants,
+          notes: fatNotes,
+        });
+      }
+    });
+  }
+  await t.run(async ctx => {
+    const receipts = await ctx.db.query("treeImportBatches").collect();
+    const target = receipts.find(r => r.outcomes.length === 500);
+    expect(target).toBeTruthy();
+    await ctx.db.patch(target!._id, {
+      outcomes: target!.outcomes.map(o => ({ status: o.status })),
+    });
+  });
+
+  const replayed = await send({ importKey: "legacy-500-replay", batchIndex: 0, people: people500 });
+  expect(replayed.replayed).toBe(true);
+  expect(replayed.results).toHaveLength(500);
+  expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
+  expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
 });

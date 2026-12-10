@@ -2826,7 +2826,7 @@ async function personGapRadar(
   if (subject.living) {
     return {
       subject: { ...subject, redacted: true as const }, proofLevel: null, provenance: null,
-      facets: unverifiedFacets(), gaps: [], conflicts: [], spellingVariants: [], activeDeadEnds: [],
+      facets: unverifiedFacets(), gaps: [], awaitingReview: [], conflicts: [], spellingVariants: [], activeDeadEnds: [],
     };
   }
 
@@ -2862,29 +2862,52 @@ async function personGapRadar(
   const facts = claims.filter(row => evidenceIds.has(row.citationId) && activeSources.has(row.sourceId) && row.status !== "rejected");
   const relationshipCapped = rels.capped || related.length > cap || (selected?.length ?? 0) > RADAR_CANDIDATE_SCAN + 1;
 
-  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): FacetStatus {
+  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = facts.filter(row => row.factType === type ||
       (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
-    if (relevant.some(row => row.status === "conflict")) return "contested";
-    if (relevant.some(row => row.status === "accepted")) return "ok";
-    return recorded || relevant.length > 0 || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing";
+    if (relevant.some(row => row.status === "conflict")) return { status: "contested", awaitingReview: false };
+    if (relevant.some(row => row.status === "accepted")) return { status: "ok", awaitingReview: false };
+    const hasRecorded = recorded || relevant.length > 0;
+    return {
+      status: hasRecorded || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing",
+      awaitingReview: hasRecorded,
+    };
   }
-  function relativeFacet(type: "Couple" | "ParentChild", needed: number): FacetStatus {
+  function relativeFacet(type: "Couple" | "ParentChild", needed: number): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = visibleRels.filter(row => row.type === type);
-    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return "ok";
-    return relevant.length > 0 || relationshipCapped || !!selected ? "unverified" : "missing";
+    if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return { status: "ok", awaitingReview: false };
+    const hasUnaccepted = relevant.some(row => row.reviewStatus !== "accepted");
+    return {
+      status: hasUnaccepted || relationshipCapped || !!selected ? "unverified" : "missing",
+      awaitingReview: hasUnaccepted,
+    };
   }
   const hasEvent = (type: Doc<"events">["type"]) => activeEvents.some(row => row.type === type);
-  const facets: Facets = {
+  const hasLinkedPlace = Boolean(person.birth?.place?.placeId || person.death?.place?.placeId || activeEvents.some(row => row.place?.placeId));
+  const hasUnlinkedPlace = Boolean(person.birth?.place || person.death?.place || activeEvents.some(row => row.place));
+  const facetDetails = {
     birth: evidenceFacet("birth", !!person.birth || hasEvent("birth")),
     death: evidenceFacet("death", !!person.death || hasEvent("death") || !!person.deceasedEvidenceNote),
     parents: relativeFacet("ParentChild", 2),
     spouses: relativeFacet("Couple", 1),
     census: evidenceFacet("census_residence", hasEvent("census")),
     burial: evidenceFacet("burial", hasEvent("burial")),
-    places: person.birth?.place?.placeId || person.death?.place?.placeId || activeEvents.some(row => row.place?.placeId)
-      ? "ok" : person.birth?.place || person.death?.place || activeEvents.some(row => row.place) || eventLinks.length > cap ? "unverified" : "missing",
-    sources: activeSources.size ? "ok" : citations.length > cap || claims.length > cap ? "unverified" : "missing",
+    places: hasLinkedPlace
+      ? { status: "ok" as const, awaitingReview: false }
+      : { status: (hasUnlinkedPlace || eventLinks.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: hasUnlinkedPlace },
+    sources: activeSources.size
+      ? { status: "ok" as const, awaitingReview: false }
+      : { status: (citations.length > cap || claims.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: false },
+  };
+  const facets: Facets = {
+    birth: facetDetails.birth.status,
+    death: facetDetails.death.status,
+    parents: facetDetails.parents.status,
+    spouses: facetDetails.spouses.status,
+    census: facetDetails.census.status,
+    burial: facetDetails.burial.status,
+    places: facetDetails.places.status,
+    sources: facetDetails.sources.status,
   };
   const provenance = person.proofProvenance;
   const now = Date.now();
@@ -2896,7 +2919,8 @@ async function personGapRadar(
       model: selected ? undefined : provenance.model,
     } : null,
     facets,
-    gaps: GAP_FACETS.filter(facet => facets[facet] === "missing" || facets[facet] === "unverified"),
+    gaps: GAP_FACETS.filter(facet => facets[facet] === "missing"),
+    awaitingReview: GAP_FACETS.filter(facet => facetDetails[facet].awaitingReview),
     conflicts: GAP_FACETS.filter(facet => facets[facet] === "contested"),
     spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row => ({ variant: row.variant })),
     // Omit unreviewed free-text notes, targets, and search queries from Gap Radar so
@@ -2940,10 +2964,14 @@ export const getGapRadar = internalQuery({
       .sort((a, b) => (b.researchPriority ?? 0) - (a.researchPriority ?? 0) || b._creationTime - a._creationTime || String(a._id).localeCompare(String(b._id)));
     const radars = await Promise.all(candidates.slice(0, RADAR_CANDIDATE_SCAN).map(person =>
       personGapRadar(ctx, owner, person, size, selected, true)));
-    const priorities = radars.flatMap((result, index) => result.gaps.length || result.conflicts.length ? [{
+    const priorities = radars.flatMap((result, index) => result.gaps.length || result.conflicts.length || result.awaitingReview.length ? [{
       rank: candidates[index].researchPriority ?? 0, id: result.subject.id, name: "name" in result.subject ? result.subject.name : "",
-      proofLevel: result.proofLevel, gaps: result.gaps, conflicts: result.conflicts,
-    }] : []).sort((a, b) => b.rank - a.rank || b.conflicts.length - a.conflicts.length || b.gaps.length - a.gaps.length);
+      proofLevel: result.proofLevel, gaps: result.gaps, awaitingReview: result.awaitingReview, conflicts: result.conflicts,
+    }] : []).sort((a, b) =>
+      b.rank - a.rank
+      || b.conflicts.length - a.conflicts.length
+      || b.gaps.length - a.gaps.length
+      || b.awaitingReview.length - a.awaitingReview.length);
     const canWriteResearch = grant ? effectiveScopes(grant).includes("family_history:research:write") : false;
     const emptyVault = !selected && candidates.length === 0
       ? (await ctx.db.query("persons").withIndex("by_owner_living_priority", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).take(1)).length === 0
@@ -2965,7 +2993,7 @@ export const getGapRadar = internalQuery({
         : {};
     return packGapRadar({
       subject: { kind: selected ? "selected_people" : "vault" },
-      priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, conflicts }) => ({ id, name, proofLevel, gaps, conflicts })),
+      priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, awaitingReview, conflicts }) => ({ id, name, proofLevel, gaps, awaitingReview, conflicts })),
       ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
       ...emptyHint,
     });

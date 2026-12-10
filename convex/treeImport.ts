@@ -15,11 +15,30 @@ import {
   GEDCOM_MAX_BYTES, GedcomError, planGedcomImport, type GedcomImportResult,
 } from "../lib/import/gedcom";
 
-import { harvestProvenance, importVital, treeEvidenceWriter, type HarvestEvent, type HarvestSource, type HarvestWriter } from "./lib/treeHarvest";
+import {
+  canAttachPlaceIdToExisting,
+  harvestProvenance,
+  importVital,
+  treeEvidenceWriter,
+  type EvidencePreviewCarry,
+  type HarvestEvent,
+  type HarvestSource,
+  type HarvestWriter,
+  type PlaceResolution,
+  type PlaceResolver,
+} from "./lib/treeHarvest";
 import { batchVerdict } from "./lib/usageLimits/core";
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
 const CHUNK_SIZE = 32;
+const PERSON_HYDRATE_SLICE = 6;
+type PreviewCarry = {
+  people: [string, PersonRef | null][];
+  previewNames: [string, { ref: PersonRef; name: PersonInput["name"] }][];
+  previewEdgesById: [string, Edge[]][];
+  previewEdgesByPair: [string, Edge][];
+  evidence: EvidencePreviewCarry;
+};
 const args = {
   principal: v.object({ subject: v.string(), issuer: v.string(), clientId: v.string(), scopes: v.array(v.string()) }),
   grantId: v.optional(v.string()),
@@ -51,7 +70,7 @@ type BatchResponse = Progress & {
   batchIndex: number;
   dryRun: boolean;
   replayed: boolean;
-  results: (Outcome & { kind: Row["kind"]; index: number })[];
+  results: (Outcome & { kind: Row["kind"]; index: number; fsId?: string; personId?: string })[];
 };
 
 function fail(code: McpMachineErrorCode, message: string, recovery: string): never {
@@ -131,7 +150,8 @@ async function processRows(
   end: number,
   write?: HarvestWriter,
   gedcomKey?: string,
-): Promise<Outcome[]> {
+  carry?: PreviewCarry,
+): Promise<{ outcomes: Outcome[]; carry?: PreviewCarry }> {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
   for (const row of rows) {
@@ -141,11 +161,38 @@ async function processRows(
     }
   }
 
-  const people = new Map<string, PersonRef | null>();
-  const previewNames = new Map<string, { ref: PersonRef; name: PersonInput["name"] }>();
-  const previewEdgesById = new Map<string, Edge[]>();
-  const previewEdgesByPair = new Map<string, Edge>();
+  const people = new Map<string, PersonRef | null>(carry?.people ?? []);
+  const previewNames = new Map<string, { ref: PersonRef; name: PersonInput["name"] }>(carry?.previewNames ?? []);
+  const previewEdgesById = new Map<string, Edge[]>(carry?.previewEdgesById ?? []);
+  const previewEdgesByPair = new Map<string, Edge>(carry?.previewEdgesByPair ?? []);
+  const placeById = new Map<string, Promise<Doc<"places"> | null>>();
   const now = Date.now();
+
+  function loadPlaceById(placeIdRaw: string): Promise<Doc<"places"> | null> {
+    const existing = placeById.get(placeIdRaw);
+    if (existing) return existing;
+    const lookup = (async (): Promise<Doc<"places"> | null> => {
+      const normalized = ctx.db.normalizeId("places", placeIdRaw);
+      const doc = normalized ? await ctx.db.get(normalized) : null;
+      return doc && doc.vaultOwnerId === owner && doc.archivedAt === undefined ? doc : null;
+    })();
+    placeById.set(placeIdRaw, lookup);
+    return lookup;
+  }
+
+  const resolvePlace: PlaceResolver = async (placeText, placeIdRaw) => {
+    if (placeIdRaw) {
+      const cached = await loadPlaceById(placeIdRaw);
+      if (!cached) return { error: "UNRESOLVED_PLACE" };
+      const original = placeText?.trim() || cached.fullName;
+      return {
+        place: { original, placeId: cached._id },
+        matchedPlace: { name: cached.name, fullName: cached.fullName },
+      };
+    }
+    const trimmed = placeText?.trim();
+    return trimmed ? { place: { original: trimmed } } : { place: undefined };
+  };
 
   const findPeople = (fsId: string) => gedcomKey
     ? ctx.db.query("persons").withIndex("by_owner_gedcom_key", q => q.eq("vaultOwnerId", owner).eq("gedcomImportKey", `${gedcomKey}:${fsId}`)).take(2)
@@ -164,6 +211,16 @@ async function processRows(
   async function savePerson(input: PersonInput): Promise<Outcome> {
     const { fsId, name } = input;
     if (!name.given && !name.surname) return failed("NAME_REQUIRED");
+    const [birthPlace, deathPlace] = await Promise.all([
+      input.birth ? resolvePlace(input.birth.place, input.birth.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
+      input.death ? resolvePlace(input.death.place, input.death.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
+    ]);
+    if (birthPlace.error || deathPlace.error) return failed("UNRESOLVED_PLACE");
+    const vitalPlaceResolution = { birth: birthPlace, death: deathPlace };
+    const resolvedVital = {
+      birth: importVital(input.birth, birthPlace.place),
+      death: importVital(input.death, deathPlace.place),
+    };
     const matches = await findPeople(fsId);
     if (matches.length > 1) return failed("AMBIGUOUS_PERSON_ID");
     const row = matches[0];
@@ -188,12 +245,17 @@ async function processRows(
           if (input.deceasedEvidenceNote && !row.deceasedEvidenceNote) patch.deceasedEvidenceNote = input.deceasedEvidenceNote;
         }
         for (const key of ["birth", "death"] as const) {
-          if (!input[key]) continue;
-          const incoming = importVital(input[key])!;
+          const incoming = resolvedVital[key];
+          if (!incoming) continue;
           const known = row[key];
-          if (!known || (!known.date && incoming.date) || (!known.place && incoming.place)) {
+          const canAttachPlaceId = canAttachPlaceIdToExisting(known?.place, input[key]?.place, vitalPlaceResolution[key]);
+          const mergedPlace = known?.place
+            ? (canAttachPlaceId ? { ...known.place, placeId: incoming.place!.placeId } : known.place)
+            : incoming.place;
+          const placeChanged = (!known?.place && Boolean(incoming.place)) || canAttachPlaceId;
+          if (!known || (!known.date && incoming.date) || placeChanged) {
             // Convex omits undefined properties in nested data.
-            patch[key] = { ...known, date: known?.date ?? incoming.date, place: known?.place ?? incoming.place };
+            patch[key] = { ...known, date: known?.date ?? incoming.date, place: mergedPlace };
           }
         }
         if (!row.notes && input.notes) patch.notes = input.notes;
@@ -207,7 +269,8 @@ async function processRows(
         }
       }
       const code = nameDiffers && !nameCanChange && !gedcomKey ? "PERSON_NAME_DIFFERS" : undefined;
-      if (!Object.keys(patch).length) return code ? { status: "kept", code } : { status: "unchanged" };
+      const recordRef = write ? { recordId: String(row._id) } : {};
+      if (!Object.keys(patch).length) return code ? { status: "kept", code, ...recordRef } : { status: "unchanged", ...recordRef };
       if (write) {
         await write.ctx.db.patch(row._id, { ...patch, updatedAt: now });
         await appendPersonHistory(write.ctx, {
@@ -215,7 +278,7 @@ async function processRows(
           source: "mcp", grantId: write.grant?._id, fields: changedPersonFields(row, patch),
         });
       } else if (patch.name) previewNames.set(personKey({ fsId, id: row._id }), { ref: { fsId, id: row._id }, name });
-      return { status: "updated", ...(code ? { code } : {}) };
+      return { status: "updated", ...recordRef, ...(code ? { code } : {}) };
     }
 
     const candidates = new Map<string, PersonRef>();
@@ -245,7 +308,7 @@ async function processRows(
       sex: input.sex ?? "unknown", living: input.living ?? true,
       livingStatusUnknown: input.living === undefined ? true : undefined,
       deceasedEvidenceNote: input.deceasedEvidenceNote,
-      birth: importVital(input.birth), death: importVital(input.death),
+      birth: resolvedVital.birth, death: resolvedVital.death,
       alternateNames: input.alternateNames, spellingVariants: input.spellingVariants,
       notes: input.notes, tags: input.tags, researchStatus: input.researchStatus ?? "basic",
       proofLevel: input.proofLevel ?? "harvested", proofProvenance: harvestProvenance(write, now, input.model, input.proofAuditNote),
@@ -264,7 +327,11 @@ async function processRows(
         });
       }
     }
-    return { status: "created", ...(suggestions.length ? { suggestions: suggestions.length } : {}) };
+    return {
+      status: "created",
+      ...(id ? { recordId: String(id) } : {}),
+      ...(suggestions.length ? { suggestions: suggestions.length } : {}),
+    };
   }
 
   async function saveRelationship(input: RelationshipInput): Promise<Outcome> {
@@ -327,7 +394,7 @@ async function processRows(
     return { status: existing ? "linked" : "created", ...(lineageDiffers ? { code: "RELATIONSHIP_LINEAGE_DIFFERS" } : {}) };
   }
 
-  const evidence = treeEvidenceWriter(ctx, owner, findPerson, write);
+  const evidence = treeEvidenceWriter(ctx, owner, findPerson, write, resolvePlace, carry?.evidence);
   const outcomes: Outcome[] = [];
   for (const row of rows.slice(start, end)) {
     if (sourceKeys(row).some(key => duplicates.has(key))) outcomes.push(failed("DUPLICATE_BATCH_ID"));
@@ -336,16 +403,35 @@ async function processRows(
     else if (row.kind === "event") outcomes.push(await evidence.saveEvent(row.input));
     else outcomes.push(await evidence.saveSource(row.input));
   }
-  return outcomes;
+  return {
+    outcomes,
+    ...(write
+      ? {}
+      : {
+          carry: {
+            people: [...people.entries()],
+            previewNames: [...previewNames.entries()],
+            previewEdgesById: [...previewEdgesById.entries()],
+            previewEdgesByPair: [...previewEdgesByPair.entries()],
+            evidence: evidence.snapshotPreview(),
+          },
+        }),
+  };
 }
 
 function batchResponse(input: TreeImportBatch, rows: Row[], outcomes: Outcome[], current: Progress, replayed: boolean): BatchResponse {
   const offsets = { person: 0, relationship: 0, event: 0, source: 0 };
   return {
     ...current, batchIndex: input.batchIndex, dryRun: input.dryRun === true, replayed,
-    results: outcomes.map((outcome, i) => ({
-      ...outcome, kind: rows[i].kind, index: offsets[rows[i].kind]++,
-    })),
+    results: outcomes.map((outcome, i) => {
+      const row = rows[i];
+      return {
+        ...outcome,
+        kind: row.kind,
+        index: offsets[row.kind]++,
+        ...(row.kind === "person" ? { fsId: row.input.fsId, ...(outcome.recordId ? { personId: outcome.recordId } : {}) } : {}),
+      };
+    }),
   };
 }
 
@@ -354,9 +440,16 @@ function chunkEnd(rows: Row[], start: number) {
   let end = start;
   while (end < rows.length) {
     const row = rows[end];
-    const weight = row.kind === "source"
-      ? 1 + (row.input.citations?.length ?? 0) + (row.input.sourceFacts?.length ?? 0) + (row.input.sourceContents?.length ?? 0)
-      : 1;
+    let weight = 1;
+    if (row.kind === "source") {
+      weight = 1 + (row.input.citations?.length ?? 0) + (row.input.sourceFacts?.length ?? 0) + (row.input.sourceContents?.length ?? 0);
+    } else if (
+      (row.kind === "person" && (row.input.birth?.placeId || row.input.death?.placeId)) ||
+      (row.kind === "event" && row.input.placeId)
+    ) {
+      // Isolate explicit placeId rows so accompanying person + event + place reads stay well under Convex's 16 MiB limit.
+      weight = CHUNK_SIZE;
+    }
     if (end > start && work + weight > CHUNK_SIZE) break;
     work += weight;
     end++;
@@ -375,15 +468,53 @@ export const getImport = internalQuery({
   },
 });
 
+export const resolvePersonIdsStep = internalQuery({
+  args: { ...args, fsIds: v.array(v.string()) },
+  handler: async (ctx, { principal, grantId, fsIds }) => {
+    const owner = principal.subject;
+    await importGrant(ctx, principal, grantId, IMPORT_TREE_BATCH_TOOL);
+    const resolved: { fsId: string; recordId: string }[] = [];
+    await Promise.all(fsIds.map(async fsId => {
+      const matches = await ctx.db.query("persons")
+        .withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", fsId))
+        .take(2);
+      if (matches.length === 1 && matches[0].archivedAt === undefined) {
+        resolved.push({ fsId, recordId: String(matches[0]._id) });
+      }
+    }));
+    return resolved;
+  },
+});
+
 export const previewBatch = internalQuery({
-  args: batchArgs,
-  handler: async (ctx, { principal, grantId, input }): Promise<BatchResponse> => {
+  args: {
+    ...batchArgs,
+    start: v.optional(v.number()),
+    end: v.optional(v.number()),
+    carry: v.optional(v.any()),
+  },
+  handler: async (ctx, { principal, grantId, input, start, end, carry }) => {
     const grant = await importGrant(ctx, principal, grantId, IMPORT_TREE_BATCH_TOOL);
     const parsed = treeImportBatchSchema.parse(input);
     const session = await loadSession(ctx, principal.subject, grant._id, parsed.importKey);
     const rows = batchRows(parsed);
-    const outcomes = await processRows(ctx, principal.subject, rows, 0, rows.length);
-    return batchResponse(parsed, rows, outcomes, progress(session), false);
+    const from = start ?? 0;
+    const to = end ?? rows.length;
+    const result = await processRows(
+      ctx,
+      principal.subject,
+      rows,
+      from,
+      to,
+      undefined,
+      undefined,
+      carry as PreviewCarry | undefined,
+    );
+    return {
+      progress: progress(session),
+      outcomes: result.outcomes,
+      carry: result.carry,
+    };
   },
 });
 
@@ -417,12 +548,20 @@ export const applyBatchChunk = internalMutation({
     }
     const operationId = `tree-import:${session._id}:${batchIndex}`;
     const outcomes = receipt?.outcomes ?? [];
-    outcomes.push(...await processRows(ctx, owner, rows, outcomes.length, chunkEnd(rows, outcomes.length), {
-      ctx, grant, provenance: {
-        actorKind: "chosen_ai", actorId: principal.clientId, method: "import", evidenceStatus: "unsourced",
-        operationId, recordedAt: now,
+    const chunk = await processRows(
+      ctx,
+      owner,
+      rows,
+      outcomes.length,
+      chunkEnd(rows, outcomes.length),
+      {
+        ctx, grant, provenance: {
+          actorKind: "chosen_ai", actorId: principal.clientId, method: "import", evidenceStatus: "unsourced",
+          operationId, recordedAt: now,
+        },
       },
-    }));
+    );
+    outcomes.push(...chunk.outcomes);
 
     if (receipt) await ctx.db.patch(receipt._id, { outcomes });
     else await ctx.db.insert("treeImportBatches", { vaultOwnerId: owner, importId: session._id, batchIndex, requestHash, outcomes });
@@ -446,13 +585,61 @@ export const importBatch = internalAction({
     if (new TextEncoder().encode(JSON.stringify(parsed)).byteLength > FAMILY_HISTORY_MCP_LIMITS.requestBytes) {
       fail("VALIDATION_ERROR", "This tree batch exceeds the request byte limit.", "Split it into smaller batches.");
     }
-    if (parsed.dryRun) return ctx.runQuery(internal.treeImport.previewBatch, { principal, grantId, input: parsed });
+    const rows = batchRows(parsed);
+    if (parsed.dryRun) {
+      if (rows.length === 0) {
+        const step = await ctx.runQuery(internal.treeImport.previewBatch, {
+          principal, grantId, input: parsed, start: 0, end: 0,
+        });
+        return batchResponse(parsed, rows, step.outcomes, step.progress, false);
+      }
+      const outcomes: Outcome[] = [];
+      let carry: PreviewCarry | undefined;
+      let current: Progress = { nextBatchIndex: 0, cursor: null };
+      let start = 0;
+      while (start < rows.length) {
+        const end = chunkEnd(rows, start);
+        const step = await ctx.runQuery(internal.treeImport.previewBatch, {
+          principal, grantId, input: parsed, start, end, carry,
+        });
+        outcomes.push(...step.outcomes);
+        carry = step.carry;
+        current = step.progress;
+        start = end;
+      }
+      return batchResponse(parsed, rows, outcomes, current, false);
+    }
     const payload = { ...parsed };
     delete payload.dryRun;
     const requestHash = await hashMcpInput(payload);
     for (let i = 0; i < TREE_IMPORT_LIMIT; i++) {
-      const result = await ctx.runMutation(internal.treeImport.applyBatchChunk, { principal, grantId, input: payload, requestHash });
-      if (result.done) return batchResponse(parsed, batchRows(parsed), result.outcomes, result.progress, result.replayed);
+      const result = await ctx.runMutation(internal.treeImport.applyBatchChunk, {
+        principal, grantId, input: payload, requestHash,
+      });
+      if (result.done) {
+        let outcomes = result.outcomes;
+        if (result.replayed) {
+          const missingFsIds = [...new Set(outcomes.flatMap((outcome, idx) => {
+            const row = rows[idx];
+            return row?.kind === "person" && outcome.status !== "failed" && !outcome.recordId ? [row.input.fsId] : [];
+          }))];
+          if (missingFsIds.length > 0) {
+            const resolvedIds = new Map<string, string>();
+            for (let offset = 0; offset < missingFsIds.length; offset += PERSON_HYDRATE_SLICE) {
+              const slice = missingFsIds.slice(offset, offset + PERSON_HYDRATE_SLICE);
+              const step = await ctx.runQuery(internal.treeImport.resolvePersonIdsStep, { principal, grantId, fsIds: slice });
+              for (const item of step) resolvedIds.set(item.fsId, item.recordId);
+            }
+            outcomes = outcomes.map((outcome, idx) => {
+              const row = rows[idx];
+              if (!row || row.kind !== "person" || outcome.status === "failed" || outcome.recordId) return outcome;
+              const recordId = resolvedIds.get(row.input.fsId);
+              return recordId ? { ...outcome, recordId } : outcome;
+            });
+          }
+        }
+        return batchResponse(parsed, rows, outcomes, result.progress, result.replayed);
+      }
     }
     throw new Error("Tree import chunk limit exceeded.");
   },
@@ -491,20 +678,28 @@ export const applyGedcomChunk = internalMutation({
       await assertWriteBatch(ctx, owner, "gedcom_import", itemCount, chunkBytes);
     }
     const rows = batchRows(parsed);
-    const outcomes = await processRows(ctx, owner, rows, 0, rows.length, {
+    const chunk = await processRows(
       ctx,
-      grant,
-      provenance: mcp
-        ? {
-            actorKind: "chosen_ai", actorId: mcp.principal.clientId, method: "import", evidenceStatus: "unsourced",
-            operationId: `gedcom:${fileKey}`, recordedAt: now,
-          }
-        : {
-            actorKind: "user", actorId: owner, method: "import", evidenceStatus: "unsourced",
-            operationId: `gedcom:${fileKey}`, recordedAt: now,
-          },
-    }, fileKey);
-    return outcomes.map((result, index) => ({ kind: rows[index].kind, status: result.status }));
+      owner,
+      rows,
+      0,
+      rows.length,
+      {
+        ctx,
+        grant,
+        provenance: mcp
+          ? {
+              actorKind: "chosen_ai", actorId: mcp.principal.clientId, method: "import", evidenceStatus: "unsourced",
+              operationId: `gedcom:${fileKey}`, recordedAt: now,
+            }
+          : {
+              actorKind: "user", actorId: owner, method: "import", evidenceStatus: "unsourced",
+              operationId: `gedcom:${fileKey}`, recordedAt: now,
+            },
+      },
+      fileKey,
+    );
+    return chunk.outcomes.map((result, index) => ({ kind: rows[index].kind, status: result.status }));
   },
 });
 

@@ -442,6 +442,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 1`]
   "treeImport:importBatch internal action",
   "treeImport:importGedcom internal action",
   "treeImport:previewBatch internal query",
+  "treeImport:resolvePersonIdsStep internal query",
   "trustBoundary:getShadowLogSummary public query",
   "trustBoundary:recordShadowDenial internal mutation",
   "usageLimits:adminOverview public action",

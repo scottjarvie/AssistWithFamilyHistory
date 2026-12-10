@@ -10,7 +10,7 @@ test("person radar stays under 2,048 UTF-8 bytes with multibyte and escaped data
     subject: { kind: "person" as const, id: "person-synthetic", name: noisy, living: false },
     proofLevel: "audited" as const, provenance: { actorKind: "ai" as const, model: noisy, clientName: noisy, recordedAt: 42 },
     facets: { ...unverifiedFacets(), birth: "contested" as const },
-    gaps: [...GAP_FACETS], conflicts: ["birth" as const],
+    gaps: ["census" as const], awaitingReview: [...GAP_FACETS], conflicts: ["birth" as const],
     spellingVariants: Array.from({ length: 20 }, () => ({ variant: noisy })),
     activeDeadEnds: Array.from({ length: 20 }, (_, i) => ({ researchLogId: `rl-${i}-${noisy}`, resultKind: "not_found" as const, retryAfter: "2030-01-01" })),
   };
