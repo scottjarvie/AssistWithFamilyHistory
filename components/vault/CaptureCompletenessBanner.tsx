@@ -45,7 +45,7 @@ export function CaptureCompletenessBanner({
         {summary.segments.map((segment) => (
           <span
             key={segment}
-            className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground"
+            className="figure rounded-md bg-muted px-2 py-0.5 text-xs text-foreground"
           >
             {segment}
           </span>
