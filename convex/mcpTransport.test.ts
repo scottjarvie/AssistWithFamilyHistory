@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("380d67b2ee040a6cf5681491a2e0d3e817122cceb12c1ab943bbd391f98b78c0");
+      .toBe("f6b52d162a0713fafbe8c10b7ee2439f00be387fbcc2a54b9681d19ce2210384");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -2487,5 +2487,96 @@ test("Round 3 harvest guidance, archive access and research search work through 
     ["Suspectattachment", "research_finding", research.finding.id],
   ]) {
     expect(await call("family_history_search", { query })).toMatchObject({ results: [{ kind, id }], totalCount: 1, nextCursor: null });
+  }
+});
+
+test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexed_text source content, Utah Burials archive, and partial-visibility playbook guidance", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  await approvedConnection(t);
+  const client = await connectOfficialClient(t, await accessToken());
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const res = await client.callTool({ name, arguments: args });
+    expect(res.isError).not.toBe(true);
+    return res.structuredContent as Record<string, unknown>;
+  };
+
+  try {
+    // 1. Archive directory includes Utah Cemeteries & Burials Database (Utah SHPO), and playbook includes indexed_text + partial-visibility Memories notes.
+    const playbooks = await call("family_history_get_playbooks", { includeArchives: true });
+    type ArchiveEntry = { name: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
+    const archives = (playbooks.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
+    expect(archives.find(a => a.name === "Utah Cemeteries & Burials Database (Utah SHPO)")).toMatchObject({
+      href: "https://ushpo.utah.gov/cemetery/",
+      needsLogin: false,
+      needsBrowserJS: false,
+      freeImages: false,
+    });
+    const wholeTreeReply = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
+    const wholeTree = wholeTreeReply.playbook as { id: string; text: string };
+    expect(wholeTree.text).toContain("indexed_text");
+    expect(wholeTree.text).toContain("15 of 16 visible");
+
+    // 2. import_tree_batch accepts kind: "indexed_text" on sourceContents and links a headstone source with NO burial event yet.
+    const imported = await call("family_history_import_tree_batch", {
+      importKey: "gen3-milestone-check",
+      batchIndex: 0,
+      people: [
+        { fsId: "GEN3-HEAD", name: { given: "Jennie", surname: "BurialSource" }, living: false, death: { date: "1948" } },
+        { fsId: "GEN3-REJ", name: { given: "Rejected", surname: "HeadstoneOnly" }, living: false, death: { date: "1940" } },
+      ],
+      sources: [
+        {
+          importKey: "fag-jennie",
+          title: "Find a Grave Memorial — Jennie",
+          type: "headstone",
+          citations: [{ importKey: "fag-c1", personFsId: "GEN3-HEAD" }],
+          sourceContents: [
+            { importKey: "scottish-idx-1", kind: "indexed_text", text: "1871 BARGERY, MARY JANE (Statutory registers Births 644/1 123)", madeBy: "indexer" },
+          ],
+        },
+      ],
+    });
+    const results = imported.results as Array<{ kind: string; fsId?: string; personId?: string; recordId?: string }>;
+    const jennieId = results.find(r => r.kind === "person" && r.fsId === "GEN3-HEAD")!.personId!;
+    const rejectedOnlyId = results.find(r => r.kind === "person" && r.fsId === "GEN3-REJ")!.personId!;
+    const sourceId = results.find(r => r.kind === "source")!.recordId!;
+
+    // 3. family_history_add_source_content also accepts kind: "indexed_text".
+    const appended = await call("family_history_add_source_content", {
+      operationId: "gen3-add-indexed-text",
+      sourceId,
+      contents: [
+        { contentKey: "scot-row-2", kind: "indexed_text", text: "1892 STRATHEARN, ISABELLA (Statutory registers Marriages)", madeBy: { kind: "indexer" } },
+      ],
+    });
+    expect((appended.contentIds as string[]).length).toBe(1);
+
+    // 4. Gap Radar sees Jennie's active linked headstone source -> burial moves from gaps into awaitingReview!
+    const jennieRadar = await call("family_history_get_gap_radar", { personId: jennieId });
+    expect(jennieRadar.facets).toMatchObject({ burial: "unverified" });
+    expect(jennieRadar.gaps).not.toContain("burial");
+    expect(jennieRadar.awaitingReview).toContain("burial");
+
+    // 5. A headstone source referenced ONLY via a rejected sourceFact (no citationLinks) must still leave burial in gaps!
+    await t.run(async ctx => {
+      const personObjId = ctx.db.normalizeId("persons", rejectedOnlyId)!;
+      const headstoneId = await ctx.db.insert("sources", {
+        vaultOwnerId: SUBJECT, title: "Wrong Headstone", type: "headstone", createdAt: 1, updatedAt: 1,
+      });
+      const citId = await ctx.db.insert("citations", {
+        vaultOwnerId: SUBJECT, sourceId: headstoneId, isEvidence: true, confidence: "low", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("sourceFacts", {
+        vaultOwnerId: SUBJECT, personId: personObjId, sourceId: headstoneId, citationId: citId,
+        importKey: "rej-headstone-claim", factType: "other", label: "Burial", value: "Wrong cemetery",
+        confidence: "low", status: "rejected", createdAt: 1, updatedAt: 1,
+      });
+    });
+    const rejRadar = await call("family_history_get_gap_radar", { personId: rejectedOnlyId });
+    expect(rejRadar.facets).toMatchObject({ burial: "missing" });
+    expect(rejRadar.gaps).toContain("burial");
+    expect(rejRadar.awaitingReview).not.toContain("burial");
+  } finally {
+    await client.close();
   }
 });

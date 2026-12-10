@@ -77,6 +77,15 @@ export const ARCHIVE_DIRECTORY: readonly ArchiveDirectoryRegion[] = [
         freeImages: true,
       },
       {
+        name: "Utah Cemeteries & Burials Database (Utah SHPO)",
+        era: "1847–present",
+        href: "https://ushpo.utah.gov/cemetery/",
+        focus: "Free statewide Utah cemetery and burial plot index (Utah SHPO / Division of State History, including Salt Lake City Cemetery plots). Note: burial dates often follow death by 1–3 days.",
+        needsLogin: false,
+        needsBrowserJS: false,
+        freeImages: false,
+      },
+      {
         name: "Missouri Digital Heritage — Death Certificates",
         era: "1910–1975",
         href: "https://s1.sos.mo.gov/records/Archives/ArchivesMvc/DeathCertificates",

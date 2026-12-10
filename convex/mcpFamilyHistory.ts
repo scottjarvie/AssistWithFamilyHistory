@@ -2926,19 +2926,32 @@ async function personGapRadar(
   const activeEvents = events.filter(ownActive);
   const ownedCitations = linkedCitations.filter(ownActive);
   const sourceIds = [...new Set(ownedCitations.map(row => row.sourceId))];
-  const activeSources = new Set((await Promise.all(sourceIds.map(id => ctx.db.get(id)))).filter(ownActive).map(row => row._id));
+  const activeSourceDocs = (await Promise.all(sourceIds.map(id => ctx.db.get(id)))).filter(ownActive);
+  const activeSources = new Set(activeSourceDocs.map(row => row._id));
   const evidenceIds = new Set(ownedCitations.filter(row => activeSources.has(row.sourceId)).map(row => row._id));
   const facts = claims.filter(row => evidenceIds.has(row.citationId) && activeSources.has(row.sourceId) && row.status !== "rejected");
+  const activeCitationIds = new Set([
+    ...citations.slice(0, cap).map(row => row.citationId),
+    ...facts.map(row => row.citationId),
+  ]);
+  const linkedActiveSourceIds = new Set(
+    ownedCitations.filter(row => activeCitationIds.has(row._id) && activeSources.has(row.sourceId)).map(row => row.sourceId),
+  );
+  const hasBurialSource = activeSourceDocs.some(row => linkedActiveSourceIds.has(row._id) && row.type === "headstone");
   const relationshipCapped = rels.capped || related.length > cap || (selected?.length ?? 0) > RADAR_CANDIDATE_SCAN + 1;
 
-  function evidenceFacet(type: Doc<"sourceFacts">["factType"] | "burial", recorded: boolean): { status: FacetStatus; awaitingReview: boolean } {
+  function evidenceFacet(
+    type: Doc<"sourceFacts">["factType"] | "burial",
+    recorded: boolean,
+    extraCapped = false,
+  ): { status: FacetStatus; awaitingReview: boolean } {
     const relevant = facts.filter(row => row.factType === type ||
       (type === "burial" && row.factType === "other" && /^(burial|interment)$/i.test(row.label.trim())));
     if (relevant.some(row => row.status === "conflict")) return { status: "contested", awaitingReview: false };
     if (relevant.some(row => row.status === "accepted" || row.status === "ai_accepted")) return { status: "ok", awaitingReview: false };
     const hasRecorded = recorded || relevant.length > 0;
     return {
-      status: hasRecorded || claims.length > cap || eventLinks.length > cap ? "unverified" : "missing",
+      status: hasRecorded || claims.length > cap || eventLinks.length > cap || extraCapped ? "unverified" : "missing",
       awaitingReview: hasRecorded,
     };
   }
@@ -2964,7 +2977,7 @@ async function personGapRadar(
     parents: relativeFacet("ParentChild", 2),
     spouses: relativeFacet("Couple", 1),
     census: evidenceFacet("census_residence", hasEvent("census")),
-    burial: evidenceFacet("burial", hasEvent("burial")),
+    burial: evidenceFacet("burial", hasEvent("burial") || hasBurialSource, citations.length > cap),
     places: hasLinkedPlace
       ? { status: "ok" as const, awaitingReview: false }
       : { status: (hasUnlinkedPlace || eventLinks.length > cap ? "unverified" : "missing") as FacetStatus, awaitingReview: hasUnlinkedPlace },
