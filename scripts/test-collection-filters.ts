@@ -31,6 +31,7 @@ test("every facet link in CollectionFilters routes through the typed-search guar
   const facetLinks = source.match(/<SafeLink[^\n]*?href=\{href\(\{ \[[^\n]*/g) ?? [];
   assert.ok(facetLinks.length >= 4, "expected facet links");
   for (const link of facetLinks) assert.match(link, /onClick=\{keepTyped\(/);
+  assert.doesNotMatch(source, /muted-foreground\/\d+/, "inactive filter copy must keep full muted contrast");
 });
 
 test("collection page headers render no kicker above the headline", () => {
@@ -188,6 +189,7 @@ test("inputs, outline buttons and filter chips draw the control edge, never the 
   const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
   assert.doesNotMatch(filters, /border-border bg-card|border-foreground\/\d+|border-primary\/\d+/);
   assert.match(filters, /const idle = "border-edge bg-card text-muted-foreground hover:text-foreground"/, "unselected chips use control edge");
+  assert.equal([...filters.matchAll(/\? selected : idle\}/g)].length, 3, "all three unselected chip paths apply idle");
   assert.match(readFileSync("components/collections/CollectionWorkspace.tsx", "utf8"), /const control = [`"][^`"]*\bborder-edge\b/);
 });
 
@@ -305,6 +307,8 @@ test("one density: no density toggle, and legacy saved views still open", async 
 test("one purposeful count per collection: the loaded-row count appears once", () => {
   const workspace = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
   assert.equal([...workspace.matchAll(/const count = <p aria-live="polite"/g)].length, 1);
+  assert.equal([...workspace.matchAll(/\{count\}/g)].length, 2, "count renders in exactly one branch of heading ? ... : ...");
+  assert.match(workspace, /heading \? <>[\s\S]*\{count\}[\s\S]*<\/> : <div className="mb-3">\{count\}<\/div>/);
   assert.match(workspace, /loaded \? "loaded " : ""/);
   const operations = readFileSync("components/operations/OperationsView.tsx", "utf8");
   assert.doesNotMatch(operations, /rows\.length\} loaded|"Loaded rows"/);
