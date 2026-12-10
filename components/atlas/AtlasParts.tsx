@@ -97,8 +97,8 @@ export function Segmented<T extends string | number>({
               onChange(options[next].value);
               buttonRefs.current[next]?.focus();
             }}
-            className={`min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-              active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+              active ? "bg-card text-foreground shadow-sm ring-1 ring-edge" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
           >
             {option.label}
@@ -499,7 +499,7 @@ export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: st
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <SafeLink href="/app/people/new" className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Add a person</SafeLink>
-            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
+            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-edge px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
           </div>
         </div>
         <ArchiveIllustration className="mx-auto h-32 w-auto text-muted-foreground" />

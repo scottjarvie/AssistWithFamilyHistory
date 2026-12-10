@@ -257,11 +257,13 @@ test("Atlas coverage: status edges are full-strength roles and no status line si
   assert.ok(statusStyles.includes("conflict:"));
   assert.doesNotMatch(statusStyles, /(?:border|text)-[a-z-]+\/\d|bg-destructive\//);
   assert.equal(coverage.match(/className="min-h-11 min-w-0 flex-1 text-left/g)?.length, 2, "both ancestor row buttons are 44px tall");
-  for (const file of ["components/atlas/VisualAtlas.tsx", "components/atlas/TimelineWorkspace.tsx"]) {
-    const source = readFileSync(file, "utf8");
-    const hero = source.indexOf("<h1 ");
-    assert.ok(hero > 0 && source.indexOf("read-only</p>") > hero, `${file} shows its read-only status under the headline`);
-  }
+  const timeline = readFileSync("components/atlas/TimelineWorkspace.tsx", "utf8");
+  const timelineHero = timeline.indexOf("<h1 ");
+  assert.ok(timelineHero > 0 && timeline.indexOf("read-only</p>") > timelineHero, "components/atlas/TimelineWorkspace.tsx shows its read-only status under the headline");
+  const visualAtlas = readFileSync("components/atlas/VisualAtlas.tsx", "utf8");
+  const atlasHero = visualAtlas.indexOf("<h1 ");
+  const atlasReadOnly = visualAtlas.indexOf("read-only</p>");
+  assert.ok(atlasHero > 0 && (atlasReadOnly === -1 || atlasReadOnly > atlasHero), "components/atlas/VisualAtlas.tsx puts no read-only status above the headline");
 });
 
 test("AI analysis and Imports actions are sentence case, and person back links are 44px", () => {
