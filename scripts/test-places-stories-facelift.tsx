@@ -455,3 +455,68 @@ test("Wave 3D source hygiene: de-boxed cards, token-only palette, SafeLink, and 
   assert.doesNotMatch(locatorSrc, /from ["']next\/link["']/);
   assert.doesNotMatch(locatorSrc, /stone-\d|zinc-\d/);
 });
+
+test("Wave 3D audit regressions: uncropped meet viewBox with edge pin padding and Georgia state vs country disambiguation", () => {
+  // 1. Greenwich (51.48, 0) uses meet (never slice) so pin is never cropped below viewport.
+  const greenwich = renderToStaticMarkup(
+    <PlaceLocatorMap
+      place={{
+        _id: "place_greenwich",
+        name: "Greenwich",
+        fullName: "Greenwich, United Kingdom",
+        type: "city",
+        latitude: 51.48,
+        longitude: 0,
+      }}
+    />,
+  );
+  assert.match(greenwich, /preserveAspectRatio="xMidYMid meet"/);
+  assert.doesNotMatch(greenwich, /preserveAspectRatio="xMidYMid slice"/);
+  assert.match(greenwich, /data-locator-pin="true"/);
+
+  // 2. Antimeridian (0, 180) expands viewBox past x=1000 so pin never clips against right edge.
+  const antimeridian = renderToStaticMarkup(
+    <PlaceLocatorMap
+      place={{
+        _id: "place_fiji",
+        name: "Taveuni",
+        fullName: "Taveuni",
+        type: "town",
+        latitude: 0,
+        longitude: 180,
+      }}
+    />,
+  );
+  const vbMatch = antimeridian.match(/viewBox="([^"]+)"/);
+  assert.ok(vbMatch);
+  const [vx, , vw] = vbMatch[1]!.split(/\s+/).map(Number);
+  assert.ok(vx + vw > 1005, `viewBox right edge (${vx + vw}) extends past 1000 so antimeridian pin has margin`);
+
+  // 3. Coordinate-free "Georgia" with type="state" maps to US state Georgia; type="country" maps to country Georgia.
+  const georgiaState = renderToStaticMarkup(
+    <PlaceLocatorMap
+      place={{
+        _id: "place_ga_state",
+        name: "Georgia",
+        fullName: "Georgia",
+        type: "state",
+      }}
+    />,
+  );
+  assert.match(georgiaState, /data-locator-mode="region"/);
+  assert.match(georgiaState, /highlighting Georgia, United States for Georgia/);
+
+  const georgiaCountry = renderToStaticMarkup(
+    <PlaceLocatorMap
+      place={{
+        _id: "place_ga_country",
+        name: "Georgia",
+        fullName: "Georgia",
+        type: "country",
+      }}
+    />,
+  );
+  assert.match(georgiaCountry, /data-locator-mode="region"/);
+  assert.match(georgiaCountry, /highlighting Georgia for Georgia/);
+  assert.doesNotMatch(georgiaCountry, /Georgia, United States/);
+});

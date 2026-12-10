@@ -73,10 +73,6 @@ export function PlaceWorkspaceView({
   const router = useRouter();
   const { header } = workspace;
   const { place } = header;
-  const placeWithCoords = place as typeof place & {
-    latitude?: number | null;
-    longitude?: number | null;
-  };
 
   const [pages, setPages] = useState(workspace.pages);
   const [busy, setBusy] = useState<PlaceSection | null>(null);
@@ -575,8 +571,9 @@ export function PlaceWorkspaceView({
           _id: String(place._id),
           name: place.name,
           fullName: place.fullName,
-          latitude: placeWithCoords.latitude,
-          longitude: placeWithCoords.longitude,
+          type: place.type,
+          latitude: place.latitude,
+          longitude: place.longitude,
         }}
       />
 

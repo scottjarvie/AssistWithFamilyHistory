@@ -20,7 +20,7 @@ export type LogRow={id:string;summary:string;details?:string;activityType:string
 export type SectionRows={events:EventRow;people:PersonRow;sources:SourceRow;context:ContextRow;research:LogRow;media:MediaRow};
 export type SectionPage<S extends PlaceSection=PlaceSection>={page:SectionRows[S][];continueCursor:string;isDone:boolean};
 export type WorkspacePages={[S in PlaceSection]:SectionPage<S>};
-export type PlaceHeader={place:Pick<PlaceRow,"_id"|"name"|"fullName"|"type">;totals:{events:number;citations:number;media:number;context:number;research:number};firstYear:number|null;lastYear:number|null;indexed:boolean};
+export type PlaceHeader={place:Pick<PlaceRow,"_id"|"name"|"fullName"|"type">&{latitude?:number;longitude?:number};totals:{events:number;citations:number;media:number;context:number;research:number};firstYear:number|null;lastYear:number|null;indexed:boolean};
 export type PlaceWorkspace={header:PlaceHeader;pages:Partial<WorkspacePages>};
 const visible=<T extends {vaultOwnerId?:string}>(row:T|null,owner:string):row is T=>!!row&&row.vaultOwnerId===owner&&(!("archivedAt"in row)||row.archivedAt===undefined);
 const eventRow=(e:Doc<"events">):EventRow=>({id:String(e._id),type:e.type,date:e.date?{original:e.date.original,year:e.date.year}:undefined,description:e.description});
@@ -73,7 +73,7 @@ function legacyRows(workspace:Legacy):{[S in PlaceSection]:SectionRows[S][]} {
 }
 function legacyHeader(w:Legacy):PlaceHeader {
  const years=w.events.flatMap(e=>typeof e.date?.year==="number"?[e.date.year]:[]);
- return {place:{_id:w.place._id,name:w.place.name,fullName:w.place.fullName,type:w.place.type},totals:{events:w.events.length,citations:w.citations.length,media:w.media.length,context:w.contextEntries.length,research:w.researchLog.length},firstYear:years.length?Math.min(...years):null,lastYear:years.length?Math.max(...years):null,indexed:false};
+ return {place:{_id:w.place._id,name:w.place.name,fullName:w.place.fullName,type:w.place.type,...(typeof w.place.latitude==="number"?{latitude:w.place.latitude}:{}),...(typeof w.place.longitude==="number"?{longitude:w.place.longitude}:{})},totals:{events:w.events.length,citations:w.citations.length,media:w.media.length,context:w.contextEntries.length,research:w.researchLog.length},firstYear:years.length?Math.min(...years):null,lastYear:years.length?Math.max(...years):null,indexed:false};
 }
 function initialLegacy(w:Legacy):PlaceWorkspace {
  const rows=legacyRows(w);const pages=Object.fromEntries(Object.entries(rows).map(([kind,page])=>[kind,{page:page.slice(0,50),continueCursor:"s:50",isDone:page.length<=50}]))as WorkspacePages;
@@ -85,7 +85,7 @@ export const initial=internalQuery({args:{vaultOwnerId:v.string(),placeId:v.id("
  const place=await ownedPlace(ctx,owner,args.placeId);if(!place)return null;
  if(!await countsReady(ctx)){const legacy=await readLegacyPlaceWorkspace(ctx,{...args,vaultOwnerId:owner});return legacy?{mode:"legacy",workspace:initialLegacy(legacy)}:null;}
  const {counts,firstYear,lastYear}=await placeTotals(ctx,owner,place._id);
- return {mode:"indexed",header:{place:{_id:place._id,name:place.name,fullName:place.fullName,type:place.type},totals:{events:counts.events,citations:counts.citations,media:counts.media,context:counts.context,research:counts.research},firstYear,lastYear,indexed:true}};
+ return {mode:"indexed",header:{place:{_id:place._id,name:place.name,fullName:place.fullName,type:place.type,...(typeof place.latitude==="number"?{latitude:place.latitude}:{}),...(typeof place.longitude==="number"?{longitude:place.longitude}:{})},totals:{events:counts.events,citations:counts.citations,media:counts.media,context:counts.context,research:counts.research},firstYear,lastYear,indexed:true}};
 }});
 
 type PeopleCursor={stage:"birth"|"death"|"events";cursor:string|null;events?:Id<"events">[];eventDone?:boolean;after?:string};

@@ -16,6 +16,7 @@ export type PlaceLocatorMapPlace = {
   _id: string;
   name: string;
   fullName?: string | null;
+  type?: string | null;
   latitude?: number | null;
   longitude?: number | null;
 };
@@ -49,6 +50,16 @@ function pointInsideBox(point: { x: number; y: number }, box: MapBox, marginRati
   );
 }
 
+function ensurePinPadding(box: MapBox, pin: { x: number; y: number }): MapBox {
+  const padX = Math.max(12, box.width * 0.12);
+  const padY = Math.max(12, box.height * 0.16);
+  const minX = Math.min(box.x, pin.x - padX);
+  const maxX = Math.max(box.x + box.width, pin.x + padX);
+  const minY = Math.min(box.y, pin.y - padY);
+  const maxY = Math.max(box.y + box.height, pin.y + padY);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
 function formatCoordinate(value: number, positiveDir: "N" | "E", negativeDir: "S" | "W"): string {
   const direction = value >= 0 ? positiveDir : negativeDir;
   return `${Math.abs(value).toFixed(4)}° ${direction}`;
@@ -67,8 +78,15 @@ export function PlaceLocatorMap({
   const lng = hasCoords ? (place.longitude as number) : null;
 
   const geometry = getWorldMapGeometry();
+  const stateDisambiguatedLabel =
+    !hasCoords &&
+    place.type?.trim().toLowerCase() === "state" &&
+    !placeLabel.includes(",") &&
+    geometry.usStateByName.has(placeLabel.toLowerCase())
+      ? `${placeLabel}, United States`
+      : placeLabel;
   const parsed = parsePlaceRegion(
-    placeLabel,
+    stateDisambiguatedLabel,
     hasCoords ? { latitude: lat, longitude: lng } : undefined,
   );
 
@@ -94,16 +112,22 @@ export function PlaceLocatorMap({
 
   const viewBox: MapBox = (() => {
     if (pin) {
-      if (regionalBox && pointInsideBox(pin, regionalBox)) {
-        return regionalBox;
-      }
-      return fitViewBoxToPoints([pin]);
+      const baseBox =
+        regionalBox && pointInsideBox(pin, regionalBox)
+          ? regionalBox
+          : fitViewBoxToPoints([pin]);
+      return ensurePinPadding(baseBox, pin);
     }
     if (regionalBox) {
       return regionalBox;
     }
     return worldPresetViewBox("world");
   })();
+
+  const oceanX = Math.min(0, viewBox.x);
+  const oceanY = Math.min(0, viewBox.y);
+  const oceanWidth = Math.max(WORLD_MAP_WIDTH, viewBox.x + viewBox.width) - oceanX;
+  const oceanHeight = Math.max(WORLD_MAP_HEIGHT, viewBox.y + viewBox.height) - oceanY;
 
   const viewBoxAttr = `${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`;
   const pinScale = Math.max(0.18, Math.min(1.6, viewBox.width / 260));
@@ -145,14 +169,14 @@ export function PlaceLocatorMap({
           role="img"
           aria-label={svgLabel}
           viewBox={viewBoxAttr}
-          preserveAspectRatio="xMidYMid slice"
+          preserveAspectRatio="xMidYMid meet"
           className="block aspect-[16/9] w-full max-h-72 select-none"
         >
           <rect
-            x={0}
-            y={0}
-            width={WORLD_MAP_WIDTH}
-            height={WORLD_MAP_HEIGHT}
+            x={oceanX}
+            y={oceanY}
+            width={oceanWidth}
+            height={oceanHeight}
             fill="var(--surface-wash)"
             opacity={mode === "unmapped" ? 0.3 : 0.45}
           />
