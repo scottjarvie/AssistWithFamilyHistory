@@ -66,15 +66,28 @@ export function harvestProvenance(write: HarvestWriter, now: number, model?: str
   };
 }
 
+export type PreviewEventState = {
+  id?: Id<"events">;
+  type: HarvestEvent["type"];
+  place?: ResolvedPlace;
+  canEnrich: boolean;
+};
+
+export type EvidencePreviewCarry = {
+  events: [string, PreviewEventState][];
+  previewRoles: string[];
+};
+
 export function treeEvidenceWriter(
   ctx: QueryCtx,
   owner: string,
   findPerson: PersonLookup,
   write?: HarvestWriter,
   resolvePlace?: PlaceResolver,
+  initialPreview?: EvidencePreviewCarry,
 ) {
-  const events = new Map<string, { id?: Id<"events">; type: HarvestEvent["type"]; place?: ResolvedPlace; canEnrich: boolean }>();
-  const previewRoles = new Set<string>();
+  const events = new Map<string, PreviewEventState>(initialPreview?.events ?? []);
+  const previewRoles = new Set<string>(initialPreview?.previewRoles ?? []);
   const now = Date.now();
 
   const dbEvent = (key: string) => ctx.db.query("events").withIndex("by_owner_import_key",
@@ -285,5 +298,12 @@ export function treeEvidenceWriter(
     return { status: existing ? (changed ? "updated" : "unchanged") : "created", recordId: sourceId };
   }
 
-  return { saveEvent, saveSource };
+  return {
+    saveEvent,
+    saveSource,
+    snapshotPreview: (): EvidencePreviewCarry => ({
+      events: [...events.entries()],
+      previewRoles: [...previewRoles],
+    }),
+  };
 }

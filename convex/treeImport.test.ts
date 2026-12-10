@@ -735,18 +735,27 @@ test("import_tree_batch validates explicit placeId (rejects foreign/archived) an
   });
 });
 
-test("indexed place auto-matching handles >500 places without guessing ambiguous names or hitting 16 MiB read limits", async () => {
+test("case-insensitive place auto-matching handles mixed-case duplicates, >500 large places, and 250-person/500-place dry runs without hitting 16 MiB", async () => {
   const { t, send } = await setup();
   const bigDescription = "D".repeat(36_000);
-  await t.run(async ctx => {
+  const { bostonId, zurichId } = await t.run(async ctx => {
     await ctx.db.insert("places", {
       vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Illinois", type: "city",
       description: bigDescription, createdAt: 1, updatedAt: 1,
     });
+    const boston = await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "Boston", fullName: "Boston, Massachusetts", type: "city",
+      description: bigDescription, createdAt: 1, updatedAt: 1,
+    });
+    const zurich = await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "Zürich", fullName: "Zürich, Switzerland", nameKey: "zürich", fullNameKey: "zürich, switzerland",
+      type: "city", createdAt: 1, updatedAt: 1,
+    });
+    return { bostonId: boston, zurichId: zurich };
   });
-  for (let start = 0; start < 502; start += 100) {
+  for (let start = 0; start < 501; start += 100) {
     await t.run(async ctx => {
-      for (let i = start; i < Math.min(start + 100, 502); i++) {
+      for (let i = start; i < Math.min(start + 100, 501); i++) {
         await ctx.db.insert("places", {
           vaultOwnerId: owner, name: `Filler-${i}`, fullName: `Filler-${i}, State`, type: "city",
           description: bigDescription, createdAt: 1, updatedAt: 1,
@@ -755,26 +764,25 @@ test("indexed place auto-matching handles >500 places without guessing ambiguous
     });
   }
   const springfieldMO = await t.run(async ctx => ctx.db.insert("places", {
-    vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Missouri", type: "city",
+    vaultOwnerId: owner, name: "springfield", fullName: "springfield, missouri", type: "city",
     description: bigDescription, createdAt: 1, updatedAt: 1,
   }));
 
-  // Dry run with 504 large places (~18 MB total) succeeds via indexed exact lookup (reading at most a few rows).
-  const preview = await send({
-    importKey: "large-place-vault",
+  // 250-person dry run referencing 500 distinct 36 KB places (~18 MiB total) succeeds cleanly via chunked preview + paginated place resolution.
+  const preview250 = await send({
+    importKey: "large-dry-run-500-places",
     batchIndex: 0,
     dryRun: true,
-    people: [
-      {
-        fsId: "BIG-VAULT-1",
-        name: { given: "Clara", surname: "Traveler" },
-        living: false,
-        birth: { date: "1890", place: "Springfield" },
-        death: { date: "1960", place: "Springfield, Missouri" },
-      },
-    ],
+    people: Array.from({ length: 250 }, (_, i) => ({
+      fsId: `DRY-${i}`,
+      name: { given: `Dry${i}`, surname: "Preview" },
+      living: false,
+      birth: { date: "1880", place: `Filler-${i * 2}, State` },
+      death: { date: "1950", place: `Filler-${i * 2 + 1}, State` },
+    })),
   });
-  expect(preview.results[0].status).toBe("created");
+  expect(preview250.results).toHaveLength(250);
+  expect(preview250.results.every(r => r.status === "created")).toBe(true);
 
   const imported = await send({
     importKey: "large-place-vault",
@@ -787,11 +795,75 @@ test("indexed place auto-matching handles >500 places without guessing ambiguous
         birth: { date: "1890", place: "Springfield" },
         death: { date: "1960", place: "Springfield, Missouri" },
       },
+      {
+        fsId: "BIG-VAULT-2",
+        name: { given: "Henry", surname: "CaseCheck" },
+        living: false,
+        birth: { date: "1885", place: "boston, massachusetts" },
+        death: { date: "1945", place: "zürich, switzerland" },
+      },
     ],
   });
-  const clara = await t.run(ctx => ctx.db.get(imported.results[0].personId as Id<"persons">));
-  // Ambiguous short name "Springfield" across row 1 and row 504 must NOT guess Illinois.
+  const [clara, henry] = await t.run(async ctx => [
+    await ctx.db.get(imported.results[0].personId as Id<"persons">),
+    await ctx.db.get(imported.results[1].personId as Id<"persons">),
+  ]);
+  // Mixed-case "Springfield" (IL) vs "springfield" (MO) must be treated as ambiguous (never guesses Illinois).
   expect(clara?.birth?.place).toEqual({ original: "Springfield" });
-  // Exact fullName at row 504 (>500) links accurately to Springfield, Missouri.
+  // Case-insensitive exact fullName at row 504 (>500) links accurately to springfield, missouri.
   expect(clara?.death?.place).toEqual({ original: "Springfield, Missouri", placeId: springfieldMO });
+  // Lowercase ASCII and Unicode place names match uniquely across both legacy and indexed rows.
+  expect(henry?.birth?.place).toEqual({ original: "boston, massachusetts", placeId: bostonId });
+  expect(henry?.death?.place).toEqual({ original: "zürich, switzerland", placeId: zurichId });
+});
+
+test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 500 personIds without hitting 16 MiB", async () => {
+  const { t, send } = await setup();
+  // Import 500 people in one valid batch, then enlarge each person to ~48 KB and strip recordId from the stored receipt.
+  const people500 = Array.from({ length: 500 }, (_, i) => ({
+    fsId: `LEG-${i}`,
+    name: { given: `Legacy${i}`, surname: "Hydrate" },
+    living: false,
+    death: { date: "1940" },
+  }));
+  const initial = await send({ importKey: "legacy-500-replay", batchIndex: 0, people: people500 });
+  expect(initial.results).toHaveLength(500);
+  const expectedIds = initial.results.map(r => r.personId!);
+  expect(expectedIds.every(Boolean)).toBe(true);
+
+  const fatAltNames = Array.from({ length: 24 }, (_, k) => ({
+    given: "G".repeat(100),
+    surname: "S".repeat(100),
+    type: `alt-${k}-${"T".repeat(400)}`,
+  }));
+  const fatVariants = Array.from({ length: 24 }, (_, k) => ({
+    variant: `V${k}-${"X".repeat(490)}`,
+    note: "N".repeat(490),
+  }));
+  const fatNotes = "Z".repeat(4_000);
+  for (let start = 0; start < 500; start += 50) {
+    await t.run(async ctx => {
+      for (let i = start; i < Math.min(start + 50, 500); i++) {
+        await ctx.db.patch(expectedIds[i] as Id<"persons">, {
+          alternateNames: fatAltNames,
+          spellingVariants: fatVariants,
+          notes: fatNotes,
+        });
+      }
+    });
+  }
+  await t.run(async ctx => {
+    const receipts = await ctx.db.query("treeImportBatches").collect();
+    const target = receipts.find(r => r.outcomes.length === 500);
+    expect(target).toBeTruthy();
+    await ctx.db.patch(target!._id, {
+      outcomes: target!.outcomes.map(o => ({ status: o.status })),
+    });
+  });
+
+  const replayed = await send({ importKey: "legacy-500-replay", batchIndex: 0, people: people500 });
+  expect(replayed.replayed).toBe(true);
+  expect(replayed.results).toHaveLength(500);
+  expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
+  expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
 });
