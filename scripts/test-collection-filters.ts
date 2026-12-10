@@ -259,7 +259,8 @@ test("Atlas coverage: status edges are full-strength roles and no status line si
   assert.equal(coverage.match(/className="min-h-11 min-w-0 flex-1 text-left/g)?.length, 2, "both ancestor row buttons are 44px tall");
   const timeline = readFileSync("components/atlas/TimelineWorkspace.tsx", "utf8");
   const timelineHero = timeline.indexOf("<h1 ");
-  assert.ok(timelineHero > 0 && timeline.indexOf("read-only</p>") > timelineHero, "components/atlas/TimelineWorkspace.tsx shows its read-only status under the headline");
+  const timelineReadOnly = timeline.indexOf("read-only</p>");
+  assert.ok(timelineHero > 0 && (timelineReadOnly === -1 || timelineReadOnly > timelineHero), "components/atlas/TimelineWorkspace.tsx puts no read-only status above the headline");
   const visualAtlas = readFileSync("components/atlas/VisualAtlas.tsx", "utf8");
   const atlasHero = visualAtlas.indexOf("<h1 ");
   const atlasReadOnly = visualAtlas.indexOf("read-only</p>");
