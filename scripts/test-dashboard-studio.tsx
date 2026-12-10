@@ -13,6 +13,7 @@ import { OnThisDayCard } from "../components/vault/OnThisDayCard";
 import { PrivateFamilyStart, PrivateFirstStartIntro } from "../components/vault/PrivateFamilyStart";
 import {
   assembleAtlasSnapshot,
+  atlasSnapshotByteSize,
   emptyAtlasSnapshot,
   projectEvent,
   projectPersonBase,
@@ -353,6 +354,83 @@ test("Wave 3B audit regressions: capped/connection privacy, approximate & ranged
   );
   const diffKindResult = findOnThisDayAnniversaries(sameDayDifferentKindSnap, { year: 2026, month: 12, day: 10 });
   assert.deepEqual(diffKindResult.items.map((item) => item.kind), ["Birth", "Marriage"]);
+
+  // 1e. Omitted witness on the couple relationship hides BOTH the embedded fact AND a standalone marriage event (both connection directions).
+  for (const dir of ["p2r", "r2p"] as const) {
+    const coupleOmitSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+          person("bea", "Bea", "Marsh", { birthDate: "12 Jun 1855", birthYear: 1855 }),
+        ],
+        relationships: [
+          {
+            id: "rel-co",
+            type: "Couple",
+            person1: "abel",
+            person2: "bea",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            facts: [{ type: "Marriage", year: 1875, date: "10 Dec 1875", placeId: null, placeName: "Ashford" }],
+          },
+        ],
+        events: [event("ev-co", "marriage", "10 Dec 1875")],
+        personEvents: [
+          { personId: "abel", eventId: "ev-co", role: "primary" },
+          { personId: "bea", eventId: "ev-co", role: "primary" },
+        ],
+        connections: [
+          dir === "p2r"
+            ? { id: "c-co", fromKind: "person", fromId: "missing-wit", toKind: "relationship", toId: "rel-co", relation: "witnessed", state: "accepted" }
+            : { id: "c-co", fromKind: "relationship", fromId: "rel-co", toKind: "person", toId: "missing-wit", relation: "witnessed", state: "accepted" },
+        ],
+      },
+      {},
+      1,
+    );
+    const coupleOmitRes = findOnThisDayAnniversaries(coupleOmitSnap, { year: 2026, month: 12, day: 10 });
+    assert.deepEqual(coupleOmitRes.items.map((item) => item.kind), ["Birth"], `omitted couple witness (${dir}) hides standalone marriage`);
+  }
+
+  // 1f. Byte-trimming dangling connections preserves hasOmittedParticipant so the marriage stays hidden even when visible row count doesn't drop.
+  const trimBaseSlices = {
+    ...emptySlices(),
+    persons: [
+      person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+      person("bea", "Bea", "Marsh", { birthDate: "12 Jun 1855", birthYear: 1855 }),
+    ],
+    relationships: [
+      {
+        id: "rel-trim",
+        type: "Couple" as const,
+        person1: "abel",
+        person2: "bea",
+        childRelationType: null,
+        reviewStatus: "accepted" as const,
+        facts: [{ type: "Marriage", year: 1875, date: "10 Dec 1875", placeId: null, placeName: "Ashford" }],
+      },
+    ],
+    events: [event("ev-trim", "marriage", "10 Dec 1875")],
+    personEvents: [
+      { personId: "abel", eventId: "ev-trim", role: "primary" as const },
+      { personId: "bea", eventId: "ev-trim", role: "primary" as const },
+    ],
+    connections: [
+      { id: "c-live", fromKind: "person" as const, fromId: "abel", toKind: "event" as const, toId: "ev-trim", relation: "participated_in", state: "accepted" as const },
+      { id: "c-dangling", fromKind: "person" as const, fromId: "missing-wit", toKind: "event" as const, toId: "ev-trim", relation: "participated_in", state: "accepted" as const },
+    ],
+  };
+  const fullSnap = assembleAtlasSnapshot(trimBaseSlices, {}, 1);
+  // Trigger byte trim just below full size so TRIM_ORDER trims `connections` while retaining `events`.
+  const trimmedSnap = assembleAtlasSnapshot(trimBaseSlices, {}, 1, { maxBytes: atlasSnapshotByteSize(fullSnap) - 10 });
+  assert.equal(fullSnap.events[0]?.hasOmittedParticipant, true);
+  assert.equal(trimmedSnap.events.length, 1);
+  assert.equal(trimmedSnap.events[0]?.hasOmittedParticipant, true, "byte trimming never erases hasOmittedParticipant");
+  assert.deepEqual(
+    findOnThisDayAnniversaries(trimmedSnap, { year: 2026, month: 12, day: 10 }).items.map((item) => item.kind),
+    ["Birth"],
+  );
 
   // 2. Structured approximate / range / endDate qualifiers survive Atlas projection and exclude anniversaries.
   const approxPerson = projectPersonBase({

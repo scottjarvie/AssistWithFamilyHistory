@@ -34,7 +34,7 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
         {FAN_CLUB_RINGS.map((ring) => {
           const on = !hidden.includes(ring.id);
           return (
-            <button key={ring.id} type="button" aria-pressed={on} title={ring.description} onClick={() => setHidden(on ? [...hidden, ring.id] : hidden.filter((row) => row !== ring.id))} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm focus-visible:outline-2 focus-visible:outline-primary ${on ? "border-border bg-card text-foreground" : "border-dashed border-border text-muted-foreground"}`}>
+            <button key={ring.id} type="button" aria-pressed={on} title={ring.description} onClick={() => setHidden(on ? [...hidden, ring.id] : hidden.filter((row) => row !== ring.id))} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm focus-visible:outline-2 focus-visible:outline-primary ${on ? "border-edge bg-card text-foreground" : "border-dashed border-edge text-muted-foreground"}`}>
               <span className="size-2.5 rounded-full" style={{ background: RING_COLOR[ring.id] }} aria-hidden="true" />
               {ring.label}
               <span className="font-mono text-xs text-muted-foreground">{network.counts[ring.id]}</span>
@@ -116,7 +116,7 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
               <ul className="mt-1 grid gap-0.5">
                 {network.nodes.filter((node) => node.ring === ring.id).slice(0, 10).map((node) => (
                   <li key={node.person.id}>
-                    <button type="button" onClick={() => onSelect(node.person.id)} className="min-h-9 text-left text-sm text-foreground hover:underline">{personName(node.person)} <span className="text-xs text-muted-foreground">· {node.reasons[0]}</span></button>
+                    <button type="button" onClick={() => onSelect(node.person.id)} className="min-h-11 text-left text-sm text-foreground hover:underline">{personName(node.person)} <span className="text-xs text-muted-foreground">· {node.reasons[0]}</span></button>
                   </li>
                 ))}
               </ul>

@@ -189,20 +189,67 @@ export function findOnThisDayAnniversaries(
   }
   const privacyBlockedEventKeys = new Set<string>();
   const eventKindKey = (raw: string | null | undefined) => titleCase(raw || "Event").toLowerCase();
+  const couplePairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const privacyBlockedCoupleFactKeys = new Set<string>();
+  const privacyBlockedCoupleKinds = new Set<string>();
+
+  for (const relationship of snapshot.relationships) {
+    if (relationship.type !== "Couple" || relationship.reviewStatus === "proposed") continue;
+    const pair = [people.get(relationship.person1), people.get(relationship.person2)];
+    const connectedRelPeople = (relationshipConnectionPeople.get(relationship.id) ?? []).map((id) => people.get(id));
+    const relPrivacyBlocked =
+      relationship.hasOmittedParticipant === true ||
+      !pair.every(isConfirmedDeceased) ||
+      !connectedRelPeople.every(isConfirmedDeceased);
+    if (!relPrivacyBlocked) continue;
+    const pk = couplePairKey(relationship.person1, relationship.person2);
+    // Block any matching standalone marriage/union event for this couple too.
+    privacyBlockedCoupleKinds.add(`${pk}|marriage`);
+    privacyBlockedCoupleKinds.add(`${pk}|divorce`);
+    privacyBlockedCoupleKinds.add(`${pk}|annulment`);
+    privacyBlockedCoupleKinds.add(`${pk}|engagement`);
+    for (const fact of relationship.facts) {
+      const factKindKey = eventKindKey(fact.type || "Marriage");
+      privacyBlockedCoupleKinds.add(`${pk}|${factKindKey}`);
+      const exact = parseExactDate(fact.date);
+      if (exact) {
+        privacyBlockedCoupleFactKeys.add(`${pk}|${factKindKey}|${exact.year}-${exact.month}-${exact.day}`);
+      }
+    }
+  }
+
   for (const event of snapshot.events) {
     const participantIds = [...new Set(linked.get(event.id) ?? [])];
     const connectedIds = [...new Set(eventConnectionPeople.get(event.id) ?? [])];
     const allIds = [...new Set([...participantIds, ...connectedIds])];
     const allPeople = allIds.map((id) => people.get(id));
-    const privacyBlocked = event.hasOmittedParticipant === true || !allPeople.every(isConfirmedDeceased);
+    const typeKey = eventKindKey(event.type);
+    const labelKey = eventKindKey(event.label || event.type);
+    const exactEvent = parseExactDate(event.date);
+    let coupleBlocked = false;
+    if (allIds.length >= 2) {
+      for (let i = 0; i < allIds.length && !coupleBlocked; i++) {
+        for (let j = i + 1; j < allIds.length; j++) {
+          const pk = couplePairKey(allIds[i]!, allIds[j]!);
+          if (
+            privacyBlockedCoupleKinds.has(`${pk}|${typeKey}`) ||
+            privacyBlockedCoupleKinds.has(`${pk}|${labelKey}`) ||
+            (exactEvent &&
+              (privacyBlockedCoupleFactKeys.has(`${pk}|${typeKey}|${exactEvent.year}-${exactEvent.month}-${exactEvent.day}`) ||
+                privacyBlockedCoupleFactKeys.has(`${pk}|${labelKey}|${exactEvent.year}-${exactEvent.month}-${exactEvent.day}`)))
+          ) {
+            coupleBlocked = true;
+            break;
+          }
+        }
+      }
+    }
+    const privacyBlocked = event.hasOmittedParticipant === true || !allPeople.every(isConfirmedDeceased) || coupleBlocked;
     if (privacyBlocked) {
-      const exact = parseExactDate(event.date);
-      if (exact && allIds.length) {
-        const typeKey = eventKindKey(event.type);
-        const labelKey = eventKindKey(event.label || event.type);
+      if (exactEvent && allIds.length) {
         for (const id of allIds) {
-          privacyBlockedEventKeys.add(`${id}|${typeKey}|${exact.year}-${exact.month}-${exact.day}`);
-          privacyBlockedEventKeys.add(`${id}|${labelKey}|${exact.year}-${exact.month}-${exact.day}`);
+          privacyBlockedEventKeys.add(`${id}|${typeKey}|${exactEvent.year}-${exactEvent.month}-${exactEvent.day}`);
+          privacyBlockedEventKeys.add(`${id}|${labelKey}|${exactEvent.year}-${exactEvent.month}-${exactEvent.day}`);
         }
       }
       continue;

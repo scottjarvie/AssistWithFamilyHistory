@@ -518,10 +518,10 @@ export function PrivateFamilyStart() {
             <div className="mt-7 grid gap-3 border-y border-border py-5 text-sm leading-6 text-foreground sm:grid-cols-2">
               <p className="flex gap-3"><LockKeyhole className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><span><strong>Private by default.</strong> This does not share or publish either person.</span></p>
               <p className="flex gap-3"><PencilLine className="mt-0.5 h-5 w-5 shrink-0 text-annotation" /><span><strong>A starting statement.</strong> It remains visibly unsourced until evidence is attached.</span></p>
-              <p className="flex gap-3 sm:col-span-2"><Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-accent" /><span><strong>{createHandoff ? "Chosen handoff." : "No AI handoff."}</strong> {createHandoff ? "Your directive will wait in Your Queue after these records save." : "No family details will be sent to an AI. You can choose that later."}</span></p>
+              <p className="flex gap-3 sm:col-span-2"><Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-gold-ink" /><span><strong>{createHandoff ? "Chosen handoff." : "No AI handoff."}</strong> {createHandoff ? "Your directive will wait in Your Queue after these records save." : "No family details will be sent to an AI. You can choose that later."}</span></p>
             </div>
 
-            {error ? <p role="alert" className="mt-5 border border-destructive/40 bg-destructive-surface p-4 text-sm leading-6 text-foreground">{error}</p> : null}
+            {error ? <p role="alert" className="mt-5 rounded-md border border-destructive/50 bg-destructive-surface p-4 text-sm leading-6 text-destructive">{error}</p> : null}
 
             <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">

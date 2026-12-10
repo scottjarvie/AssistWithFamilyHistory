@@ -551,6 +551,8 @@ function assembleCore(
   generatedAt: number,
   knownConflicts: ReadonlySet<string> = new Set(),
   knownCandidateOnly: ReadonlySet<string> = new Set(),
+  preservedOmittedEvents: ReadonlySet<string> = new Set(),
+  preservedOmittedRelationships: ReadonlySet<string> = new Set(),
 ): AtlasSnapshot {
   const personIds = new Set(slices.persons.map((person) => person.id));
   const placeIds = new Set(slices.places.map((place) => place.id));
@@ -558,8 +560,8 @@ function assembleCore(
     ...place,
     parentId: place.parentId && placeIds.has(place.parentId) ? place.parentId : null,
   }));
-  const eventsWithOmittedPerson = new Set<string>();
-  const relationshipsWithOmittedPerson = new Set<string>();
+  const eventsWithOmittedPerson = new Set<string>(preservedOmittedEvents);
+  const relationshipsWithOmittedPerson = new Set<string>(preservedOmittedRelationships);
   for (const row of slices.personEvents) {
     if (!personIds.has(row.personId)) eventsWithOmittedPerson.add(row.eventId);
   }
@@ -805,6 +807,12 @@ export function assembleAtlasSnapshot(
   const knownCandidateOnly = new Set<string>(
     [...preCandidates].filter((id) => !preAccepted.has(id)),
   );
+  const preservedOmittedEvents = new Set<string>(
+    preTrim.events.filter((event) => event.hasOmittedParticipant).map((event) => event.id),
+  );
+  const preservedOmittedRelationships = new Set<string>(
+    preTrim.relationships.filter((rel) => rel.hasOmittedParticipant).map((rel) => rel.id),
+  );
 
   // Enforce Convex's per-array element cap on every table (even for direct callers).
   let arrayCapped = false;
@@ -824,7 +832,9 @@ export function assembleAtlasSnapshot(
     }
   }
 
-  let snapshot = arrayCapped ? assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly) : preTrim;
+  let snapshot = arrayCapped
+    ? assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly, preservedOmittedEvents, preservedOmittedRelationships)
+    : preTrim;
   let size = atlasSnapshotByteSize(snapshot);
   if (size <= maxBytes) return snapshot;
 
@@ -861,7 +871,15 @@ export function assembleAtlasSnapshot(
         const mid = Math.floor((low + high) / 2);
         const candidateSlices = { ...working, [table]: rows.slice(0, mid) } as AtlasSlices;
         const candidateMeta = { ...meta, [table]: { ...meta[table], capped: true, byteTrimmed: true } };
-        const candidate = assembleCore(candidateSlices, candidateMeta, generatedAt, knownConflicts, knownCandidateOnly);
+        const candidate = assembleCore(
+          candidateSlices,
+          candidateMeta,
+          generatedAt,
+          knownConflicts,
+          knownCandidateOnly,
+          preservedOmittedEvents,
+          preservedOmittedRelationships,
+        );
         if (atlasSnapshotByteSize(candidate) <= maxBytes) {
           best = mid;
           low = mid + 1;
@@ -871,7 +889,15 @@ export function assembleAtlasSnapshot(
       }
       working[table] = rows.slice(0, best) as never;
     }
-    const trial = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
+    const trial = assembleCore(
+      working,
+      meta,
+      generatedAt,
+      knownConflicts,
+      knownCandidateOnly,
+      preservedOmittedEvents,
+      preservedOmittedRelationships,
+    );
     if (trial.limits[table].loaded < beforeVisible) {
       meta[table] = { ...meta[table], capped: true, byteTrimmed: true };
     }
@@ -880,7 +906,15 @@ export function assembleAtlasSnapshot(
         meta[dep] = { ...meta[dep], capped: true, byteTrimmed: true };
       }
     }
-    snapshot = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
+    snapshot = assembleCore(
+      working,
+      meta,
+      generatedAt,
+      knownConflicts,
+      knownCandidateOnly,
+      preservedOmittedEvents,
+      preservedOmittedRelationships,
+    );
     size = atlasSnapshotByteSize(snapshot);
   }
   return snapshot;

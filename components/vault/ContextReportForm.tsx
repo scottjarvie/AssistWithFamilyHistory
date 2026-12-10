@@ -210,7 +210,7 @@ export function ContextReportForm({
             id="context-topic"
             value={topic}
             onChange={(event) => setTopic(event.target.value)}
-            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
+            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
           >
             {CONTEXT_TOPICS.map((option) => (
               <option key={option} value={option}>
@@ -239,7 +239,7 @@ export function ContextReportForm({
             id="context-privacy"
             value={privacyLevel}
             onChange={(event) => setPrivacyLevel(event.target.value)}
-            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
+            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
           >
             <option value="private">private</option>
             <option value="family_review">family review</option>
@@ -253,7 +253,7 @@ export function ContextReportForm({
             id="context-review"
             value={reviewStatus}
             onChange={(event) => setReviewStatus(event.target.value)}
-            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
+            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
           >
             <option value="unreviewed">unreviewed</option>
             <option value="reviewed">reviewed</option>
@@ -365,7 +365,7 @@ export function ContextReportForm({
                                     confidence: event.target.value as "high" | "medium" | "low",
                                   })
                                 }
-                                className="h-11 md:pointer-fine:h-9 rounded-md border border-border bg-card px-2 text-base md:pointer-fine:text-xs text-foreground"
+                                className="h-11 md:pointer-fine:h-9 rounded-md border border-edge bg-card px-2 text-base md:pointer-fine:text-xs text-foreground"
                                 aria-label="Confidence"
                               >
                                 <option value="high">high</option>
@@ -400,7 +400,7 @@ export function ContextReportForm({
                                       "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] pointer-coarse:min-h-11 " +
                                       (selected
                                         ? "border-annotation/40 bg-annotation-surface text-annotation"
-                                        : "border-border bg-card text-muted-foreground hover:bg-muted")
+                                        : "border-edge bg-card text-muted-foreground hover:bg-muted")
                                     }
                                   >
                                     {source.length > 36 ? source.slice(0, 33) + "…" : source}
@@ -414,7 +414,7 @@ export function ContextReportForm({
                                     key={`orphan-${orphan}`}
                                     type="button"
                                     onClick={() => toggleSourceRef(entry.category, index, orphan)}
-                                    className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-muted-foreground line-through pointer-coarse:min-h-11"
+                                    className="inline-flex items-center rounded-full border border-edge bg-muted px-2 py-0.5 text-[11px] text-muted-foreground line-through pointer-coarse:min-h-11"
                                     title="This source was removed from the form-level list. Click to drop it from this claim."
                                   >
                                     {orphan.length > 36 ? orphan.slice(0, 33) + "…" : orphan}
