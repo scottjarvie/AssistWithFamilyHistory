@@ -30,8 +30,13 @@ export type TimelineScope = "family" | "ancestors" | "descendants";
 
 export type TimelineEventKind = "birth" | "marriage" | "death" | "burial" | "census" | "residence" | "other";
 
-/** Events within this percentage of the timeline span on one track merge into a cluster badge. */
-export const TIMELINE_CLUSTER_THRESHOLD_PCT = 2.6;
+/**
+ * Events within this percentage of the timeline span on one track merge into a
+ * cluster badge. Paired with the min-w-[820px] track (592px inner bar), 7.6%
+ * guarantees > 44.9px center-to-center spacing so coarse-pointer 44px touch
+ * targets never overlap or intercept adjacent clicks.
+ */
+export const TIMELINE_CLUSTER_THRESHOLD_PCT = 7.6;
 
 export type TimelineEventCluster = {
   /** Stable deterministic id built from chronological member event ids. */
@@ -437,6 +442,7 @@ export function TimelineView({
   const [addHighlight, setAddHighlight] = useState(0);
   const addInputRef = useRef<HTMLInputElement>(null);
   const addTriggerRef = useRef<HTMLButtonElement>(null);
+  const addPanelRef = useRef<HTMLDivElement>(null);
   const returnAddFocus = useRef(false);
   const addListId = useId();
   const addPanelId = `${addListId}-panel`;
@@ -447,6 +453,21 @@ export function TimelineView({
       returnAddFocus.current = false;
       addTriggerRef.current?.focus();
     }
+  }, [addOpen]);
+
+  useEffect(() => {
+    if (!addOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (addPanelRef.current?.contains(target) || addTriggerRef.current?.contains(target)) return;
+      returnAddFocus.current = false;
+      setAddQuery("");
+      setAddHighlight(0);
+      setAddOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [addOpen]);
 
   const index = indexAtlas(snapshot, includeProposed);
@@ -604,10 +625,23 @@ export function TimelineView({
     return categories;
   }, [familyIds.length, ancestorIds.length, descendantIds.length, peopleOptions, eventOptions, timeline.contexts.length, totalGapCount]);
 
+  const pruneEventFiltersForPeople = (nextShownIds: readonly string[], nextFilters: FilterSelection): FilterSelection => {
+    if (!nextFilters.events?.length) return nextFilters;
+    const nextTimeline = buildComparativeTimeline(snapshot, [...nextShownIds]);
+    const nextValidKeys = new Set(
+      buildTimelineEventFilterOptions(nextTimeline.rows, index.events).map((option) => option.value),
+    );
+    const kept = nextFilters.events.filter((key) => nextValidKeys.has(key));
+    const pruned: FilterSelection = { ...nextFilters };
+    if (kept.length) pruned.events = kept;
+    else delete pruned.events;
+    return pruned;
+  };
+
   const handleFilterChange = (next: FilterSelection) => {
-    const isClear = Object.keys(next).length === 0;
     const prevScope = current.filters.who?.[0] ?? "family";
-    const nextScope = next.who?.[0] ?? "family";
+    const nextScope: TimelineScope =
+      next.who?.[0] === "ancestors" || next.who?.[0] === "descendants" ? next.who[0] : "family";
     const normalized: FilterSelection = { ...next };
     // Selecting the default scope ("family") while switching away from another scope keeps state tidy.
     if (normalized.who?.[0] === "family" && prevScope !== "family") {
@@ -617,10 +651,15 @@ export function TimelineView({
     if (prevScope !== nextScope) {
       delete normalized.people;
     }
+    const nextScoped =
+      nextScope === "family" ? familyIds : nextScope === "ancestors" ? ancestorIds : descendantIds;
+    const nextSelectedPeople = (normalized.people ?? []).filter((id) => index.people.has(id));
+    const nextShownIds =
+      nextSelectedPeople.length > 0 ? nextSelectedPeople : [...new Set([...nextScoped, ...current.added])];
+    const pruned = pruneEventFiltersForPeople(nextShownIds, normalized);
     update({
-      filters: normalized,
-      added: isClear ? [] : current.added,
-      active: prevScope !== nextScope || isClear ? null : current.active,
+      filters: pruned,
+      active: prevScope !== nextScope ? null : current.active,
     });
   };
 
@@ -639,10 +678,11 @@ export function TimelineView({
 
   const addPerson = (person: AtlasPerson) => {
     const nextAdded = current.added.includes(person.id) ? current.added : [...current.added, person.id];
+    const baseFilters: FilterSelection = { ...effectiveFilters };
     const nextFilters =
       selectedPeople.length > 0 && !selectedPeople.includes(person.id)
-        ? { ...current.filters, people: [...selectedPeople, person.id] }
-        : current.filters;
+        ? { ...baseFilters, people: [...selectedPeople, person.id] }
+        : baseFilters;
     update({ added: nextAdded, filters: nextFilters });
     closeAdd(true);
   };
@@ -650,10 +690,12 @@ export function TimelineView({
   const removeAddedPerson = (personId: string) => {
     const nextAdded = current.added.filter((id) => id !== personId);
     const nextPeople = selectedPeople.filter((id) => id !== personId);
-    const nextFilters = { ...current.filters };
+    const nextFilters: FilterSelection = { ...current.filters };
     if (nextPeople.length) nextFilters.people = nextPeople;
     else delete nextFilters.people;
-    update({ added: nextAdded, filters: nextFilters });
+    const nextShownIds = nextPeople.length > 0 ? nextPeople : [...new Set([...scoped, ...nextAdded])];
+    const pruned = pruneEventFiltersForPeople(nextShownIds, nextFilters);
+    update({ added: nextAdded, filters: pruned });
   };
 
   const span = Math.max(1, timeline.endYear - timeline.startYear);
@@ -742,11 +784,11 @@ export function TimelineView({
     .filter((person): person is AtlasPerson => Boolean(person));
 
   return (
-    <section aria-labelledby="timeline-heading" className="grid gap-3">
+    <section aria-labelledby="timeline-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <h2 id="timeline-heading" className="sr-only">Comparative Timeline</h2>
 
-      <div className="grid gap-2">
-        <div className="flex items-start gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        <div className="flex min-w-0 items-start gap-2">
           <div className="min-w-0 flex-1">
             <InlineFilterRows
               label="Filters"
@@ -804,7 +846,7 @@ export function TimelineView({
         </div>
 
         {addOpen && (
-          <div id={addPanelId} className="rounded-lg border border-border bg-card p-2.5 shadow-sm">
+          <div ref={addPanelRef} id={addPanelId} className="min-w-0 rounded-lg border border-border bg-card p-2.5 shadow-sm">
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <label htmlFor={`${addListId}-input`} className="sr-only">
@@ -920,8 +962,8 @@ export function TimelineView({
           else, to draw the timeline.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <div className="min-w-[760px] px-4 py-3">
+        <div className="min-w-0 overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="min-w-[820px] px-4 py-3">
             <div className="grid grid-cols-[11.5rem_1fr] gap-3">
               <p className="self-center font-mono text-[11px] tabular-nums text-muted-foreground">
                 {timeline.rows.length} {timeline.rows.length === 1 ? "life" : "lives"} · {timeline.startYear}–
@@ -1206,6 +1248,8 @@ export function TimelineView({
                   </SafeLink>
                   {row.person.livingStatusUnknown ? (
                     <span>· Living status unknown</span>
+                  ) : row.person.living && row.person.deathYear !== null ? (
+                    <span>· Living flag conflict</span>
                   ) : row.person.living ? (
                     <span>· Living</span>
                   ) : null}

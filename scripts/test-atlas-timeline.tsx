@@ -71,7 +71,7 @@ describe("collision clustering (clusterTimelineEvents)", () => {
   test("groups nearby events within threshold and keeps distant events separate", () => {
     assert.deepEqual(clusterTimelineEvents([], 1850, 1950), []);
 
-    // Span = 100 years, default threshold = 2.6% (2.6 years).
+    // Span = 100 years, default threshold = 7.6% (7.6 years, >= 44px center-to-center on min-w-[820px] track).
     const events: TimelineEventMark[] = [
       mark("e-late", "Death", 1940, { sourced: true }),
       mark("e-b", "Census", 1901, { sourced: true }),
@@ -124,6 +124,15 @@ describe("collision clustering (clusterTimelineEvents)", () => {
     assert.equal(degenerate.length, 1);
     assert.equal(degenerate[0]!.marks.length, 2);
     assert.ok(Number.isFinite(degenerate[0]!.positionPct) && degenerate[0]!.positionPct >= 0 && degenerate[0]!.positionPct <= 100);
+
+    // 1760-1935 track with 1835 Census+Residence and 1841 Marriage merges into one cluster so 44px touch targets never collide.
+    const closeTouch = clusterTimelineEvents(
+      [mark("c1", "Census", 1835), mark("r1", "Residence", 1835), mark("m1", "Marriage", 1841)],
+      1760,
+      1935,
+    );
+    assert.equal(closeTouch.length, 1);
+    assert.equal(closeTouch[0]!.marks.length, 3);
   });
 
   test("1st tap inspects an event, 2nd tap on the same event focuses the person, and switching events inspects the new event", () => {
@@ -471,5 +480,8 @@ describe("living-person privacy and TimelineWorkspace integration", () => {
     const emptyMarkup = html(<TimelineWorkspace snapshot={emptyAtlasSnapshot()} initialPersonId={null} />);
     assert.match(emptyMarkup, /has no people yet/);
     assert.match(emptyMarkup, /href="\/app\/people\/new"/);
+
+    // Standalone timeline and view both apply min-w-0 grid-cols-[minmax(0,1fr)] so 390px viewports never clip Add or Help.
+    assert.match(defaultMarkup, /grid min-w-0 grid-cols-\[minmax\(0,1fr\)\]/);
   });
 });

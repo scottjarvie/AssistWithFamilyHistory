@@ -491,7 +491,7 @@ export function VisualAtlas({
     }`;
 
   return (
-    <div className="grid gap-3 px-4 pb-6 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+    <div className="grid gap-2 px-4 pb-6 pt-2 sm:gap-3 sm:px-6 sm:pt-5 lg:px-8">
       <header className="grid gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
         {/* Row 1: title and quiet controls on one line. */}
         <div data-atlas-chrome-row="title" className="flex min-h-11 items-center justify-between gap-2 lg:col-span-2 md:min-h-9">

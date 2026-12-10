@@ -1,8 +1,8 @@
 /**
  * Visual Atlas snapshot: the minimal, read-only, server-projected shape every
  * Atlas view is built from. Each field is on an explicit allowlist. Raw Convex
- * documents, private notes, storage ids, provider URLs and free-text research
- * notes never enter this shape; see `lib/atlas/snapshot.ts` for the projections.
+ * documents, private notes, storage ids and provider URLs are omitted. Claim
+ * excerpts are bounded and pass a deceased-subject check. See `lib/atlas/snapshot.ts` for the projections.
  */
 
 export type AtlasSex = "male" | "female" | "unknown";
@@ -136,7 +136,11 @@ export type AtlasCitationLink = {
 
 export type AtlasClaimStatus = "candidate" | "accepted" | "ai_accepted" | "conflict" | "rejected";
 
+export type AtlasInformationKind = "primary" | "secondary" | "family_lore" | "undetermined";
+
 export type AtlasClaim = {
+  originalText?: string;
+  informationKind?: AtlasInformationKind;
   confidenceScore?: number;
   confidenceBasis?: string;
   id: string;
@@ -264,3 +268,22 @@ export const ATLAS_PAGE_SIZES: Record<AtlasTable, number> = {
   connections: 800,
   historicalContext: 200,
 };
+
+/** Small-vault raw row limits, including archived rows and dangling references. */
+export const ATLAS_FAST_CAPS: Record<AtlasTable, number> = {
+  persons: 300,
+  relationships: 400,
+  events: 600,
+  personEvents: 800,
+  places: 300,
+  sources: 400,
+  citations: 500,
+  citationLinks: 800,
+  sourceFacts: 800,
+  connections: 300,
+  historicalContext: 150,
+};
+
+/** Leave headroom for a maximum-size document and database accounting overhead. */
+export const ATLAS_MAX_FAST_READ_BYTES = 8 * 1024 * 1024;
+export const ATLAS_MAX_FAST_PROJECTED_BYTES = 4 * 1024 * 1024;

@@ -97,8 +97,8 @@ export function TimelineWorkspace({
   const count = (value: number) => value.toLocaleString("en-US");
 
   return (
-    <div className="grid gap-3 px-4 pb-6 pt-3 sm:px-6 sm:pt-5 lg:px-8">
-      <header className="grid gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-x-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 px-4 pb-6 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+      <header className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-x-4">
         <div
           data-timeline-chrome-row="title"
           className="flex min-h-11 items-center justify-between gap-2 md:min-h-9 lg:col-span-2"
@@ -178,7 +178,7 @@ export function TimelineWorkspace({
         </p>
       )}
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
           <TimelineView
             snapshot={snapshot}
