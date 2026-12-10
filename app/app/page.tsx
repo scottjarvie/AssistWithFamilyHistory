@@ -32,8 +32,10 @@ export default async function DashboardPage() {
     );
   }
 
-  const client = await getAuthedConvexClient();
-  const { vaultOwnerId, mode } = await getVaultAccessContext();
+  const [client, { vaultOwnerId, mode }] = await Promise.all([
+    getAuthedConvexClient(),
+    getVaultAccessContext(),
+  ]);
   let summary;
 
   try {

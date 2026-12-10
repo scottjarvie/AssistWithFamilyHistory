@@ -39,6 +39,7 @@ const principalValidator = v.object({
 
 const uploadInputValidator = v.object({
   personId: v.string(),
+  additionalPersonIds: v.optional(v.array(v.string())),
   sourceId: v.optional(v.string()),
   title: v.string(),
   description: v.optional(v.string()),
@@ -666,5 +667,22 @@ export const cleanupMcpEvidenceUpload = internalAction({
       if((args.attempt ?? 0)<7)await ctx.scheduler.runAfter(15*60_000,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:args.uploadRef,attempt:(args.attempt ?? 0)+1});
       throw error;
     }
+  },
+});
+
+/** Sign a private B2 evidence object so `vaultReads` stays on the fast V8 runtime. */
+export const signOwnedPrivateB2Object = internalAction({
+  args: {
+    bucketClass: v.string(),
+    bucketName: v.string(),
+    objectKey: v.string(),
+    versionId: v.string(),
+  },
+  handler: async (_ctx, args): Promise<string> => {
+    const config = loadEvidenceB2Config("private");
+    if (args.bucketClass !== "private" || args.bucketName !== config.bucket) {
+      throw new Error("Evidence manifest does not match the configured private bucket.");
+    }
+    return new EvidenceB2Store(config).signGet(args.objectKey, args.versionId);
   },
 });

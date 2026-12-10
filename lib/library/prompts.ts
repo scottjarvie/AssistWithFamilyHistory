@@ -3,8 +3,8 @@
  * to copy into their own AI. A prompt is shown only when every tool it names
  * is in the live catalogue (lib/mcp/catalog.ts): true or absent (Core §10).
  */
-import { findTool } from "@/lib/mcp/catalog";
-import { analyzePrompt } from "@/lib/prompts/analyzePrompt";
+import { findTool } from "../mcp/catalog";
+import { analyzePrompt } from "../prompts/analyzePrompt";
 
 export type LibraryPrompt = {
   id: string;

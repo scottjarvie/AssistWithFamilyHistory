@@ -66,7 +66,7 @@ function machineError(code: string, message: string, recovery: string): never {
 async function ownedPerson(ctx: any, owner: string, personId: string): Promise<Doc<"persons">> {
   const id = ctx.db.normalizeId("persons", personId);
   const row = id ? await ctx.db.get(id) : null;
-  if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) {
+  if (!row || row.archivedAt !== undefined || !matchesVaultOwner(row.vaultOwnerId, owner)) {
     machineError("NOT_FOUND", "The evidence target was not found.", "Use a person ID returned by Family History context.");
   }
   return row;
@@ -76,7 +76,8 @@ async function ownedPerson(ctx: any, owner: string, personId: string): Promise<D
 export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, args: {
   principal?: { issuer: string; subject: string; clientId: string; scopes: string[] };
   grantId?: string; uploadRef?: string; operationId?: string; relayTokenHash?: string;
-  input?: { personId: string };
+  input?: { personId: string; additionalPersonIds?: string[] };
+  succeeded?: boolean;
 }) {
   const session = args.uploadRef && !args.input
     ? await ctx.db.query("mediaUploadSessions").withIndex("by_ref", q => q.eq("ref", args.uploadRef!)).unique()
@@ -97,8 +98,20 @@ export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, arg
   const grant = await assertGrantPermits(ctx, {
     owner: principal.subject.trim(), grantId: String(storedGrant._id),
     toolName: "family_history_begin_evidence_upload",
-    input: args.input ?? { personId: String(session!.personIds[0]) },
+    input: args.input ?? {
+      personId: String(session!.personIds[0]),
+      ...(session!.personIds.length > 1 ? { additionalPersonIds: session!.personIds.slice(1).map(String) } : {}),
+    },
   });
+  // Verify every attached person is still owned and active before authorizing or finalizing;
+  // settleEvidencePut (which supplies `succeeded`) skips this so archiving a person mid-PUT
+  // still releases the part's activeParts slot cleanly.
+  if (session && !args.input && args.succeeded === undefined) {
+    const owner = principal.subject.trim();
+    for (const pid of session.personIds) {
+      await ownedPerson(ctx, owner, String(pid));
+    }
+  }
   return { session, grant: grant! };
 }
 
@@ -114,6 +127,7 @@ export const planMcpEvidenceUpload = internalMutation({
     expiresAt: v.number(),
     input: v.object({
       personId: v.string(),
+      additionalPersonIds: v.optional(v.array(v.string())),
       sourceId: v.optional(v.string()),
       title: v.string(),
       description: v.optional(v.string()),
@@ -132,6 +146,19 @@ export const planMcpEvidenceUpload = internalMutation({
     const owner = args.principal.subject.trim();
     const { grant, session: prior } = await requireEvidenceConnection(ctx, args);
     const person = await ownedPerson(ctx, owner, args.input.personId);
+    const extraRaw = args.input.additionalPersonIds ?? [];
+    if (extraRaw.length > 30) {
+      machineError("VALIDATION_ERROR", "At most 30 additional people may be attached to one upload.", "Attach up to 30 additionalPersonIds.");
+    }
+    const personIds: Id<"persons">[] = [person._id];
+    const seenPeople = new Set<string>([String(person._id)]);
+    for (const extraId of extraRaw) {
+      const extraPerson = await ownedPerson(ctx, owner, extraId);
+      if (!seenPeople.has(String(extraPerson._id))) {
+        seenPeople.add(String(extraPerson._id));
+        personIds.push(extraPerson._id);
+      }
+    }
     let sourceId: Id<"sources"> | undefined;
     if (args.input.sourceId) {
       const normalized = ctx.db.normalizeId("sources", args.input.sourceId);
@@ -196,7 +223,7 @@ export const planMcpEvidenceUpload = internalMutation({
       title: args.input.title,
       description: args.input.description,
       fileName: args.input.fileName,
-      personIds: [person._id],
+      personIds,
       sourceId,
       audioKind: args.input.audioKind,
       declaredContentType: args.input.contentType,
@@ -454,7 +481,9 @@ export const commitMcpEvidenceUpload = internalMutation({
     if (session.state !== "uploaded" || session.expiresAt <= Date.now()) {
       machineError("UPLOAD_EXPIRED", "That evidence upload is no longer active.", "Begin again with a new operation ID.");
     }
-    await ownedPerson(ctx, owner, String(session.personIds[0]));
+    for (const pid of session.personIds) {
+      await ownedPerson(ctx, owner, String(pid));
+    }
 
     const now = Date.now();
     const rendered = Boolean(args.tiny && args.medium && args.large);

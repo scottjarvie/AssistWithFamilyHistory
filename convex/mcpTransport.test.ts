@@ -8,7 +8,7 @@ import { convexTest } from "convex-test";
 import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HISTORY_TOOLS } from "../lib/mcp/catalog";
 import { seedGrant } from "../lib/mcp/testSupport";
 import { SITE_BRIEF } from "../lib/mcp/siteBrief";
@@ -165,6 +165,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
       ["family_history_get_gap_radar", true],
+      ["family_history_get_playbooks", true],
       ["family_history_search", true],
       ["family_history_get_context", true],
       ["family_history_get_contexts", true],
@@ -181,6 +182,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_save_records", false],
       ["family_history_import_tree_batch", false],
       ["family_history_get_tree_import", true],
+      ["family_history_import_gedcom", false],
       ["family_history_add_source_content", false],
       ["family_history_save_complete_result", false],
       ["family_history_add_queue", false],
@@ -228,7 +230,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("f64462a48c0a602c4cd9397b3e3b3dfd976b0c3fad9749a0a97a7223f109bc78");
+      .toBe("36508864282aa6e02b22a9653aad8ffd68811ede844a135d7d7cb1a81dec1f21");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1752,4 +1754,234 @@ test("uncertain upload recovery reaches the AI as structured expiry and room adv
   expect(result).toMatchObject({isError:true,structuredContent:{code:"UPLOAD_ATTEMPT_CLOSED",remaining:0,resetsAt:new Date(expiresAt).toISOString(),error:{code:"UPLOAD_ATTEMPT_CLOSED",recovery:expect.stringContaining("new upload now")}}});
   expect(result.content[0].text).toContain("same operation ID");expect(result.content[0].text).toContain("keeps its reserved room");
  }finally{head.mockRestore();}
+});
+
+test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, audit promotion, and multi-person upload boundary", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT", "development");
+  vi.stubEnv("CONVEX_SITE_URL", "https://relay.example.test");
+  for (const kind of ["PRIVATE", "PUBLIC"]) {
+    for (const [key, value] of Object.entries({ ENDPOINT: "https://storage.example.test", REGION: "synthetic", BUCKET: `synthetic-${kind.toLowerCase()}`, KEY_ID: "synthetic-test-key", APPLICATION_KEY: "synthetic-test-value" })) {
+      vi.stubEnv(`B2_${kind}_${key}`, value);
+    }
+  }
+  const token = await accessToken();
+  const call = async (name: string, args: Record<string, unknown>, bearer = token) =>
+    (await (await t.fetch("/mcp", modernRequest("tools/call", bearer, { name, arguments: args }, name))).json()).result;
+
+  // 1. Built-in playbooks & archives are readable over MCP (compact by default, opt-in full text + archives).
+  const playbookIndex = await call("family_history_get_playbooks", {});
+  expect(playbookIndex.isError).not.toBe(true);
+  expect(playbookIndex.structuredContent.totalCount).toBeGreaterThanOrEqual(5);
+  expect(playbookIndex.structuredContent.playbooks[0].text).toBeUndefined();
+  expect(playbookIndex.structuredContent.archives).toBeUndefined();
+
+  const fullPlaybook = await call("family_history_get_playbooks", { playbookId: "import-whole-tree", includeArchives: true });
+  expect(fullPlaybook.isError).not.toBe(true);
+  expect(fullPlaybook.structuredContent.playbook.text).toContain("family_history_import_tree_batch");
+  expect(fullPlaybook.structuredContent.archives.length).toBeGreaterThanOrEqual(3);
+
+  const missingPlaybook = await call("family_history_get_playbooks", { playbookId: "does-not-exist" });
+  expect(missingPlaybook.isError).toBe(true);
+  expect(missingPlaybook.structuredContent.error.code).toBe("NOT_FOUND");
+
+  // 2. GEDCOM import over MCP works in one call without website clicks.
+  const gedcom = [
+    "0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8",
+    "0 @I1@ INDI", "1 NAME Nora /Alcott/", "1 SEX F", "1 BIRT", "2 DATE 1885", "1 DEAT", "2 DATE 1952",
+    "0 @I2@ INDI", "1 NAME Caleb /Alcott/", "1 SEX M", "1 BIRT", "2 DATE 1883", "1 DEAT", "2 DATE 1948",
+    "0 @F1@ FAM", "1 HUSB @I2@", "1 WIFE @I1@",
+    "0 TRLR",
+  ].join("\n");
+  const imported = await call("family_history_import_gedcom", { importKey: "wire-ged-1", text: gedcom });
+  expect(imported.isError).not.toBe(true);
+  expect(imported.structuredContent).toMatchObject({ status: "imported", added: { person: 2, relationship: 1, event: 4, source: 0 } });
+
+  // 3. Search returns proofLevel on GEDCOM people and fsId on FamilySearch people.
+  const fsSaved = await call("family_history_save_person", {
+    operationId: "fs-person-search-1",
+    mode: "create",
+    createKey: "fs-person-search-1",
+    fsId: "KWCJ-RN4",
+    name: { given: "Martha", surname: "Alcott" },
+    sex: "female",
+    living: false,
+    proofLevel: "harvested",
+  });
+  expect(fsSaved.isError).not.toBe(true);
+  const searched = await call("family_history_search", { query: "Alcott", kinds: ["person"] });
+  expect(searched.isError).not.toBe(true);
+  expect(searched.structuredContent.results).toHaveLength(3);
+  const nora = searched.structuredContent.results.find((row: { name: string }) => row.name === "Nora Alcott");
+  const caleb = searched.structuredContent.results.find((row: { name: string }) => row.name === "Caleb Alcott");
+  const martha = searched.structuredContent.results.find((row: { name: string }) => row.name === "Martha Alcott");
+  expect(martha.fsId).toBe("KWCJ-RN4");
+  expect(nora.proofLevel).toBe("harvested");
+
+  // 4. AI can record spellingVariants and promote harvested -> audited ONLY with a proofAuditNote,
+  // records personHistory for proof/spelling edits, and cannot set accepted or downgrade human-accepted.
+  const missingNote = await call("family_history_save_person", {
+    operationId: "audit-nora-no-note",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: nora.updatedAt,
+    proofLevel: "audited",
+  });
+  expect(missingNote.isError).toBe(true);
+  expect(missingNote.structuredContent.error.code).toBe("VALIDATION_ERROR");
+
+  const harvestedWithNote = await call("family_history_save_person", {
+    operationId: "audit-nora-harvested-note",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: nora.updatedAt,
+    proofLevel: "harvested",
+    proofAuditNote: "Should not be accepted on harvested",
+  });
+  expect(harvestedWithNote.isError).toBe(true);
+  expect(harvestedWithNote.structuredContent.error.code).toBe("VALIDATION_ERROR");
+
+  const promoted = await call("family_history_save_person", {
+    operationId: "audit-nora-1",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: nora.updatedAt,
+    proofLevel: "audited",
+    proofAuditNote: "Cross-checked 1900 US Census and 1952 Utah death certificate; birth year matches within 1 year.",
+    spellingVariants: [{ variant: "Allcott", note: "1900 US Census" }],
+  });
+  expect(promoted.isError).not.toBe(true);
+  const afterAudit = await call("family_history_search", { query: "Nora Alcott", kinds: ["person"] });
+  expect(afterAudit.structuredContent.results[0].proofLevel).toBe("audited");
+  const noraDoc = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("persons", nora.id)!));
+  expect(noraDoc?.proofProvenance?.whyLeading).toContain("1900 US Census");
+  const noraHistory1 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory1).toHaveLength(1);
+  expect(noraHistory1[0].fields).toEqual(expect.arrayContaining(["proofLevel", "proofProvenance", "spellingVariants"]));
+
+  // Updating spellingVariants alone also writes personHistory.
+  const spellingOnly = await call("family_history_save_person", {
+    operationId: "spelling-nora-2",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: promoted.structuredContent.person.updatedAt,
+    spellingVariants: [{ variant: "Allcott", note: "1900 US Census" }, { variant: "Alcot", note: "1910 US Census" }],
+  });
+  expect(spellingOnly.isError).not.toBe(true);
+  const noraHistory2 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory2).toHaveLength(2);
+  expect(noraHistory2[1].fields).toEqual(["spellingVariants"]);
+
+  // Updating proofAuditNote on an already-audited person writes personHistory for proofProvenance.
+  const noteRefresh = await call("family_history_save_person", {
+    operationId: "audit-note-nora-3",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: spellingOnly.structuredContent.person.updatedAt,
+    proofLevel: "audited",
+    proofAuditNote: "Added 1910 and 1920 census cross-checks confirming Alcot spelling variant.",
+  });
+  expect(noteRefresh.isError).not.toBe(true);
+  const noraHistory3 = await t.run(ctx => ctx.db.query("personHistory")
+    .withIndex("by_person_sequence", q => q.eq("personId", ctx.db.normalizeId("persons", nora.id)!))
+    .collect());
+  expect(noraHistory3).toHaveLength(3);
+  expect(noraHistory3[2].fields).toEqual(["proofProvenance"]);
+
+  // Refuses human-only proof rungs.
+  const badRung = await call("family_history_save_person", {
+    operationId: "audit-nora-bad",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: noteRefresh.structuredContent.person.updatedAt,
+    proofLevel: "accepted",
+  });
+  expect(badRung.isError).toBe(true);
+
+  // Refuses changing proofLevel once the human accepted the person.
+  await t.run(async ctx => {
+    await ctx.db.patch(ctx.db.normalizeId("persons", nora.id)!, { proofLevel: "accepted" });
+  });
+  const locked = await call("family_history_save_person", {
+    operationId: "audit-nora-locked",
+    mode: "update",
+    personId: nora.id,
+    expectedUpdatedAt: noteRefresh.structuredContent.person.updatedAt,
+    proofLevel: "audited",
+    proofAuditNote: "Attempting to alter a human-accepted person must be forbidden.",
+  });
+  expect(locked.isError).toBe(true);
+  expect(locked.structuredContent.error.code).toBe("FORBIDDEN");
+
+  // 5. Multi-person evidence upload links multiple household people in one upload, enforces selected_people
+  // boundaries at transport entry, and refuses completion if any attached person is archived mid-flight.
+  const multiUpload = await call("family_history_begin_evidence_upload", {
+    operationId: "census-household-upload-1",
+    personId: nora.id,
+    additionalPersonIds: [caleb.id, nora.id],
+    title: "1900 Census Household",
+    fileName: "1900-census.jpg",
+    contentType: "image/jpeg",
+    sizeBytes: 1024,
+    sha256: "b".repeat(64),
+  });
+  expect(multiUpload.isError).not.toBe(true);
+  const session = await t.run(ctx => ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", SUBJECT).eq("operationId", "census-household-upload-1")).unique());
+  expect(session?.personIds.map(String)).toEqual([nora.id, caleb.id]);
+
+  // Narrow grant permitting ONLY Nora refuses additionalPersonIds containing Caleb before creating any session.
+  await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: "narrow-media-client", boundary: { kind: "selected_people", personIds: [nora.id] } });
+  const narrowToken = await accessToken("narrow-media-client");
+  const blockedUpload = await call("family_history_begin_evidence_upload", {
+    operationId: "census-household-blocked-1",
+    personId: nora.id,
+    additionalPersonIds: [caleb.id],
+    title: "Blocked Census Household",
+    fileName: "1900-census.jpg",
+    contentType: "image/jpeg",
+    sizeBytes: 1024,
+    sha256: "c".repeat(64),
+  }, narrowToken);
+  expect(blockedUpload.isError).toBe(true);
+  expect(blockedUpload.structuredContent.error.code).toBe("OUTSIDE_GRANT_BOUNDARY");
+  const blockedSession = await t.run(ctx => ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", SUBJECT).eq("operationId", "census-household-blocked-1")).unique());
+  expect(blockedSession).toBeNull();
+
+  // If an additional attached person is archived mid-upload, finish refuses with NOT_FOUND,
+  // while settling an in-flight multipart part still releases activeParts cleanly so restoring allows retry.
+  await t.run(async ctx => {
+    await ctx.db.patch(session!._id, { multipartUploadId: "mp-test-1", partSizeBytes: 5_242_880, activeParts: [1] });
+    await ctx.db.patch(ctx.db.normalizeId("persons", caleb.id)!, { archivedAt: Date.now() });
+  });
+  const archivedFinish = await call("family_history_finish_evidence_upload", {
+    operationId: "census-household-upload-1",
+    uploadRef: session!.ref,
+  });
+  expect(archivedFinish.isError).toBe(true);
+  expect(archivedFinish.structuredContent.error.code).toBe("NOT_FOUND");
+  // Settle in-flight part while Caleb is archived -> clears activeParts instead of stranding part 1.
+  await t.mutation(internal.mediaEvidenceControl.settleEvidencePut, {
+    uploadRef: session!.ref,
+    relayTokenHash: session!.relayTokenHash,
+    partNumber: 1,
+    succeeded: false,
+    uncertain: false,
+  });
+  const settledSession = await t.run(ctx => ctx.db.get(session!._id));
+  expect(settledSession?.activeParts).toEqual([]);
+  // Restoring Caleb allows relayAuthorization for part 1 to retry cleanly.
+  await t.run(async ctx => {
+    await ctx.db.patch(ctx.db.normalizeId("persons", caleb.id)!, { archivedAt: undefined });
+  });
+  const retriedRelay = await t.mutation(internal.mediaEvidenceControl.relayAuthorization, {
+    uploadRef: session!.ref,
+    relayTokenHash: session!.relayTokenHash,
+    partNumber: 1,
+  });
+  expect(retriedRelay?.multipartUploadId).toBe("mp-test-1");
 });

@@ -8,6 +8,9 @@ export const personHistoryFields = {
   fsId: "FamilySearch identifier",
   researchStatus: "Research status",
   researchPriority: "Research priority",
+  proofLevel: "Proof level",
+  proofProvenance: "Proof audit note",
+  spellingVariants: "Spelling variants",
   notes: "Notes",
   tags: "Tags",
 } as const;

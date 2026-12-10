@@ -576,12 +576,21 @@ export async function fileCapsFor(ctx:Ctx,ownerId:string) {
 }
 
 /** Preflight a complete AI batch in the same mutation as its records. */
-export async function assertWriteBatch(ctx:MutationCtx,ownerId:string,tool:string,items:number,bytes:number) {
- const effective=await limitsFor(ctx,ownerId);
- const refusal=batchVerdict({items,bytes},effective.limits);
- if(!refusal)return;
- if(effective.enforcement==="on") throw new Error(`MCP_FAMILY_HISTORY_ERROR:${JSON.stringify(refusal)}`);
- await logEvent(ctx,ownerId,effective.enforcement,tool,{limit:refusal.limit,used:refusal.got,cap:refusal.max,requested:0},Date.now());
+export async function assertWriteBatch(
+  ctx: MutationCtx,
+  ownerId: string,
+  tool: string,
+  items: number,
+  bytes: number,
+  snapshot?: { enforcement: Enforcement; maxItems: number; maxBytes: number },
+) {
+  const effective = snapshot
+    ? { enforcement: snapshot.enforcement, limits: { mcpBatchMaxItems: snapshot.maxItems, mcpBatchMaxBytes: snapshot.maxBytes } }
+    : await limitsFor(ctx, ownerId);
+  const refusal = batchVerdict({ items, bytes }, effective.limits);
+  if (!refusal) return;
+  if (effective.enforcement === "on") throw new Error(`MCP_FAMILY_HISTORY_ERROR:${JSON.stringify(refusal)}`);
+  await logEvent(ctx, ownerId, effective.enforcement, tool, { limit: refusal.limit, used: refusal.got, cap: refusal.max, requested: 0 }, Date.now());
 }
 
 export function mergeByteTable(current:Record<string,number>|undefined,patch:Record<string,number|null>) {

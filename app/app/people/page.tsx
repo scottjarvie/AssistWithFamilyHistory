@@ -38,8 +38,10 @@ export default async function PeoplePage({searchParams}: {searchParams: Promise<
     );
   }
 
-  const client = await getAuthedConvexClient();
-  const { vaultOwnerId } = await getVaultAccessContext();
+  const [client, { vaultOwnerId }] = await Promise.all([
+    getAuthedConvexClient(),
+    getVaultAccessContext(),
+  ]);
   let people;
   let firstStartEligible = false;
 

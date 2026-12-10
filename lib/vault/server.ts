@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { localPublicAuthEnabled, verifyLocalSession } from "@/lib/localLiveAuth";
 import { auth } from "@clerk/nextjs/server";
 import { cookies } from "next/headers";
@@ -30,7 +31,7 @@ function isExpectedDynamicServerUsage(error: unknown) {
   );
 }
 
-export async function getVaultAccessContext(): Promise<VaultAccessContext> {
+export const getVaultAccessContext = cache(async function getVaultAccessContext(): Promise<VaultAccessContext> {
   if (localPublicAuthEnabled()) {
     const session = await verifyLocalSession((await cookies()).get("__session")?.value);
     if (!session) throw new Error("Authentication required for local vault access");
@@ -79,4 +80,4 @@ export async function getVaultAccessContext(): Promise<VaultAccessContext> {
     userId: null,
     mode: "anonymous",
   };
-}
+});
