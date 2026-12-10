@@ -52,9 +52,11 @@ interface SidebarAccessProps {
   clerkEnabled: boolean;
   /** Synthetic layout harness may identify its rendered surface without changing navigation destinations. */
   activePath?: string;
+  /** From the server's Convex admin check; shows the Admin link in the account panel. */
+  isAdmin?: boolean;
 }
 
-export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePath }: SidebarAccessProps) {
+export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePath, isAdmin = false }: SidebarAccessProps) {
   const actualPath = usePathname();
   const pathname = activePath ?? actualPath;
 
@@ -121,6 +123,7 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
                     clerkEnabled={clerkEnabled}
                     mode={accountMode}
                     vaultOwnerId={vaultOwnerId}
+                    isAdmin={isAdmin}
                   />
                 </div>
               </div>
@@ -132,7 +135,7 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
   );
 }
 
-export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath }: SidebarAccessProps) {
+export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath, isAdmin = false }: SidebarAccessProps) {
   const actualPath = usePathname();
   const pathname = activePath ?? actualPath;
   const [collapsed, setCollapsed] = useState(false);
@@ -191,6 +194,7 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
             clerkEnabled={clerkEnabled}
             mode={accountMode}
             vaultOwnerId={vaultOwnerId}
+            isAdmin={isAdmin}
             collapsed={collapsed}
           />
         </div>

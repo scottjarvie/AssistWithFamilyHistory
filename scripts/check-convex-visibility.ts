@@ -42,6 +42,22 @@ const PUBLIC_UNSCOPED_ALLOWLIST: Record<string, string> = {
     "Sitemap URLs only, restricted to opted-in published stories that pass the public person's privacy check.",
   "trustBoundary.ts:getShadowLogSummary":
     "Control-plane read; always fail-closed behind TRUST_BOUNDARY_SUPER_ADMIN_IDS.",
+  "adminCommandCenter.ts:viewerStatus":
+    "Returns only { isAdmin } for the caller; no owner data.",
+  "adminCommandCenter.ts:shell":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:overview":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:users":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:usage":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:ai":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:health":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:siteNumbers":
+    "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
   // Guest migration binds its destination owner to the authenticated Clerk
   // identity. The legacy unsigned guest source logs in shadow and is refused in enforce.
   "vaultMigration.ts:migrateGuestVault":
