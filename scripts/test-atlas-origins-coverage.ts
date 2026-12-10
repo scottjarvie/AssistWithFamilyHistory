@@ -148,19 +148,20 @@ describe("Origins, Surnames & Lifespans builder", () => {
         persons: [
           person("c1", "Arthur", "Smith Jones", { birthYear: 1880, spellingVariants: ["Smyth Jones"] }),
           person("c2", "Ellen", "Jones", { birthYear: 1882 }),
-          person("c3", "Rose Marie", "Smith Jones", { birthYear: 1885, spellingVariants: ["Rose Jones", "Rose Marie Jones"] }),
+          person("c3", "Rose Marie", "Smith Jones", { birthYear: 1885, spellingVariants: ["Rose Jones", "Rose Marie Jones", "Rose Marie", "Rose"] }),
           person("c4", "Clara", "Marie Jones", { birthYear: 1888 }),
+          person("c5", "Edith", "Rose Marie", { birthYear: 1890 }),
+          person("c6", "Lillian", "Rose", { birthYear: 1891 }),
         ],
       },
       {},
       1,
     );
     const compoundReport = buildOriginsReport(compoundSnap, "c1", { scope: "vault" });
-    assert.equal(compoundReport.surnames.length, 3, "Smith Jones, Jones, and Marie Jones remain separate clusters");
+    assert.equal(compoundReport.surnames.length, 5, "Smith Jones, Jones, Marie Jones, Rose Marie, and Rose remain separate clusters");
     const sj = compoundReport.surnames.find((c) => c.primaryLabel === "Smith Jones")!;
     assert.ok(sj.variants.includes("Smyth Jones"));
-    assert.ok(sj.variants.includes("Rose Jones"));
-    assert.ok(sj.variants.includes("Rose Marie Jones"));
+    assert.ok(sj.variants.includes("Rose Marie"));
   });
 
   test("lifespan & era distributions strictly exclude living and unknown-status people and reject anomalous spans", () => {

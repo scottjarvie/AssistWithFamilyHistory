@@ -209,13 +209,26 @@ export function extractSurnameFromVariant(
   const cleaned = variant.trim().replace(/\s+/g, " ");
   if (!cleaned) return null;
   const tokens = cleaned.split(" ");
-  if (tokens.length === 1) return cleaned;
-
-  const surnameTokens = canonicalSurname.trim().split(/\s+/).filter(Boolean);
-  const minSurnameWords = Math.max(1, surnameTokens.length);
 
   const givenTokens = givenName.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (givenTokens.length > 0 && tokens.length > givenTokens.length) {
+  const surnameTokens = canonicalSurname.trim().split(/\s+/).filter(Boolean);
+  const lowerGivenSet = new Set(givenTokens);
+  const lowerSurnameSet = new Set(surnameTokens.map((tok) => tok.toLowerCase()));
+
+  // A variant composed solely of the person's given/middle name tokens (and not their surname)
+  // is a given-name variant, never a surname cluster link.
+  if (
+    givenTokens.length > 0 &&
+    tokens.every((tok) => lowerGivenSet.has(tok.toLowerCase()) && !lowerSurnameSet.has(tok.toLowerCase()))
+  ) {
+    return null;
+  }
+
+  if (tokens.length === 1) return cleaned;
+
+  const minSurnameWords = Math.max(1, surnameTokens.length);
+
+  if (givenTokens.length > 0 && tokens.length >= givenTokens.length) {
     const matchesFullGiven = givenTokens.every((tok, idx) => tokens[idx].toLowerCase() === tok);
     if (matchesFullGiven) {
       const remainder = tokens.slice(givenTokens.length);
