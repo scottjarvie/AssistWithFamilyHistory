@@ -650,9 +650,18 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     );
   }
   if (identityChanges.length && (row.living || row.livingStatusUnknown || input.living === true)) {
-    const proposed = Object.fromEntries(identityChanges.map(field => [field, input[field]]));
+    const vital = (value: typeof row.birth) => [value?.date?.original, value?.place?.original, value?.description]
+      .filter(Boolean).join(", ");
+    const actual = [
+      input.name && `Name: ${input.name.given} ${input.name.surname}`,
+      Array.isArray(input.alternateNames) && `Alternate names: ${input.alternateNames.map((name: Doc<"persons">["name"]) => [name.given, name.surname].filter(Boolean).join(" ")).join(", ") || "remove all"}`,
+      input.sex && `Sex: ${input.sex}`,
+      typeof input.living === "boolean" && `Living status: ${input.living ? "living" : "deceased"}`,
+      input.birth && `Birth: ${vital(input.birth) || "clear the current detail"}`,
+      input.death && `Death: ${vital(input.death) || "clear the current detail"}`,
+    ].filter(Boolean);
     await recordEvidenceDecision(ctx, owner, "living_person", row._id, "living_person", {
-      proposedChange: canonicalJson(proposed).slice(0, 1000),
+      proposedChange: actual.join("\n").slice(0, 1000),
     });
     return { id: row._id, created: false, updatedAt: row.updatedAt, reviewRequired: true };
   }
@@ -2359,7 +2368,8 @@ async function saveOneBatchItem(
       if (createKey) maps.people.set(createKey, String(saved.id));
       return {
         id: String(saved.id),
-        status: statusOf(saved.created, item),
+        status: saved.reviewRequired ? "skipped" : statusOf(saved.created, item),
+        ...(saved.reviewRequired ? { reason: "Living-person details need human review.", whatToDo: "Review the proposed change in the private Queue." } : {}),
         ...(saved.created || item?.mode !== "create"
           ? {}
           : { reason: "Already saved under this createKey.", whatToDo: "Nothing to do; the earlier record was reused." }),

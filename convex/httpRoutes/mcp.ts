@@ -1,4 +1,5 @@
 import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
+import { confidenceDetails } from "../../lib/vault/confidence";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
 import { gedcomImportInputSchema, treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
@@ -493,6 +494,7 @@ function compactPersonWorkspace(
       personIds: item.personIds,
       date: item.date,
       rightsStatus: item.rightsStatus,
+      ...confidenceDetails(item),
     })),
     places: (workspace.places ?? []).slice(0, cap),
     researchChecks: checks.slice(0, cap),

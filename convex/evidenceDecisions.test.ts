@@ -146,3 +146,45 @@ test("relationship approval needs linked evidence and the matching lineage stays
   expect((await radar()).facets).toMatchObject({ parents: "contested" });
   expect((await t.run(ctx => ctx.db.query("relationships").collect())).map(row => row.reviewStatus)).toEqual(["ai_accepted", "proposed"]);
 });
+
+test("a selected-people grant cannot attach an opaque citation from elsewhere in the vault", async () => {
+  const { t, personId } = await setup();
+  const { otherId, citationId } = await t.run(async ctx => {
+    const otherId = await ctx.db.insert("persons", {
+      ...base, name: { given: "Second", surname: "Synthetic" }, living: false, sex: "unknown", researchStatus: "basic",
+    });
+    const sourceId = await ctx.db.insert("sources", { ...base, title: "Unrelated private record", type: "vital_record" });
+    const citationId = await ctx.db.insert("citations", { ...base, sourceId, confidence: "high", isEvidence: true });
+    return { otherId, citationId };
+  });
+  const clientId = "synthetic-selected-client";
+  const grantId = await seedGrant(t, { vaultOwnerId: owner, clientId,
+    boundary: { kind: "selected_people", personIds: [personId, otherId] } });
+  const relationship = { mode: "create", createKey: "restricted-edge", type: "Couple",
+    person1: personId, person2: otherId, citationIds: [citationId], confidenceScore: 8 };
+  await expect(t.mutation(internal.mcpFamilyHistory.saveRelationship, {
+    principal: { ...principal, clientId }, grantId, operationId: "restricted-cite", requestHash: "restricted-cite",
+    input: relationship,
+  })).rejects.toThrow("OUTSIDE_GRANT_BOUNDARY");
+  await expect(t.mutation(internal.mcpFamilyHistory.saveRecords, {
+    principal: { ...principal, clientId }, grantId, operationId: "restricted-cite-batch", requestHash: "restricted-cite-batch",
+    input: { summary: "Synthetic restricted batch", relationships: [relationship] },
+  })).rejects.toThrow("OUTSIDE_GRANT_BOUNDARY");
+  expect(await t.run(ctx => ctx.db.query("relationships").collect())).toEqual([]);
+});
+
+test("proposed living-person identity changes remain private and leave the current record in place", async () => {
+  const { t, list, grantId } = await setup();
+  const initial = await t.mutation(internal.mcpFamilyHistory.savePerson, {
+    principal, grantId, operationId: "living-add", requestHash: "living-add",
+    input: { mode: "create", createKey: "living-add", name: { given: "Synthetic", surname: "Living" },
+      living: true, sex: "unknown", researchStatus: "basic" },
+  });
+  const change = await t.mutation(internal.mcpFamilyHistory.savePerson, {
+    principal, grantId, operationId: "living-change", requestHash: "living-change",
+    input: { mode: "update", personId: initial.person.id, expectedUpdatedAt: initial.person.updatedAt, living: false },
+  });
+  expect(change.person).toMatchObject({ reviewRequired: true });
+  expect(await t.run(ctx => ctx.db.get(initial.person.id))).toMatchObject({ living: true });
+  expect((await list("open")).page).toMatchObject([{ kind: "living_person", proposedChange: "Living status: deceased" }]);
+});

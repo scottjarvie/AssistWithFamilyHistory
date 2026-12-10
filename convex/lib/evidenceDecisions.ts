@@ -63,12 +63,16 @@ const different = (a?: string, b?: string) => Boolean(a && b && normalize(a) !==
 function sameFacet(a: Claim, b: Claim) {
   if (a.factType !== b.factType) return false;
   if (a.factType === "other") return normalize(a.label) === normalize(b.label);
-  if (["marriage", "census_residence", "residence", "occupation"].includes(a.factType)) return !different(a.date, b.date);
+  if (["census_residence", "residence", "occupation"].includes(a.factType)) return !different(a.date, b.date);
   return true;
 }
 
 function conflictingClaims(a: Claim, b: Claim) {
-  return sameFacet(a, b) && (different(a.value, b.value) || different(a.date, b.date) || different(a.place, b.place));
+  if (!sameFacet(a, b)) return false;
+  if (different(a.date, b.date) || different(a.place, b.place)) return true;
+  const sameLabel = normalize(a.label) === normalize(b.label);
+  const bothUnstructured = !a.date && !a.place && !b.date && !b.place;
+  return (sameLabel || bothUnstructured) && different(a.value, b.value);
 }
 
 export async function assessClaim(
@@ -91,7 +95,9 @@ export async function assessClaim(
     .some((row, index) => row?.sourceId === matching[index].sourceId);
   const vital = claim.factType === "birth" ? person?.birth : claim.factType === "death" ? person?.death : undefined;
   const name = [person?.name.given, person?.name.surname].filter(Boolean).join(" ");
+  const statedYear = /^\d{4}$/.test(claim.value.trim()) ? Number(claim.value) : undefined;
   const profileConflict = different(claim.date, vital?.date?.original) || different(claim.place, vital?.place?.original)
+    || (statedYear !== undefined && vital?.date?.year !== undefined && statedYear !== vital.date.year)
     || (claim.factType === "name" && different(claim.value, name))
     || (claim.factType === "sex" && person?.sex !== "unknown" && different(claim.value, person?.sex));
   const verdict = evaluateAutoAccept({

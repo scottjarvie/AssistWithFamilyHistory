@@ -150,6 +150,8 @@ export function EvidenceDecisions({ initial }: { initial?: EvidenceDecisionPage 
           </ol>
         </details> : null}
         {actionable || view === "ledger" && row.canUndo ? <div className="flex flex-wrap gap-2">
+          {actionable && row.kind === "living_person" && !row.proposedChange ? <Button size="sm" disabled={working !== null}
+            onClick={() => void decide(row, "accept")}>Confirm details</Button> : null}
           {actionable && row.kind === "duplicate" ? <Button size="sm" disabled={working !== null}
             onClick={() => void decide(row, "accept")}>Link as the same person</Button> : null}
           {actionable && (canChoose || row.kind === "duplicate") ? <Button variant="outline" size="sm"

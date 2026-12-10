@@ -241,8 +241,8 @@ async function processRows(
       if (!gedcomKey && row.treeImportNameHash && row.proofProvenance?.actorKind !== "human" &&
           row.proofLevel !== "accepted" && row.proofLevel !== "proof_ready") {
         if (row.sex === "unknown" && input.sex && input.sex !== "unknown") patch.sex = input.sex;
-        if (row.livingStatusUnknown && input.living === false && write?.grant) {
-          await recordEvidenceDecision(write.ctx, owner, "living_person", row._id, "living_person", {
+        if (row.livingStatusUnknown && input.living === false && (!write || write.grant)) {
+          if (write) await recordEvidenceDecision(write.ctx, owner, "living_person", row._id, "living_person", {
             proposedChange: [ "Proposed living status: deceased.", input.death?.date, input.death?.place, input.deceasedEvidenceNote ].filter(Boolean).join(" ").slice(0, 1000),
           });
         } else if (row.livingStatusUnknown && input.living !== undefined) {

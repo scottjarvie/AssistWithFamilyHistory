@@ -199,6 +199,8 @@ export async function resolveEvidenceDecision(ctx: MutationCtx, owner: string, a
           reviewStatus: isWinner ? "accepted" : "rejected", humanEditedAt: now, updatedAt: now,
           ...(isWinner && (record.reviewStatus === "ai_accepted" || record.reviewStatus === "proposed") ? { privateEvidenceReview: true } : {}),
         });
+      } else if ("name" in record && decision.kind === "living_person" && !decision.proposedChange && isWinner) {
+        // Confirm the private starting record through its decision history.
       } else if ("from" in record && record.relation === "possibly_same_as") {
         if (record.state !== "proposed") throw new Error("This possible match already has a decision.");
         await ctx.db.patch(record._id, { state: isWinner ? "accepted" : "rejected", updatedAt: now });
