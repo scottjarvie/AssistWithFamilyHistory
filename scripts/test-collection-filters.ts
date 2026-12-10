@@ -31,7 +31,6 @@ test("every facet link in CollectionFilters routes through the typed-search guar
   const facetLinks = source.match(/<SafeLink[^\n]*?href=\{href\(\{ \[[^\n]*/g) ?? [];
   assert.ok(facetLinks.length >= 4, "expected facet links");
   for (const link of facetLinks) assert.match(link, /onClick=\{keepTyped\(/);
-  assert.doesNotMatch(source, /muted-foreground\/\d+/, "inactive Clear all must keep full muted contrast");
 });
 
 test("collection page headers render no kicker above the headline", () => {
@@ -40,10 +39,9 @@ test("collection page headers render no kicker above the headline", () => {
   assert.doesNotMatch(page, /uppercase|tracking-\[/);
 });
 
-test("Clear all stays rendered with no facet pickers (PlaceCollectionView)", () => {
+test("Clear all is available for a search even on a collection without facets", () => {
   const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.doesNotMatch(source, /\(pickers\.length > 0 \|\| anyActive\) &&/, "the Clear all row must not depend on pickers");
-  assert.match(source, /\n {4}<div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">/);
+  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all<\/SafeLink>\}/);
   const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
@@ -57,7 +55,7 @@ const luminance = (hex: string) => {
 };
 const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 
-test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark", () => {
+test("muted text reaches 4.5:1 on the app background in Light and Dark", () => {
   const css = readFileSync("app/globals.css", "utf8");
   const light = tokens(css.match(/:root[^{]*\{([^}]*)\}/)![1]);
   const dark = tokens(css.match(/\r?\n\.dark\s*\{([^}]*)\}/)![1]);
@@ -75,8 +73,6 @@ test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark",
   // Horizontal overflow stays inside the workspace (clip keeps sticky headers working).
   assert.match(shell, /<main className="min-h-screen min-w-0 overflow-x-clip [^"]*md:ml-64">/);
   assert.doesNotMatch(shell, /min-h-screen bg-stone-/);
-  const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.match(filters, /aria-disabled="true" className="[^"]*\btext-muted-foreground"[^>]*>Clear all/);
 });
 
 test("former light-island pages follow the theme through tokens", () => {

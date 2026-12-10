@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, LayoutGrid, List, Table2 } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import { LIST_GRID_TABLE, ViewSwitch } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,23 @@ import type { CollectionColumn, CollectionGroup, BuiltInCollectionView } from ".
 export type { CollectionColumn, CollectionGroup } from "./types";
 import { useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
-const viewOptions = [{ value: "table", label: "Table", Icon: Table2 }, { value: "list", label: "List", Icon: List }, { value: "grid", label: "Grid", Icon: LayoutGrid }] as const;
+const viewSwitchTargets = "[&>button]:min-h-11 md:pointer-fine:[&>button]:min-h-9";
+const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+
+type CollectionHeading = {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  after?: ReactNode;
+};
+
+type CountScope = {
+  singular: string;
+  total?: number;
+  matching?: boolean;
+  loaded?: boolean;
+  busy?: boolean;
+};
 
 // Allocate only from the submit handler, never while rendering.
 function createViewId() {return globalThis.crypto?.randomUUID?.() || `view-${Date.now()}-${Math.random().toString(36).slice(2)}`;}
@@ -22,7 +39,8 @@ function createViewId() {return globalThis.crypto?.randomUUID?.() || `view-${Dat
  * Never pass raw Convex documents here: the entire rows prop is serialized to the browser.
  * Sorting/grouping/selection cover loaded rows, never imply whole-vault operations.
  */
-export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, primaryColumn, searchControls, preferenceKey, query = "", status = "", loadMoreHref, onLoadMore, noun = "records", identityLabel = "Record", naturalOrderLabel = "Recently touched", defaultGroup = "", defaultView = "auto", columnVersion = 1, naturalLabels, filters, builtInViews = [], onApplyFilters, onRenderedOrderChange, newViewLabel = "+ New view", compactPanel = false, viewScope, emptyState }: {
+export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, primaryColumn, searchControls, preferenceKey, query = "", status = "", loadMoreHref, onLoadMore, noun = "records", identityLabel = "Record", naturalOrderLabel = "Recently touched", defaultGroup = "", defaultView = "auto", columnVersion = 1, naturalLabels, filters, builtInViews = [], onApplyFilters, onRenderedOrderChange, newViewLabel = "+ New view", compactPanel = false, viewScope, heading, countScope, emptyState }: {
+  heading?: CollectionHeading; countScope?: CountScope;
   newViewLabel?: string; compactPanel?: boolean; viewScope?: {key:string;value:string}; rows: Row[]; columns: CollectionColumn<Row>[]; groups?: CollectionGroup<Row>[];
   rowKey: (row: Row) => string; rowTitle: (row: Row) => string; rowHref: (row: Row) => string | null;
   renderIdentity: (row: Row) => ReactNode; renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode; renderActions?: (row: Row) => ReactNode; imageSlot?: (row: Row) => ReactNode; primaryColumn?: string; searchControls: ReactNode;
@@ -43,7 +61,6 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const [narrow, setNarrow] = useState(false);
   useEffect(() => { const media = window.matchMedia("(max-width: 639px)"); const sync = () => setNarrow(media.matches); sync(); media.addEventListener("change", sync); return () => media.removeEventListener("change", sync); }, []);
   const shownView = view === "auto" ? (narrow ? "list" : "table") : view;
-  const compact = settings.compact ?? compactPanel;
   const availableColumns = columns.filter((c) => !c.sortOnly);
   const visibleKeys = resolveCollectionColumns(availableColumns, settings.columns, settings.columnVersion);
   const visibleColumns = availableColumns.filter((column) => visibleKeys.includes(column.key));
@@ -53,16 +70,17 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const saved = allSaved.filter(value => !viewScope || value.filters?.[viewScope.key] === viewScope.value);
   const activeView = saved.some(value => value.id === settings.activeViewId) ? settings.activeViewId! : null;
   const active = saved.find((v) => v.id === activeView);
-  const current = { view, compact, columns: visibleKeys, group: group?.key || "", sort: sort?.key || "", descending: Boolean(settings.descending), query, status, filters: canonicalFilters(filters || {q:query,status}) };
-  const edited = Boolean(active && JSON.stringify(current) !== JSON.stringify({ view: active.view, compact: active.compact, columns: resolveCollectionColumns(availableColumns, active.columns, active.columnVersion), group: active.group, sort: active.sort, descending: active.descending, query: active.query, status: active.status, filters: canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,canonicalFilters(active.filters || {q:active.query,status:active.status})[key] || ""]))) }));
+  const current = { view, columns: visibleKeys, group: group?.key || "", sort: sort?.key || "", descending: Boolean(settings.descending), query, status, filters: canonicalFilters(filters || {q:query,status}) };
+  const edited = Boolean(active && JSON.stringify(current) !== JSON.stringify({ view: active.view, columns: resolveCollectionColumns(availableColumns, active.columns, active.columnVersion), group: active.group, sort: active.sort, descending: active.descending, query: active.query, status: active.status, filters: canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,canonicalFilters(active.filters || {q:active.query,status:active.status})[key] || ""]))) }));
   const update = (patch: Partial<typeof settings>) => { if (!saveSettings({ ...settings, columns: visibleKeys, columnVersion, ...patch })) setMessage("Browser storage is unavailable. This view could not be remembered."); };
   const applyView = (value: typeof saved[number]) => {
-    update({ view: value.view, compact: value.compact, columns: resolveCollectionColumns(availableColumns,value.columns,value.columnVersion), group: value.group, sort: value.sort, descending: value.descending, activeViewId: value.id });
+    update({ view: value.view, columns: resolveCollectionColumns(availableColumns,value.columns,value.columnVersion), group: value.group, sort: value.sort, descending: value.descending, activeViewId: value.id });
     const savedFilters: Record<string, string> = value.filters || {q:value.query,status:value.status};
     const controlled = canonicalFilters(Object.fromEntries(Object.keys(current.filters).map(key => [key,savedFilters[key] || ""])));
     if (JSON.stringify(controlled) !== JSON.stringify(current.filters)) {if(onApplyFilters)onApplyFilters(controlled);else window.location.assign(applyCollectionFilters(window.location.href,current.filters,controlled));}
   };
-  const visibleRows = rows.filter((row) => !onlySelected || selected.includes(rowKey(row)));
+  const selectedKeys = new Set(selected);
+  const visibleRows = onlySelected ? rows.filter(row => selectedKeys.has(rowKey(row))) : [...rows];
   if (sort?.sortValue) visibleRows.sort((a, b) => {
     const left = sort.sortValue!(a), right = sort.sortValue!(b);
     const order = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true });
@@ -72,22 +90,50 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const naturalText = naturalLabels || (naturalOrderLabel === "Recently touched" ? {forward:"Newest first ↓",reverse:"Oldest first ↑"} : {forward:"Original order",reverse:"Reverse original order"});
   const directionLabel = sort ? (settings.descending ? "Descending ↓" : "Ascending ↑") : settings.descending ? naturalText.reverse : naturalText.forward;
   const grouped = new Map<string, Row[]>();
-  for (const row of visibleRows) { const name = group ? group.value(row) : ""; grouped.set(name, [...(grouped.get(name) || []), row]); }
+  for (const row of visibleRows) {
+    const name = group?.value(row) ?? "";
+    const groupRows = grouped.get(name);
+    if (groupRows) groupRows.push(row);
+    else grouped.set(name, [row]);
+  }
   const orderedGroups=[...grouped].sort(([a],[b])=>group?.order?.(a,b)||0);
   // The caller receives only loaded IDs, in the exact visible group/sort/selection order.
   // Equality guarding belongs to its state setter; no dependency on transient row objects.
   useEffect(()=>{onRenderedOrderChange?.(orderedGroups.flatMap(([,groupRows])=>groupRows.map(rowKey)));});
-  const allSelected = rows.length > 0 && rows.every((row) => selected.includes(rowKey(row)));
+  const allSelected = rows.length > 0 && rows.every(row => selectedKeys.has(rowKey(row)));
   const toggle = (row: Row) => setSelected((previous) => previous.includes(rowKey(row)) ? previous.filter((key) => key !== rowKey(row)) : [...previous, rowKey(row)]);
-  const select = (row: Row) => <label className="flex min-h-11 w-11 items-center justify-center"><input type="checkbox" checked={selected.includes(rowKey(row))} onChange={() => toggle(row)} aria-label={`Select ${rowTitle(row)}`} className="h-4 w-4 accent-primary" /></label>;
-  const control = "min-h-11 min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm text-foreground";
+  const select = (row: Row) => <label className="flex min-h-11 w-11 items-center justify-center"><input type="checkbox" checked={selectedKeys.has(rowKey(row))} onChange={() => toggle(row)} aria-label={`Select ${rowTitle(row)}`} className="h-4 w-4 accent-primary" /></label>;
+  const control = `${touchHeight} min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm text-foreground`;
+  const shownCount = visibleRows.length;
+  const comparisonCount = onlySelected ? rows.length : countScope?.total;
+  const compared = comparisonCount !== undefined && comparisonCount !== shownCount;
+  const countNoun = (compared ? comparisonCount : shownCount) === 1 ? (countScope?.singular ?? noun) : noun;
+  const loaded = countScope?.loaded ?? !countScope;
+  const count = <p aria-live="polite" className="text-sm text-muted-foreground">
+    {countScope?.busy ? "Searching…" : <>
+      <span className="figure">{shownCount.toLocaleString("en-US")}{compared ? ` of ${comparisonCount.toLocaleString("en-US")}` : ""}</span>
+      {` ${loaded ? "loaded " : ""}${countNoun}${countScope?.matching ? " matching filters" : ""}${onlySelected ? " selected" : ""}`}
+    </>}
+  </p>;
+
   return <div className="collection-workspace min-w-0">
+    {heading ? <>
+      <header className="mb-5 flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border pb-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-5xl font-bold leading-none text-foreground [overflow-wrap:anywhere] sm:text-6xl">{heading.title}</h1>
+          <div className="mt-1.5">{count}</div>
+          {heading.description && <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{heading.description}</p>}
+        </div>
+        {heading.action}
+      </header>
+      {heading.after}
+    </> : <div className="mb-3">{count}</div>}
     {(!compactPanel || saved.length > 0) && <div aria-label="Saved views" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-2">
-      {!compactPanel && (!builtInViews.length || (activeView && edited)) && <Button variant={activeView ? "ghost" : "secondary"} className="min-h-11" onClick={() => { setActiveView(null); setOnlySelected(false); }}>{builtInViews.length ? "Unsaved arrangement" : `All loaded ${noun}`}</Button>}
+      {!compactPanel && activeView && (!builtInViews.length || edited) && <Button variant="ghost" className="min-h-11" onClick={() => { setActiveView(null); setOnlySelected(false); }}>{builtInViews.length ? "Unsaved arrangement" : "Current arrangement"}</Button>}
       {builtInViews.map(value => <SafeLink key={value.href} href={value.href} onClick={event => { setActiveView(null); setOnlySelected(false); if(value.onSelect&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();value.onSelect();} }} aria-current={value.active ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm ${value.active ? "bg-secondary font-semibold" : "text-primary"}`}>{value.label}{value.count !== undefined && <span className="figure text-muted-foreground">{value.count}</span>}</SafeLink>)}
       {saved.map((value) => <Button key={value.id} variant={activeView === value.id ? "secondary" : "ghost"} className="h-auto min-h-11 min-w-0 max-w-full shrink justify-start whitespace-normal rounded-xl py-2 text-left leading-snug" onClick={() => applyView(value)}><span className="min-w-0 max-w-full whitespace-normal break-words text-left leading-snug">{value.name}</span>{activeView === value.id && edited && <span className="shrink-0 whitespace-nowrap">· edited</span>}</Button>)}
       {!compactPanel && <Button variant="ghost" className="min-h-11 text-primary" onClick={event => { modalOrigin.current=event.currentTarget; setNewName(""); setSaveOpen(true); }}>{newViewLabel}</Button>}
-      {!compactPanel && <Button variant="ghost" className="hidden min-h-11 sm:inline-flex" onClick={event => {modalOrigin.current=event.currentTarget;setManageOpen(true);}}>Manage views</Button>}
+      {!compactPanel && <Button variant="ghost" className="min-h-11 md:pointer-fine:min-h-9" onClick={event => {modalOrigin.current=event.currentTarget;setManageOpen(true);}}>Manage views</Button>}
       {edited && <><Button variant="outline" className="min-h-11" onClick={() => active && applyView(active)}>Discard changes</Button><Button variant="outline" className="min-h-11" onClick={event => { modalOrigin.current=event.currentTarget; setNewName(""); setSaveOpen(true); }}>Save as a view</Button></>}
     </div>}
     <div className="collection-toolbar"><div className="min-w-0 flex-1">{searchControls}</div>
@@ -95,37 +141,34 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       <label className={compactPanel?"hidden":"flex min-w-0 max-w-full items-center gap-2 text-sm"}>Group <select aria-label="Group records" className={control} value={group?.key || ""} onChange={(e) => update({ group: e.target.value })}><option value="">None</option>{groups.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
       <label className={compactPanel?"hidden":"flex min-w-0 max-w-full items-center gap-2 text-sm"}>Sort <select aria-label="Sort loaded records" className={control} value={sort?.key || ""} onChange={(e) => update({ sort: e.target.value })}><option value="">{naturalOrderLabel}</option>{columns.filter((c) => c.sortValue).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</select></label>
       <Button variant="outline" className={compactPanel?"hidden":"min-h-11"} aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={() => update({ descending: !settings.descending })}>{directionLabel}</Button>
-      <div className={compactPanel?"hidden":"flex gap-1 sm:ml-auto"} role="group" aria-label="View">{viewOptions.map(({value:option,label,Icon}) => <Button key={option} className="min-h-11 gap-1.5 px-3" variant={shownView === option ? "secondary" : "ghost"} aria-pressed={shownView === option} onClick={() => update({ view: option })}><Icon aria-hidden="true" className="size-4" />{label}</Button>)}</div>
+      {!compactPanel && <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={`${viewSwitchTargets} sm:ml-auto`} />}
       {compactPanel && <Button variant="outline" className="min-h-11" onClick={event=>{modalOrigin.current=event.currentTarget;setNewName("");setSaveOpen(true);}}>{newViewLabel}</Button>}
-      <details onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative sm:ml-0"}><summary className={`${control} flex cursor-pointer list-none items-center gap-2`}>Options <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" /></summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64"}>
+      <details onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative sm:ml-0"}><summary className={`${control} flex cursor-pointer list-none items-center gap-2`}>{compactPanel ? "Options" : "Columns"} <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" /></summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64"}>
         <Button className={compactPanel?"ml-auto flex min-h-11":"sticky top-0 z-10 ml-auto flex min-h-11 bg-popover"} variant="ghost" onClick={(e) => { const details=e.currentTarget.closest("details"); details?.removeAttribute("open"); details?.querySelector("summary")?.focus(); }}>Close options</Button>
-        <fieldset className={compactPanel?"":"hidden"}><legend className="mb-1 text-sm font-semibold">View</legend>{viewOptions.map(({value:option,label,Icon}) => <label key={option} className="flex min-h-11 items-center gap-2 text-sm"><input type="radio" name={`${id}-view`} checked={shownView === option} onChange={() => update({ view: option })} /><Icon aria-hidden="true" className="size-4 text-muted-foreground" />{label}</label>)}</fieldset>
         {compactPanel && <>
+          <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={viewSwitchTargets} />
           <label className="mt-2 block text-sm">Group <select aria-label="Group records" className={`${control} mt-1 w-full`} value={group?.key || ""} onChange={e=>update({group:e.target.value})}><option value="">None</option>{groups.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
           <label className="mt-3 block text-sm">Sort <select aria-label="Sort loaded records" className={`${control} mt-1 w-full`} value={sort?.key || ""} onChange={e=>update({sort:e.target.value})}><option value="">{naturalOrderLabel}</option>{columns.filter(c=>c.sortValue).map(column=><option key={column.key} value={column.key}>{column.label}</option>)}</select></label>
           <Button variant="outline" className="mt-2 min-h-11" aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={()=>update({descending:!settings.descending})}>{directionLabel}</Button>
           <label className="mt-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allSelected} onChange={()=>setSelected(allSelected?[]:rows.map(rowKey))}/>Select all loaded</label>
         </>}
-        <Button className={compactPanel?"min-h-11":"min-h-11 sm:hidden"} variant="ghost" onClick={event => {modalOrigin.current=event.currentTarget;setManageOpen(true);}}>Manage views</Button>
-        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={compact} onChange={() => update({ compact: !compact })} />Compact density</label>
+        {compactPanel && <Button className="min-h-11" variant="ghost" onClick={event => {modalOrigin.current=event.currentTarget;setManageOpen(true);}}>Manage views</Button>}
         <fieldset><legend className="mt-2 text-sm font-semibold">Columns · identity always visible</legend>{availableColumns.map((column) => <label key={column.key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={visibleKeys.includes(column.key)} onChange={() => update({ columns: visibleKeys.includes(column.key) ? visibleKeys.filter((key) => key !== column.key) : [...visibleKeys, column.key] })} />{column.label}</label>)}</fieldset>
-        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: availableColumns.map((c) => c.key), compact: false })}>Show all columns</Button>
+        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: availableColumns.map((c) => c.key) })}>Show all columns</Button>
       </div></details>
     </div>
     </div>
     <div className={compactPanel&&selected.length===0?"hidden":"mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground"}>
-      <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" ref={(node) => { if(node) node.indeterminate = !allSelected && rows.some((row) => selected.includes(rowKey(row))); }} checked={allSelected} onChange={() => setSelected(allSelected ? [] : rows.map(rowKey))} />Select all loaded</label>
+      <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" ref={(node) => { if(node) node.indeterminate = !allSelected && rows.some(row => selectedKeys.has(rowKey(row))); }} checked={allSelected} onChange={() => setSelected(allSelected ? [] : rows.map(rowKey))} />Select all loaded</label>
       {selected.length > 0 && <><span role="status">{selected.length} selected</span><Button variant="outline" className="min-h-11" aria-pressed={onlySelected} onClick={() => setOnlySelected(!onlySelected)}>{onlySelected ? "Show all loaded" : "Show selected"}</Button><Button variant="ghost" className="min-h-11" onClick={() => { setSelected([]); setOnlySelected(false); }}>Clear selection</Button></>}
     </div>
     {message && <p role="status" className="mb-3 text-sm text-annotation [overflow-wrap:anywhere]">{message}</p>}
-    {rows.length === 0 ? emptyState : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} compact={compact} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
-    {/* One purposeful count. Group, sort and selection always describe the loaded rows. */}
-    <p className={compactPanel?"mt-2 text-xs text-muted-foreground":"mt-4 text-sm text-muted-foreground"} aria-live="polite"><span className="figure text-foreground">{visibleRows.length === rows.length ? rows.length : `${visibleRows.length} of ${rows.length}`}</span> loaded {noun}{onlySelected ? ` · ${rows.length - visibleRows.length} hidden by selection` : ""}{(loadMoreHref || onLoadMore) ? " · group, sort and selection cover these; load more to include the next page" : ""}.</p>
-    {onLoadMore && <div className="mt-4"><Button variant="outline" className="min-h-11" onClick={onLoadMore}>Load more {noun}</Button></div>}
-    {loadMoreHref && <div className="mt-4"><Button asChild variant="outline" className="min-h-11"><SafeLink href={loadMoreHref}>Load more {noun}</SafeLink></Button></div>}
+    {rows.length === 0 ? emptyState : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" className={touchHeight} onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
+    {onLoadMore && <div className="mt-4"><Button variant="outline" className={touchHeight} onClick={onLoadMore}>Load more {noun}</Button></div>}
+    {loadMoreHref && <div className="mt-4"><Button asChild variant="outline" className={touchHeight}><SafeLink href={loadMoreHref}>Load more {noun}</SafeLink></Button></div>}
     <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();modalOrigin.current?.focus();}}><DialogHeader><DialogTitle>Save a view</DialogTitle><DialogDescription>Remember these filters and presentation in this browser, for this account. Saved search text stays here after sign-out until you remove the view. No record objects are copied.</DialogDescription></DialogHeader>
       <form onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; const value = { ...current, columnVersion, id: createViewId(), name: newName.trim() }; const persisted = saveSettings({ ...settings, activeViewId: value.id, saved: [...allSaved, value] }); setSaveOpen(false); setMessage(persisted ? `Saved view “${value.name}” in this browser.` : "View available for this session only. Browser storage is unavailable; it will not survive reload."); }} className="space-y-4">
-        <label htmlFor={`${id}-name`} className="block text-sm font-medium">View name</label><Input id={`${id}-name`} value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} required autoFocus /><Button type="submit" className="min-h-11">Save view</Button>
+        <label htmlFor={`${id}-name`} className="block text-sm font-medium">View name</label><Input id={`${id}-name`} value={newName} className={touchHeight} onChange={(e) => setNewName(e.target.value)} maxLength={80} required autoFocus /><Button type="submit" className="min-h-11">Save view</Button>
       </form>
     </DialogContent></Dialog>
     <Dialog open={manageOpen} onOpenChange={setManageOpen}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();modalOrigin.current?.focus();}}><DialogHeader><DialogTitle>Manage views</DialogTitle><DialogDescription>These named views belong to this account in this browser. Removing a view keeps every record.</DialogDescription></DialogHeader>
