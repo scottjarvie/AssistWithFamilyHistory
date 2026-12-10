@@ -86,6 +86,21 @@ function formatEventRef(ev: { label: string; year: number | null; endYear: numbe
   return ev.year !== null ? `${ev.label} (${ev.year})` : ev.label;
 }
 
+function hierarchicalPlaceLabel(places: Map<string, { id: string; name: string; fullName: string; parentId: string | null }>, place: { id: string; name: string; fullName: string; parentId: string | null }): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  let current: { id: string; name: string; fullName: string; parentId: string | null } | undefined = place;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    const label = (current.fullName || current.name).trim();
+    if (label && !parts.some((existing) => existing.toLowerCase().includes(label.toLowerCase()))) {
+      parts.push(label);
+    }
+    current = current.parentId ? places.get(current.parentId) : undefined;
+  }
+  return parts.join(", ");
+}
+
 function descendantPlaceIds(placeChildren: Map<string, string[]>, rootId: string): Set<string> {
   const result = new Set<string>([rootId]);
   const queue = [...(placeChildren.get(rootId) ?? [])];
@@ -224,7 +239,7 @@ export function MigrationMapView({
   const { cameraBox, cameraKey } = useMemo(() => {
     if (customCamera) return { cameraBox: customCamera.box, cameraKey: customCamera.key };
     if (preset === "fit") {
-      if (deepLinkPlace) {
+      if (deepLinkPlace && !regionFilter) {
         const linkedPlace = index.places.get(deepLinkPlace);
         if (linkedPlace) {
           // Prefer the linked place's own saved coordinates even if the active layer has 0 events there.
@@ -255,7 +270,7 @@ export function MigrationMapView({
               cameraKey: `fit-parent-coords:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
             };
           }
-          const parsed = parsePlaceRegion(linkedPlace.fullName || linkedPlace.name);
+          const parsed = parsePlaceRegion(hierarchicalPlaceLabel(index.places, linkedPlace));
           const regionBox = regionZoomViewBox(
             parsed.mapUsState ?? parsed.region,
             parsed.mapCountry ?? parsed.country,
@@ -283,7 +298,7 @@ export function MigrationMapView({
       return { cameraBox: worldPresetViewBox("world"), cameraKey: `fit:world:${fitNonce}` };
     }
     return { cameraBox: worldPresetViewBox(preset), cameraKey: `preset:${preset}:${fitNonce}` };
-  }, [customCamera, preset, deepLinkPlace, index.places, index.placeChildren, snapshot.places, heatmap.hotspots, heatmap.regions, fitNonce]);
+  }, [customCamera, preset, deepLinkPlace, regionFilter, index.places, index.placeChildren, snapshot.places, heatmap.hotspots, heatmap.regions, fitNonce]);
 
   const maxHotspotCount = heatmap.hotspots.reduce((m, h) => Math.max(m, h.count), 1);
   const summaryRows = breakdownMode === "regions" ? heatmap.regions : heatmap.countries;
@@ -313,6 +328,7 @@ export function MigrationMapView({
   };
 
   const handleSelectRegion = (selection: RegionSelection) => {
+    setDeepLinkPlace(null);
     if (regionFilter && regionFilter.key === selection.key) {
       setRegionFilter(null);
       setCustomCamera(null);
@@ -331,6 +347,7 @@ export function MigrationMapView({
   };
 
   const clearRegionFilter = () => {
+    setDeepLinkPlace(null);
     setRegionFilter(null);
     setCustomCamera(null);
   };

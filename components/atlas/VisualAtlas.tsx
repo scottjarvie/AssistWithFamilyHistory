@@ -415,9 +415,9 @@ export function VisualAtlas({
 
   if (!snapshot.people.length || !focusId) {
     const missingKinds = [
-      initialPersonId ? "person" : null,
-      initialSafePlaceId ? "place" : null,
-      initialSafeSourceId ? "source" : null,
+      initialPersonId && !requestedPersonExists(snapshot, initialPersonId) ? "person" : null,
+      initialSafePlaceId && !index.places.has(initialSafePlaceId) ? "place" : null,
+      initialSafeSourceId && !index.sources.has(initialSafeSourceId) ? "source" : null,
     ].filter(Boolean);
     const emptyNotice = missingKinds.length
       ? `The linked ${missingKinds.join(" / ")} is not in this loaded Atlas snapshot${snapshot.limits.persons.capped ? " (people hit the Atlas snapshot cap)" : ""}.`

@@ -412,11 +412,49 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
   );
   assert.match(parentWithOwnMarkup, /<option value="mass" selected=""[^>]*>Massachusetts, United States \(3\)<\/option>/);
 
-  // Empty snapshot (0 people) still surfaces a missing-record notice when launched with a linked person/source.
+  // Empty snapshot (0 people) reports genuinely missing links, while never claiming a saved place/source in the snapshot is missing.
   const emptyLinkedMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={emptyAtlasSnapshot()} initialView="xray" initialPersonId="missing-p" initialSourceId="missing-s" />,
   );
   assert.match(emptyLinkedMarkup, /The linked person \/ source is not in this loaded Atlas snapshot/);
+
+  const zeroPeopleSavedSourceSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      places: [{ id: "saved-place", name: "Yorkshire", fullName: "Yorkshire", type: "county", latitude: null, longitude: null, parentId: "eng" }],
+      sources: [{ id: "saved-source", title: "Saved book", type: "book", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null }],
+    },
+    {},
+    1,
+  );
+  const emptyWithSavedSource = renderToStaticMarkup(
+    <VisualAtlas snapshot={zeroPeopleSavedSourceSnap} initialView="xray" initialPersonId={null} initialSourceId="saved-source" />,
+  );
+  assert.doesNotMatch(emptyWithSavedSource, /is not in this loaded Atlas snapshot/);
+
+  // Coordinate-free place ("yorkshire") with saved parent ("eng" = England) resolves parent hierarchy for map framing rather than unrelated Boston.
+  const hierarchySnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [person("p1", "Ada", "Reed", { birthYear: 1900, birthPlaceId: "boston" })],
+      places: [
+        { id: "boston", name: "Boston", fullName: "Boston, Massachusetts, United States", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
+        { id: "eng", name: "England", fullName: "England", type: "country", latitude: null, longitude: null, parentId: null },
+        { id: "yorkshire", name: "Yorkshire", fullName: "Yorkshire", type: "county", latitude: null, longitude: null, parentId: "eng" },
+      ],
+    },
+    {},
+    1,
+  );
+  const yorkshireMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={hierarchySnap} initialView="map" initialPersonId="p1" initialHeatmapMode initialPlaceId="yorkshire" />,
+  );
+  const bostonOnlyMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={hierarchySnap} initialView="map" initialPersonId="p1" initialHeatmapMode />,
+  );
+  const yorkshireBox = yorkshireMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  const bostonOnlyBox = bostonOnlyMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  assert.ok(yorkshireBox && bostonOnlyBox && yorkshireBox !== bostonOnlyBox, "Yorkshire with England parent resolves parent hierarchy bounds instead of Boston");
 
   const missingMapPlace = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="missing-place-id" />,
