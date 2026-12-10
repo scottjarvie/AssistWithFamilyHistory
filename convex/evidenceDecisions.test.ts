@@ -232,3 +232,112 @@ test("rejected evidence stays in human review when resubmitted under new AI keys
     ["claim", "human_override"], ["relationship", "human_override"],
   ]);
 });
+
+test("private living family edges can be accepted and undone without accepting living claims", async () => {
+  const { t, personId, grantId, list, save, website } = await setup();
+  const relativeId = await t.run(async ctx => {
+    await ctx.db.patch(personId, { living: true });
+    return ctx.db.insert("persons", { ...base, name: { given: "Living", surname: "Parent" },
+      living: true, sex: "male", researchStatus: "basic" });
+  });
+  await save("living-record", "1940");
+  const citation = await t.run(ctx => ctx.db.query("citations").unique());
+  await t.mutation(internal.mcpFamilyHistory.saveRelationship, {
+    principal, grantId, operationId: "living-parent", requestHash: "living-parent",
+    input: { mode: "create", createKey: "living-parent", type: "ParentChild", person1: relativeId, person2: personId,
+      confidenceScore: 8, citationIds: [citation!._id] },
+  });
+  expect((await list("open")).page).toMatchObject([{ kind: "claim", reason: "living_person" }]);
+  const [accepted] = (await list("ledger")).page;
+  expect(accepted).toMatchObject({ kind: "relationship", canUndo: true, history: [{ action: "auto_accepted" }] });
+  expect(await t.run(ctx => ctx.db.query("relationships").unique())).toMatchObject({
+    reviewStatus: "ai_accepted", privateEvidenceReview: true,
+  });
+  await website.mutation(api.queue.undoAutoAccept, { vaultOwnerId: owner, decisionId: accepted.id });
+  expect(await t.run(ctx => ctx.db.query("relationships").unique())).toMatchObject({ reviewStatus: "proposed" });
+});
+
+test("owner promotion paginates sourced family links, skips unsafe options and supports version-checked undo", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  const website = t.withIdentity({ subject: owner, issuer: websiteIssuer });
+  const args = { vaultOwnerId: owner };
+  const ids = await t.run(async ctx => {
+    const familyMember = (given: string) => ctx.db.insert("persons", {
+      ...base, name: { given, surname: "Fixture" }, living: true, sex: "unknown", researchStatus: "basic",
+    });
+    const sourceId = await ctx.db.insert("sources", { ...base, title: "Fixture", type: "vital_record" });
+    const citationId = await ctx.db.insert("citations", { ...base, sourceId, confidence: "medium", isEvidence: true });
+    const link = (targetType: "person" | "relationship", targetId: string) =>
+      ctx.db.insert("citationLinks", { vaultOwnerId: owner, targetType, targetId, citationId, createdAt: 1 });
+    const edge = (person1: Awaited<ReturnType<typeof familyMember>>, person2: Awaited<ReturnType<typeof familyMember>>) =>
+      ({ ...base, person1, person2, type: "ParentChild" as const, reviewStatus: "proposed" as const });
+    const eligible = [];
+    for (let i = 0; i < 9; i++) {
+      const a = await familyMember("Parent");
+      const b = await familyMember("Child");
+      const id = await ctx.db.insert("relationships", edge(a, b));
+      if (i === 0) {
+        await link("person", a);
+        await link("person", b);
+      } else {
+        await link("relationship", id);
+      }
+      eligible.push(id);
+    }
+    const excluded = [];
+    for (const changes of [
+      {}, { confidenceScore: 6 }, { childRelationType: "Adopted" as const }, { humanEditedAt: 9 },
+      { treeImportConflictAlternative: true as const }, { archivedAt: 1 },
+    ]) {
+      const id = await ctx.db.insert("relationships", { ...edge(await familyMember("Parent"), await familyMember("Child")), ...changes });
+      excluded.push(id);
+      if (Object.keys(changes).length) await link("relationship", id);
+    }
+    const child = await familyMember("Child with competing parents");
+    for (let i = 0; i < 2; i++) {
+      const id = await ctx.db.insert("relationships", {
+        ...edge(await familyMember("Competing parent"), child), treeImportParentSlot: "parent1",
+      });
+      await link("relationship", id);
+      excluded.push(id);
+    }
+    return { eligible, excluded };
+  });
+
+  for (const mode of ["shadow", "enforce"]) {
+    vi.stubEnv("TRUST_BOUNDARY_MODE", mode);
+    const foreign = t.withIdentity({ subject: "user_foreign", issuer: websiteIssuer });
+    const oauth = t.withIdentity({ subject: owner, issuer: websiteIssuer, client_id: "an-oauth-client" });
+    await expect(t.mutation(api.queue.promoteSourcedProposedRelationships, args)).rejects.toThrow(/website person/);
+    await expect(foreign.mutation(api.queue.promoteSourcedProposedRelationships, args)).rejects.toThrow(/owner_mismatch/);
+    await expect(oauth.mutation(api.queue.promoteSourcedProposedRelationships, args)).rejects.toThrow(/website person/);
+    await expect(foreign.action(api.atlasReads.getPromotableProposedRelationshipPage, args)).rejects.toThrow(/owner_mismatch/);
+  }
+
+  const preview = await website.action(api.atlasReads.getPromotableProposedRelationshipPage, args);
+  expect(preview).toMatchObject({ promotableProposedCount: 8, hasMore: true });
+  const first = await website.mutation(api.queue.promoteSourcedProposedRelationships, args);
+  expect(first).toMatchObject({ promotedCount: 8, hasMore: true });
+  const second = await website.mutation(api.queue.promoteSourcedProposedRelationships, {
+    ...args, cursor: first.nextCursor,
+  });
+  expect(second).toMatchObject({ promotedCount: 1, skippedConflictCount: 3, skippedUnsourcedCount: 1, skippedReviewCount: 3, hasMore: false });
+  await t.run(async ctx => {
+    for (const id of ids.eligible) expect(await ctx.db.get(id)).toMatchObject({ reviewStatus: "accepted", privateEvidenceReview: true });
+    for (const id of ids.excluded) expect(await ctx.db.get(id)).toMatchObject({ reviewStatus: "proposed" });
+    const events = await ctx.db.query("evidenceDecisionEvents").collect();
+    expect(events).toHaveLength(9);
+    expect(events.every(event => event.reason === "owner_batch_accepted" && event.evidenceIds.length >= 2)).toBe(true);
+    const edge = (await ctx.db.get(ids.eligible[0]))!;
+    await ctx.db.patch(edge._id, { updatedAt: edge.updatedAt + 1 });
+  });
+
+  const undo = { ...args, decisionIds: first.promotionDecisionIds };
+  await expect(t.withIdentity({ subject: "user_foreign", issuer: websiteIssuer })
+    .mutation(api.queue.undoSourcedRelationshipPromotions, undo)).rejects.toThrow(/owner_mismatch/);
+  expect(await website.mutation(api.queue.undoSourcedRelationshipPromotions, undo)).toEqual({ undoneCount: 7 });
+  expect(await website.mutation(api.queue.undoSourcedRelationshipPromotions, undo)).toEqual({ undoneCount: 0 });
+  expect(await website.mutation(api.queue.promoteSourcedProposedRelationships, args)).toMatchObject({ promotedCount: 0 });
+  expect(await t.run(ctx => ctx.db.get(ids.eligible[0]))).toMatchObject({ reviewStatus: "accepted" });
+  expect(await t.run(ctx => ctx.db.get(ids.eligible[1]))).toMatchObject({ reviewStatus: "proposed" });
+});

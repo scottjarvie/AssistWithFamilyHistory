@@ -1,4 +1,5 @@
-import type { Doc, Id } from "../_generated/dataModel";
+import { getConvexSize, type Value } from "convex/values";
+import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../searchServer";
 import { evaluateAutoAccept, type AutoAcceptReason } from "../../lib/vault/autoAccept";
 import { confidenceDetails, effectiveConfidence } from "../../lib/vault/confidence";
@@ -18,10 +19,10 @@ export function isKnownDeceased(person: Doc<"persons"> | null, owner: string) {
   return ownedActive(person, owner) && person.living === false && !person.livingStatusUnknown;
 }
 
-export async function activeCitation(ctx: QueryCtx, owner: string, id: Id<"citations">) {
-  const citation = await ctx.db.get(id);
+export async function activeCitation(ctx: QueryCtx, owner: string, id: Id<"citations">, get = ctx.db.get.bind(ctx.db)) {
+  const citation = await get(id);
   if (!ownedActive(citation, owner) || !citation.isEvidence || citation.conflictsWith?.length) return null;
-  const source = await ctx.db.get(citation.sourceId);
+  const source = await get(citation.sourceId);
   return ownedActive(source, owner) ? citation : null;
 }
 
@@ -181,79 +182,233 @@ export async function assessClaim(
 
 type Edge = Pick<Relationship, "person1" | "person2" | "type" | "childRelationType" | "treeImportParentSlot" | "facts">;
 
+const sameRelationshipPair = (a: Edge, b: Edge) =>
+  a.person1 === b.person1 && a.person2 === b.person2 ||
+  a.type === "Couple" && a.person1 === b.person2 && a.person2 === b.person1;
+
+function coupleFactYear(edge: Edge, types: string[]) {
+  return edge.facts?.find(fact => types.includes(normalize(fact.type)))?.date?.year;
+}
+
 export function conflictingRelationships(a: Edge, b: Edge) {
   if (a.type !== b.type) return false;
-  const samePair = a.person1 === b.person1 && a.person2 === b.person2 ||
-    a.type === "Couple" && a.person1 === b.person2 && a.person2 === b.person1;
-  if (samePair) {
+  if (sameRelationshipPair(a, b)) {
     if (different(a.childRelationType, b.childRelationType)) return true;
     return Boolean(a.facts?.some(fact => b.facts?.some(other => normalize(fact.type) === normalize(other.type) &&
-      (different(fact.date?.original, other.date?.original) || different(fact.place?.original, other.place?.original)))));
+      (different(fact.date?.original, other.date?.original) || different(fact.place?.original, other.place?.original) ||
+        (fact.date?.year !== undefined && other.date?.year !== undefined && fact.date.year !== other.date.year) ||
+        (fact.place?.placeId && other.place?.placeId && fact.place.placeId !== other.place.placeId)))));
+  }
+  if (a.type === "Couple") {
+    if (a.person1 !== b.person1 && a.person1 !== b.person2 && a.person2 !== b.person1 && a.person2 !== b.person2) return false;
+    const endsBefore = (first: Edge, second: Edge) => {
+      const end = coupleFactYear(first, ["divorce", "annulment"]);
+      const start = coupleFactYear(second, ["marriage"]);
+      return end !== undefined && start !== undefined && end < start;
+    };
+    // A second spouse needs review unless the facts establish separate unions.
+    return !endsBefore(a, b) && !endsBefore(b, a);
   }
   if (a.type !== "ParentChild" || a.person2 !== b.person2) return false;
   if (a.treeImportParentSlot && b.treeImportParentSlot) return a.treeImportParentSlot === b.treeImportParentSlot;
   return false;
 }
 
+const relationshipScanLimit = Symbol("relationship scan limit");
+const relationshipReadBytes = 512 * 1024;
+// Eight worst-case scans, each with room for the one document that can tip
+// it over the budget, plus the paginated relationship scan, fit under 16 MiB.
+export const RELATIONSHIP_PROMOTION_PAGE_SIZE = 8;
+const ownerBatchAccepted = "owner_batch_accepted";
+
+function relationshipReader(ctx: QueryCtx) {
+  let bytes = 0;
+  function count<T extends Value>(row: T) {
+    bytes += getConvexSize(row);
+    if (bytes > relationshipReadBytes) throw relationshipScanLimit;
+    return row;
+  }
+  return {
+    async get<T extends TableNames>(id: Id<T>) {
+      return count(await ctx.db.get(id)) as Doc<T> | null;
+    },
+    async scan<T extends Value>(query: AsyncIterable<T>) {
+      const rows: T[] = [];
+      for await (const row of query) {
+        if (rows.length === scanLimit) throw relationshipScanLimit;
+        rows.push(count(row));
+      }
+      return rows;
+    },
+  };
+}
+
+type RelationshipReview = {
+  reason: AutoAcceptReason | "supported";
+  preserveDecision?: boolean;
+  competingIds?: Id<"relationships">[];
+  evidenceIds?: Evidence[];
+  confidenceScore?: number;
+};
+
+export async function reviewProposedRelationship(
+  ctx: QueryCtx, owner: string, edge: Relationship, ownerTriggered = false,
+): Promise<RelationshipReview> {
+  if (!ownedActive(edge, owner) || edge.reviewStatus !== "proposed" || edge.humanEditedAt !== undefined) {
+    return { reason: "human_override" };
+  }
+  if (edge.treeImportConflictAlternative) return { reason: "conflict" };
+  if (edge.type !== "Couple" &&
+      (edge.type !== "ParentChild" || ![undefined, "Biological", "Step"].includes(edge.childRelationType))) {
+    return { reason: "privacy" };
+  }
+
+  const reader = relationshipReader(ctx);
+  try {
+    const [previous] = await reader.scan(ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
+      q.eq("vaultOwnerId", owner).eq("targetId", edge._id)));
+    if (previous?.reason === "conflict" || previous?.competingIds.length) return { reason: "conflict", preserveDecision: true };
+    if (previous && (previous.state !== "open" || previous.reason === "undone")) return { reason: "human_override", preserveDecision: true };
+
+    const first = await reader.get(edge.person1);
+    const second = await reader.get(edge.person2);
+    if (!ownedActive(first, owner) || !ownedActive(second, owner) || first._id === second._id) return { reason: "privacy" };
+
+    const bySecond = (id: Id<"persons">) => ctx.db.query("relationships").withIndex("by_type_person2", q =>
+      q.eq("type", edge.type).eq("person2", id));
+    const byFirst = (id: Id<"persons">) => ctx.db.query("relationships").withIndex("by_type_person1", q =>
+      q.eq("type", edge.type).eq("person1", id));
+    const rows = await reader.scan(bySecond(edge.person2));
+    if (edge.type === "Couple") {
+      rows.push(...await reader.scan(bySecond(edge.person1)), ...await reader.scan(byFirst(edge.person1)),
+        ...await reader.scan(byFirst(edge.person2)));
+    }
+    const otherEdges = [...new Map(rows.map(row => [row._id, row])).values()]
+      .filter(row => row.vaultOwnerId === owner && row._id !== edge._id);
+    if (otherEdges.some(other => sameRelationshipPair(edge, other) &&
+        (other.reviewStatus === "rejected" || other.humanEditedAt !== undefined))) {
+      return { reason: "human_override" };
+    }
+
+    const active = otherEdges.filter(other => ownedActive(other, owner) && other.reviewStatus !== "rejected");
+    const alternatives = active.filter(other => conflictingRelationships(edge, other) ||
+      (other.treeImportConflictAlternative && sameRelationshipPair(edge, other)));
+    if (edge.type === "ParentChild" && !alternatives.length) {
+      const sameLineage = active.filter(other => other.person1 !== edge.person1 &&
+        (!edge.treeImportParentSlot || !other.treeImportParentSlot) &&
+        (!different(edge.childRelationType, other.childRelationType) || other.childRelationType === "Unknown"));
+      const otherParents = new Map<Id<"persons">, Doc<"persons">>();
+      for (const id of new Set(sameLineage.map(other => other.person1))) {
+        const parent = await reader.get(id);
+        if (ownedActive(parent, owner)) otherParents.set(id, parent);
+      }
+      alternatives.push(...sameLineage.filter(other => otherParents.size >= 2 ||
+        first.sex !== "unknown" && first.sex === otherParents.get(other.person1)?.sex));
+    }
+    if (alternatives.length) return { reason: "conflict", competingIds: alternatives.slice(0, scanLimit).map(row => row._id) };
+
+    async function citationsFor(targetType: "person" | "relationship", targetId: string) {
+      const citations: Doc<"citations">[] = [];
+      const links = ctx.db.query("citationLinks").withIndex("by_owner_target", q => q.eq("vaultOwnerId", owner)
+        .eq("targetType", targetType).eq("targetId", targetId));
+      const rows = await reader.scan(links);
+      for (const id of new Set(rows.map(link => link.citationId))) {
+        const citation = await activeCitation(ctx, owner, id, reader.get);
+        if (citation) citations.push(citation);
+      }
+      return citations;
+    }
+
+    let citations = await citationsFor("relationship", edge._id);
+    if (!citations.length) {
+      const firstCitations = await citationsFor("person", first._id);
+      const secondCitations = firstCitations.length ? await citationsFor("person", second._id) : [];
+      if (secondCitations.length) {
+        citations = [...new Map([...firstCitations, ...secondCitations].map(row => [row._id, row])).values()];
+      }
+    }
+    const sources = [...new Set(citations.map(row => row.sourceId))];
+    const inferredScore = sources.length > 1 || citations.some(row => (effectiveConfidence(row) ?? 0) >= 7)
+      ? 7 : undefined;
+    const confidenceScore = edge.confidenceScore ?? inferredScore;
+    const verdict = evaluateAutoAccept({
+      kind: "relationship",
+      confidenceScore: confidenceScore ?? (ownerTriggered ? 7 : undefined),
+      hasLinkedEvidence: citations.length > 0,
+      livingOrUnknown: !isKnownDeceased(first, owner) || !isKnownDeceased(second, owner),
+      privateVaultRelationship: true,
+    });
+    return {
+      reason: verdict.accepted ? "supported" : verdict.reason,
+      evidenceIds: [...citations.map(row => row._id), ...sources],
+      confidenceScore,
+    };
+  } catch (error) {
+    if (error !== relationshipScanLimit) throw error;
+    // A partial scan can't establish that there are no competing records.
+    return { reason: "human_override" };
+  }
+}
+
 export async function assessRelationship(ctx: MutationCtx, owner: string, edge: Relationship, actor?: DecisionActor) {
   if (edge.reviewStatus !== "proposed" || edge.creationProvenance?.actorKind !== "chosen_ai" || !ownedActive(edge, owner)) return;
-  const previous = await ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
+  if (edge.treeImportConflictAlternative || edge.humanEditedAt !== undefined) return;
+  const { reason, competingIds, evidenceIds, confidenceScore, preserveDecision } = await reviewProposedRelationship(ctx, owner, edge);
+  if (preserveDecision) return;
+  if (reason === "supported") await ctx.db.patch(edge._id, { reviewStatus: "ai_accepted", privateEvidenceReview: true });
+  await recordEvidenceDecision(ctx, owner, "relationship", edge._id, reason, {
+    competingIds, evidenceIds, record: { ...edge, confidenceScore }, actor,
+  });
+}
+
+export async function proposedRelationshipPage(ctx: QueryCtx, owner: string, cursor: string | null) {
+  return ctx.db.query("relationships").withIndex("by_owner", q => q.eq("vaultOwnerId", owner))
+    .filter(q => q.and(q.eq(q.field("reviewStatus"), "proposed"), q.eq(q.field("archivedAt"), undefined)))
+    .paginate({
+      cursor, numItems: RELATIONSHIP_PROMOTION_PAGE_SIZE,
+      maximumRowsRead: 200, maximumBytesRead: 1024 * 1024,
+    });
+}
+
+export async function recordOwnerRelationshipPromotion(
+  ctx: MutationCtx, owner: string, edge: Relationship, evidenceIds: Evidence[],
+) {
+  const updatedAt = Math.max(Date.now(), edge.updatedAt + 1);
+  const prior = await ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
     q.eq("vaultOwnerId", owner).eq("targetId", edge._id)).unique();
-  if (previous && (previous.state !== "open" || previous.reason === "undone" || previous.reason === "conflict")) return;
-  const pair = (person1: Id<"persons">, person2: Id<"persons">) =>
-    ctx.db.query("relationships").withIndex("by_owner_type_pair", q =>
-      q.eq("vaultOwnerId", owner).eq("type", edge.type).eq("person1", person1).eq("person2", person2));
-  const priorManualReview = (person1: Id<"persons">, person2: Id<"persons">) =>
-    pair(person1, person2).filter(q => q.or(
-      q.eq(q.field("reviewStatus"), "rejected"),
-      q.and(q.eq(q.field("reviewStatus"), "proposed"), q.neq(q.field("humanEditedAt"), undefined)),
-    )).first();
-  const [first, second, links, relationships, directReview, reverseReview] = await Promise.all([
-    ctx.db.get(edge.person1), ctx.db.get(edge.person2),
-    ctx.db.query("citationLinks").withIndex("by_owner_target", q => q.eq("vaultOwnerId", owner)
-      .eq("targetType", "relationship").eq("targetId", edge._id)).take(scanLimit + 1),
-    ctx.db.query("relationships").withIndex("by_person2", q => q.eq("person2", edge.person2))
-      .filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("archivedAt"), undefined),
-        q.eq(q.field("type"), edge.type), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1),
-    priorManualReview(edge.person1, edge.person2),
-    edge.type === "Couple" ? priorManualReview(edge.person2, edge.person1) : null,
-  ]);
-  const otherEdges = relationships.filter(other => other._id !== edge._id);
-  const alternatives = otherEdges.filter(other => conflictingRelationships(edge, other));
-  if (edge.type === "ParentChild" && !alternatives.length) {
-    const sameLineage = otherEdges.filter(other => other.person1 !== edge.person1 &&
-      (!edge.treeImportParentSlot || !other.treeImportParentSlot) &&
-      (!different(edge.childRelationType, other.childRelationType) || other.childRelationType === "Unknown"));
-    const otherParents = await Promise.all(sameLineage.map(other => ctx.db.get(other.person1)));
-    const knownParents = otherParents.filter(row => ownedActive(row, owner));
-    const parentIds = new Set(knownParents.map(row => row._id));
-    for (const prior of sameLineage) {
-      const parent = knownParents.find(row => row._id === prior.person1);
-      if (parentIds.size >= 2 || first && parent && first.sex !== "unknown" && first.sex === parent.sex) alternatives.push(prior);
-    }
-  }
-  if (edge.type === "Couple") {
-    const reverse = await pair(edge.person2, edge.person1)
-      .filter(q => q.and(q.eq(q.field("archivedAt"), undefined), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1);
-    alternatives.push(...reverse.filter(other => conflictingRelationships(edge, other)));
-    if (reverse.length > scanLimit) relationships.push(...reverse);
-  }
-  const citations = (await Promise.all(links.map(link => activeCitation(ctx, owner, link.citationId)))).filter(row => row !== null);
-  const sources = [...new Set(citations.map(row => row.sourceId))];
-  const verdict = evaluateAutoAccept({
-    kind: "relationship", confidenceScore: edge.confidenceScore, hasLinkedEvidence: citations.length > 0,
-    corroborated: sources.length > 1, conflict: alternatives.length > 0,
-    livingOrUnknown: !isKnownDeceased(first, owner) || !isKnownDeceased(second, owner),
-    privacyRisk: !["Couple", "ParentChild"].includes(edge.type) ||
-      edge.type === "ParentChild" && !["Biological", "Step"].includes(edge.childRelationType ?? ""),
-    humanOverride: edge.humanEditedAt !== undefined || Boolean(directReview || reverseReview) ||
-      relationships.length > scanLimit || links.length > scanLimit,
+  const state = { state: "resolved" as const, reason: ownerBatchAccepted, updatedAt };
+  const decisionId = prior?._id ?? await ctx.db.insert("evidenceDecisions", {
+    vaultOwnerId: owner, targetId: edge._id, kind: "relationship", competingIds: [], ...state,
   });
-  if (verdict.accepted) await ctx.db.patch(edge._id, { reviewStatus: "ai_accepted" });
-  await recordEvidenceDecision(ctx, owner, "relationship", edge._id, verdict.accepted ? "supported" : verdict.reason, {
-    competingIds: alternatives.slice(0, scanLimit).map(row => row._id),
-    evidenceIds: [...citations.map(row => row._id), ...sources], record: edge, actor,
+  if (prior) await ctx.db.patch(prior._id, state);
+  await ctx.db.patch(edge._id, { reviewStatus: "accepted", privateEvidenceReview: true, humanEditedAt: updatedAt, updatedAt });
+  await ctx.db.insert("evidenceDecisionEvents", {
+    vaultOwnerId: owner, decisionId, targetId: edge._id, action: "resolved", reason: ownerBatchAccepted,
+    evidenceIds, competingIds: [], recordUpdatedAt: updatedAt, ...confidenceDetails(edge),
   });
+  return decisionId;
+}
+
+export async function undoOwnerRelationshipPromotion(ctx: MutationCtx, owner: string, id: Id<"evidenceDecisions">) {
+  const decision = await ctx.db.get(id);
+  if (!ownedActive(decision, owner) || decision.kind !== "relationship" || decision.state !== "resolved" ||
+      decision.reason !== ownerBatchAccepted) return false;
+  const event = await ctx.db.query("evidenceDecisionEvents").withIndex("by_decision", q =>
+    q.eq("decisionId", id)).order("desc").first();
+  const target = ctx.db.normalizeId("relationships", decision.targetId);
+  const edge = target ? await ctx.db.get(target) : null;
+  if (!ownedActive(event, owner) || event.action !== "resolved" || event.reason !== ownerBatchAccepted ||
+      event.targetId !== decision.targetId || !ownedActive(edge, owner) || edge.reviewStatus !== "accepted" ||
+      edge.updatedAt !== event.recordUpdatedAt) return false;
+
+  const updatedAt = Math.max(Date.now(), edge.updatedAt + 1);
+  await ctx.db.patch(edge._id, { reviewStatus: "proposed", humanEditedAt: updatedAt, updatedAt });
+  await ctx.db.patch(id, { state: "open", reason: "undone", updatedAt });
+  await ctx.db.insert("evidenceDecisionEvents", {
+    vaultOwnerId: owner, decisionId: id, targetId: edge._id, action: "undone", reason: "undone",
+    evidenceIds: event.evidenceIds, competingIds: [],
+  });
+  return true;
 }
 
 export async function linkRelationshipEvidence(ctx: MutationCtx, owner: string, relationshipId: Id<"relationships">, ids: readonly string[]) {
