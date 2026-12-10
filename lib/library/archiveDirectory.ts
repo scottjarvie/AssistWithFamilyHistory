@@ -69,9 +69,9 @@ export const ARCHIVE_DIRECTORY: readonly ArchiveDirectoryRegion[] = [
       },
       {
         name: "Utah State Archives — Death Certificates",
-        era: "1904–1970",
-        href: "https://archives.utah.gov/research/guides/death/",
-        focus: "Free online Utah state death certificate index and downloadable certificate scans (interactive search requires browser JS).",
+        era: "1905–1970",
+        href: "https://archives.utah.gov/research/index-death/",
+        focus: "Free online Utah death certificate index and downloadable certificate scans for 1905–1970 (later years require a separate request; interactive search uses browser JS).",
         needsLogin: false,
         needsBrowserJS: true,
         freeImages: true,

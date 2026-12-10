@@ -2216,6 +2216,10 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
     era: "1910–1975",
     href: "https://s1.sos.mo.gov/records/Archives/ArchivesMvc/DeathCertificates",
   });
+  expect(byName.get("Utah State Archives — Death Certificates")).toMatchObject({
+    era: "1905–1970",
+    href: "https://archives.utah.gov/research/index-death/",
+  });
   expect(byName.get("National Archives of Ireland genealogy collections")?.freeImages).toBe(false);
   for (const entry of allArchiveEntries) {
     expect(typeof entry.needsLogin).toBe("boolean");
@@ -2338,6 +2342,44 @@ test("Round 2 ergonomics: Gap Radar gaps vs awaitingReview, tree batch personId/
   } finally {
     await scopedClient.close();
   }
+
+  // 5c. Whole-workspace deceased person with ONE accepted biological parent and zero other parent links still flags parents as a missing gap.
+  const oneParentChildId = await t.run(async ctx => {
+    const parentId = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Accepted", surname: "Father" },
+      sex: "male",
+      living: false,
+      death: { date: { original: "1910", year: 1910 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const childId = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT,
+      name: { given: "Half", surname: "Linked" },
+      sex: "female",
+      living: false,
+      death: { date: { original: "1950", year: 1950 } },
+      researchStatus: "basic",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.insert("relationships", {
+      vaultOwnerId: SUBJECT,
+      type: "ParentChild",
+      person1: parentId,
+      person2: childId,
+      reviewStatus: "accepted",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    return String(childId);
+  });
+  const oneParentRadar = await call("family_history_get_gap_radar", { personId: oneParentChildId });
+  expect(oneParentRadar.structuredContent.facets).toMatchObject({ parents: "missing" });
+  expect(oneParentRadar.structuredContent.gaps).toContain("parents");
+  expect(oneParentRadar.structuredContent.awaitingReview).not.toContain("parents");
 
   // 6. Media upload replies include storageNote explaining originals + cleaned viewing copies + in-flight holds.
   const uploadBegin = await call("family_history_begin_evidence_upload", {

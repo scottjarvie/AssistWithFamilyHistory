@@ -2878,7 +2878,7 @@ async function personGapRadar(
     if (relevant.filter(row => row.reviewStatus === "accepted").length >= needed) return { status: "ok", awaitingReview: false };
     const hasUnaccepted = relevant.some(row => row.reviewStatus !== "accepted");
     return {
-      status: relevant.length > 0 || relationshipCapped || !!selected ? "unverified" : "missing",
+      status: hasUnaccepted || relationshipCapped || !!selected ? "unverified" : "missing",
       awaitingReview: hasUnaccepted,
     };
   }

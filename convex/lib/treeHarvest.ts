@@ -69,7 +69,8 @@ export function harvestProvenance(write: HarvestWriter, now: number, model?: str
 export type PreviewEventState = {
   id?: Id<"events">;
   type: HarvestEvent["type"];
-  place?: ResolvedPlace;
+  placeState: "none" | "linked" | "unlinked";
+  unlinkedPlaceHash?: string;
   canEnrich: boolean;
 };
 
@@ -77,6 +78,31 @@ export type EvidencePreviewCarry = {
   events: [string, PreviewEventState][];
   previewRoles: string[];
 };
+
+async function placeSummaryForPreview(place?: ResolvedPlace): Promise<{ placeState: "none" | "linked" | "unlinked"; unlinkedPlaceHash?: string }> {
+  if (!place) return { placeState: "none" };
+  if (place.placeId) return { placeState: "linked" };
+  const normalized = place.original.trim().toLowerCase();
+  return normalized
+    ? { placeState: "unlinked", unlinkedPlaceHash: await hashMcpInput(normalized) }
+    : { placeState: "none" };
+}
+
+async function canAttachPlaceIdToEventPreview(
+  existing: PreviewEventState,
+  inputPlaceText: string | undefined,
+  resolution: PlaceResolution,
+): Promise<boolean> {
+  if (existing.placeState !== "unlinked" || !existing.unlinkedPlaceHash || !resolution.place?.placeId) return false;
+  if (inputPlaceText !== undefined) {
+    const trimmed = inputPlaceText.trim().toLowerCase();
+    return Boolean(trimmed && await hashMcpInput(trimmed) === existing.unlinkedPlaceHash);
+  }
+  const fullNorm = resolution.matchedPlace?.fullName.trim().toLowerCase();
+  if (fullNorm && await hashMcpInput(fullNorm) === existing.unlinkedPlaceHash) return true;
+  const shortNorm = resolution.matchedPlace?.name.trim().toLowerCase();
+  return Boolean(shortNorm && await hashMcpInput(shortNorm) === existing.unlinkedPlaceHash);
+}
 
 export function treeEvidenceWriter(
   ctx: QueryCtx,
@@ -106,10 +132,10 @@ export function treeEvidenceWriter(
     if (found.length > 1) return failed("AMBIGUOUS_EVENT_KEY");
     const stored = found[0];
     if (stored?.archivedAt !== undefined) return failed("ARCHIVED_EVENT");
-    const existing = events.get(input.importKey) ?? (stored && {
+    const existing: PreviewEventState | undefined = events.get(input.importKey) ?? (stored && {
       id: stored._id,
       type: stored.type,
-      place: stored.place,
+      ...(await placeSummaryForPreview(stored.place)),
       canEnrich: stored.proofProvenance?.actorKind !== "human" &&
         stored.proofLevel !== "accepted" &&
         stored.proofLevel !== "proof_ready",
@@ -118,20 +144,22 @@ export function treeEvidenceWriter(
     const role = input.role ?? "primary";
     const roleKey = JSON.stringify([input.importKey, input.personFsId, role]);
     const id = existing?.id;
-    const enrichedPlace: ResolvedPlace | undefined = existing && existing.canEnrich && placeResolution.place
-      ? (!existing.place
-          ? placeResolution.place
-          : canAttachPlaceIdToExisting(existing.place, input.place, placeResolution)
-            ? { ...existing.place, placeId: placeResolution.place.placeId }
-            : undefined)
-      : undefined;
+    let enrichedPlace: ResolvedPlace | undefined;
+    if (existing && existing.canEnrich && placeResolution.place) {
+      if (existing.placeState === "none") {
+        enrichedPlace = placeResolution.place;
+      } else if (await canAttachPlaceIdToEventPreview(existing, input.place, placeResolution)) {
+        const original = stored?.place?.original ?? placeResolution.place.original;
+        enrichedPlace = { original, placeId: placeResolution.place.placeId };
+      }
+    }
     const linked = previewRoles.has(roleKey) || (id && person.id && await ctx.db.query("personEvents")
       .withIndex("by_owner_event_person", q => q.eq("vaultOwnerId", owner).eq("eventId", id).eq("personId", person.id!))
       .filter(q => q.eq(q.field("role"), role)).first());
     if (linked) {
       if (enrichedPlace) {
         if (write && id) await write.ctx.db.patch(id, { place: enrichedPlace, updatedAt: now });
-        events.set(input.importKey, { ...existing!, place: enrichedPlace });
+        events.set(input.importKey, { ...existing!, ...(await placeSummaryForPreview(enrichedPlace)) });
         return { status: "updated", ...(write && id ? { recordId: id } : {}) };
       }
       return { status: "unchanged", ...(write && id ? { recordId: id } : {}) };
@@ -149,10 +177,13 @@ export function treeEvidenceWriter(
       vaultOwnerId: owner, eventId, personId: person.id!, role, createdAt: now,
     });
     previewRoles.add(roleKey);
+    const nextPlaceSummary = existing
+      ? (enrichedPlace ? await placeSummaryForPreview(enrichedPlace) : { placeState: existing.placeState, ...(existing.unlinkedPlaceHash ? { unlinkedPlaceHash: existing.unlinkedPlaceHash } : {}) })
+      : await placeSummaryForPreview(placeResolution.place);
     events.set(input.importKey, {
       id: eventId,
       type: input.type,
-      place: existing ? (enrichedPlace ?? existing.place) : placeResolution.place,
+      ...nextPlaceSummary,
       canEnrich: existing ? existing.canEnrich : true,
     });
     return { status: existing ? "linked" : "created", ...(write && eventId ? { recordId: eventId } : {}) };

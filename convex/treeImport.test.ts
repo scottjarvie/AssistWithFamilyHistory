@@ -785,6 +785,58 @@ test("chunked dryRun and weighted placeId chunks stay under Convex 16 MiB read l
     principal: identity.principal, grantId: identity.grantId, input: { importKey: "ged-32-big-places", text: gedLines.join("\n") },
   });
   expect(gedRes).toMatchObject({ status: "imported", added: { person: 32 } });
+
+  // 7 existing 900 KB people + 7 existing 900 KB events + 5 distinct 900 KB placeIds succeed in both dryRun and write.
+  const huge = "H".repeat(900_000);
+  const bigPlaceIds: Id<"places">[] = [];
+  for (let i = 0; i < 5; i++) {
+    bigPlaceIds.push(await t.run(async ctx => ctx.db.insert("places", {
+      vaultOwnerId: owner, name: `Heavy-${i}`, fullName: `Heavy-${i}, State`,
+      description: huge, type: "city", createdAt: 1, updatedAt: 1,
+    })));
+  }
+  for (let i = 0; i < 7; i++) {
+    await t.run(async ctx => {
+      const pid = await ctx.db.insert("persons", {
+        vaultOwnerId: owner, fsId: `HEAVY-P-${i}`, name: { given: `Heavy${i}`, surname: "Doc" },
+        sex: "male", living: false, death: { date: { original: "1940", year: 1940 } },
+        notes: huge, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+      });
+      const eid = await ctx.db.insert("events", {
+        vaultOwnerId: owner, importKey: `heavy-ev-${i}`, type: "residence",
+        notes: huge, proofLevel: "harvested", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("personEvents", { vaultOwnerId: owner, personId: pid, eventId: eid, role: "primary", createdAt: 1 });
+    });
+  }
+  const heavyEvents = Array.from({ length: 7 }, (_, i) => ({
+    importKey: `heavy-ev-${i}`,
+    personFsId: `HEAVY-P-${i}`,
+    type: "residence" as const,
+    ...(i < 5 ? { placeId: String(bigPlaceIds[i]) } : {}),
+  }));
+  const heavyDry = await send({ importKey: "heavy-ev-batch", batchIndex: 0, dryRun: true, events: heavyEvents });
+  expect(heavyDry.results.map(r => r.status)).toEqual(["updated", "updated", "updated", "updated", "updated", "unchanged", "unchanged"]);
+  const heavyWrite = await send({ importKey: "heavy-ev-batch", batchIndex: 0, events: heavyEvents });
+  expect(heavyWrite.results.map(r => r.status)).toEqual(["updated", "updated", "updated", "updated", "updated", "unchanged", "unchanged"]);
+
+  // 45 distinct ID-only event rows referencing a place with a 400 KB fullName keep preview carry compact (<16 MiB return limit).
+  const giantNamePlaceId = await t.run(async ctx => ctx.db.insert("places", {
+    vaultOwnerId: owner, name: "Giant", fullName: "G".repeat(400_000), type: "city", createdAt: 1, updatedAt: 1,
+  }));
+  const giantPreview = await send({
+    importKey: "giant-fullname-preview",
+    batchIndex: 0,
+    dryRun: true,
+    events: Array.from({ length: 45 }, (_, i) => ({
+      importKey: `giant-ev-${i}`,
+      personFsId: "HEAVY-P-0",
+      type: "residence" as const,
+      placeId: String(giantNamePlaceId),
+    })),
+  });
+  expect(giantPreview.results).toHaveLength(45);
+  expect(giantPreview.results.every(r => r.status === "created")).toBe(true);
 });
 
 test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 500 personIds without hitting 16 MiB", async () => {

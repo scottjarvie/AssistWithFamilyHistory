@@ -443,11 +443,12 @@ function chunkEnd(rows: Row[], start: number) {
     let weight = 1;
     if (row.kind === "source") {
       weight = 1 + (row.input.citations?.length ?? 0) + (row.input.sourceFacts?.length ?? 0) + (row.input.sourceContents?.length ?? 0);
-    } else if (row.kind === "person") {
-      const placeIdRefs = (row.input.birth?.placeId ? 1 : 0) + (row.input.death?.placeId ? 1 : 0);
-      weight = placeIdRefs > 0 ? placeIdRefs * 6 : 1;
-    } else if (row.kind === "event" && row.input.placeId) {
-      weight = 6;
+    } else if (
+      (row.kind === "person" && (row.input.birth?.placeId || row.input.death?.placeId)) ||
+      (row.kind === "event" && row.input.placeId)
+    ) {
+      // Isolate explicit placeId rows so accompanying person + event + place reads stay well under Convex's 16 MiB limit.
+      weight = CHUNK_SIZE;
     }
     if (end > start && work + weight > CHUNK_SIZE) break;
     work += weight;
