@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, EyeOff, Frame, Printer, ShieldCheck } from "lucide-react";
+import { ChevronDown, Download, EyeOff, Frame, Printer, ShieldCheck } from "lucide-react";
 import { IconAction, IconTip } from "@/components/design";
 import { escapeXml, isPrivacyGatedPerson } from "@/lib/atlas/chartExport";
 import { personName } from "@/lib/atlas/graph";
@@ -324,45 +324,64 @@ export function ChartExportControls({
           : "SVG exports and printouts currently include living people. Press to redact them."}
       </span>
       <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border-subtle" />
-      <IconAction icon={<Download />} label="Download SVG" shortLabel="SVG" onClick={onDownloadSvg} className="border border-edge bg-card" />
-      <IconAction icon={<Printer />} label="Print" onClick={onPrint} className="border border-edge bg-card" />
-      {heirloom && (
+      {heirloom ? (
         <>
-          <IconTip label="Heirloom poster" hideFromMd>
+          <IconTip label="Export and heirloom poster" hideFromMd>
             <button
               ref={posterTriggerRef}
               type="button"
-              aria-label="Heirloom poster"
+              aria-label="Export and heirloom poster"
               aria-expanded={posterOpen}
               aria-controls={posterPanelId}
               onClick={() => setPosterOpen((open) => !open)}
-              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border border-edge px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 md:min-w-9 pointer-coarse:min-h-11 ${
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-edge px-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 md:min-w-9 pointer-coarse:min-h-11 ${
                 posterOpen ? "bg-secondary text-foreground" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
-              <Frame className="size-4 shrink-0" aria-hidden="true" />
-              <span className="sr-only md:not-sr-only md:whitespace-nowrap">Poster</span>
+              <Download className="size-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only md:not-sr-only md:whitespace-nowrap">Export</span>
+              <ChevronDown className={`size-3.5 shrink-0 transition-transform ${posterOpen ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
           </IconTip>
           <div
             id={posterPanelId}
             role="group"
-            aria-label="Heirloom poster"
+            aria-label="Export and heirloom poster"
             hidden={!posterOpen}
             data-heirloom-menu=""
             className="absolute right-0 top-full z-30 mt-1 grid w-72 max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg border border-edge bg-card p-2 text-left shadow-lg"
           >
-            <p className="px-1 font-display text-base font-semibold text-foreground">Heirloom poster</p>
-            <p className="px-1 text-xs text-muted-foreground">
-              Parchment margins, a double frame, title, key and provenance line.{" "}
-              {redactLiving ? "Living people stay hidden as “Living”." : "Living people are included: keep this copy private."}
-            </p>
+            <button
+              type="button"
+              aria-label="Download SVG"
+              onClick={() => runPoster(onDownloadSvg)}
+              className="inline-flex min-h-11 w-full items-center gap-2 rounded-md border border-edge bg-card px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11"
+            >
+              <Download className="size-4 shrink-0" aria-hidden="true" />
+              <span>Download SVG</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Print"
+              onClick={() => runPoster(onPrint)}
+              className="inline-flex min-h-11 w-full items-center gap-2 rounded-md border border-edge bg-card px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11"
+            >
+              <Printer className="size-4 shrink-0" aria-hidden="true" />
+              <span>Print</span>
+            </button>
+            <div className="mt-1 border-t border-border-subtle pt-2">
+              <p className="px-1 font-display text-base font-semibold text-foreground">Heirloom poster</p>
+              <p className="px-1 text-xs text-muted-foreground">
+                Parchment margins, a double frame, title, key and provenance line.{" "}
+                {redactLiving ? "Living people stay hidden as “Living”." : "Living people are included: keep this copy private."}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => runPoster(heirloom.onDownload)}
               className="inline-flex min-h-11 w-full items-center gap-2 rounded-md border border-edge bg-card px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11"
             >
-              <Download className="size-4 shrink-0" aria-hidden="true" />
+              <Frame className="size-4 shrink-0" aria-hidden="true" />
               <span>Download Heirloom SVG</span>
             </button>
             <button
@@ -374,6 +393,11 @@ export function ChartExportControls({
               <span>Print Heirloom Poster</span>
             </button>
           </div>
+        </>
+      ) : (
+        <>
+          <IconAction icon={<Download />} label="Download SVG" shortLabel="SVG" onClick={onDownloadSvg} className="border border-edge bg-card" />
+          <IconAction icon={<Printer />} label="Print" onClick={onPrint} className="border border-edge bg-card" />
         </>
       )}
     </div>

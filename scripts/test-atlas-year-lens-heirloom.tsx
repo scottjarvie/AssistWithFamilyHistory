@@ -301,9 +301,9 @@ test("Export strip keeps its compact icons and tucks the heirloom actions into o
   assert.match(markup, /aria-pressed="true" aria-label="Living hidden in export \(1 living\)"/, "living stay hidden by default");
   assert.match(markup, /aria-label="Download SVG"/);
   assert.match(markup, /aria-label="Print"/);
-  assert.match(markup, /aria-label="Heirloom poster" aria-expanded="false"/);
+  assert.match(markup, /aria-label="Export and heirloom poster" aria-expanded="false"/);
   assert.match(markup, /data-heirloom-menu=""[^>]*|hidden=""[^>]*data-heirloom-menu/);
-  assert.match(markup, /<div id="[^"]+" role="group" aria-label="Heirloom poster" hidden=""/, "popover closed on load");
+  assert.match(markup, /<div id="[^"]+" role="group" aria-label="Export and heirloom poster" hidden=""/, "popover closed on load");
   assert.match(markup, />Download Heirloom SVG</);
   assert.match(markup, />Print Heirloom Poster</);
   assert.match(markup, /Living people stay hidden as “Living”/);
@@ -322,7 +322,7 @@ test("Pedigree and Fan Chart offer the heirloom poster and frame their in-page p
     renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="living-focus" selectedId={null} onSelect={noop} onFocus={noop} />),
     renderToStaticMarkup(<FanChartView snapshot={snap} focusId="living-focus" selectedId={null} onSelect={noop} onFocus={noop} />),
   ]) {
-    assert.match(markup, /aria-label="Heirloom poster"/);
+    assert.match(markup, /aria-label="Export and heirloom poster"/);
     assert.match(markup, new RegExp(`data-heirloom-frame="" data-provenance="${HEIRLOOM_PROVENANCE}"`));
     const at = markup.indexOf("data-heirloom-frame");
     const printout = markup.slice(at, markup.indexOf("</svg>", at));
