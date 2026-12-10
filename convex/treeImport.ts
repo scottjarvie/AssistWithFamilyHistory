@@ -35,6 +35,7 @@ import { storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarnin
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
 const CHUNK_SIZE = 32;
+const RELATIONSHIP_ASSESSMENT_CHUNK_SIZE = 8;
 const PERSON_HYDRATE_SLICE = 6;
 type PreviewCarry = {
   people: [string, PersonRef | null][];
@@ -442,7 +443,10 @@ async function processRows(
         creationProvenance: write.provenance, createdAt: now, updatedAt: now,
       });
       await linkRelationshipEvidence(write.ctx, owner, relationshipId, input.citationIds ?? []);
-      if (write.grant) await assessRelationship(write.ctx, owner, (await write.ctx.db.get(relationshipId))!, { grantId: write.grant._id, operationId: write.provenance.operationId, clientId: write.provenance.actorId });
+      if (write.grant && !gedcomKey) return { status: "created", recordId: relationshipId };
+      if (write.grant) await assessRelationship(write.ctx, owner, (await write.ctx.db.get(relationshipId))!, {
+        grantId: write.grant._id, operationId: write.provenance.operationId, clientId: write.provenance.actorId,
+      });
     }
     return { status: existing ? "linked" : "created", ...(lineageDiffers ? { code: "RELATIONSHIP_LINEAGE_DIFFERS" } : {}) };
   }
@@ -478,11 +482,13 @@ function batchResponse(input: TreeImportBatch, rows: Row[], outcomes: Outcome[],
     ...current, batchIndex: input.batchIndex, dryRun: input.dryRun === true, replayed,
     results: outcomes.map((outcome, i) => {
       const row = rows[i];
+      const { recordId, ...result } = outcome;
       return {
-        ...outcome,
+        ...result,
+        ...(row.kind !== "relationship" && recordId ? { recordId } : {}),
         kind: row.kind,
         index: offsets[row.kind]++,
-        ...(row.kind === "person" ? { fsId: row.input.fsId, ...(outcome.recordId ? { personId: outcome.recordId } : {}) } : {}),
+        ...(row.kind === "person" ? { fsId: row.input.fsId, ...(recordId ? { personId: recordId } : {}) } : {}),
       };
     }),
   };
@@ -572,8 +578,8 @@ export const previewBatch = internalQuery({
 });
 
 export const applyBatchChunk = internalMutation({
-  args: { ...batchArgs, requestHash: v.string() },
-  handler: async (ctx, { principal, grantId, input, requestHash }) => {
+  args: { ...batchArgs, requestHash: v.string(), assessmentOffset: v.optional(v.number()) },
+  handler: async (ctx, { principal, grantId, input, requestHash, assessmentOffset }) => {
     const owner = principal.subject;
     const grant = await importGrant(ctx, principal, grantId, IMPORT_TREE_BATCH_TOOL);
     const parsed = treeImportBatchSchema.parse(input);
@@ -601,24 +607,42 @@ export const applyBatchChunk = internalMutation({
     }
     const operationId = `tree-import:${session._id}:${batchIndex}`;
     const outcomes = receipt?.outcomes ?? [];
-    const chunk = await processRows(
-      ctx,
-      owner,
-      rows,
-      outcomes.length,
-      chunkEnd(rows, outcomes.length),
-      {
+    const rowsAlreadySaved = outcomes.length === rows.length;
+    if (!rowsAlreadySaved) {
+      const chunk = await processRows(ctx, owner, rows, outcomes.length, chunkEnd(rows, outcomes.length), {
         ctx, grant, provenance: {
           actorKind: "chosen_ai", actorId: principal.clientId, method: "import", evidenceStatus: "unsourced",
           operationId, recordedAt: now,
         },
-      },
-    );
-    outcomes.push(...chunk.outcomes);
-
-    if (receipt) await ctx.db.patch(receipt._id, { outcomes });
-    else await ctx.db.insert("treeImportBatches", { vaultOwnerId: owner, importId: session._id, batchIndex, requestHash, outcomes });
+      });
+      outcomes.push(...chunk.outcomes);
+    }
+    if (receipt) {
+      if (!rowsAlreadySaved) await ctx.db.patch(receipt._id, { outcomes });
+    } else {
+      await ctx.db.insert("treeImportBatches", { vaultOwnerId: owner, importId: session._id, batchIndex, requestHash, outcomes });
+    }
     if (outcomes.length < rows.length) return { progress: current, done: false as const, replayed: false };
+
+    // Assess after all edges and sources are committed, even when they arrived
+    // in different transactions. The receipt lets a retry reassess safely.
+    const relationships = outcomes.flatMap((outcome, index) =>
+      rows[index].kind === "relationship" && outcome.status === "created" && outcome.recordId ? [outcome.recordId] : []);
+    if (relationships.length) {
+      const offset = assessmentOffset ?? 0;
+      if (!rowsAlreadySaved) return { progress: current, done: false as const, replayed: false, assessmentOffset: 0 };
+      const end = offset + RELATIONSHIP_ASSESSMENT_CHUNK_SIZE;
+      for (const id of relationships.slice(offset, end)) {
+        const relationshipId = ctx.db.normalizeId("relationships", id);
+        const edge = relationshipId ? await ctx.db.get(relationshipId) : null;
+        if (edge?.creationProvenance?.operationId === operationId) {
+          await assessRelationship(ctx, owner, edge, { grantId: grant._id, operationId, clientId: principal.clientId });
+        }
+      }
+      if (end < relationships.length) {
+        return { progress: current, done: false as const, replayed: false, assessmentOffset: end };
+      }
+    }
     const nextBatchIndex = batchIndex + 1;
     await ctx.db.patch(session._id, { nextBatchIndex, cursor, updatedAt: now });
     await ctx.db.insert("agentActivity", {
@@ -670,9 +694,11 @@ export const importBatch = internalAction({
     const payload = { ...parsed };
     delete payload.dryRun;
     const requestHash = await hashMcpInput(payload);
-    for (let i = 0; i < TREE_IMPORT_LIMIT; i++) {
+    let assessmentOffset: number | undefined;
+    const maxChunks = TREE_IMPORT_LIMIT + Math.ceil(TREE_IMPORT_LIMIT / RELATIONSHIP_ASSESSMENT_CHUNK_SIZE);
+    for (let i = 0; i < maxChunks; i++) {
       const result = await ctx.runMutation(internal.treeImport.applyBatchChunk, {
-        principal, grantId, input: payload, requestHash,
+        principal, grantId, input: payload, requestHash, assessmentOffset,
       });
       if (result.done) {
         let outcomes = result.outcomes;
@@ -698,6 +724,7 @@ export const importBatch = internalAction({
         }
         return respond(outcomes, result.progress, result.replayed);
       }
+      assessmentOffset = result.assessmentOffset;
     }
     throw new Error("Tree import chunk limit exceeded.");
   },
