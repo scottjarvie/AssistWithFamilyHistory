@@ -13,6 +13,8 @@ import { DescendancyView } from "./DescendancyView";
 import { FamilyGroupSheetView } from "./FamilyGroupSheetView";
 import { TimelineView } from "./TimelineView";
 import { MigrationMapView } from "./MigrationMapView";
+import { OriginsView } from "./OriginsView";
+import { CoverageView } from "./CoverageView";
 import { EvidenceXRayView } from "./EvidenceXRayView";
 import { FanClubView } from "./FanClubView";
 import { DetectiveBoardView } from "./DetectiveBoardView";
@@ -26,6 +28,8 @@ function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
     case "family": return <FamilyGroupSheetView {...props} />;
     case "timeline": return <TimelineView {...props} />;
     case "map": return <MigrationMapView {...props} />;
+    case "origins": return <OriginsView {...props} />;
+    case "coverage": return <CoverageView {...props} />;
     case "xray": return <EvidenceXRayView {...props} />;
     case "fanclub": return <FanClubView {...props} />;
     case "detective": return <DetectiveBoardView {...props} />;
@@ -285,7 +289,7 @@ export function VisualAtlas({
           <p className="font-mono text-xs text-muted-foreground">Vault · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Your family drawn ten ways from what the vault records:{" "}
+            Your family drawn twelve ways from what the vault records:{" "}
             <span className="font-mono tabular-nums text-foreground">{snapshot.people.length.toLocaleString("en-US")}</span> people,{" "}
             {unreviewedRelationships === 0 ? (
               <>

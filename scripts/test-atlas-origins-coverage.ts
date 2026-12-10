@@ -1,0 +1,347 @@
+/**
+ * Unit tests for Visual Atlas VIZ 3 builders:
+ * - lib/atlas/origins.ts (Ancestral Origins, Surnames & Spelling Variants, Deceased Lifespans & Eras)
+ * - lib/atlas/coverage.ts (8-Facet Evidence Heat Grid & "Who Could Have Met?" Generational Overlap)
+ */
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { assembleAtlasSnapshot } from "../lib/atlas/snapshot";
+import {
+  buildOriginsReport,
+  extractSurnameFromVariant,
+  normalizeSurnameKey,
+  privacySafeLifespan,
+} from "../lib/atlas/origins";
+import {
+  buildCoverageMatrix,
+  buildGenerationalOverlap,
+  COVERAGE_FACETS,
+} from "../lib/atlas/coverage";
+import { emptySlices, fixture, person } from "./lib/atlasFixture";
+
+describe("Origins, Surnames & Lifespans builder", () => {
+  test("breaks down ancestral origins by country, state/region, generation, and paternal/maternal lineage", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("focus", "Alex", "Reed", { sex: "male", birthYear: 1920, deathYear: 1995, birthPlaceId: "pl-ut" }),
+          person("dad", "Arthur", "Reed", { sex: "male", birthYear: 1890, deathYear: 1962, birthPlaceId: "pl-leeds", spellingVariants: ["Reid"] }),
+          person("mom", "Clara", "Lane", { sex: "female", birthYear: 1894, deathYear: 1978, birthPlaceId: "pl-dublin", spellingVariants: ["Layne"] }),
+          person("pgf", "Thomas", "Reid", { sex: "male", birthYear: 1860, deathYear: 1930, birthPlaceName: "Edinburgh, Scotland" }),
+          person("pgm", "Hannah", "Shaw", { sex: "female", birthYear: 1864, deathYear: 1940 }), // unknown birthplace
+          person("mgf", "Patrick", "Lane", { sex: "male", birthYear: 1865, deathYear: 1915, birthPlaceId: "pl-dublin" }),
+          person("mgm", "Bridget", "Kelly", { sex: "female", birthYear: 1868, deathYear: 1945, birthPlaceName: "Cork, Ireland" }),
+          person("prop-ggf", "William", "Reed", { sex: "male", birthYear: 1830, deathYear: 1895, birthPlaceName: "Cardiff, Wales" }),
+        ],
+        places: [
+          { id: "pl-us", name: "United States", fullName: "United States", type: "country", latitude: null, longitude: null, parentId: null },
+          { id: "pl-ut", name: "Provo", fullName: "Provo, Utah", type: "city", latitude: 40.23, longitude: -111.65, parentId: "pl-us" },
+          { id: "pl-leeds", name: "Leeds", fullName: "Leeds, Yorkshire, England", type: "city", latitude: 53.8, longitude: -1.55, parentId: null },
+          { id: "pl-dublin", name: "Dublin", fullName: "Dublin, Ireland", type: "city", latitude: 53.35, longitude: -6.26, parentId: null },
+        ],
+        relationships: [
+          { id: "r1", type: "ParentChild", person1: "dad", person2: "focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r2", type: "ParentChild", person1: "mom", person2: "focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r3", type: "ParentChild", person1: "pgf", person2: "dad", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r4", type: "ParentChild", person1: "pgm", person2: "dad", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r5", type: "ParentChild", person1: "mgf", person2: "mom", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r6", type: "ParentChild", person1: "mgm", person2: "mom", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r7", type: "ParentChild", person1: "prop-ggf", person2: "pgf", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        ],
+      },
+      {},
+      1,
+    );
+
+    const all = buildOriginsReport(snap, "focus", { includeProposed: false });
+    assert.equal(all.totalPeople, 7, "proposed Gen 4 ancestor excluded by default");
+    assert.equal(all.knownOriginCount, 6);
+    assert.equal(all.unknownOriginCount, 1);
+    assert.deepEqual(all.unknownOriginPeople.map((p) => p.id), ["pgm"]);
+
+    // Countries: Ireland (3: mom, mgf, mgm), United Kingdom (2: dad, pgf), United States (1: focus).
+    assert.deepEqual(
+      all.countries.map((b) => [b.label, b.count]),
+      [
+        ["Ireland", 3],
+        ["United Kingdom", 2],
+        ["United States", 1],
+      ],
+    );
+    // Regions split UK into England & Scotland and US into Utah.
+    assert.deepEqual(
+      all.regions.map((b) => [b.label, b.count]),
+      [
+        ["Ireland", 3],
+        ["England", 1],
+        ["Scotland", 1],
+        ["Utah", 1],
+      ],
+    );
+
+    // Paternal lineage filter excludes focus and maternal line.
+    const paternal = buildOriginsReport(snap, "focus", { lineage: "paternal", includeProposed: false });
+    assert.equal(paternal.totalPeople, 3);
+    assert.deepEqual(paternal.regions.map((b) => b.label), ["England", "Scotland"]);
+    assert.equal(paternal.unknownOriginCount, 1);
+
+    // Maternal lineage filter keeps Ireland only.
+    const maternal = buildOriginsReport(snap, "focus", { lineage: "maternal", includeProposed: false });
+    assert.equal(maternal.totalPeople, 3);
+    assert.deepEqual(maternal.countries.map((b) => [b.label, b.count]), [["Ireland", 3]]);
+
+    // Single generation filter (Gen 3 = Grandparents).
+    const gen3 = buildOriginsReport(snap, "focus", { generationFilter: 3, includeProposed: false });
+    assert.equal(gen3.totalPeople, 4);
+    assert.deepEqual(gen3.countries.map((b) => [b.label, b.count]), [["Ireland", 2], ["United Kingdom", 1]]);
+
+    // Enabling includeProposed brings in Wales (Gen 4) marked edgeProposed.
+    const withProposed = buildOriginsReport(snap, "focus", { includeProposed: true });
+    assert.equal(withProposed.totalPeople, 8);
+    assert.ok(withProposed.regions.some((r) => r.label === "Wales" && r.people[0].edgeProposed === true));
+  });
+
+  test("clusters surnames deterministically across recorded spellingVariants without over-merging", () => {
+    assert.equal(normalizeSurnameKey("O'Brien"), "obrien");
+    assert.equal(normalizeSurnameKey("Müller"), "muller");
+    assert.equal(extractSurnameFromVariant("Reid", "Tom"), "Reid");
+    assert.equal(extractSurnameFromVariant("Tom Reid", "Tom"), "Reid");
+    assert.equal(extractSurnameFromVariant("Jan Van Der Berg", "Jan"), "Van Der Berg");
+
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("p1", "Ada", "Reed", { birthYear: 1900, deathYear: 1980, spellingVariants: ["Reid", "Ada Read"] }),
+          person("p2", "Thomas", "Reid", { birthYear: 1870, deathYear: 1940 }),
+          person("p3", "Samuel", "Read", { birthYear: 1840, deathYear: 1910 }),
+          person("p4", "Mary", "Lane", { birthYear: 1875, deathYear: 1950, alternateNames: ["Mary Reed"], spellingVariants: ["Layne"] }),
+          person("p5", "Living", "Reed", { living: true, birthYear: 2005 }),
+        ],
+      },
+      {},
+      1,
+    );
+
+    const report = buildOriginsReport(snap, "p1", { scope: "vault" });
+    const reedCluster = report.surnames.find((c) => c.primaryLabel === "Reed");
+    assert.ok(reedCluster, "Reed cluster exists");
+    // p1 (Reed), p2 (Reid), p3 (Read), p5 (Living Reed) grouped together; Mary Lane stays separate despite married alternateName!
+    assert.equal(reedCluster.count, 4);
+    assert.deepEqual(reedCluster.variants, ["Read", "Reid"]);
+    // Earliest/latest years strictly ignore living person p5 (b. 2005).
+    assert.equal(reedCluster.earliestYear, 1840);
+    assert.equal(reedCluster.latestYear, 1900);
+
+    const laneCluster = report.surnames.find((c) => c.primaryLabel === "Lane");
+    assert.ok(laneCluster);
+    assert.equal(laneCluster.count, 1);
+    assert.deepEqual(laneCluster.variants, ["Layne"]);
+  });
+
+  test("lifespan & era distributions strictly exclude living and unknown-status people and reject anomalous spans", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("d1", "Deceased", "One", { birthYear: 1840, deathYear: 1910 }), // 70 yrs, era 1800-1849
+          person("d2", "Deceased", "Two", { birthYear: 1870, deathYear: 1940 }), // 70 yrs, era 1850-1899
+          person("d3", "Deceased", "Three", { birthYear: 1875, deathYear: 1955 }), // 80 yrs, era 1850-1899
+          person("d-bad", "Anomalous", "Span", { birthYear: 1900, deathYear: 1890 }), // negative span
+          person("d-old", "TooOld", "Span", { birthYear: 1700, deathYear: 1900 }), // 200 yrs > 120
+          person("liv", "Living", "Relative", { living: true, birthYear: 1992 }),
+          person("unk", "Unknown", "Status", { living: true, livingStatusUnknown: true, birthYear: 1958, deathYear: 2020 }),
+        ],
+      },
+      {},
+      1,
+    );
+
+    const report = buildOriginsReport(snap, "d1", { scope: "vault" });
+    const { lifespans } = report;
+
+    assert.equal(lifespans.deceasedCount, 5);
+    assert.equal(lifespans.excludedLivingCount, 2);
+    assert.equal(lifespans.knownLifespanCount, 3);
+    assert.equal(lifespans.anomalousDateCount, 2);
+    assert.equal(lifespans.averageLifespan, 73.3);
+    assert.equal(lifespans.medianLifespan, 70);
+    assert.equal(lifespans.minLifespan, 70);
+    assert.equal(lifespans.maxLifespan, 80);
+
+    // Living (1992) and unknown-status (1958) birth years MUST NEVER appear in any decade bucket or era!
+    const allDecadeIds = lifespans.birthDecades.flatMap((b) => b.personIds);
+    assert.ok(!allDecadeIds.includes("liv"));
+    assert.ok(!allDecadeIds.includes("unk"));
+    assert.ok(!lifespans.birthDecades.some((b) => b.decade === 1990 || b.decade === 1950));
+    assert.deepEqual(
+      lifespans.eraAverages.map((e) => [e.id, e.averageAge, e.count]),
+      [
+        ["1800-1849", 70, 1],
+        ["1850-1899", 75, 2],
+      ],
+    );
+
+    // Privacy-safe lifespan helper never exposes living/unknown birth years.
+    assert.equal(privacySafeLifespan(snap.people.find((p) => p.id === "liv")!), "Living");
+    assert.equal(privacySafeLifespan(snap.people.find((p) => p.id === "unk")!), "Living status unknown");
+    assert.equal(privacySafeLifespan(snap.people.find((p) => p.id === "d1")!), "1840–1910");
+  });
+});
+
+describe("Research-Coverage Matrix & Generational Overlap builder", () => {
+  test("evaluates all 8 evidence facets accurately across verified, recorded, missing, conflict, and exempt", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("liv", "Living", "Focus", { living: true, birthYear: 1985, birthPlaceName: "Private City" }),
+          person("dad", "Tom", "Reed", { sex: "male", birthYear: 1870, deathYear: 1940, birthPlaceId: "pl1", proofLevel: "accepted" }),
+          person("mom", "Mary", "Lane", { sex: "female", birthYear: 1875 }),
+          person("gf", "John", "Reed", { sex: "male", birthYear: 1840, deathYear: 1910, birthPlaceId: "pl1", proofLevel: "proof_ready" }),
+          person("gm", "Jane", "Doe", { sex: "female" }),
+        ],
+        places: [
+          { id: "pl1", name: "Boston", fullName: "Boston, Massachusetts", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
+        ],
+        relationships: [
+          { id: "r1", type: "ParentChild", person1: "dad", person2: "liv", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r2", type: "ParentChild", person1: "mom", person2: "liv", childRelationType: null, reviewStatus: "proposed", facts: [] },
+          { id: "r3", type: "ParentChild", person1: "gf", person2: "dad", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r4", type: "ParentChild", person1: "gm", person2: "dad", childRelationType: null, reviewStatus: "ai_accepted", facts: [] },
+          { id: "m1", type: "Couple", person1: "dad", person2: "mom", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+        events: [
+          { id: "ev-cen", type: "census", label: "Census", year: 1910, date: "1910", endYear: null, placeId: "pl1", placeName: null, description: null },
+          { id: "ev-bur", type: "burial", label: "Burial", year: 1910, date: "1910", endYear: null, placeId: "pl1", placeName: null, description: null },
+        ],
+        personEvents: [
+          { personId: "dad", eventId: "ev-cen", role: "primary" },
+          { personId: "gf", eventId: "ev-bur", role: "primary" },
+        ],
+        sources: [
+          { id: "s1", title: "1910 Census", type: "census", repository: null, recordDate: "1910", recordYear: 1910, startYear: null, endYear: null, recordPlaceId: "pl1" },
+        ],
+        citations: [
+          { id: "c1", sourceId: "s1", page: "p.4", confidence: "high", isEvidence: true, conflictsWith: [] },
+        ],
+        citationLinks: [
+          { citationId: "c1", targetType: "event", targetId: "ev-cen" },
+          { citationId: "c1", targetType: "event", targetId: "ev-bur" },
+          { citationId: "c1", targetType: "person", targetId: "gf" },
+        ],
+        sourceFacts: [
+          { id: "f1", personId: "dad", sourceId: "s1", citationId: "c1", factType: "birth", label: "Birth", value: "1872", date: "1872", year: 1872, place: null, confidence: "high", status: "conflict" },
+          { id: "f2", personId: "gf", sourceId: "s1", citationId: "c1", factType: "birth", label: "Birth", value: "1840", date: "1840", year: 1840, place: null, confidence: "high", status: "accepted" },
+          { id: "f3", personId: "gf", sourceId: "s1", citationId: "c1", factType: "death", label: "Death", value: "1910", date: "1910", year: 1910, place: null, confidence: "high", status: "accepted" },
+        ],
+      },
+      {},
+      1,
+    );
+
+    assert.equal(COVERAGE_FACETS.length, 8);
+
+    // Without proposed links: mom (proposed) is excluded, so liv has 1 of 2 parents (recorded).
+    const established = buildCoverageMatrix(snap, "liv", { maxGenerations: 4, includeProposed: false });
+    assert.equal(established.rows.length, 4); // liv, dad, gf, gm
+    assert.ok(!established.rows.some((r) => r.person.id === "mom"));
+
+    const livRow = established.rows.find((r) => r.person.id === "liv")!;
+    assert.equal(livRow.cells.birth.status, "recorded");
+    assert.ok(!livRow.cells.birth.detail.includes("1985"), "living birth year must never leak into cell detail");
+    assert.equal(livRow.cells.death.status, "exempt");
+    assert.equal(livRow.cells.census.status, "exempt");
+    assert.equal(livRow.cells.burial.status, "exempt");
+    assert.equal(livRow.cells.parents.status, "recorded");
+    assert.equal(livRow.cells.places.status, "recorded");
+
+    const dadRow = established.rows.find((r) => r.person.id === "dad")!;
+    assert.equal(dadRow.cells.birth.status, "conflict");
+    assert.equal(dadRow.cells.death.status, "recorded");
+    assert.equal(dadRow.cells.parents.status, "verified", "accepted + ai_accepted parents both count as verified");
+    assert.equal(dadRow.cells.spouses.status, "verified");
+    assert.equal(dadRow.cells.census.status, "verified", "cited census event counts as verified");
+    assert.equal(dadRow.cells.burial.status, "missing");
+    assert.equal(dadRow.cells.places.status, "verified");
+    assert.equal(dadRow.cells.sources.status, "conflict");
+
+    const gfRow = established.rows.find((r) => r.person.id === "gf")!;
+    assert.equal(gfRow.cells.birth.status, "verified");
+    assert.equal(gfRow.cells.death.status, "verified");
+    assert.equal(gfRow.cells.burial.status, "verified");
+    assert.equal(gfRow.cells.sources.status, "verified");
+
+    // With proposed links enabled: mom enters Gen 2 marked edgeProposed.
+    const withProposed = buildCoverageMatrix(snap, "liv", { maxGenerations: 4, includeProposed: true });
+    assert.equal(withProposed.rows.length, 5);
+    const momRow = withProposed.rows.find((r) => r.person.id === "mom")!;
+    assert.equal(momRow.edgeProposed, true);
+  });
+
+  test("Generational Overlap computes exact overlap windows, historical eras, and never exposes living dates", () => {
+    const snap = fixture();
+
+    // Anchored on Ada (b. 1900, est end 1972): Tom (1870–1940), Mary (1875–1950), John (1840–1910) all overlapped!
+    const overlapAda = buildGenerationalOverlap(snap, "ada", { currentYear: 2026 });
+    assert.equal(overlapAda.anchor?.person.id, "ada");
+    assert.equal(overlapAda.anchorFallbackFromLiving, false);
+    assert.equal(overlapAda.excludedLivingCount, 0);
+
+    const johnRow = overlapAda.rows.find((r) => r.person.id === "john")!;
+    assert.equal(johnRow.overlapped, true);
+    assert.equal(johnRow.overlapStart, 1900);
+    assert.equal(johnRow.overlapEnd, 1910);
+    assert.equal(johnRow.overlapYears, 10);
+    assert.equal(johnRow.anchorAgeRange, "Ada age 0–10");
+
+    // Historical era markers (Civil War 1861–1865, WWI 1914–1918, 1918 Flu, WWII 1939–1945) + vault context appear.
+    assert.ok(overlapAda.eras.some((e) => e.id === "era-civil-war"));
+    assert.ok(overlapAda.eras.some((e) => e.id === "era-1918-flu"));
+    assert.ok(overlapAda.eras.some((e) => e.id === "era-ww2"));
+    assert.ok(overlapAda.eras.some((e) => e.kind === "vault"));
+
+    // Anchored on LIVING focus person Zed (b. 1960): Zed is excluded and fallback selects nearest dated deceased ancestor (Carl, b. 1925).
+    const overlapZed = buildGenerationalOverlap(snap, "zed", { currentYear: 2026 });
+    assert.equal(overlapZed.anchorFallbackFromLiving, true);
+    assert.equal(overlapZed.excludedLivingCount, 1);
+    assert.ok(!overlapZed.rows.some((r) => r.person.id === "zed"), "living focus person never enters overlap rows");
+    assert.ok(!overlapZed.anchorCandidates.some((c) => c.id === "zed"));
+    assert.equal(overlapZed.anchor?.person.id, "carl");
+
+    // Switching anchor to Tom (1870–1940) compares everyone against Tom.
+    const overlapTom = buildGenerationalOverlap(snap, "ada", { anchorPersonId: "tom", currentYear: 2026 });
+    assert.equal(overlapTom.anchor?.person.id, "tom");
+    const johnVsTom = overlapTom.rows.find((r) => r.person.id === "john")!;
+    assert.equal(johnVsTom.overlapStart, 1870);
+    assert.equal(johnVsTom.overlapEnd, 1910);
+    assert.equal(johnVsTom.overlapYears, 40);
+  });
+
+  test("Generational Overlap identifies non-overlapping distant ancestors with honest gap years", () => {
+    const snap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("f", "Young", "Descendant", { birthYear: 1920, deathYear: 1995 }),
+          person("p", "Parent", "Mid", { sex: "male", birthYear: 1890, deathYear: 1960 }),
+          person("gp", "Grand", "Elder", { sex: "male", birthYear: 1840, deathYear: 1905 }),
+        ],
+        relationships: [
+          { id: "r1", type: "ParentChild", person1: "p", person2: "f", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "r2", type: "ParentChild", person1: "gp", person2: "p", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+      },
+      {},
+      1,
+    );
+    const res = buildGenerationalOverlap(snap, "f", { currentYear: 2026 });
+    assert.equal(res.overlappedCount, 1);
+    assert.equal(res.nonOverlappedCount, 1);
+    const gp = res.rows.find((r) => r.person.id === "gp")!;
+    assert.equal(gp.overlapped, false);
+    assert.equal(gp.gapYears, 15);
+    assert.match(gp.overlapSummary, /Died 15 yrs before Young was born/);
+  });
+});

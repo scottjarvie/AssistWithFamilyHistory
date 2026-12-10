@@ -37,6 +37,7 @@ export type PersonInput = {
   fsId?: string;
   name: { given: string; surname: string };
   alternateNames?: { given: string; surname: string }[];
+  spellingVariants?: { variant: string; note?: string }[];
   sex: "male" | "female" | "unknown";
   living: boolean;
   livingStatusUnknown?: true;
@@ -93,6 +94,23 @@ function readProofLevel(row: unknown): AtlasProofLevel | null {
   return PROOF_LEVEL_SET.has(value) ? (value as AtlasProofLevel) : null;
 }
 
+/** Copy only bounded, deduplicated spelling-variant labels; never copy free-text notes. */
+function projectSpellingVariants(entries: { variant: string; note?: string }[] | undefined): string[] {
+  if (!entries?.length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const row of entries) {
+    const label = clip(row?.variant, 120);
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 export function projectPersonBase(person: PersonInput): AtlasPersonBase {
   const birthYear = resolveDateYear(person.birth?.date);
   const deathYear = resolveDateYear(person.death?.date);
@@ -106,6 +124,7 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
       .map((name) => `${name.given} ${name.surname}`.trim())
       .filter(Boolean)
       .map((name) => clip(name, 120) as string),
+    spellingVariants: projectSpellingVariants(person.spellingVariants),
     sex: person.sex,
     living: person.living || person.livingStatusUnknown === true,
     livingStatusUnknown: person.livingStatusUnknown === true,
@@ -596,6 +615,7 @@ function assembleCore(
     return {
       ...person,
       alternateNames: person.alternateNames.slice(0, 6),
+      spellingVariants: (person.spellingVariants ?? []).slice(0, 12),
       birthPlaceId: person.birthPlaceId && placeIds.has(person.birthPlaceId) ? person.birthPlaceId : null,
       deathPlaceId: person.deathPlaceId && placeIds.has(person.deathPlaceId) ? person.deathPlaceId : null,
       sourceCount,

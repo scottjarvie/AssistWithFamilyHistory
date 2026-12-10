@@ -27,21 +27,27 @@ const HEADINGS: Record<string, string> = {
   family: "Family Group Sheet",
   timeline: "Comparative Timeline",
   map: "Migration Map",
+  origins: "Origins, Surnames &amp; Lifespans",
+  coverage: "Research Coverage &amp; Overlap",
   xray: "Evidence X-Ray",
   fanclub: "FAN-Club Web",
   detective: "Detective Board",
   place: "Place Time-Machine",
 };
 
-test("the registry keeps six primary views and four Lab views with shareable links", () => {
-  assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map"]);
+test("the registry keeps eight primary views and four Lab views with shareable links", () => {
+  assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map", "origins", "coverage"]);
   assert.deepEqual(LAB_ATLAS_VIEWS.map((view) => view.id), ["xray", "fanclub", "detective", "place"]);
   assert.equal(parseAtlasView("fanclub"), "fanclub");
+  assert.equal(parseAtlasView("origins"), "origins");
+  assert.equal(parseAtlasView("coverage"), "coverage");
   assert.equal(parseAtlasView("heatmap"), "map");
   assert.equal(isHeatmapViewAlias("heatmap"), true);
   assert.equal(isHeatmapViewAlias("map"), false);
   assert.equal(parseAtlasView("<script>"), "pedigree");
   assert.equal(atlasHref("map", "abc"), "/app/atlas?view=map&person=abc");
+  assert.equal(atlasHref("origins", "abc"), "/app/atlas?view=origins&person=abc");
+  assert.equal(atlasHref("coverage", "abc"), "/app/atlas?view=coverage&person=abc");
   assert.equal(
     atlasMapHref({ view: "heatmap", personId: "ada", placeId: "boston", layer: "birth" }),
     "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth",
@@ -262,4 +268,36 @@ test("Geographic Heat Map renders real country/US state vector layers, event lay
   );
   assert.match(statusMarkup, /Living status unknown/);
   assert.match(statusMarkup, />Proposed</);
+});
+
+test("Origins & Surnames and Coverage & Overlap views render honestly and keep living dates private", () => {
+  const originsMarkup = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="origins" initialPersonId="ada" />);
+  assert.match(originsMarkup, /Ancestral Origins Breakdown/);
+  assert.match(originsMarkup, /Surname &amp; Spelling-Variant Explorer/);
+  assert.match(originsMarkup, /Lifespan &amp; Era Distribution/);
+  assert.match(originsMarkup, /Deceased only/);
+  assert.match(originsMarkup, /Reed/);
+  assert.match(originsMarkup, /Reid/);
+  assert.doesNotMatch(originsMarkup, /undefined|NaN/);
+
+  // Anchored on living focus person Zed (b. 1960): Origins Lifespan & Coverage Overlap must NEVER expose 1960!
+  const livingCoverage = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="coverage" initialPersonId="zed" />);
+  assert.match(livingCoverage, /Ancestor Proof &amp; Evidence Heat Grid/);
+  assert.match(livingCoverage, /Who Could Have Met\?/);
+  assert.match(livingCoverage, /Living relatives&#x27; dates stay private/);
+  assert.match(livingCoverage, /Living · N\/A/);
+  assert.doesNotMatch(livingCoverage, /undefined|NaN/);
+
+  const coverageAda = renderToStaticMarkup(<VisualAtlas snapshot={fixture()} initialView="coverage" initialPersonId="ada" />);
+  assert.match(coverageAda, /Birth/);
+  assert.match(coverageAda, /Death/);
+  assert.match(coverageAda, /Parents/);
+  assert.match(coverageAda, /Spouses/);
+  assert.match(coverageAda, /Census/);
+  assert.match(coverageAda, /Burial/);
+  assert.match(coverageAda, /Places/);
+  assert.match(coverageAda, /Sources/);
+  assert.match(coverageAda, /Could have met/);
+  assert.match(coverageAda, /WWI/);
+  assert.doesNotMatch(coverageAda, /undefined|NaN/);
 });
