@@ -54,7 +54,13 @@ export function TimelineWorkspace({
       const nextProposed = params.get("proposed") === "1";
       const requested = params.get("person");
       const resolved = resolveInitialPerson(snapshot, requested, nextProposed);
-      setNav({ propKey, focusId: resolved, selectedId: resolved, includeProposed: nextProposed, explicitPerson: Boolean(requested) });
+      setNav({
+        propKey,
+        focusId: resolved,
+        selectedId: resolved,
+        includeProposed: nextProposed,
+        explicitPerson: Boolean(requested),
+      });
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -80,66 +86,117 @@ export function TimelineWorkspace({
     });
     if (nextFocus) writeTimelineUrl(nextFocus, nextProposed);
   };
+
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState title="Timeline" />;
+
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
-  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted").length;
-  const fullAtlasHref = includeProposed ? `${atlasHref("timeline", focusId)}&proposed=1` : atlasHref("timeline", focusId);
+  const acceptedRelationships = snapshot.relationships.filter(
+    (row) => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted",
+  ).length;
+  const fullAtlasHref = atlasHref("timeline", focusId, { includeProposed });
+  const count = (value: number) => value.toLocaleString("en-US");
+
   return (
-    <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="font-mono text-xs text-muted-foreground">Story Studio · read-only</p>
-          <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Timeline</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Compare lives side by side, see the eras they lived through, and find the long stretches no accepted source covers yet.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {proposedRelationships > 0 && (
-            <button
-              type="button"
-              aria-pressed={includeProposed}
-              onClick={() => toggleProposed(!includeProposed)}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
-                includeProposed
-                  ? "border-annotation bg-annotation-surface text-foreground"
-                  : "border-border bg-card text-foreground hover:bg-muted"
-              }`}
+    <div className="grid gap-3 px-4 pb-6 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+      <header className="grid gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-x-4">
+        <div
+          data-timeline-chrome-row="title"
+          className="flex min-h-11 items-center justify-between gap-2 md:min-h-9 lg:col-span-2"
+        >
+          <h1 className="font-display text-2xl font-semibold leading-tight text-foreground sm:text-3xl">Timeline</h1>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="hidden items-center rounded-full border border-border-subtle px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground md:inline-flex">
+              {count(snapshot.people.length)} {snapshot.people.length === 1 ? "person" : "people"}
+            </span>
+            {proposedRelationships > 0 && (
+              <button
+                type="button"
+                aria-pressed={includeProposed}
+                aria-label={
+                  includeProposed
+                    ? `Showing proposed links (${count(proposedRelationships)})`
+                    : `Include proposed links (${count(proposedRelationships)})`
+                }
+                onClick={() => toggleProposed(!includeProposed)}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-8 pointer-coarse:min-h-11 ${
+                  includeProposed
+                    ? "border-dashed border-annotation bg-annotation-surface text-annotation"
+                    : "border-border-subtle bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                {includeProposed && <span aria-hidden="true">✎</span>}
+                <span>Proposed</span>
+                <span className="font-mono text-[11px] tabular-nums">{count(proposedRelationships)}</span>
+              </button>
+            )}
+            <SafeLink
+              href={fullAtlasHref}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border-subtle bg-card px-3 text-xs font-medium text-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 md:text-sm pointer-coarse:min-h-11"
             >
-              {includeProposed ? "Showing proposed links" : "Include proposed links"}
-              <span className="font-mono text-xs text-muted-foreground">{proposedRelationships.toLocaleString("en-US")}</span>
-            </button>
-          )}
-          <SafeLink href={fullAtlasHref} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-medium text-primary hover:bg-muted">
-            <Compass className="size-4" aria-hidden="true" /> Open the full Visual Atlas
-          </SafeLink>
+              <Compass className="size-4 shrink-0" aria-hidden="true" />
+              <span>Visual Atlas</span>
+            </SafeLink>
+          </div>
+        </div>
+
+        <div data-timeline-chrome-row="focus" className="flex min-w-0">
+          <FocusPersonPicker
+            snapshot={snapshot}
+            focusId={focusId}
+            onFocus={focus}
+            className="w-full sm:w-auto sm:max-w-md lg:w-80"
+          />
         </div>
       </header>
+
       {proposedRelationships > 0 && !includeProposed && acceptedRelationships === 0 && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/60 bg-annotation-surface px-4 py-3 text-sm text-foreground">
-          <p className="min-w-0 flex-1">
-            This vault has <span className="font-mono">{proposedRelationships.toLocaleString("en-US")}</span> imported or harvested{" "}
+        <div
+          role="status"
+          data-timeline-chrome-row="harvest"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-dashed border-annotation/60 px-3 py-1.5 text-xs text-foreground print:hidden"
+        >
+          <p className="min-w-0">
+            <span className="font-mono tabular-nums">{count(proposedRelationships)}</span> proposed{" "}
             {proposedRelationships === 1 ? "relationship" : "relationships"} pending review (0 accepted yet).
           </p>
           <button
             type="button"
             onClick={() => toggleProposed(true)}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
+            className="inline-flex min-h-9 shrink-0 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11"
           >
             Show proposed family
           </button>
         </div>
       )}
-      <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} />
+
       {snapshot.capped && (
-        <p role="status" className="rounded-lg border border-accent/50 bg-annotation-surface px-4 py-3 text-sm text-foreground">
-          This vault is larger than one read covers, so some people or events may be missing here. Every record stays complete in People.
+        <p
+          role="status"
+          className="rounded-md border-l-2 border-accent bg-annotation-surface px-3 py-1.5 text-xs text-foreground print:hidden"
+        >
+          Partial vault read: some people or events may be missing here. Every record stays complete in People.
         </p>
       )}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
-          <TimelineView snapshot={snapshot} focusId={focusId} selectedId={selectedId} includeProposed={includeProposed} onSelect={setSelectedId} onFocus={focus} />
+          <TimelineView
+            snapshot={snapshot}
+            focusId={focusId}
+            selectedId={selectedId}
+            includeProposed={includeProposed}
+            onSelect={setSelectedId}
+            onFocus={focus}
+          />
         </div>
-        <div className="xl:sticky xl:top-4 xl:self-start">
-          <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />
+        <div className="xl:sticky xl:top-4 xl:self-start print:hidden">
+          <PersonDossier
+            snapshot={snapshot}
+            personId={selectedId}
+            focusId={focusId}
+            onSelect={setSelectedId}
+            onFocus={focus}
+          />
         </div>
       </div>
     </div>
