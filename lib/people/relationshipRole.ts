@@ -85,10 +85,13 @@ function normalizeTrust(status: string | null | undefined): Pick<RelationshipRol
   }
 }
 
-type ChildQualifier = "biological" | "step" | "adoptive" | "foster" | "guardian";
+type ChildQualifier = "biological" | "step" | "adoptive" | "foster" | "guardian" | null;
 
 function childQualifier(type: string | null | undefined): ChildQualifier {
   switch ((type ?? "").trim().toLowerCase()) {
+    case "biological":
+    case "bio":
+      return "biological";
     case "step":
     case "stepchild":
     case "stepparent":
@@ -103,7 +106,7 @@ function childQualifier(type: string | null | undefined): ChildQualifier {
     case "guardianship":
       return "guardian";
     default:
-      return "biological";
+      return null;
   }
 }
 
@@ -126,7 +129,7 @@ function parentChildLabel(position: RelatedPosition, qualifier: ChildQualifier, 
   }
 }
 
-const UNMARRIED = /\b(unmarried|partner|partnership|cohabit|common[- ]law|domestic|civil union|engaged|fianc)/i;
+const UNMARRIED = /\b(unmarried|not[- ]?married|never[- ]?married|non[- ]?marital|nonmarital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engaged|fianc\w*)\b/i;
 
 function coupleLabel(coupleType: string | null | undefined, sex: RoleSex): string {
   if (coupleType && UNMARRIED.test(coupleType)) return "Partner";

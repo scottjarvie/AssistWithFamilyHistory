@@ -4,13 +4,23 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { LayoutGrid, List, Table2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type ViewSwitchOption<V extends string = string> = {
-  value: V;
-  /** The word is always shown next to the icon, at every width. */
-  label: string;
-  /** Defaults to the List / Grid / Table icon for those values. */
-  icon?: ReactNode;
-};
+export type DefaultViewValue = "list" | "grid" | "table";
+
+export type ViewSwitchOption<V extends string = string> = V extends DefaultViewValue
+  ? {
+      value: V;
+      /** The word is always shown next to the icon, at every width. */
+      label: string;
+      /** Defaults to the List / Grid / Table icon for those values. */
+      icon?: ReactNode;
+    }
+  : {
+      value: V;
+      /** The word is always shown next to the icon, at every width. */
+      label: string;
+      /** Required for custom views so an option never renders without an icon. */
+      icon: ReactNode;
+    };
 
 export type ViewSwitchProps<V extends string = string> = {
   options: readonly ViewSwitchOption<V>[];
@@ -63,7 +73,7 @@ export function ViewSwitch<V extends string>({ options, value, onChange, label =
     const next = nextViewIndex(selectedIndex, event.key, options.length);
     if (next === null) return;
     event.preventDefault();
-    onChange(options[next].value);
+    onChange(options[next].value as V);
     const radios = event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
     radios[next]?.focus();
   };
@@ -79,13 +89,13 @@ export function ViewSwitch<V extends string>({ options, value, onChange, label =
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
-            onClick={() => onChange(option.value)}
+            onClick={() => onChange(option.value as V)}
             className={cn(
               "inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
               checked ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
-            <span aria-hidden="true" className="inline-flex">{option.icon ?? DEFAULT_ICONS[option.value]}</span>
+            <span aria-hidden="true" className="inline-flex">{option.icon ?? DEFAULT_ICONS[option.value] ?? <LayoutGrid />}</span>
             <span>{option.label}</span>
           </button>
         );

@@ -44,7 +44,8 @@ const CATEGORIES: FilterCategory[] = [
   {
     id: "place", label: "Place", usage: 5, options: [
       { value: "eng", label: "England", count: 1204, children: [{ value: "eng-yorks", label: "Yorkshire", count: 40 }, { value: "eng-kent", label: "Kent", count: 12 }] },
-      ...["Wales", "Scotland", "Ireland", "Utah", "Idaho", "Québec", "Ontario", "Norway"].map((label, index) => ({ value: `p${index}`, label, count: index })),
+      { value: "usa", label: "United States", count: 810, children: [{ value: "usa-ut", label: "Utah", count: 90 }, { value: "usa-id", label: "Idaho", count: 22 }] },
+      ...["Wales", "Scotland", "Ireland", "Québec", "Ontario", "Norway", "Denmark"].map((label, index) => ({ value: `p${index}`, label, count: index })),
     ],
   },
   { id: "born", label: "Born", options: [{ value: "1880s", label: "1880s" }, { value: "1890s", label: "1890s" }] },
@@ -103,6 +104,10 @@ test("InlineFilterRows: Clear and summary appear only with active filters; row 2
   assert.match(markup, /role="group" aria-label="England options"/, "row 3 for the selected option's children");
   assert.match(markup, /Yorkshire/);
   assert.ok(count(markup, /role="group"/) <= 3, "never more than three rows");
+  const multiParent = html(<InlineFilterRows categories={CATEGORIES} selected={{ place: ["eng", "eng-kent", "usa"] }} onChange={noop} defaultOpenCategory="place" />);
+  assert.match(multiParent, /aria-label="Show England sub-options"/, "row 3 lets users switch between selected parents without deselecting them");
+  assert.match(multiParent, /aria-label="Show United States sub-options"/);
+  assert.ok(count(multiParent, /role="group"/) <= 3, "parent switcher stays inside row 3");
   const short = html(<InlineFilterRows categories={CATEGORIES} selected={{}} onChange={noop} defaultOpenCategory="born" />);
   assert.doesNotMatch(short, /type="search"/, "short lists have no finder");
 });
@@ -115,6 +120,9 @@ test("ViewSwitch always shows icon AND word with radio semantics", () => {
   assert.match(markup, /role="radio" aria-checked="true" tabindex="0"[^>]*>[^]*?Grid/);
   assert.equal(count(markup, /aria-checked="false" tabindex="-1"/), 2);
   assert.doesNotMatch(markup, /sr-only/, "words are never hidden");
+  // Runtime fallback guarantees custom options never render an empty icon slot.
+  const custom = html(<ViewSwitch options={[{ value: "cards", label: "Cards" } as unknown as { value: "cards"; label: string; icon: React.ReactNode }]} value="cards" onChange={noop} />);
+  assert.match(custom, /<svg[^]*?<\/svg><\/span><span>Cards<\/span>/);
 });
 
 test("ViewSwitch keyboard: arrows wrap, Home/End jump", () => {
@@ -165,7 +173,7 @@ test("trust summaries", () => {
 test("ProvenanceIcon explains how a record got here", () => {
   const markup = html(<ProvenanceIcon origin="familysearch" detail="Copied 12 Mar 2025" />);
   assert.match(markup, /aria-label="How this got here: From FamilySearch" aria-expanded="false"/);
-  assert.match(markup, /role="dialog" aria-label="How this got here" hidden=""/);
+  assert.match(markup, /role="dialog" aria-label="How this got here" tabindex="-1" hidden=""/);
   assert.match(markup, /Copied 12 Mar 2025/);
   assert.doesNotMatch(markup, /Harvested|Proposed/);
 });
@@ -174,7 +182,7 @@ test("Fact: a button that opens the Source Loupe with trust state, citations and
   const closed = html(<Fact label="Born" value="1890" status="sourced" citations={[{ id: "a", title: "1900 Census" }]} />);
   assert.match(closed, /aria-expanded="false" aria-controls="[^"]+" aria-haspopup="dialog"/);
   assert.match(closed, /<span class="sr-only">, Sourced. Show sources<\/span>/);
-  assert.match(closed, /role="dialog" aria-label="Sources for Born 1890" hidden=""/);
+  assert.match(closed, /role="dialog" aria-label="Sources for Born 1890" tabindex="-1" hidden=""/);
 
   const open = html(<Fact label="Born" value="1890" status="sourced" defaultOpen claimsHref="/app/people/p1#record-section-sources" citations={[
     { id: "a", title: "1900 U.S. Census", href: "/app/sources/s1", thumbnailUrl: "/thumb.png", thumbnailAlt: "Census page", excerpt: "born Mar 1890", detail: "Image 12" },
@@ -257,7 +265,7 @@ test("design primitives use theme tokens, never hard-coded palette classes or he
   }
 });
 
-const tokenBlock = (css: string, selector: RegExp) => Object.fromEntries([...(css.match(selector)?.[1] ?? "").matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
+const tokenBlock = (css: string, selector: RegExp) => Object.fromEntries([...(css.match(selector)?.[1] ?? "").matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m => [m[1], m[2]]));
 const luminance = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -272,7 +280,7 @@ test("Ink & Pencil and lineage tokens exist in both themes with readable contras
   const strokes = ["pencil-stroke", "line-pat-pat", "line-pat-mat", "line-mat-pat", "line-mat-mat"];
   for (const [name, theme] of [["light", light], ["dark", dark]] as const) {
     for (const token of [...text, ...strokes, "red-pencil-surface"]) assert.ok(theme[token], `${name} --${token}`);
-    for (const surface of ["background", "card"]) {
+    for (const surface of ["background", "card", "surface-2"]) {
       for (const token of text) assert.ok(contrast(theme[token], theme[surface]) >= 4.5, `${name} ${token} on ${surface}`);
       for (const token of strokes) assert.ok(contrast(theme[token], theme[surface]) >= 3, `${name} ${token} on ${surface}`);
     }

@@ -130,16 +130,16 @@
   --rail-foreground: #f2ede2;
   --rail-muted: #b9bfb4;
 
-  /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper). */
+  /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper and surface-2). */
   --ink: #1c2633;
-  --pencil: #62655e;
-  --pencil-stroke: #84857e;
+  --pencil: #575b54;
+  --pencil-stroke: #74766f;
   --red-pencil: #a8322a;
   --red-pencil-surface: #f8e3dd;
   --hearsay: #6e5476;
   /* Lineage hues: heritage green, brass ochre, slate blue, terracotta. */
   --line-pat-pat: #2f6b4f;
-  --line-pat-mat: #8a5d17;
+  --line-pat-mat: #7c5210;
   --line-mat-pat: #3d5f88;
   --line-mat-mat: #963c38;
 
@@ -274,6 +274,18 @@
   --brand-rust: #e2aa7c;
   --surface-wash: #202d30;
   --surface-glow: #28251f;
+}
+
+/* Pre-paint dark mode sets .dark on <html> before HomeTheme mounts; mirror marketing folio vars. */
+.dark .fh-home,
+.dark .fh-dialog {
+  --draw-muted: #a0aea7;
+  --draw-ai: #a7bdf5;
+  --draw-ai-fill: #283d66;
+  --draw-accent: #89b79c;
+  --draw-thing: #537d70;
+  --fh-green: #8cbea0;
+  --fh-on-green: #13281e;
 }
 
 .light-island {

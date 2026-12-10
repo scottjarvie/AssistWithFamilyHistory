@@ -199,6 +199,31 @@ export function InlineFilterRows({ categories, selected, onChange, label = "Filt
       ) : null}
       {open && parent && !collapsed ? (
         <div role="group" aria-label={`${parent.label} options`} className={cn(STRIP, "border-l-2 border-border-subtle pl-2")}>
+          {withChildren.length > 1 ? (
+            <>
+              {withChildren.map(option => {
+                const isViewing = option.value === parent.value;
+                const childCount = (option.children ?? []).filter(child => openValues.includes(child.value)).length;
+                return (
+                  <button
+                    key={`sub-${option.value}`}
+                    type="button"
+                    aria-pressed={isViewing}
+                    aria-label={`Show ${option.label} sub-options`}
+                    onClick={() => setParentValue(option.value)}
+                    className={cn(
+                      CHIP,
+                      isViewing ? "border-foreground bg-secondary font-medium text-foreground" : CHIP_IDLE,
+                    )}
+                  >
+                    <span>{option.label}</span>
+                    {childCount ? <span className="figure text-xs font-semibold text-primary">{childCount}</span> : null}
+                  </button>
+                );
+              })}
+              <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+            </>
+          ) : null}
           {(parent.children ?? []).map(child => (
             <OptionChip key={child.value} option={child} pressed={selected[open.id]?.includes(child.value) ?? false} onClick={() => onChange(toggleFilterValue(selected, open, child.value))} />
           ))}

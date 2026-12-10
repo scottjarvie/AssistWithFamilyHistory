@@ -3,6 +3,7 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { IconTip } from "./IconTip";
+import { FloatingPanel } from "./FloatingPanel";
 import { useDismiss } from "./useDismiss";
 
 /**
@@ -122,8 +123,9 @@ export function ProvenanceIcon({ origin, detail, className }: ProvenanceIconProp
   const panelId = useId();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, close, root, trigger);
+  useDismiss(open, close, root, trigger, panel);
   const info = PROVENANCE_ORIGINS[origin];
 
   return (
@@ -143,18 +145,21 @@ export function ProvenanceIcon({ origin, detail, className }: ProvenanceIconProp
           </svg>
         </button>
       </IconTip>
-      <span
+      <FloatingPanel
         id={panelId}
+        open={open}
         role="dialog"
-        aria-label="How this got here"
-        hidden={!open}
-        className="absolute left-0 top-full z-40 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-left text-sm text-popover-foreground shadow-md"
+        ariaLabel="How this got here"
+        triggerRef={trigger}
+        panelRef={panel}
+        align="start"
+        className="w-[min(18rem,calc(100vw-1rem))]"
       >
         <span className="block text-xs font-medium text-muted-foreground">How this got here</span>
         <span className="mt-0.5 block font-semibold text-foreground">{info.label}</span>
         <span className="mt-1 block text-muted-foreground">{info.explanation}</span>
         {detail ? <span className="mt-2 block border-t border-border-subtle pt-2 text-foreground">{detail}</span> : null}
-      </span>
+      </FloatingPanel>
     </span>
   );
 }

@@ -25,12 +25,12 @@ export function ChartStage({ label, children, focus, controls, bottomBar, frame 
     <section
       aria-label={label}
       className={cn(
-        "relative isolate min-w-0 overflow-hidden rounded-lg",
+        "relative isolate min-w-0 rounded-lg",
         frame === "hairline" ? "border border-border-subtle bg-card/40" : "bg-transparent",
         className,
       )}
     >
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0 overflow-hidden rounded-lg">{children}</div>
       {focus || controls ? (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-2 sm:p-3">
           {focus ? <div data-chart-slot="focus" className={cn(FLOAT, "min-w-0 px-2.5 py-1.5")}>{focus}</div> : <span />}

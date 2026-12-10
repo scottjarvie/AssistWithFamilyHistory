@@ -7,11 +7,20 @@ import { useEffect, type RefObject } from "react";
  * pointer press outside `root`. Shared by the design popovers so they all
  * dismiss the same way.
  */
-export function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLElement | null>, trigger?: RefObject<HTMLElement | null>) {
+export function useDismiss(
+  open: boolean,
+  close: () => void,
+  root: RefObject<HTMLElement | null>,
+  trigger?: RefObject<HTMLElement | null>,
+  panel?: RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: PointerEvent) => {
-      if (root.current && event.target instanceof Node && !root.current.contains(event.target)) close();
+      if (!(event.target instanceof Node)) return;
+      const inRoot = root.current?.contains(event.target) ?? false;
+      const inPanel = panel?.current?.contains(event.target) ?? false;
+      if (!inRoot && !inPanel) close();
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -24,5 +33,5 @@ export function useDismiss(open: boolean, close: () => void, root: RefObject<HTM
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, close, root, trigger]);
+  }, [open, close, root, trigger, panel]);
 }

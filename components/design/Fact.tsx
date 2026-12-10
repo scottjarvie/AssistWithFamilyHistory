@@ -4,6 +4,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { cn } from "@/lib/utils";
 import { TRUST_STATUS_LABELS, TrustGlyph, trustSummary, type TrustStatus } from "./ProvenanceMark";
+import { FloatingPanel } from "./FloatingPanel";
 import { useDismiss } from "./useDismiss";
 
 export type FactCitation = {
@@ -61,8 +62,9 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
   const loupeId = useId();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, close, root, trigger);
+  useDismiss(open, close, root, trigger, panel);
   const subject = label ? `${label} ${value}` : value;
   const summary = trustSummary(status, citations.length);
 
@@ -82,12 +84,15 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
         {status === "conflict" || status === "hearsay" ? <TrustGlyph status={status} className="size-3.5 self-center" /> : null}
         <span className="sr-only">, {TRUST_STATUS_LABELS[status]}. Show sources</span>
       </button>
-      <span
+      <FloatingPanel
         id={loupeId}
+        open={open}
         role="dialog"
-        aria-label={`Sources for ${subject}`}
-        hidden={!open}
-        className="absolute left-0 top-full z-40 mt-1.5 block w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-left text-sm text-popover-foreground shadow-md"
+        ariaLabel={`Sources for ${subject}`}
+        triggerRef={trigger}
+        panelRef={panel}
+        align="start"
+        className="w-[min(22rem,calc(100vw-1rem))]"
       >
         <span className="flex items-center gap-2 font-semibold text-foreground">
           <TrustGlyph status={status} />
@@ -127,7 +132,7 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
             All sources and claims
           </SafeLink>
         ) : null}
-      </span>
+      </FloatingPanel>
     </span>
   );
 }

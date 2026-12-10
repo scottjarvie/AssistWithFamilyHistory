@@ -3,6 +3,7 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { IconTip } from "./IconTip";
+import { FloatingPanel } from "./FloatingPanel";
 import { useDismiss } from "./useDismiss";
 
 export type HelpLegendItem = { mark: ReactNode; label: string };
@@ -32,8 +33,26 @@ export function HelpToggle({ label = "Help", title, children, legend, placement 
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open && placement === "anchored", close, root, trigger);
+  useDismiss(open && placement === "anchored", close, root, trigger, panel);
+
+  const panelBody = (
+    <>
+      {title ? <p className="mb-1 font-semibold text-foreground">{title}</p> : null}
+      {children ? <div className="space-y-1.5 text-muted-foreground">{children}</div> : null}
+      {legend?.length ? (
+        <ul aria-label="Legend" className={cn("grid gap-1.5", children || title ? "mt-3 border-t border-border-subtle pt-3" : "")}>
+          {legend.map(item => (
+            <li key={item.label} className="flex items-center gap-2">
+              <span aria-hidden="true" className="inline-flex w-5 shrink-0 justify-center">{item.mark}</span>
+              <span className="text-foreground">{item.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
 
   return (
     <div ref={root} className={cn(placement === "anchored" ? "relative inline-flex" : "flex flex-col items-start", className)}>
@@ -53,29 +72,30 @@ export function HelpToggle({ label = "Help", title, children, legend, placement 
           <span aria-hidden="true">?</span>
         </button>
       </IconTip>
-      <div
-        id={panelId}
-        role="region"
-        aria-label={title ?? label}
-        hidden={!open}
-        className={cn(
-          "w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md",
-          placement === "anchored" ? cn("absolute top-full z-40 mt-2", align === "end" ? "right-0" : "left-0") : "mt-2",
-        )}
-      >
-        {title ? <p className="mb-1 font-semibold text-foreground">{title}</p> : null}
-        {children ? <div className="space-y-1.5 text-muted-foreground">{children}</div> : null}
-        {legend?.length ? (
-          <ul aria-label="Legend" className={cn("grid gap-1.5", children || title ? "mt-3 border-t border-border-subtle pt-3" : "")}>
-            {legend.map(item => (
-              <li key={item.label} className="flex items-center gap-2">
-                <span aria-hidden="true" className="inline-flex w-5 shrink-0 justify-center">{item.mark}</span>
-                <span className="text-foreground">{item.label}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+      {placement === "anchored" ? (
+        <FloatingPanel
+          id={panelId}
+          open={open}
+          role="region"
+          ariaLabel={title ?? label}
+          triggerRef={trigger}
+          panelRef={panel}
+          align={align}
+          className="w-[min(20rem,calc(100vw-1rem))]"
+        >
+          {panelBody}
+        </FloatingPanel>
+      ) : (
+        <div
+          id={panelId}
+          role="region"
+          aria-label={title ?? label}
+          hidden={!open}
+          className="mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+        >
+          {panelBody}
+        </div>
+      )}
     </div>
   );
 }

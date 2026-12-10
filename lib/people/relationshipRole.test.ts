@@ -45,9 +45,11 @@ describe("parent-child roles", () => {
     expect(label({ kind: "ParentChild", relatedPosition: "child", relatedSex: "female", childRelationType: " FOSTER " })).toBe("Foster daughter");
   });
 
-  it("groups parents and children and records the qualifier", () => {
+  it("groups parents and children and records the qualifier without fabricating biological", () => {
     expect(relationshipRole({ kind: "ParentChild", relatedPosition: "parent", relatedSex: "male", childRelationType: "Step" })).toMatchObject({ group: "parent", qualifier: "step", sex: "male" });
-    expect(relationshipRole({ kind: "ParentChild", relatedPosition: "child", relatedSex: "female" })).toMatchObject({ group: "child", qualifier: "biological", sex: "female" });
+    expect(relationshipRole({ kind: "ParentChild", relatedPosition: "child", relatedSex: "female", childRelationType: "Biological" })).toMatchObject({ label: "Daughter", group: "child", qualifier: "biological", sex: "female" });
+    expect(relationshipRole({ kind: "ParentChild", relatedPosition: "parent", relatedSex: "male", childRelationType: "Unknown" })).toMatchObject({ label: "Father", group: "parent", qualifier: null, sex: "male" });
+    expect(relationshipRole({ kind: "ParentChild", relatedPosition: "child", relatedSex: "female" })).toMatchObject({ label: "Daughter", group: "child", qualifier: null, sex: "female" });
   });
 
   it("Guardian relationships read Guardian / Ward", () => {
@@ -71,6 +73,7 @@ describe("couple roles", () => {
     ["female", undefined, "Wife"], ["f", "Marriage", "Wife"],
     ["unknown", undefined, "Spouse"], [undefined, null, "Spouse"],
     ["male", "unmarried", "Partner"], ["female", "Partner", "Partner"], [undefined, "domestic partnership", "Partner"],
+    ["female", "Not Married", "Partner"], ["male", "never married", "Partner"], ["F", "non-marital", "Partner"], ["male", "lived together", "Partner"],
     ["female", "common-law", "Partner"], ["male", "Civil union", "Partner"], ["female", "cohabiting", "Partner"],
   ])("%s · %s → %s", (sex, coupleType, expected) => {
     const role = relationshipRole({ kind: "Couple", relatedSex: sex, coupleType });

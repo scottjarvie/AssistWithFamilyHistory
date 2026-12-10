@@ -8,7 +8,7 @@ Structure follows Scott's Assist design playbook (4 November). Product nouns, pr
 
 - Parchment background and pale paper cards; ink text, teal navigation/actions, rust annotations, evidence green. Never use a color alone to convey review or provenance.
 - `.dark` defines the same semantic roles, including illustration colors and background washes. Hard-coded light surfaces remain migration work until each route's pass.
-- Newsreader (600–700): editorial page headings (it replaced Cormorant Garamond in December 2026; the old `--font-cormorant-garamond` variable now resolves to Newsreader). Instrument Sans: controls, labels, tray headings and body. IBM Plex Mono: small provenance labels and quantities. Keep body labels readable; do not reduce text to fit a dense layout.
+- Cormorant Garamond: editorial page headings. Instrument Sans: controls, labels, tray headings and body. IBM Plex Mono: small provenance labels and quantities. Keep body labels readable; do not reduce text to fit a dense layout.
 - Base radius .5rem; hairline borders. Space with the existing 4px Tailwind scale. Compact controls retain 44px touch targets; mouse controls can be smaller when labelled and discoverable.
 - `.folio-tray`: restrained paper surface with a folder edge. `.folio-tray-tab`: the tray label on its folder edge. Each tray carries one count and a named footer destination. Do not create decorative empty panels.
 - `ArchiveIllustration`: Codex-written inline SVG, using currentColor, no network request. Decorative fallback for a missing image, never a claim that a portrait exists.
@@ -56,16 +56,3 @@ Home now has five trays: recently touched, research gaps, recent imports, AI gui
 AI access uses a single responsive native table: one connection × seven existing abilities, with allowed marks, clay pending rings, end date and named controls. Under1024px the same cells form a labelled connection card. Editors stay mounted in native in-place disclosures, preserving unsent choices without duplicate IDs. All grant statuses and exact consent language remain. Only-you decisions derive from the enforced never-permitted catalogue. No new grant operation is invented.
 
 Provider/data settings keep existing controls and preferences. The ways-out table uses actual paths and separates readers, contents, duration and human control; phone layouts present a workspace dossier and labelled rows. Developer keys use a ruled five-column ledger/cards, with full scopes one named step away, clear one-time secret and retry state. Operator view stays limited to the current vault and existing server role gate, with real recorded-state bars and filters. Introduced symbols are Codex-written24-unit currentColor SVGs. Shared dialog close targets are44px with reserved title room. Privacy/backend/defaults and the frozen legacy scope baseline are unchanged.
-
-## Living Archival Studio primitives · December 2026
-
-Wave 1A of the facelift adds shared pieces in `components/design/` (import from `@/components/design`). Nothing adopts them yet; later waves wire them into pages.
-
-- **Ink & Pencil trust grammar.** Tokens `--ink`, `--pencil`, `--pencil-stroke`, `--red-pencil`, `--red-pencil-surface`, `--hearsay` in both themes. Sourced facts are inked (solid dot, crisp underline on hover), unsourced facts are pencilled (dashed), conflicts get a red-pencil ≠, family lore gets quotation marks. `TrustMark` and `Fact` (the Source Loupe) speak this grammar; `ProvenanceIcon` explains "How this got here" so Harvested/Proposed pills can retire.
-- **Lineage hues.** `--line-pat-pat` (green), `--line-pat-mat` (ochre), `--line-mat-pat` (slate blue), `--line-mat-mat` (terracotta) for the Fan Chart, Pedigree and Origins. Always paired with a label.
-- **Locked patterns.** `InlineFilterRows` is the inline horizontal filter (category strip, then options with counts and a finder, then sub-options; never a pop-up, never more than three rows). `ViewSwitch` always shows icon and word for List / Grid / Table.
-- **Quiet chrome.** `IconAction` (icon on phones, icon + word from `md`), `IconTip`, `HelpToggle` (closed `?` with help and legend), `ChartStage` (hairline stage with floating Focus, controls and bottom bar), `AtlasGlyph`, `PedigreeSketch`, `SectionGlyph`.
-- **Relationship roles.** `lib/people/relationshipRole.ts` names people by their true role (Mother, Stepson, Half-sister, Partner). Review state travels beside the role (`needsReview`, `trustStatus`), never instead of it.
-- **Theme.** A pre-paint script in `app/layout.tsx` applies the saved or device theme before hydration, so Dark no longer flashes light.
-
-`scripts/test-design-primitives.tsx` holds the contract.
