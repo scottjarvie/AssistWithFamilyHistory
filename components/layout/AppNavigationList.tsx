@@ -42,26 +42,27 @@ export function AppNavigationList({
 
       <ul className={cn("space-y-1", variant === "mobile" ? undefined : "px-2")}>
         {section.items.map((item) => {
+          const active = isNavItemActive(pathname, item.href, item.exact, item.activePaths);
           const collapsedAccessibleName =
             variant === "desktop" && collapsed ? item.label : undefined;
 
           const link = (
             <SafeLink
               href={item.href}
-              aria-current={isNavItemActive(pathname, item.href, item.exact) ? "page" : undefined}
+              aria-current={active ? "page" : undefined}
               aria-label={collapsedAccessibleName}
               title={collapsedAccessibleName}
               className={
                 variant === "mobile"
                   ? cn(
                       "flex items-center gap-3 rounded-lg px-3 py-2.5",
-                      isNavItemActive(pathname, item.href, item.exact)
+                      active
                         ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
                         : "text-rail-muted hover:bg-rail-raised hover:text-rail-foreground"
                     )
                   : cn(
                       "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
-                      isNavItemActive(pathname, item.href, item.exact)
+                      active
                         ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
                         : "text-rail-muted hover:text-rail-foreground hover:bg-rail-raised",
                       collapsed && "justify-center px-2"

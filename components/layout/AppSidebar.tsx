@@ -27,7 +27,7 @@ import {
   ChevronRight,
   Menu,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AppNavigationList } from "@/components/layout/AppNavigationList";
 import {
@@ -56,17 +56,136 @@ interface SidebarAccessProps {
   isAdmin?: boolean;
 }
 
+/** Height of the mobile app bar in px; keep in sync with the `h-12` class below. */
+const MOBILE_BAR_HEIGHT = 48;
+
+/**
+ * Watches the current page's `<h1>` inside `<main>` and returns its text once
+ * the heading has scrolled up under the mobile app bar, or null while it is
+ * still visible (or when the page has no `<h1>`). Re-binds when the route
+ * changes or the heading is replaced after streaming, and cleans up on unmount.
+ */
+function useScrolledPageTitle(pathname: string): string | null {
+  // Mint a fresh token on every pathname transition (even a sub-frame bounce
+  // A -> B -> A before rAF runs) so a revisit can never flash the prior visit's title.
+  const [visit, setVisit] = useState<{ path: string; token: number }>({
+    path: pathname,
+    token: 0,
+  });
+  if (visit.path !== pathname) {
+    setVisit({ path: pathname, token: visit.token + 1 });
+  }
+  const visitToken = visit.path === pathname ? visit.token : visit.token + 1;
+
+  const [state, setState] = useState<{ token: number; text: string | null }>({
+    token: 0,
+    text: null,
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") return;
+    const main = document.querySelector("main");
+    let heading: HTMLHeadingElement | null = null;
+    let headingObserver: IntersectionObserver | null = null;
+    let textObserver: MutationObserver | null = null;
+    let isScrolledAbove = false;
+
+    const readHeadingText = (el: HTMLHeadingElement | null) =>
+      el?.textContent?.replace(/\s+/g, " ").trim() || null;
+
+    const syncState = (nextText: string | null) => {
+      setState((prev) =>
+        prev.token === visitToken && prev.text === nextText
+          ? prev
+          : { token: visitToken, text: nextText }
+      );
+    };
+
+    const bind = () => {
+      const next = main?.querySelector("h1") ?? null;
+      if (!next) {
+        headingObserver?.disconnect();
+        headingObserver = null;
+        textObserver?.disconnect();
+        textObserver = null;
+        heading = null;
+        isScrolledAbove = false;
+        syncState(null);
+        return;
+      }
+      if (next === heading) {
+        if (isScrolledAbove) syncState(readHeadingText(heading));
+        return;
+      }
+      headingObserver?.disconnect();
+      textObserver?.disconnect();
+      heading = next;
+      isScrolledAbove = false;
+      syncState(null);
+      headingObserver = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry) return;
+          const barBottom = entry.rootBounds?.top ?? MOBILE_BAR_HEIGHT;
+          isScrolledAbove = !entry.isIntersecting && entry.boundingClientRect.top < barBottom;
+          syncState(isScrolledAbove ? readHeadingText(heading) : null);
+        },
+        { rootMargin: `-${MOBILE_BAR_HEIGHT}px 0px 0px 0px`, threshold: 0 }
+      );
+      headingObserver.observe(heading);
+      textObserver = new MutationObserver(() => {
+        if (isScrolledAbove) syncState(readHeadingText(heading));
+      });
+      textObserver.observe(heading, { characterData: true, childList: true, subtree: true });
+    };
+
+    // Defer the first bind so it runs after the route's content has painted.
+    const frame = window.requestAnimationFrame(bind);
+    // Streaming routes swap loading.tsx for the page later; re-bind when the h1 appears.
+    const mutations = main ? new MutationObserver(bind) : null;
+    if (main) mutations?.observe(main, { childList: true, subtree: true });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      mutations?.disconnect();
+      textObserver?.disconnect();
+      headingObserver?.disconnect();
+    };
+  }, [pathname, visitToken]);
+
+  return state.token === visitToken ? state.text : null;
+}
+
 export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePath, isAdmin = false }: SidebarAccessProps) {
   const actualPath = usePathname();
   const pathname = activePath ?? actualPath;
+  const scrolledTitle = useScrolledPageTitle(pathname);
 
   return (
     <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
-      <div className="flex h-16 items-center justify-between px-4">
-        <SafeLink href="/" className="flex items-center gap-2">
-          <SiteMark className="w-8 h-8 rounded-lg flex-shrink-0" />
-          <span className="font-semibold text-sm">Family History</span>
-        </SafeLink>
+      <div className="flex h-12 items-center justify-between gap-2 pl-2 pr-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <SafeLink
+            href="/"
+            aria-label={scrolledTitle ? "Family History home" : undefined}
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md px-2 text-rail-foreground hover:bg-rail-raised"
+          >
+            <SiteMark className="w-7 h-7 rounded-lg flex-shrink-0" />
+            {!scrolledTitle ? (
+              <span className="truncate text-sm font-semibold leading-5">
+                Family History
+              </span>
+            ) : null}
+          </SafeLink>
+          {scrolledTitle ? (
+            <span
+              aria-hidden="true"
+              data-scrolled-page-title=""
+              className="min-w-0 flex-1 truncate text-sm font-semibold leading-5 text-rail-foreground"
+            >
+              {scrolledTitle}
+            </span>
+          ) : null}
+        </div>
 
         <Sheet>
           <SheetTrigger asChild>
