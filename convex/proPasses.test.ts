@@ -3,8 +3,8 @@ import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import { limitsFor } from "./usageLimits";
-import { DAY_MS } from "./lib/usageLimits/proPasses";
-import { proPassOperationHash } from "./lib/proPassAccess";
+import { DAY_MS, PRO_PASS_MERGED_REASON } from "./lib/usageLimits/proPasses";
+import { proPassAuditActor, proPassOperationHash } from "./lib/proPassAccess";
 
 const modules = import.meta.glob("./**/*.ts");
 const issuer = "https://identity.example.test";
@@ -270,7 +270,8 @@ test("audit rows never hold the recipient's email or note", async () => {
   const text = JSON.stringify(audit).toLowerCase();
   expect(text).not.toContain("friend.synthetic");
   expect(text).not.toContain("jane");
-  expect(audit.every((row) => row.target === given.pass.id && row.actor === admin)).toBe(true);
+  const actor = await proPassAuditActor(admin);
+  expect(audit.every((row) => row.target === given.pass.id && row.actor === actor)).toBe(true);
 });
 
 test("an older Clerk snapshot delivered late never applies, even when no proof exists yet", async () => {
@@ -504,7 +505,7 @@ test("after account deletion nothing can make that account Pro again, and erased
   expect((await as(t, admin).query(api.proPasses.listProPasses, { paginationOpts: page })).page).toEqual([]);
   expect(await as(t, admin).query(api.proPasses.countProPasses, {})).toMatchObject({ total: 0, counts: { all: 0 } });
   const [erased] = await passRows(t);
-  for (const fn of [api.proPasses.regrantFriendProPass, api.proPasses.extendFriendProPass]) {
+  for (const fn of [api.proPasses.regrantFriendProPass, api.proPasses.extendFriendProPass, api.proPasses.revokeFriendProPass]) {
     await expect(as(t, admin).mutation(fn, { passId: String(erased._id), operationId: opId(), expectedRevision: "any-revision" }))
       .rejects.toMatchObject({ data: { code: "account_deleted" } });
   }
@@ -1000,4 +1001,57 @@ test("an exact retry of Give Pro again returns what it did even after another li
   // A new request is still refused while another live pass exists.
   await expect(as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: again.pass.revision }))
     .rejects.toMatchObject({ data: { code: "already_live" } });
+});
+
+
+test("admin list and count accept 254 characters and refuse longer searches", async () => {
+  const operator = as(setup(), admin);
+  const search = "x".repeat(254);
+  for (const query of [
+    (text: string) => operator.query(api.proPasses.listProPasses, { paginationOpts: page, search: text }),
+    (text: string) => operator.query(api.proPasses.countProPasses, { search: text }),
+  ]) {
+    await expect(query(search)).resolves.toBeDefined();
+    await expect(query(search + " ")).rejects.toMatchObject({ data: { code: "invalid_search" } });
+  }
+});
+
+test("an explicit grant folds an invitation, and erasure removes both passes' receipts", async () => {
+  const t = webhookTest();
+  const operator = as(t, admin);
+  const invitation = await grant(t, { email: friendEmail, durationDays: 30 });
+  const existing = await grant(t, { userId: friend, durationDays: 60 });
+  // Operation ids can contain identifying text. Only their opaque keys are stored in receipts.
+  const args = { userId: friend, email: friendEmail, note: "Private grant note", operationId: "private.person.name" };
+  const merged = await operator.mutation(api.proPasses.grantFriendProPass, args);
+  expect(merged.pass.id).toBe(existing.pass.id);
+  expect(await rowOf(t, invitation.pass.id)).toMatchObject({
+    foldedIntoPassId: existing.pass.id, revokedReason: PRO_PASS_MERGED_REASON, userId: friend,
+  });
+  const receipts = () => t.run((ctx) => ctx.db.query("proPassReceipts").collect());
+  expect(await receipts()).toHaveLength(3);
+  const replay = await operator.mutation(api.proPasses.grantFriendProPass, args);
+  expect(replay).toEqual(merged);
+  expect(await receipts()).toHaveLength(3);
+  for (const pii of [friendEmail, friend, admin, args.note, args.operationId]) {
+    expect(JSON.stringify({ receipts: await receipts(), audit: await auditRows(t) })).not.toContain(pii);
+  }
+
+  await expect(operator.mutation(api.proPasses.regrantFriendProPass, {
+    passId: invitation.pass.id, operationId: opId(), expectedRevision: await revisionOf(t, invitation.pass.id),
+  })).rejects.toMatchObject({ data: { code: "consolidated" } });
+
+  // Free text matching the merge reason must never mark a manual revoke as consolidated.
+  await operator.mutation(api.proPasses.revokeFriendProPass, {
+    passId: merged.pass.id, operationId: opId(), expectedRevision: merged.pass.revision, reason: PRO_PASS_MERGED_REASON,
+  });
+  expect(await rowOf(t, merged.pass.id)).toMatchObject({ foldedIntoPassId: null });
+  expect(await signedDelete(t, friend)).toMatchObject({ status: 200 });
+  expect(await receipts()).toEqual([]);
+  expect(JSON.stringify({ passes: await passRows(t), audit: await auditRows(t) })).not.toContain(invitation.pass.id);
+  expect(JSON.stringify({ passes: await passRows(t), audit: await auditRows(t) })).not.toContain(existing.pass.id);
+  expect(JSON.stringify(await passRows(t))).not.toContain(friendEmail);
+  await expect(operator.mutation(api.proPasses.grantFriendProPass, {
+    email: friendEmail, note: args.note, operationId: args.operationId,
+  })).rejects.toMatchObject({ data: { code: "operation_retired" } });
 });

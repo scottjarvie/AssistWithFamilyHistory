@@ -314,15 +314,11 @@ Adopted:       Three-way assistance & "your AI" (§1); shared Queue contract wit
                dark design floor & phone shell (§13); family rail via manifest (§15);
                Local Sandbox/Live split & localhost-first lean CI (§16.2, §16.5, §16.6).
 Active build / Gaps:
-               - Storage allowance code default vs. Core v1.26.0 (§9): synced kit in
-                 convex/lib/usageLimits/core.ts (v2.0.1) & proGates.ts (v2.1.0) still
-                 uses PRO_PLAN_STORED_BYTES_PRESETS.standard = { free: 1_000_000_000
-                 (1 GB), pro: 50_000_000_000 (50 GB) } (legacy DEFAULT_PLAN_STORED_BYTES
-                 is { free: 1 GB, pro: 10 GB }), and convex/usageLimits.ts calls
-                 defineProPlanConfig() (preset "standard", enforcement "warn", with
-                 effectiveLimits "off" when no usageLimitSettings row exists). Moving
-                 the Free code default under 1 GB (0–0.999 GB) awaits the upstream
-                 assistwithlife shared-kit sync.
+               - Storage allowance (§9): shared core v2.1.0 sets both
+                 DEFAULT_PLAN_STORED_BYTES and the standard preset to Free 1 GB
+                 and Pro 50 GB (decimal bytes). Family History uses standard
+                 through defineProPlanConfig(). Effective enforcement is off
+                 when no usageLimitSettings row exists.
                - Friend & Tester Pro Pass admin UI (Active build — open PR #204, NOT
                  Live): proPasses.ts v1.0.0 is synced (#200), but the proPasses table,
                  /app/api/admin/pro-passes card, /api/usage-limits/pro-passes route,

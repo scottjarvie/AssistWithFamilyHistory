@@ -19,7 +19,8 @@ test("list queries carry only numItems and cursor and refuse bad input", () => {
   // An endCursor range could read past the server's budgets: refused outright, never dropped silently.
   assert.equal(parseProPassQuery(params({ cursor: "abc", endCursor: "def" })), null);
   assert.deepEqual(parseProPassQuery(params({ kind: "count", status: "revoked" })), { kind: "count", status: "revoked", search: "" });
-  for (const bad of [{ status: "paid" }, { numItems: "0" }, { numItems: String(PRO_PASS_PAGE_MAX + 1) }, { numItems: "2.5" }, { cursor: "" }, { endCursor: "" }, { search: "x".repeat(201) }]) {
+  assert.equal(parseProPassQuery(params({ search: "x".repeat(254) }))?.search.length, 254);
+  for (const bad of [{ status: "paid" }, { numItems: "0" }, { numItems: String(PRO_PASS_PAGE_MAX + 1) }, { numItems: "2.5" }, { cursor: "" }, { endCursor: "" }, { search: "x".repeat(255) }]) {
     assert.equal(parseProPassQuery(params(bad)), null, JSON.stringify(bad));
   }
 });

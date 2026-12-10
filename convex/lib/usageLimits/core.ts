@@ -1,4 +1,4 @@
-// assist-usage-limits-core v2.0.1 sha256:42ccbe7ffaaf3f30ec007234101a985b1107813dc66cf688763793b042c7e0d5
+// assist-usage-limits-core v2.1.0 sha256:26c1b703ce2dd73f014001d71798b8c40249eda1635320ebad1b9517fdb2913d
 // Synced from assistwithlife shared/usage-limits/core.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family upload and usage limits — framework-free core.
@@ -6,7 +6,7 @@
  * sites receive it through scripts/sync-usage-limits.mjs and must not edit it locally.
  */
 
-export const USAGE_LIMITS_CORE_VERSION = "2.0.1";
+export const USAGE_LIMITS_CORE_VERSION = "2.1.0";
 // Object.hasOwn, captured once and typed here so sites whose Convex tsconfig uses lib ES2021 still
 // compile, and so neither a replaced Object.prototype.hasOwnProperty nor a later Object.hasOwn
 // swap changes how own properties are read.
@@ -29,9 +29,9 @@ export type UsageLimits = {
 
 export type LimitName = keyof UsageLimits;
 
-/** Decimal units: 1 GB = 10^9 bytes. */
+/** Decimal units: 1 GB = 10^9 bytes. With no plan, an account may store up to the Pro cap (50 GB). */
 export const DEFAULT_LIMITS: Readonly<UsageLimits> = Object.freeze({
-  storedBytesPerUser: 10_000_000_000,
+  storedBytesPerUser: 50_000_000_000,
   uploadsPerHour: 200,
   uploadsPerDay: 1_000,
   uploadBytesPerDay: 2_000_000_000,
@@ -41,20 +41,27 @@ export const DEFAULT_LIMITS: Readonly<UsageLimits> = Object.freeze({
   mcpBatchMaxBytes: 48_000,
 });
 
+/**
+ * The family standard storage allowance per plan (decimal bytes), settled 2026-12-09:
+ * Free 1 GB, Pro 50 GB. Always equal to `PRO_PLAN_STORED_BYTES_PRESETS.standard` below
+ * (core v2.1.0 raised Pro from 10 GB so the two agree).
+ */
 export const DEFAULT_PLAN_STORED_BYTES: Readonly<Record<string, number>> = Object.freeze({
   free: 1_000_000_000,
-  pro: 10_000_000_000,
+  pro: 50_000_000_000,
 });
 
 /**
- * v2 Pro plan storage presets (decimal bytes), read by `pro-gates.ts`. They are the code default
- * under a site's `proPlan` settings, never a change to `DEFAULT_PLAN_STORED_BYTES` above, so a
- * v1.x consumer that never adopts the Pro plan config sees exactly the same caps as before.
+ * Pro plan storage presets (decimal bytes), read by `pro-gates.ts` as the code default under a
+ * site's `proPlan` settings. Every preset gives Pro 50 GB; only the free allowance differs.
  */
 export const PRO_PLAN_STORED_BYTES_PRESETS = Object.freeze({
+  /** The family standard: Free 1 GB, Pro 50 GB. Matches `DEFAULT_PLAN_STORED_BYTES`. */
   standard: Object.freeze({ free: 1_000_000_000, pro: 50_000_000_000 }),
-  /** Research- and Memory-style sites whose free tier keeps more source material. */
+  /** Research- and Memory-style sites whose free tier keeps more source material: Free 2 GB, Pro 50 GB. */
   large: Object.freeze({ free: 2_000_000_000, pro: 50_000_000_000 }),
+  /** Splinterlands and other metadata-light sites: Free 500 MB, Pro 50 GB. */
+  compact: Object.freeze({ free: 500_000_000, pro: 50_000_000_000 }),
 });
 
 // Unknown keys must not resolve to inherited Object properties.

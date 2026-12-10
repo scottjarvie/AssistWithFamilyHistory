@@ -1,4 +1,4 @@
-// assist-pro-pass-admin-panel v1.1.2 sha256:ee8079a8d27a3a6182e144b03851667c48d9c560f235767749722c2cc5fd8d3e
+// assist-pro-pass-admin-panel v1.2.0 sha256:48ea5f6588999a12bb1a952200ef66729793f5dd9645d3eb019897be6a37ad6b
 // Synced from assistwithlife shared/usage-limits/ProPassAdminPanel.tsx. Do not edit here; change it upstream and re-sync.
 "use client";
 /**
@@ -34,6 +34,8 @@ import {
   newProPassOperationId,
   proPassActionNeedsConfirm,
   proPassConfirmCopy,
+  proPassRecipient,
+  proPassSearchProblem,
   proPassChipCount,
   proPassConfirmFocus,
   proPassEmptyMessage,
@@ -44,7 +46,9 @@ import {
   proPassFormReducer,
   proPassGrantButtonLabel,
   proPassGrantSuccessMessage,
-  proPassRowActions,
+  proPassRowEligibilities,
+  proPassRowEligibility,
+  isProPassConsolidated,
   validateProPassForm,
   type ProPassAdminRow,
   type ProPassCounts,
@@ -52,9 +56,10 @@ import {
   type ProPassGrantArgs,
   type ProPassPendingConfirm,
   type ProPassRowAction,
+  type ProPassRowEligibility,
 } from "./pro-pass-admin";
 
-export const PRO_PASS_ADMIN_PANEL_VERSION = "1.1.2";
+export const PRO_PASS_ADMIN_PANEL_VERSION = "1.2.0";
 
 /** What every row action sends: the pass, its idempotency key and the revision it was confirmed on. */
 export type ProPassRowRequest = { passId: string; operationId: string; expectedRevision: string };
@@ -128,6 +133,12 @@ export type ProPassRowViewProps = {
   confirming?: "revoke" | "regrant" | null;
   busy?: boolean;
   error?: string | null;
+  /**
+   * The row's actions and note judged against the whole list (`proPassRowEligibilities`), so an
+   * ended row whose person has another live pass offers no "Give Pro again". Judged from the row
+   * alone when omitted.
+   */
+  eligibility?: ProPassRowEligibility;
   onAction: (action: ProPassRowAction) => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -138,22 +149,26 @@ export type ProPassRowViewProps = {
  * moves focus to its first button; closing it (Cancel, Escape or done) returns focus to the exact
  * button that opened it, or to the row itself when that button is gone.
  */
-export function ProPassRowView({ row, confirming = null, busy = false, error = null, onAction, onConfirm, onCancel }: ProPassRowViewProps) {
-  const who = row.email ?? row.userId ?? "Unknown";
-  const copy = confirming ? proPassConfirmCopy(confirming, row) : null;
+export function ProPassRowView({ row, confirming = null, busy = false, error = null, eligibility, onAction, onConfirm, onCancel }: ProPassRowViewProps) {
+  const recipient = proPassRecipient(row);
+  const offers = eligibility ?? proPassRowEligibility(row);
+  const who = recipient.name;
+  // Never keep a confirmation dialog open for an action the row no longer offers (e.g. a live sibling appeared).
+  const activeConfirming = confirming && offers.actions.includes(confirming) ? confirming : null;
+  const copy = activeConfirming ? proPassConfirmCopy(activeConfirming, row) : null;
   const rowRef = useRef<HTMLLIElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef<"revoke" | "regrant" | null>(null);
   useEffect(() => {
-    const target = proPassConfirmFocus(wasConfirming.current, confirming);
-    wasConfirming.current = confirming;
+    const target = proPassConfirmFocus(wasConfirming.current, activeConfirming);
+    wasConfirming.current = activeConfirming;
     if (target === "confirm") confirmRef.current?.focus();
     else if (target) {
       const trigger = actionsRef.current?.querySelector<HTMLButtonElement>(`button[data-action="${target.trigger}"]:not([disabled])`);
       (trigger ?? rowRef.current)?.focus();
     }
-  }, [confirming]);
+  }, [activeConfirming]);
   const onDialogKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (proPassDialogKeyCancels(event.key, busy)) {
       event.preventDefault();
@@ -165,8 +180,11 @@ export function ProPassRowView({ row, confirming = null, busy = false, error = n
       <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,2fr)_7.5rem_8.5rem_minmax(0,1.5fr)_11rem] lg:items-center lg:gap-4">
         <div className="min-w-0">
           <p className="font-medium [overflow-wrap:anywhere]" title={who}>{who}</p>
-          {row.email && row.userId ? <p className="text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">Account {row.userId}</p> : null}
+          {recipient.detail ? <p className="text-xs text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-400">{recipient.detail}</p> : null}
           {row.email && !row.userId && isLiveProPassStatus(row.status) ? <p className="text-xs text-zinc-600 dark:text-zinc-400">Waiting for sign-in with this email</p> : null}
+          {offers.note ? (
+            <p className={cx("pro-pass-action-note text-xs text-zinc-600 dark:text-zinc-400", isProPassConsolidated(row) ? "pro-pass-consolidated" : "pro-pass-already-live")}>{offers.note}</p>
+          ) : null}
         </div>
         <div><ProPassStatusPill status={row.status} /></div>
         <div className="text-sm">
@@ -179,7 +197,7 @@ export function ProPassRowView({ row, confirming = null, busy = false, error = n
         </div>
         <p className="pro-pass-note min-w-0 text-sm text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-300">{row.note ?? <span className="text-zinc-400 dark:text-zinc-500">No note</span>}</p>
         <div ref={actionsRef} className="pro-pass-actions flex flex-wrap gap-2 lg:justify-end">
-          {copy ? null : proPassRowActions(row).map((action) => (
+          {copy ? null : offers.actions.map((action) => (
             <button
               key={action}
               type="button"
@@ -198,7 +216,7 @@ export function ProPassRowView({ row, confirming = null, busy = false, error = n
         <div className="pro-pass-confirm mt-3 flex flex-col gap-2 rounded-lg border border-zinc-300 bg-zinc-50 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-700 dark:bg-zinc-900" role="alertdialog" aria-label={copy.question} onKeyDown={onDialogKey}>
           <p className="min-w-0 text-sm [overflow-wrap:anywhere]">{copy.question}</p>
           <div className="flex flex-wrap gap-2 sm:shrink-0">
-            <button ref={confirmRef} type="button" className={confirming === "revoke" ? danger : primary} disabled={busy} data-confirm={confirming} onClick={onConfirm}>{copy.confirm}</button>
+            <button ref={confirmRef} type="button" className={activeConfirming === "revoke" ? danger : primary} disabled={busy} data-confirm={activeConfirming} onClick={onConfirm}>{copy.confirm}</button>
             <button type="button" className={secondary} disabled={busy} onClick={onCancel}>Cancel</button>
           </div>
         </div>
@@ -221,7 +239,15 @@ export function ProPassAdminPanel({
   const filter = serverFiltered ? filterProp ?? "all" : ownFilter;
   const search = serverFiltered ? searchProp ?? "" : ownSearch;
   const setFilter = (next: ProPassFilter) => (onFilterChange ? onFilterChange(next) : setOwnFilter(next));
-  const setSearch = (next: string) => (onSearchChange ? onSearchChange(next) : setOwnSearch(next));
+  // A search too long to run stays in the box, unsent, with a message in place of the list.
+  const [overlong, setOverlong] = useState<string | null>(null);
+  const searchText = overlong ?? search;
+  const searchProblem = proPassSearchProblem(searchText);
+  const setSearch = (next: string) => {
+    if (proPassSearchProblem(next)) { setOverlong(next); return; }
+    setOverlong(null);
+    if (onSearchChange) onSearchChange(next); else setOwnSearch(next);
+  };
   const [confirm, setConfirm] = useState<ProPassPendingConfirm>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ passId: string; message: string } | null>(null);
@@ -237,6 +263,16 @@ export function ProPassAdminPanel({
   };
 
   const rows = useMemo(() => passes ?? [], [passes]);
+  // Judged against every loaded row, so "Give Pro again" never shows beside the person's live pass.
+  const eligibilities = useMemo(() => proPassRowEligibilities(rows), [rows]);
+  // Drop an open confirmation as soon as its row disappears or its action becomes ineligible.
+  const activeConfirm = useMemo(() => {
+    if (!confirm) return null;
+    const row = rows.find((r) => r.id === confirm.passId);
+    const eligibility = row ? eligibilities.get(row.id) : undefined;
+    return row && eligibility?.actions.includes(confirm.action) ? confirm : null;
+  }, [confirm, rows, eligibilities]);
+  if (confirm && !activeConfirm) setConfirm(null);
   // Server-filtered rows are only the loaded pages, so their own count would mislead: wait for the server's.
   const counts = useMemo<ProPassCounts | undefined>(
     () => (serverFiltered ? countsProp : countsProp ?? { counts: countProPassRows(rows), exact: true }),
@@ -274,7 +310,7 @@ export function ProPassAdminPanel({
    * server refuses a stale revision too.
    */
   async function run(row: ProPassAdminRow, action: ProPassRowAction, confirmed?: { revision: string; operationId: string }) {
-    if (busyId || !canRunProPassAction(row, action) || (confirmed && confirmed.revision !== row.revision)) {
+    if (busyId || !canRunProPassAction(row, action, rows) || (confirmed && confirmed.revision !== row.revision)) {
       setConfirm(null);
       if (confirmed && confirmed.revision !== row.revision) {
         setRowError({ passId: row.id, message: "This pass changed since you opened it. Check it and try again." });
@@ -410,7 +446,8 @@ export function ProPassAdminPanel({
             <label className="sr-only" htmlFor={fieldId("search")}>Search passes</label>
             <input
               id={fieldId("search")} type="search" className={field} placeholder="Search email, account or note"
-              value={search} onChange={(e) => setSearch(e.target.value)}
+              value={searchText} onChange={(e) => setSearch(e.target.value)}
+              aria-invalid={searchProblem ? true : undefined} aria-describedby={searchProblem ? fieldId("search-problem") : undefined}
             />
           </div>
         </div>
@@ -434,7 +471,9 @@ export function ProPassAdminPanel({
         <div className="mt-4 hidden grid-cols-[minmax(0,2fr)_7.5rem_8.5rem_minmax(0,1.5fr)_11rem] gap-4 border-b border-zinc-200 pb-2 text-xs font-medium text-zinc-600 lg:grid dark:border-zinc-800 dark:text-zinc-400" aria-hidden="true">
           <span>Email or account</span><span>Status</span><span>Days left</span><span>Note</span><span className="text-right">Actions</span>
         </div>
-        {passes === undefined ? (
+        {searchProblem ? (
+          <p id={fieldId("search-problem")} className="pro-pass-search-problem mt-4 text-sm text-red-700 dark:text-red-400" role="alert">{searchProblem}</p>
+        ) : passes === undefined ? (
           <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">Loading passes…</p>
         ) : visible.length === 0 ? (
           <p className="pro-pass-empty mt-4 text-sm text-zinc-600 dark:text-zinc-400" role="status" aria-live="polite" data-loading-more={loadingMore || undefined}>
@@ -442,13 +481,17 @@ export function ProPassAdminPanel({
           </p>
         ) : (
           <ul className="pro-pass-list mt-1">
-            {visible.map((row) => (
+            {visible.map((row) => {
+              const rowEligibility = eligibilities.get(row.id);
+              const rowConfirming = activeConfirm?.passId === row.id ? activeConfirm.action : null;
+              return (
               <ProPassRowView
                 key={row.id}
                 row={row}
-                confirming={confirm?.passId === row.id ? confirm.action : null}
+                confirming={rowConfirming}
                 busy={busyId === row.id}
                 error={rowError?.passId === row.id ? rowError.message : null}
+                eligibility={rowEligibility}
                 onAction={(action) => {
                   setRowError(null);
                   if (proPassActionNeedsConfirm(action)) {
@@ -456,14 +499,15 @@ export function ProPassAdminPanel({
                   } else void run(row, action);
                 }}
                 onConfirm={() => {
-                  if (confirm?.passId === row.id) void run(row, confirm.action, confirm);
+                  if (activeConfirm?.passId === row.id) void run(row, activeConfirm.action, activeConfirm);
                 }}
                 onCancel={() => setConfirm(null)}
               />
-            ))}
+              );
+            })}
           </ul>
         )}
-        {loadingMore && visible.length > 0 ? (
+        {searchProblem ? null : loadingMore && visible.length > 0 ? (
           <p className="pro-pass-loading-more mt-3 text-sm text-zinc-600 dark:text-zinc-400" role="status" aria-live="polite">{PRO_PASS_LOADING_MORE}</p>
         ) : hasMore && onLoadMore ? (
           <button type="button" className={cx(secondary, "mt-3")} onClick={onLoadMore}>Show more passes</button>

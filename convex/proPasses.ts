@@ -23,13 +23,15 @@ import {
   PRO_PASS_COUNT_BYTE_BUDGET,
   PRO_PASS_COUNT_SCAN_LIMIT,
   proPassAdminHandlers,
+  proPassSearchOf,
   type CountProPassesResult,
 } from "./lib/usageLimits/proPassConvex";
-import { countProPassRows, matchesProPassFilter, matchesProPassSearch, toProPassAdminRow } from "./lib/usageLimits/proPassAdmin";
+import { countProPassRows, isProPassOperationId, matchesProPassFilter, matchesProPassSearch, toProPassAdminRow } from "./lib/usageLimits/proPassAdmin";
 import {
   DAY_MS,
   DEFAULT_PRO_PASS_DAYS,
   isProPassActive,
+  isProPassFolded,
   normalizeProPassEmail,
   normalizeProPassUserId,
   PRO_PASS_EXPIRING_SOON_DAYS,
@@ -49,12 +51,16 @@ import {
   PRO_PASS_DELETED_ACCOUNT,
   proPassAccountDeletedAt,
   proPassAccountHash,
+  proPassAuditActor,
   proPassEmailHash,
   proPassOperationHash,
+  proPassReceiptOperationHash,
+  proPassReceiptOperationId,
   proPassStartedAt,
   toStoredProPass,
   verifiedClerkEmails,
   verifiedWebsitePerson,
+  withProPassKitIndexes,
 } from "./lib/proPassAccess";
 
 const AUDIT_REASON = "Complimentary friend or tester Pro pass";
@@ -76,7 +82,7 @@ export async function requireProPassAdmin(ctx: Pick<QueryCtx, "auth" | "db">): P
 async function auditPass(ctx: MutationCtx, row: { at: number; actor: string; passId: string; action: string }) {
   await ctx.db.insert("usageLimitAudit", {
     at: row.at,
-    actor: row.actor,
+    actor: row.actor.startsWith("system:") || row.actor === PRO_PASS_DELETED_ACCOUNT ? row.actor : await proPassAuditActor(row.actor),
     target: row.passId,
     field: "proPass",
     after: row.action,
@@ -90,6 +96,7 @@ type WriteBefore = {
   note: string | null; durationDays: number;
 };
 const lastWriteBefore = new WeakMap<object, WriteBefore | null>();
+const grantAccount = new WeakMap<object, string>();
 
 const adminOptions = {
   requireAdmin: requireProPassAdmin,
@@ -109,7 +116,14 @@ const adminOptions = {
       userId: string | null; email: string | null; expiresAt: number; revokedAt: number | null; revokedReason?: string | null;
       note?: string | null; durationDays: number;
     } | null;
+    after: { foldedIntoPassId?: string | null };
   }) => {
+    const account = grantAccount.get(ctx);
+    if (account && entry.action === "revoke" && entry.after.foldedIntoPassId) {
+      // A folded invitation belongs to the same account for erasure purposes.
+      const id = ctx.db.normalizeId("proPasses", entry.passId);
+      if (id) await ctx.db.patch(id, { userId: account });
+    }
     const b = entry.before;
     lastWriteBefore.set(ctx, b ? {
       userId: b.userId, email: b.email, expiresAt: b.expiresAt, revokedAt: b.revokedAt, revokedReason: b.revokedReason ?? null,
@@ -141,7 +155,6 @@ const filterValidator = v.union(
 );
 const optionalText = v.optional(v.union(v.string(), v.null()));
 const rowArgs = { passId: v.string(), operationId: v.string(), expectedRevision: v.string() };
-const MAX_SEARCH_LENGTH = 200;
 
 /**
  * One page, newest grant first, without erased passes (nothing to show or do
@@ -182,7 +195,7 @@ export const countProPasses = queryGeneric({
     await requireAdminOrRefuse(ctx);
     const now = Date.now();
     const status = args.status ?? "all";
-    const search = (args.search ?? "").slice(0, MAX_SEARCH_LENGTH);
+    const search = proPassSearchOf(args.search);
     const rows = [];
     let bytes = 0;
     let cappedBy: "rows" | "bytes" | null = null;
@@ -272,7 +285,13 @@ const alreadyLive = () => refuse("already_live", "This person already has a live
 
 /** The admin id to write on a row now: "deleted-account" once that admin's account is deleted. */
 async function actorNow(ctx: Pick<MutationCtx, "db">, actor: string): Promise<string> {
-  return actor.startsWith("system:") || !(await isDeletedProPassAccount(ctx, actor)) ? actor : PRO_PASS_DELETED_ACCOUNT;
+  if (actor.startsWith("system:") || actor === PRO_PASS_DELETED_ACCOUNT) return actor;
+  if (actor.startsWith("admin:")) {
+    const userIdHash = actor.slice(6);
+    const deleted = await ctx.db.query("proPassDeletedAccounts").withIndex("by_userIdHash", (q) => q.eq("userIdHash", userIdHash)).first();
+    return deleted ? PRO_PASS_DELETED_ACCOUNT : actor;
+  }
+  return (await isDeletedProPassAccount(ctx, actor)) ? PRO_PASS_DELETED_ACCOUNT : actor;
 }
 
 /**
@@ -296,6 +315,7 @@ async function trimLivePasses(ctx: MutationCtx, userId: string, now: number, act
     : (await liveBoundProPassesAfter(ctx, userId, now, cutoff)).slice(0, PRO_PASS_REVOKE_BATCH + 2);
   const replaced: string[] = [];
   for (const extra of live.slice(1, PRO_PASS_REVOKE_BATCH + 1)) {
+    // Claim reconciliation can restore these passes if a later Clerk event invalidates the binding.
     await ctx.db.patch(extra._id, { revokedAt: now, revokedReason: REPLACED_REASON });
     await auditPass(ctx, { at: now, actor: await actorNow(ctx, actor), passId: String(extra._id), action: "replace" });
     replaced.push(String(extra._id));
@@ -382,6 +402,8 @@ async function moveLedgerEntry(ctx: MutationCtx, operationHash: string | undefin
   if (!operationHash) return;
   const entry = await ctx.db.query("proPassGrantOperations").withIndex("by_operationHash", (q) => q.eq("operationHash", operationHash)).first();
   if (entry) await ctx.db.patch(entry._id, { passId, action: "create" });
+  const receipt = await ctx.db.query("proPassReceipts").withIndex("by_operationId", (q) => q.eq("operationId", proPassReceiptOperationId(operationHash))).first();
+  if (receipt) await ctx.db.patch(receipt._id, { passId });
 }
 
 /**
@@ -552,17 +574,31 @@ const operationRetired = () => refuse("operation_retired", "That change was for 
  * different request (or retired with an erased pass); for the same request,
  * the pass and what the operation originally did.
  */
-async function knownOperation(ctx: MutationCtx, operationId: string, request: unknown[]) {
+async function knownOperation(ctx: MutationCtx, operationId: string, request: unknown[], legacyRequest?: unknown[]) {
+  if (!isProPassOperationId(operationId)) {
+    throw refuse("invalid_operation_id", "operationId must be 8 to 128 lowercase letters, digits or :._- characters");
+  }
   if (await isRetiredProPassOperation(ctx, operationId)) throw operationRetired();
   const operationHash = await proPassOperationHash(operationId);
   const requestHash = await proPassRequestHash(JSON.stringify(request));
   const known = await ctx.db.query("proPassGrantOperations").withIndex("by_operationHash", (q) => q.eq("operationHash", operationHash)).first();
   if (!known) return { operationHash, requestHash, replay: null };
-  if (known.requestHash !== requestHash) throw operationReused();
+  if (known.requestHash !== requestHash && (!legacyRequest || known.requestHash !== await proPassRequestHash(JSON.stringify(legacyRequest)))) {
+    throw operationReused();
+  }
   const id = ctx.db.normalizeId("proPasses", known.passId);
   const made = id ? await ctx.db.get(id) : null;
-  if (!made) throw operationRetired();
+  if (!made || (await isDeletedProPassAccount(ctx, made.userId))) throw operationRetired();
   return { operationHash, requestHash, replay: { action: known.action ?? "unchanged", pass: toProPassAdminRow(toStoredProPass(made), Date.now()) } };
+}
+
+async function hasConflictingLiveEmailPass(ctx: Pick<QueryCtx, "db">, email: string, userId: string): Promise<boolean> {
+  const now = Date.now();
+  const other = await ctx.db.query("proPasses")
+    .withIndex("by_email_open", (q) => q.eq("email", email).eq("revokedAt", null).gt("expiresAt", now))
+    .filter((q) => q.and(q.neq(q.field("userId"), null), q.neq(q.field("userId"), userId)))
+    .first();
+  return other !== null;
 }
 
 /**
@@ -602,14 +638,17 @@ export const grantFriendProPass = mutationGeneric({
       throw refuse("identity_conflict", "That email belongs to a different account. Leave the user id empty, or use that account's id.");
     }
     const account = userId ?? holder;
-    lastWriteBefore.delete(ctx);
-    const result = await handlers.grant(ctx, { ...args, ...(account ? { userId: account } : {}) });
+    if (email && account && await hasConflictingLiveEmailPass(ctx, email, account)) {
+      throw refuse("identity_conflict", "That email is already linked to another account's Pro pass.");
+    }
+    const kitCtx = withProPassKitIndexes(ctx);
+    if (account) grantAccount.set(kitCtx, account);
+    const result = await handlers.grant(kitCtx, { ...args, operationId: proPassReceiptOperationId(operationHash), ...(account ? { userId: account } : {}) });
     if (result.action === "unchanged") return result;
     await ctx.db.insert("proPassGrantOperations", { operationHash, passId: result.pass.id, at: Date.now(), requestHash, action: result.action });
     const actor = await requireProPassAdmin(ctx);
     const now = Date.now();
-    const before = lastWriteBefore.get(ctx);
-    lastWriteBefore.delete(ctx);
+    const before = lastWriteBefore.get(kitCtx);
     if (userId) {
       // Explicit: this pass is the account's for good, and so is every live invitation for this email.
       await settleProvisionalBindings(ctx, result.pass.id);
@@ -645,15 +684,16 @@ export const grantFriendProPass = mutationGeneric({
 
 /** A row action through the operation ledger: a retry returns what it did, a reused id for anything else is refused. */
 async function ledgeredRowAction(
-  ctx: MutationCtx, kind: "extend" | "revoke" | "regrant", args: { passId: string; operationId: string }, params: unknown[],
-  run: () => Promise<RowResult>,
+  ctx: MutationCtx, kind: "extend" | "revoke" | "regrant", args: { passId: string; operationId: string; expectedRevision: string }, params: unknown[],
+  run: (receiptOperationId: string) => Promise<RowResult>,
 ): Promise<{ result: RowResult; fresh: boolean }> {
-  const { operationHash, requestHash, replay } = await knownOperation(ctx, args.operationId, [kind, args.passId, ...params]);
+  const { operationHash, requestHash, replay } = await knownOperation(
+    ctx, args.operationId, [kind, args.passId, args.expectedRevision, ...params], [kind, args.passId, ...params],
+  );
   if (replay) return { result: { action: replay.action, pass: replay.pass } as RowResult, fresh: false };
-  const result = await run();
-  if (result.action === "unchanged") return { result, fresh: false };
+  const result = await run(proPassReceiptOperationId(operationHash));
   await ctx.db.insert("proPassGrantOperations", { operationHash, passId: result.pass.id, at: Date.now(), requestHash, action: result.action });
-  return { result, fresh: true };
+  return { result, fresh: result.action !== "unchanged" };
 }
 
 /**
@@ -669,9 +709,9 @@ export const extendFriendProPass = mutationGeneric({
     const now = Date.now();
     if (pass && (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId)))) throw accountDeleted();
     // A retry of this exact request is answered before the live-pass check, so it always returns what it did.
-    const { result, fresh } = await ledgeredRowAction(ctx, "extend", args, [args.extraDays ?? DEFAULT_PRO_PASS_DAYS], async () => {
+    const { result, fresh } = await ledgeredRowAction(ctx, "extend", args, [args.extraDays ?? DEFAULT_PRO_PASS_DAYS], async (operationId) => {
       if (pass && !isProPassActive(pass, now) && (await otherLivePasses(ctx, pass, now, 1)).length) throw alreadyLive();
-      return handlers.extend(ctx, args);
+      return handlers.extend(withProPassKitIndexes(ctx), { ...args, operationId });
     });
     if (fresh) await settlePass(ctx, result.pass.id, await requireProPassAdmin(ctx));
     return result;
@@ -691,7 +731,8 @@ export const revokeFriendProPass = mutationGeneric({
     await requireAdminOrRefuse(ctx);
     const id = ctx.db.normalizeId("proPasses", args.passId);
     const before = id ? await ctx.db.get(id) : null;
-    const { result, fresh } = await ledgeredRowAction(ctx, "revoke", args, [textArg(args.reason)], () => handlers.revoke(ctx, args));
+    if (before && (isErasedProPass(before) || (await isDeletedProPassAccount(ctx, before.userId)))) throw accountDeleted();
+    const { result, fresh } = await ledgeredRowAction(ctx, "revoke", args, [textArg(args.reason)], (operationId) => handlers.revoke(withProPassKitIndexes(ctx), { ...args, operationId }));
     if (fresh && result.action === "revoke" && before) {
       const now = Date.now();
       const actor = await requireProPassAdmin(ctx);
@@ -709,7 +750,7 @@ async function revokeOthers(ctx: MutationCtx, pass: PassDoc, account: string | n
   const others = await otherLivePasses(ctx, pass, now, PRO_PASS_REVOKE_BATCH + 1, startedBefore);
   const by = await actorNow(ctx, actor);
   for (const other of others.slice(0, PRO_PASS_REVOKE_BATCH)) {
-    await ctx.db.patch(other._id, { revokedAt: now, revokedReason: REVOKED_WITH_REASON });
+    await ctx.db.patch(other._id, { revokedAt: now, revokedReason: REVOKED_WITH_REASON, foldedIntoPassId: null });
     await auditPass(ctx, { at: now, actor: by, passId: String(other._id), action: "revoke" });
   }
   const userIdHash = account ? await proPassAccountHash(account) : null;
@@ -749,9 +790,12 @@ export const regrantFriendProPass = mutationGeneric({
     // A missing pass falls through to the kit's own `not_found`.
     if (pass && (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId)))) throw accountDeleted();
     // A retry of this exact request is answered before the live-pass check, so it always returns what it did.
-    const { result, fresh } = await ledgeredRowAction(ctx, "regrant", args, [args.durationDays ?? DEFAULT_PRO_PASS_DAYS, textArg(args.note)], async () => {
+    const { result, fresh } = await ledgeredRowAction(ctx, "regrant", args, [args.durationDays ?? DEFAULT_PRO_PASS_DAYS, textArg(args.note)], async (operationId) => {
+      if (pass && isProPassFolded(pass)) {
+        throw refuse("consolidated", "This pass was combined into this person's other pass. Give Pro again from that pass instead.");
+      }
       if (pass && (await otherLivePasses(ctx, pass, Date.now(), 1)).length) throw alreadyLive();
-      return handlers.regrant(ctx, args);
+      return handlers.regrant(withProPassKitIndexes(ctx), { ...args, operationId });
     });
     if (fresh) await settlePass(ctx, result.pass.id, await requireProPassAdmin(ctx));
     return result;
@@ -917,7 +961,7 @@ async function retireOperation(ctx: MutationCtx, operationHash: string, now: num
  */
 async function erasePass(ctx: MutationCtx, pass: PassDoc, deletedUserId: string, now: number) {
   if (isErasedProPass(pass)) return false;
-  for (const operationId of operationIdsOf(pass)) await retireOperation(ctx, await proPassOperationHash(operationId), now);
+  for (const operationId of operationIdsOf(pass)) await retireOperation(ctx, await proPassReceiptOperationHash(operationId), now);
   const copy = await ctx.db.insert("proPasses", {
     email: null,
     userId: null,
@@ -974,10 +1018,16 @@ export const moveErasedProPassRecords = internalMutation({
         await retireOperation(ctx, grant.operationHash, now);
         await ctx.db.delete(grant._id);
       }
-      await again(grants.length === ERASURE_ROWS_BATCH ? "ledger" : "audit");
+      const receipts = await ctx.db.query("proPassReceipts").withIndex("by_passId", (q) => q.eq("passId", args.oldId)).take(ERASURE_ROWS_BATCH);
+      for (const receipt of receipts) {
+        await retireOperation(ctx, await proPassReceiptOperationHash(receipt.operationId), now);
+        await ctx.db.delete(receipt._id);
+      }
+      await again(grants.length === ERASURE_ROWS_BATCH || receipts.length === ERASURE_ROWS_BATCH ? "ledger" : "audit");
       return;
     }
     const receipts = await ctx.db.query("usageLimitAudit").withIndex("by_target", (q) => q.eq("target", args.oldId)).take(ERASURE_ROWS_BATCH);
+    const deletedActor = await proPassAuditActor(args.deletedUserId);
     let bytes = 0;
     let moved = 0;
     for (const receipt of receipts) {
@@ -985,7 +1035,7 @@ export const moveErasedProPassRecords = internalMutation({
       bytes += JSON.stringify(row).length * 2;
       if (moved > 0 && bytes > ERASURE_BYTES_BUDGET) break;
       await ctx.db.delete(_id);
-      const actor = row.actor === args.deletedUserId ? PRO_PASS_DELETED_ACCOUNT : await actorNow(ctx, row.actor);
+      const actor = row.actor === args.deletedUserId || row.actor === deletedActor ? PRO_PASS_DELETED_ACCOUNT : await actorNow(ctx, row.actor);
       await ctx.db.insert("usageLimitAudit", { ...row, target: args.copyId, actor });
       moved += 1;
     }
@@ -1065,12 +1115,14 @@ export const redactProPassesForDeletedAccount = internalMutation({
     const given = await ctx.db.query("proPasses").withIndex("by_grantedBy", (q) => q.eq("grantedBy", userId)).take(ERASURE_ROWS_BATCH);
     for (const row of given) await ctx.db.patch(row._id, { grantedBy: PRO_PASS_DELETED_ACCOUNT });
     const acted = await ctx.db.query("usageLimitAudit").withIndex("by_actor", (q) => q.eq("actor", userId)).take(ERASURE_ROWS_BATCH);
-    for (const row of acted) await ctx.db.patch(row._id, { actor: PRO_PASS_DELETED_ACCOUNT });
+    const auditActor = await proPassAuditActor(userId);
+    const passAudits = await ctx.db.query("usageLimitAudit").withIndex("by_actor", (q) => q.eq("actor", auditActor)).take(ERASURE_ROWS_BATCH);
+    for (const row of [...acted, ...passAudits]) await ctx.db.patch(row._id, { actor: PRO_PASS_DELETED_ACCOUNT });
     const overrides = await ctx.db.query("usageLimitOverrides").withIndex("by_updatedBy", (q) => q.eq("updatedBy", userId)).take(ERASURE_ROWS_BATCH);
     for (const row of overrides) await ctx.db.patch(row._id, { updatedBy: PRO_PASS_DELETED_ACCOUNT });
     const site = await ctx.db.query("usageLimitSettings").withIndex("by_key", (q) => q.eq("key", "site")).first();
     if (site?.updatedBy === userId) await ctx.db.patch(site._id, { updatedBy: PRO_PASS_DELETED_ACCOUNT });
-    if (given.length === ERASURE_ROWS_BATCH || acted.length === ERASURE_ROWS_BATCH || overrides.length === ERASURE_ROWS_BATCH) {
+    if (given.length === ERASURE_ROWS_BATCH || acted.length === ERASURE_ROWS_BATCH || passAudits.length === ERASURE_ROWS_BATCH || overrides.length === ERASURE_ROWS_BATCH) {
       await next("operator");
       return { redacted, done: false };
     }
