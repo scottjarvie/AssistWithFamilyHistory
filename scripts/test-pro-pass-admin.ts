@@ -218,14 +218,16 @@ test("the expiry refresh also follows the server's next change, so an Expired vi
   assert.equal(nextProPassStatusChangeDelay([], now, now - 1), null);
 });
 
-test("/admin and /admin/pro-passes lead to the operator-gated admin pages", async () => {
+test("/admin and /admin/pro-passes serve the server-gated Admin Command Center without redirect shadowing", async () => {
   const config = (await import("../next.config")).default;
   const redirects = (await config.redirects?.()) ?? [];
-  assert.deepEqual(redirects.find((entry) => entry.source === "/admin"), { source: "/admin", destination: "/app/api/admin", permanent: false });
-  assert.deepEqual(redirects.find((entry) => entry.source === "/admin/pro-passes"), {
-    source: "/admin/pro-passes", destination: "/app/api/admin/pro-passes", permanent: false,
-  });
-  // The destinations keep their own operator check.
+  assert.equal(redirects.find((entry) => entry.source === "/admin"), undefined);
+  assert.equal(redirects.find((entry) => entry.source === "/admin/pro-passes"), undefined);
+  // The Admin Command Center layout gates /admin and /admin/pro-passes on the server.
+  assert.match(readFileSync("app/admin/layout.tsx", "utf8"), /getAdminViewerStatus\(/);
+  assert.match(readFileSync("app/admin/page.tsx", "utf8"), /OverviewPage/);
+  assert.match(readFileSync("app/admin/pro-passes/page.tsx", "utf8"), /FriendProPasses/);
+  // The original /app/api/admin operator pages remain reachable and keep their own check.
   for (const file of ["app/app/api/admin/page.tsx", "app/app/api/admin/pro-passes/page.tsx"]) {
     assert.match(readFileSync(file, "utf8"), /isAdminUser\(/, file);
   }
