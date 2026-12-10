@@ -651,9 +651,6 @@ type QueueCursorScope = {
   queueItemIds?: string[];
 };
 
-const queueCursorHex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 function queueCursorPayload(scope: QueueCursorScope, cutoff: number | undefined, inner: unknown): string {
   return JSON.stringify([
     "queue-cursor-v2",
@@ -673,41 +670,24 @@ function queueCursorPayload(scope: QueueCursorScope, cutoff: number | undefined,
 }
 
 async function signQueueCursor(
-  ctx: QueryCtx,
   scope: QueueCursorScope,
   cutoff: number | undefined,
   inner: unknown,
 ): Promise<string> {
-  const payload = queueCursorPayload(scope, cutoff, inner);
-  const keyRow = await ctx.db.query("mcpEvidenceCursorKeys").first();
-  if (keyRow) {
-    const hmacKey = await crypto.subtle.importKey("raw", keyRow.key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(payload)));
-    return queueCursorHex(sig);
-  }
-  return await hashMcpInput(payload);
+  return await hashMcpInput(queueCursorPayload(scope, cutoff, inner));
 }
 
 async function verifyQueueCursorTag(
-  ctx: QueryCtx,
   scope: QueueCursorScope,
   cutoff: number | undefined,
   inner: unknown,
   tagHex: string,
 ): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(tagHex)) return false;
-  const payload = queueCursorPayload(scope, cutoff, inner);
-  const keyRow = await ctx.db.query("mcpEvidenceCursorKeys").first();
-  if (keyRow) {
-    const hmacKey = await crypto.subtle.importKey("raw", keyRow.key, { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    const tagBytes = Uint8Array.from(tagHex.match(/../g)!, (pair) => Number.parseInt(pair, 16));
-    return await crypto.subtle.verify("HMAC", hmacKey, tagBytes, new TextEncoder().encode(payload));
-  }
-  return (await hashMcpInput(payload)) === tagHex;
+  return (await hashMcpInput(queueCursorPayload(scope, cutoff, inner))) === tagHex;
 }
 
 async function parseWrappedQueueCursor<T>(
-  ctx: QueryCtx,
   raw: string,
   scope: QueueCursorScope,
   requireCutoff: boolean,
@@ -733,7 +713,7 @@ async function parseWrappedQueueCursor<T>(
   } else if (record.cutoff !== undefined) {
     invalidQueueCursor();
   }
-  if (!await verifyQueueCursorTag(ctx, scope, cutoff, record.cursor, record.m)) {
+  if (!await verifyQueueCursorTag(scope, cutoff, record.cursor, record.m)) {
     invalidQueueCursor();
   }
   return { cutoff, inner: record.cursor };
@@ -754,7 +734,6 @@ export const listQueueItemsInternal = internalQuery({
     if (args.readyOnly) {
       if (innerCursor !== null) {
         const parsed = await parseWrappedQueueCursor(
-          ctx,
           innerCursor,
           args,
           true,
@@ -793,7 +772,7 @@ export const listQueueItemsInternal = internalQuery({
           ? ""
           : JSON.stringify({
               v: 1,
-              m: await signQueueCursor(ctx, args, readyCutoff!, page.continueCursor),
+              m: await signQueueCursor(args, readyCutoff!, page.continueCursor),
               cutoff: readyCutoff!,
               cursor: page.continueCursor,
             }))
@@ -822,7 +801,6 @@ export const listAllowedQueueItemsInternal = internalQuery({
     if (cursor !== null) {
       if (cursor === "") invalidQueueCursor();
       const parsed = await parseWrappedQueueCursor(
-        ctx,
         cursor,
         args,
         Boolean(args.readyOnly),
@@ -880,7 +858,7 @@ export const listAllowedQueueItemsInternal = internalQuery({
     if (!isDone && last) {
       const inner: [number, Id<"queueItems">] = [last._creationTime, last._id];
       const cursorCutoff = args.readyOnly ? cutoff : undefined;
-      const m = await signQueueCursor(ctx, args, cursorCutoff, inner);
+      const m = await signQueueCursor(args, cursorCutoff, inner);
       continueCursor = args.readyOnly
         ? JSON.stringify({ v: 1, m, cutoff, cursor: inner })
         : JSON.stringify({ v: 1, m, cursor: inner });
@@ -897,11 +875,6 @@ export const listQueueItems = action({
   args: listQueueArgs,
   handler: async (ctx, args): Promise<PaginationResult<QueueItem> & { counts: Awaited<ReturnType<typeof readQueueCounts>> }> => {
     const decision = await authorizeQueueTenantAction(ctx, "queue.listQueueItems", args.vaultOwnerId);
-    if (args.readyOnly) {
-      await ctx.runMutation(internal.mcpEvidence.evidenceCursorKey, {
-        key: crypto.getRandomValues(new Uint8Array(32)).buffer,
-      });
-    }
     const result = await ctx.runQuery(internal.queue.listQueueItemsInternal, {
       ...args,
       originTitles:true,
@@ -995,11 +968,6 @@ export const agentListQueueItems = internalAction({
   handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
     const actor = verifyPrincipal(args.principal, "list_queue_items");
     const now = Date.now();
-    if (args.readyOnly || (args.queueItemIds && args.queueItemIds.length > 0)) {
-      await ctx.runMutation(internal.mcpEvidence.evidenceCursorKey, {
-        key: crypto.getRandomValues(new Uint8Array(32)).buffer,
-      });
-    }
     const listArgs = {
       vaultOwnerId: actor.ownerId,
       state: args.state,

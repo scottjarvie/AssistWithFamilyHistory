@@ -85,31 +85,10 @@ const burialPlaceForCompare = (claim: Claim) =>
   claim.place ?? (!/date|year/i.test(claim.label) && (/place|cemetery|location/i.test(claim.label) || !looksLikeDate(claim.value)) ? claim.value : undefined);
 
 function conflictingBurialClaims(a: Claim, b: Claim) {
-  const aStructured = Boolean(a.date || a.place);
-  const bStructured = Boolean(b.date || b.place);
-  if (aStructured !== bStructured) {
-    const u = aStructured ? b : a;
-    const s = aStructured ? a : b;
-    const uVal = normalize(u.value);
-    if (
-      (s.date && uVal === normalize(s.date)) ||
-      (s.place && uVal === normalize(s.place)) ||
-      uVal === normalize(s.value)
-    ) {
-      return false;
-    }
-    if (s.date && s.place) return true;
-    if (s.date) return different(burialDateForCompare(u), s.date);
-    return different(burialPlaceForCompare(u), s.place);
-  }
-  const aDate = burialDateForCompare(a);
-  const bDate = burialDateForCompare(b);
-  const aPlace = burialPlaceForCompare(a);
-  const bPlace = burialPlaceForCompare(b);
-  if (different(aDate, bDate) || different(aPlace, bPlace)) return true;
-  if (aStructured && bStructured) return false;
-  if ((aDate && !aPlace && bPlace && !bDate) || (aPlace && !aDate && bDate && !bPlace)) return false;
-  return different(a.value, b.value);
+  return (
+    different(burialDateForCompare(a), burialDateForCompare(b)) ||
+    different(burialPlaceForCompare(a), burialPlaceForCompare(b))
+  );
 }
 
 function conflictingClaims(a: Claim, b: Claim) {
