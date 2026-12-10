@@ -220,9 +220,29 @@ test("the expiry refresh also follows the server's next change, so an Expired vi
 
 test("/admin and /admin/pro-passes serve the server-gated Admin Command Center without redirect shadowing", async () => {
   const config = (await import("../next.config")).default;
+  const { getPathMatch } = await import("next/dist/shared/lib/router/utils/path-match");
   const redirects = (await config.redirects?.()) ?? [];
-  assert.equal(redirects.find((entry) => entry.source === "/admin"), undefined);
-  assert.equal(redirects.find((entry) => entry.source === "/admin/pro-passes"), undefined);
+  const adminRoutes = [
+    "/admin",
+    "/admin/users",
+    "/admin/usage",
+    "/admin/ai",
+    "/admin/health",
+    "/admin/site",
+    "/admin/pro-passes",
+    "/admin/api",
+  ];
+  // Sanity-check the matcher itself catches wildcard patterns like /admin/:path*.
+  const wildcardMatch = getPathMatch("/admin/:path*");
+  assert.notEqual(wildcardMatch("/admin"), false);
+  assert.notEqual(wildcardMatch("/admin/pro-passes"), false);
+  // Verify no configured Next.js redirect (literal or wildcard) shadows any Admin Command Center route.
+  for (const entry of redirects) {
+    const match = getPathMatch(entry.source);
+    for (const route of adminRoutes) {
+      assert.equal(match(route), false, `redirect ${entry.source} -> ${entry.destination} shadows ${route}`);
+    }
+  }
   // The Admin Command Center layout gates /admin and /admin/pro-passes on the server.
   assert.match(readFileSync("app/admin/layout.tsx", "utf8"), /getAdminViewerStatus\(/);
   assert.match(readFileSync("app/admin/page.tsx", "utf8"), /OverviewPage/);
