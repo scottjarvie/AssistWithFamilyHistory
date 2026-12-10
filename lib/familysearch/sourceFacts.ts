@@ -183,6 +183,14 @@ function firstFieldValue(source: CaptureSource, patterns: RegExp[]) {
   return source.indexed.fields.find((field) => patterns.some((pattern) => pattern.test(field.label)))?.value.trim();
 }
 
+function isDistinctVitalType(genericType: SourceFactType | null, factType: SourceFactType) {
+  return (
+    genericType !== null &&
+    genericType !== factType &&
+    (genericType === "birth" || genericType === "death" || genericType === "burial" || genericType === "marriage")
+  );
+}
+
 function pickFieldDate(
   field: IndexedField,
   factType: SourceFactType,
@@ -194,8 +202,9 @@ function pickFieldDate(
 ) {
   if (/date/i.test(field.label)) return field.value.trim();
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
-    if (genericDate && (genericDateType === factType || genericDateType === null)) return genericDate;
+    if (genericDate && genericDateType === factType) return genericDate;
     if (typedDate[factType]) return typedDate[factType];
+    if (genericDate && !isDistinctVitalType(genericDateType, factType)) return genericDate;
     if (factType === "burial" && (typedDate.death || genericDateType === "death")) return undefined;
     if (factType === "death" && (typedDate.burial || genericDateType === "burial")) return undefined;
     return sourceDate;
@@ -213,8 +222,10 @@ function pickFieldPlace(
 ) {
   if (/place|location|residence|cemetery/i.test(field.label)) return field.value.trim();
   if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
-    if (genericPlace && (genericPlaceType === factType || genericPlaceType === null)) return genericPlace;
-    return typedPlace[factType];
+    if (genericPlace && genericPlaceType === factType) return genericPlace;
+    if (typedPlace[factType]) return typedPlace[factType];
+    if (genericPlace && !isDistinctVitalType(genericPlaceType, factType)) return genericPlace;
+    return undefined;
   }
   return fallbackPlace;
 }

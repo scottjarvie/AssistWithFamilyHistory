@@ -759,8 +759,13 @@ export const listAllowedQueueItemsInternal = internalQuery({
   handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
     const cursor = args.paginationOpts.cursor;
     const filterHash = await queueFilterHash(args);
+    const allowedIds = new Set<Id<"queueItems">>();
+    for (const raw of args.queueItemIds) {
+      const id = ctx.db.normalizeId("queueItems", raw);
+      if (id) allowedIds.add(id);
+    }
     let cutoff = args.now ?? Date.now();
-    let keyTuple: [number, string] | null = null;
+    let keyTuple: [number, Id<"queueItems">] | null = null;
     if (cursor !== null) {
       if (cursor === "") invalidQueueCursor();
       const parsed = parseWrappedQueueCursor(
@@ -768,15 +773,33 @@ export const listAllowedQueueItemsInternal = internalQuery({
         filterHash,
         Boolean(args.readyOnly),
         (value): value is [number, string] =>
-          Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && Number.isFinite(value[0]) && typeof value[1] === "string" && Boolean(ctx.db.normalizeId("queueItems", value[1])),
+          Array.isArray(value) &&
+          value.length === 2 &&
+          typeof value[0] === "number" &&
+          Number.isFinite(value[0]) &&
+          value[0] > 0 &&
+          typeof value[1] === "string" &&
+          Boolean(ctx.db.normalizeId("queueItems", value[1])),
       );
+      const cursorId = ctx.db.normalizeId("queueItems", parsed.inner[1]);
+      if (!cursorId || !allowedIds.has(cursorId)) invalidQueueCursor();
       if (parsed.cutoff !== undefined) cutoff = parsed.cutoff;
-      keyTuple = parsed.inner;
+      keyTuple = [parsed.inner[0], cursorId];
+    }
+    const loadedById = new Map<Id<"queueItems">, Doc<"queueItems"> | null>();
+    for (const id of allowedIds) {
+      loadedById.set(id, await ctx.db.get(id));
+    }
+    if (keyTuple !== null) {
+      const [createdAt, cursorId] = keyTuple;
+      const cursorItem = loadedById.get(cursorId) ?? null;
+      if (cursorItem && (!matchesVaultOwner(cursorItem.vaultOwnerId, args.vaultOwnerId) || cursorItem._creationTime !== createdAt)) {
+        invalidQueueCursor();
+      }
     }
     const rows: QueueItem[] = [];
-    for (const raw of new Set(args.queueItemIds)) {
-      const id = ctx.db.normalizeId("queueItems", raw);
-      const item = id ? await ctx.db.get(id) : null;
+    for (const id of allowedIds) {
+      const item = loadedById.get(id) ?? null;
       if (!item || !matchesVaultOwner(item.vaultOwnerId, args.vaultOwnerId)) continue;
       if(!!item.archivedAt!==(args.state==="needs_you"?false:!!args.archived))continue;
       if(args.suggestions){if(item.suggestionStatus!=="open"&&!(args.archived&&["dismissed","withdrawn"].includes(item.suggestionStatus??"")))continue;}
