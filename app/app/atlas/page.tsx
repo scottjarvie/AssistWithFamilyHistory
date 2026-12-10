@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import { VisualAtlas } from "@/components/atlas/VisualAtlas";
-import { parseAtlasView } from "@/components/atlas/atlasViews";
+import { isHeatmapViewAlias, parseAtlasView } from "@/components/atlas/atlasViews";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
+import { parseHeatmapLayer } from "@/lib/atlas/heatmap";
 import { createPageMetadata } from "@/lib/seo";
 import { getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
 import { firstParam, loadAtlasSnapshot } from "./loadAtlas";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Visual Atlas",
-  description: "Pedigree, fan chart, descendancy, family group sheet, timeline and migration map drawn from your private vault.",
+  description: "Pedigree, fan chart, descendancy, family group sheet, timeline and geographic heat map drawn from your private vault.",
   path: "/app/atlas",
 });
 
@@ -17,7 +18,13 @@ export const dynamic = "force-dynamic";
 export default async function AtlasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string | string[]; person?: string | string[]; proposed?: string | string[] }>;
+  searchParams: Promise<{
+    view?: string | string[];
+    person?: string | string[];
+    place?: string | string[];
+    layer?: string | string[];
+    proposed?: string | string[];
+  }>;
 }) {
   const params = await searchParams;
   if (!isConvexConfigured()) {
@@ -45,6 +52,9 @@ export default async function AtlasPage({
       snapshot={loaded.snapshot}
       initialView={parseAtlasView(params.view)}
       initialPersonId={firstParam(params.person)}
+      initialPlaceId={firstParam(params.place)}
+      initialLayer={parseHeatmapLayer(params.layer)}
+      initialHeatmapMode={isHeatmapViewAlias(params.view)}
       initialIncludeProposed={firstParam(params.proposed) === "1"}
     />
   );

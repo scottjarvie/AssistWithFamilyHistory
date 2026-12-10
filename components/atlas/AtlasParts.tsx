@@ -16,6 +16,7 @@ import {
   searchPeople,
   spousesOf,
 } from "@/lib/atlas/graph";
+import type { HeatmapLayer } from "@/lib/atlas/heatmap";
 import type { AtlasPerson, AtlasProofState, AtlasSnapshot } from "@/lib/atlas/types";
 import { PROOF_TONE } from "./palette";
 
@@ -24,6 +25,9 @@ export type AtlasViewProps = {
   focusId: string;
   selectedId: string | null;
   includeProposed?: boolean;
+  initialPlaceId?: string | null;
+  initialLayer?: HeatmapLayer;
+  initialHeatmapMode?: boolean;
   onSelect: (personId: string) => void;
   onFocus: (personId: string) => void;
 };

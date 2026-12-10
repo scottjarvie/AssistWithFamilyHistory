@@ -8,7 +8,15 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
-import { ATLAS_VIEWS, LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, atlasHref, parseAtlasView } from "../components/atlas/atlasViews";
+import {
+  ATLAS_VIEWS,
+  LAB_ATLAS_VIEWS,
+  PRIMARY_ATLAS_VIEWS,
+  atlasHref,
+  atlasMapHref,
+  isHeatmapViewAlias,
+  parseAtlasView,
+} from "../components/atlas/atlasViews";
 import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
 import { emptySlices, fixture, person } from "./lib/atlasFixture";
 
@@ -29,8 +37,15 @@ test("the registry keeps six primary views and four Lab views with shareable lin
   assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map"]);
   assert.deepEqual(LAB_ATLAS_VIEWS.map((view) => view.id), ["xray", "fanclub", "detective", "place"]);
   assert.equal(parseAtlasView("fanclub"), "fanclub");
+  assert.equal(parseAtlasView("heatmap"), "map");
+  assert.equal(isHeatmapViewAlias("heatmap"), true);
+  assert.equal(isHeatmapViewAlias("map"), false);
   assert.equal(parseAtlasView("<script>"), "pedigree");
   assert.equal(atlasHref("map", "abc"), "/app/atlas?view=map&person=abc");
+  assert.equal(
+    atlasMapHref({ view: "heatmap", personId: "ada", placeId: "boston", layer: "birth" }),
+    "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth",
+  );
 });
 
 for (const view of ATLAS_VIEWS) {
@@ -179,4 +194,30 @@ test("legacy unreviewed links never count as accepted, keep opt-in banner visibl
   const mapEventBirth = renderToStaticMarkup(<VisualAtlas snapshot={mixed} initialView="map" initialPersonId="p2" />);
   assert.match(mapEventBirth, /Ogden, Utah/);
   assert.doesNotMatch(mapEventBirth, /No recorded places for these people yet/);
+});
+
+test("Geographic Heat Map renders real country/US state vector layers, event layer switcher, origin summary, and deep-linked place/layer", () => {
+  const markup = renderToStaticMarkup(
+    <VisualAtlas
+      snapshot={fixture()}
+      initialView="map"
+      initialPersonId="ada"
+      initialHeatmapMode
+      initialLayer="birth"
+      initialPlaceId="boston"
+    />,
+  );
+  assert.match(markup, /Event Heat Map/);
+  assert.match(markup, /aria-label="Countries"/);
+  assert.match(markup, /aria-label="United States regions"/);
+  assert.match(markup, /Origins \/ Births/);
+  assert.match(markup, /Deaths/);
+  assert.match(markup, /Burials/);
+  assert.match(markup, /Residences &amp; Censuses/);
+  assert.match(markup, /Marriages/);
+  assert.match(markup, /Boston, Massachusetts, United States/);
+  assert.match(markup, /href="\/app\/places\/boston"/);
+  assert.match(markup, /href="\/app\/places"/);
+  assert.match(markup, /Massachusetts/);
+  assert.doesNotMatch(markup, /undefined|NaN/);
 });

@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { FlaskConical } from "lucide-react";
 import { defaultFocusPersonId, indexAtlas, personName } from "@/lib/atlas/graph";
+import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmap";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasViewProps } from "./AtlasParts";
-import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, parseAtlasView, type AtlasViewId } from "./atlasViews";
+import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, isHeatmapViewAlias, parseAtlasView, type AtlasViewId } from "./atlasViews";
 import { PedigreeView } from "./PedigreeView";
 import { FanChartView } from "./FanChartView";
 import { DescendancyView } from "./DescendancyView";
@@ -57,12 +58,18 @@ export function resolveInitialPerson(snapshot: AtlasSnapshot, requested: string 
 }
 
 /** Keep the URL shareable without triggering Next's internal state bypass. */
-function writeUrl(view: AtlasViewId, personId: string, includeProposed: boolean) {
+function writeUrl(view: AtlasViewId, personId: string, includeProposed: boolean, options: { preserveMapParams?: boolean } = {}) {
   const params = new URLSearchParams(window.location.search);
-  params.set("view", view);
+  if (!(options.preserveMapParams && view === "map" && params.get("view") === "heatmap")) {
+    params.set("view", view);
+  }
   params.set("person", personId);
   if (includeProposed) params.set("proposed", "1");
   else params.delete("proposed");
+  if (view !== "map") {
+    params.delete("layer");
+    if (view !== "place") params.delete("place");
+  }
   window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
 }
 
@@ -89,14 +96,20 @@ export function VisualAtlas({
   snapshot,
   initialView,
   initialPersonId,
+  initialPlaceId = null,
+  initialLayer = "all",
+  initialHeatmapMode = false,
   initialIncludeProposed = false,
 }: {
   snapshot: AtlasSnapshot;
   initialView: AtlasViewId;
   initialPersonId: string | null;
+  initialPlaceId?: string | null;
+  initialLayer?: HeatmapLayer;
+  initialHeatmapMode?: boolean;
   initialIncludeProposed?: boolean;
 }) {
-  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
+  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialPlaceId ?? ""}|${initialLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
   const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
   const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
   const [nav, setNav] = useState(() => ({
@@ -104,6 +117,9 @@ export function VisualAtlas({
     view: initialView,
     focusId: defaultFocus,
     selectedId: defaultFocus,
+    placeId: initialPlaceId,
+    layer: initialLayer,
+    heatmapMode: initialHeatmapMode,
     labOpen: defaultLabOpen,
     includeProposed: initialIncludeProposed,
     explicitPerson: Boolean(initialPersonId),
@@ -116,11 +132,14 @@ export function VisualAtlas({
           view: initialView,
           focusId: defaultFocus,
           selectedId: defaultFocus,
+          placeId: initialPlaceId,
+          layer: initialLayer,
+          heatmapMode: initialHeatmapMode,
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
           explicitPerson: Boolean(initialPersonId),
         };
-  const { view, focusId, selectedId, labOpen, includeProposed } = current;
+  const { view, focusId, selectedId, placeId, layer, heatmapMode, labOpen, includeProposed } = current;
   const index = indexAtlas(snapshot, includeProposed);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
 
@@ -128,7 +147,8 @@ export function VisualAtlas({
   useEffect(() => {
     const onPopState = () => {
       const params = new URLSearchParams(window.location.search);
-      const nextView = parseAtlasView(params.get("view") ?? undefined);
+      const rawView = params.get("view") ?? undefined;
+      const nextView = parseAtlasView(rawView);
       const nextProposed = params.get("proposed") === "1";
       const requestedPerson = params.get("person");
       const resolved = resolveInitialPerson(snapshot, requestedPerson, nextProposed);
@@ -137,6 +157,9 @@ export function VisualAtlas({
         view: nextView,
         focusId: resolved,
         selectedId: resolved,
+        placeId: params.get("place"),
+        layer: parseHeatmapLayer(params.get("layer")),
+        heatmapMode: isHeatmapViewAlias(rawView),
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
         includeProposed: nextProposed,
         explicitPerson: Boolean(requestedPerson),
@@ -163,20 +186,21 @@ export function VisualAtlas({
       focusId: nextFocus,
       selectedId: current.explicitPerson ? current.selectedId : nextFocus,
     });
-    if (nextFocus) writeUrl(current.view, nextFocus, nextProposed);
+    if (nextFocus) writeUrl(current.view, nextFocus, nextProposed, { preserveMapParams: true });
   };
   const chooseView = (next: AtlasViewId) => {
     setNav({
       ...current,
       propKey,
       view: next,
+      heatmapMode: next === "map" ? current.heatmapMode : false,
       labOpen: current.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === next),
     });
     if (current.focusId) writeUrl(next, current.focusId, current.includeProposed);
   };
   const focus = (personId: string) => {
     setNav({ ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true });
-    writeUrl(current.view, personId, current.includeProposed);
+    writeUrl(current.view, personId, current.includeProposed, { preserveMapParams: true });
   };
 
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState />;
@@ -369,7 +393,17 @@ export function VisualAtlas({
           aria-label={activeTabMounted ? undefined : definition.label}
           className="min-w-0"
         >
-          {renderView(view, { snapshot, focusId, selectedId, includeProposed, onSelect: setSelectedId, onFocus: focus })}
+          {renderView(view, {
+            snapshot,
+            focusId,
+            selectedId,
+            includeProposed,
+            initialPlaceId: placeId,
+            initialLayer: layer,
+            initialHeatmapMode: heatmapMode,
+            onSelect: setSelectedId,
+            onFocus: focus,
+          })}
         </div>
         <div className={`${fullWidth ? "max-w-xl" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>
           <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />
