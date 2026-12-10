@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpen, Globe2, Hourglass, Search, ShieldCheck, Users, X } from "lucide-react";
+import { Search, ShieldCheck, Users, X } from "lucide-react";
+import { HelpToggle, InlineFilterRows, type FilterCategory, type FilterSelection } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { sectorPath } from "@/lib/atlas/geometry";
 import {
@@ -14,28 +15,83 @@ import {
   type OriginScope,
   type SurnameCluster,
 } from "@/lib/atlas/origins";
-import { personHref, Segmented, type AtlasViewProps } from "./AtlasParts";
-import { categoricalSwatch } from "./palette";
+import { personHref, type AtlasViewProps } from "./AtlasParts";
 
 type OriginGranularity = "countries" | "regions";
 
-const SCOPE_OPTIONS: readonly { value: OriginScope; label: string }[] = [
-  { value: "ancestors", label: "Ancestors (Gen 1–6)" },
-  { value: "vault", label: "Whole vault" },
-];
+/**
+ * Quiet archival chart palette: the four lineage inks lead, then hearsay,
+ * pencil and the brand tones. Every slice and bar also carries a text label,
+ * so colour is never the only signal.
+ */
+const ORIGIN_PALETTE = [
+  "var(--line-pat-pat)",
+  "var(--line-mat-pat)",
+  "var(--line-pat-mat)",
+  "var(--line-mat-mat)",
+  "var(--hearsay)",
+  "var(--pencil)",
+  "var(--primary)",
+  "var(--accent)",
+] as const;
 
-const LINEAGE_OPTIONS: readonly { value: OriginLineageFilter; label: string }[] = [
-  { value: "all", label: "All lines" },
-  { value: "paternal", label: "Paternal" },
-  { value: "maternal", label: "Maternal" },
-];
+const ORIGIN_OPACITY = 0.82;
 
-const GRANULARITY_OPTIONS: readonly { value: OriginGranularity; label: string }[] = [
-  { value: "countries", label: "Countries" },
-  { value: "regions", label: "States & Regions" },
-];
+function originFill(index: number): string {
+  return ORIGIN_PALETTE[index % ORIGIN_PALETTE.length];
+}
 
 const MAX_DONUT_SLICES = 8;
+
+/**
+ * Filter selection holds only non-default choices, so `Clear` appears only
+ * when something differs from Ancestors · All lines · All generations ·
+ * States & regions.
+ */
+export type OriginsFilterState = {
+  scope: OriginScope;
+  lineage: OriginLineageFilter;
+  generationFilter: number | null;
+  granularity: OriginGranularity;
+};
+
+export const DEFAULT_ORIGINS_FILTERS: OriginsFilterState = {
+  scope: "ancestors",
+  lineage: "all",
+  generationFilter: null,
+  granularity: "regions",
+};
+
+export function originsFilterSelection(state: OriginsFilterState): FilterSelection {
+  const selection: FilterSelection = {};
+  if (state.scope === "vault") selection.scope = ["vault"];
+  if (state.scope === "ancestors" && state.lineage !== "all") selection.lineage = [state.lineage];
+  if (state.scope === "ancestors" && state.generationFilter !== null) selection.generation = [String(state.generationFilter)];
+  if (state.granularity === "countries") selection.group = ["countries"];
+  return selection;
+}
+
+/**
+ * Map an InlineFilterRows chip toggle back to view state. Hidden ancestor filters
+ * stay preserved while in Whole vault; clicking Clear uses `onClear` to reset
+ * every filter to `DEFAULT_ORIGINS_FILTERS`.
+ */
+export function applyOriginsFilterSelection(current: OriginsFilterState, next: FilterSelection): OriginsFilterState {
+  const ancestorCategoriesVisible = current.scope === "ancestors";
+  const scope: OriginScope = next.scope?.includes("vault") ? "vault" : "ancestors";
+  const lineageValue = next.lineage?.[0];
+  const lineage: OriginLineageFilter = ancestorCategoriesVisible
+    ? lineageValue === "paternal" || lineageValue === "maternal" ? lineageValue : "all"
+    : current.lineage;
+  const generationValue = next.generation?.[0];
+  let generationFilter = ancestorCategoriesVisible
+    ? generationValue !== undefined && Number.isFinite(Number(generationValue)) ? Number(generationValue) : null
+    : current.generationFilter;
+  // The focus person (Gen 1) sits on neither line, so a lineage slice drops a Gen 1 filter.
+  if (lineage !== "all" && generationFilter === 1) generationFilter = null;
+  const granularity: OriginGranularity = next.group?.includes("countries") ? "countries" : "regions";
+  return { scope, lineage, generationFilter, granularity };
+}
 
 function formatShare(share: number): string {
   const pct = share * 100;
@@ -62,10 +118,8 @@ export function OriginsView({
   onSelect,
   onFocus,
 }: AtlasViewProps) {
-  const [scope, setScope] = useState<OriginScope>("ancestors");
-  const [lineage, setLineage] = useState<OriginLineageFilter>("all");
-  const [generationFilter, setGenerationFilter] = useState<number | null>(null);
-  const [granularity, setGranularity] = useState<OriginGranularity>("regions");
+  const [filters, setFilters] = useState<OriginsFilterState>(DEFAULT_ORIGINS_FILTERS);
+  const { scope, lineage, generationFilter, granularity } = filters;
   const [selectedOriginKey, setSelectedOriginKey] = useState<string | null>(null);
   const [selectedSurnameId, setSelectedSurnameId] = useState<string | null>(null);
   const [surnameQuery, setSurnameQuery] = useState("");
@@ -100,17 +154,14 @@ export function OriginsView({
       color: string;
       opacity: number;
       isOther?: boolean;
-    }[] = top.map((bucket, idx) => {
-      const swatch = categoricalSwatch(idx);
-      return {
-        key: bucket.key,
-        label: bucket.label,
-        count: bucket.count,
-        share: bucket.share,
-        color: swatch.fill,
-        opacity: Math.min(0.88, swatch.opacity + 0.34),
-      };
-    });
+    }[] = top.map((bucket, idx) => ({
+      key: bucket.key,
+      label: bucket.label,
+      count: bucket.count,
+      share: bucket.share,
+      color: originFill(idx),
+      opacity: ORIGIN_OPACITY,
+    }));
     if (tail.length > 0) {
       const otherCount = tail.reduce((sum, b) => sum + b.count, 0);
       const otherShare = report.knownOriginCount > 0 ? otherCount / report.knownOriginCount : 0;
@@ -119,8 +170,8 @@ export function OriginsView({
         label: `Other (${tail.length})`,
         count: otherCount,
         share: otherShare,
-        color: "var(--muted-foreground)",
-        opacity: 0.45,
+        color: "var(--pencil-stroke)",
+        opacity: 0.4,
         isOther: true,
       });
     }
@@ -137,8 +188,7 @@ export function OriginsView({
   const originColorByKey = useMemo(() => {
     const map = new Map<string, { fill: string; opacity: number }>();
     activeBuckets.forEach((bucket, idx) => {
-      const swatch = categoricalSwatch(idx);
-      map.set(bucket.key, { fill: swatch.fill, opacity: Math.min(0.85, swatch.opacity + 0.32) });
+      map.set(bucket.key, { fill: originFill(idx), opacity: ORIGIN_OPACITY });
     });
     return map;
   }, [activeBuckets]);
@@ -192,139 +242,112 @@ export function OriginsView({
   const maxAgeCount = report.lifespans.ageBuckets.reduce((m, b) => Math.max(m, b.count), 1);
   const maxEraAge = report.lifespans.eraAverages.reduce((m, e) => Math.max(m, e.averageAge), 1);
 
+  const filterCategories = useMemo((): FilterCategory[] => {
+    const categories: FilterCategory[] = [
+      { id: "scope", label: "Scope", multiple: false, options: [{ value: "vault", label: "Whole vault" }] },
+    ];
+    if (scope === "ancestors") {
+      categories.push({
+        id: "lineage",
+        label: "Lineage",
+        multiple: false,
+        options: [
+          { value: "paternal", label: "Paternal" },
+          { value: "maternal", label: "Maternal" },
+        ],
+      });
+      categories.push({
+        id: "generation",
+        label: "Generation",
+        multiple: false,
+        options: report.generationCounts
+          .filter((row) => row.count > 0 || row.generation === generationFilter)
+          .map((row) => ({ value: String(row.generation), label: `Gen ${row.generation}`, count: row.count })),
+      });
+    }
+    categories.push({ id: "group", label: "Group by", multiple: false, options: [{ value: "countries", label: "Countries" }] });
+    return categories;
+  }, [scope, report.generationCounts, generationFilter]);
+
+  const filterSelection = originsFilterSelection(filters);
+
+  const handleFilterChange = (next: FilterSelection) => {
+    const updated = applyOriginsFilterSelection(filters, next);
+    if (updated.scope !== scope) setSelectedSurnameId(null);
+    if (updated.scope !== scope || updated.lineage !== lineage || updated.granularity !== granularity) {
+      setSelectedOriginKey(null);
+    }
+    setFilters(updated);
+  };
+
+  const handleClearFilters = () => {
+    if (scope !== DEFAULT_ORIGINS_FILTERS.scope) setSelectedSurnameId(null);
+    setSelectedOriginKey(null);
+    setFilters({ ...DEFAULT_ORIGINS_FILTERS });
+  };
+
+  const scopeLabel =
+    scope === "vault"
+      ? "Whole vault"
+      : `${generationFilter !== null ? `Gen ${generationFilter}` : `Ancestors Gen 1–${report.maxGenerations}`}${lineage !== "all" ? ` · ${lineage}` : ""}`;
+
   return (
-    <section aria-labelledby="origins-heading" className="grid gap-5">
-      {/* Header & scope/lineage controls */}
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="origins-heading" className="font-display text-2xl font-semibold text-foreground">
-            Origins, Surnames &amp; Lifespans
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            <span className="font-mono tabular-nums text-foreground">{report.totalPeople}</span>{" "}
-            {report.totalPeople === 1 ? "person" : "people"} in view ·{" "}
-            <span className="font-mono tabular-nums text-foreground">{report.countries.length}</span>{" "}
-            {report.countries.length === 1 ? "country" : "countries"} ·{" "}
-            <span className="font-mono tabular-nums text-foreground">{report.surnames.length}</span>{" "}
-            {report.surnames.length === 1 ? "surname cluster" : "surname clusters"}
-            {report.lifespans.averageLifespan !== null && (
-              <>
-                {" "}· avg deceased lifespan{" "}
-                <span className="font-mono tabular-nums text-foreground">{report.lifespans.averageLifespan} yrs</span>
-              </>
-            )}
+    <section aria-labelledby="origins-heading" className="grid gap-3">
+      {/* The Atlas tab already names this view; the heading stays for screen readers only. */}
+      <h2 id="origins-heading" className="sr-only">
+        Origins, Surnames &amp; Lifespans
+      </h2>
+
+      {/* One compact, horizontally scrolling filter row + quiet help */}
+      <div className="flex min-w-0 items-start gap-2">
+        <InlineFilterRows
+          label="Filters"
+          categories={filterCategories}
+          selected={filterSelection}
+          onChange={handleFilterChange}
+          onClear={handleClearFilters}
+          className="min-w-0 flex-1"
+        />
+        <HelpToggle label="How to read Origins, Surnames & Lifespans" title="Origins, surnames & lifespans" className="mt-1 shrink-0 pointer-coarse:mt-0">
+          <p>
+            Birth origins across {report.knownOriginCount} recorded{" "}
+            {report.knownOriginCount === 1 ? "birthplace" : "birthplaces"}
+            {report.unknownOriginCount > 0 ? ` (${report.unknownOriginCount} unrecorded)` : ""}. Click any slice or bar to inspect matching ancestors.
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented
-            label="Scope"
-            value={scope}
-            options={SCOPE_OPTIONS}
-            onChange={(next) => {
-              setScope(next);
-              setSelectedOriginKey(null);
-              setSelectedSurnameId(null);
-            }}
-          />
-          {scope === "ancestors" && (
-            <Segmented
-              label="Lineage"
-              value={lineage}
-              options={LINEAGE_OPTIONS}
-              onChange={(next) => {
-                setLineage(next);
-                if (next !== "all" && generationFilter === 1) setGenerationFilter(null);
-                setSelectedOriginKey(null);
-              }}
-            />
-          )}
-        </div>
-      </header>
+          <p>Surnames group recorded spelling variants together. Click a surname to list every matching ancestor.</p>
+          <p>Lifespans and eras count deceased ancestors only; living and unknown-status relatives never contribute dates.</p>
+        </HelpToggle>
+      </div>
 
-      {/* Generation filter strip (Gen 1–6) */}
-      {scope === "ancestors" && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by generation">
-          <button
-            type="button"
-            aria-pressed={generationFilter === null}
-            onClick={() => setGenerationFilter(null)}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-              generationFilter === null
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-edge bg-card text-foreground hover:bg-muted"
-            }`}
-          >
-            All Gen 1–{report.maxGenerations}
-          </button>
-          {report.generationCounts.map((row) => {
-            const active = generationFilter === row.generation;
-            const disabled = row.count === 0;
-            return (
-              <button
-                key={row.generation}
-                type="button"
-                disabled={disabled}
-                aria-pressed={active}
-                onClick={() => setGenerationFilter(active ? null : row.generation)}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45 ${
-                  active
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-edge bg-card text-foreground hover:bg-muted"
-                }`}
-              >
-                <span>Gen {row.generation}</span>
-                <span className={`font-mono text-[11px] ${active ? "text-primary-foreground/85" : "text-muted-foreground"}`}>
-                  {row.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 1. Ancestral Origins Breakdown */}
-      <section aria-labelledby="origins-breakdown-heading" className="folio-tray grid gap-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Globe2 className="size-5 text-primary" aria-hidden="true" />
-            <div>
-              <h3 id="origins-breakdown-heading" className="font-display text-xl font-semibold text-foreground">
-                Ancestral Origins Breakdown
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Birth origins across {report.knownOriginCount} recorded{" "}
-                {report.knownOriginCount === 1 ? "birthplace" : "birthplaces"}
-                {report.unknownOriginCount > 0 ? ` (${report.unknownOriginCount} unrecorded)` : ""}. Click any slice or bar to inspect matching ancestors.
-              </p>
-            </div>
-          </div>
-          <Segmented
-            label="Group by"
-            value={granularity}
-            options={GRANULARITY_OPTIONS}
-            onChange={(next) => {
-              setGranularity(next);
-              setSelectedOriginKey(null);
-            }}
-          />
+      {/* 1. Ancestral Origins Breakdown — leads the view, chart first */}
+      <section aria-labelledby="origins-breakdown-heading" className="grid gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <h3 id="origins-breakdown-heading" className="font-display text-lg font-semibold text-foreground">
+            Ancestral Origins Breakdown
+          </h3>
+          <p className="figure min-w-0 text-xs text-muted-foreground">
+            {report.totalPeople} {report.totalPeople === 1 ? "person" : "people"} · {scopeLabel} ·{" "}
+            {report.countries.length} {report.countries.length === 1 ? "country" : "countries"} · by{" "}
+            {granularity === "countries" ? "country" : "state & region"}
+          </p>
         </div>
 
         {activeBuckets.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card p-5 text-sm text-muted-foreground">
+          <p className="border-y border-dashed border-border-subtle py-4 text-sm text-muted-foreground">
             No recorded birthplaces in this {scope === "ancestors" ? "generation & lineage slice" : "vault"} yet.
             {scope === "ancestors" && report.totalPeople <= 1 && (
-              <> Switch to <strong className="text-foreground">Whole vault</strong> or include proposed links to explore unlinked people.</>
+              <> Switch Scope to <strong className="text-foreground">Whole vault</strong> or include proposed links to explore unlinked people.</>
             )}
-          </div>
+          </p>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-center">
+          <div className="grid gap-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-center lg:grid-cols-[240px_minmax(0,1fr)]">
             {/* Interactive Donut Chart */}
             <div className="flex flex-col items-center">
               <svg
                 viewBox="0 0 220 220"
                 role="group"
                 aria-label={`Ancestral origins donut chart by ${granularity}: ${activeBuckets.slice(0, 4).map((b) => `${b.label} ${formatShare(b.share)}`).join(", ")}`}
-                className="h-52 w-52 max-w-full"
+                className="h-44 w-44 max-w-full sm:h-48 sm:w-48 lg:h-52 lg:w-52"
               >
                 {donutSlices.map((slice) => {
                   const selected = selectedOriginKey === slice.key;
@@ -334,8 +357,8 @@ export function OriginsView({
                       key={slice.key}
                       d={path}
                       fill={slice.color}
-                      fillOpacity={selected ? Math.min(1, slice.opacity + 0.14) : slice.opacity}
-                      stroke="var(--card)"
+                      fillOpacity={selected ? 1 : slice.opacity}
+                      stroke="var(--background)"
                       strokeWidth={2}
                       role={slice.isOther ? undefined : "button"}
                       tabIndex={slice.isOther ? undefined : 0}
@@ -355,8 +378,8 @@ export function OriginsView({
                     </path>
                   );
                 })}
-                <circle cx={110} cy={110} r={54} fill="var(--card)" />
-                <text x={110} y={104} textAnchor="middle" fontSize={22} fontWeight={600} fill="var(--foreground)" className="font-mono tabular-nums">
+                <circle cx={110} cy={110} r={54} fill="var(--background)" />
+                <text x={110} y={104} textAnchor="middle" fontSize={22} fontWeight={600} fill="var(--foreground)" className="figure">
                   {selectedOriginBucket ? formatShare(selectedOriginBucket.share) : report.knownOriginCount}
                 </text>
                 <text x={110} y={124} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)" className="font-sans">
@@ -369,10 +392,10 @@ export function OriginsView({
               </svg>
             </div>
 
-            {/* Interactive Ranked Bars */}
-            <div className="grid gap-2">
+            {/* Interactive Ranked Bars (hairline rows, no boxes) */}
+            <div className="grid gap-0.5">
               {(showAllOrigins ? activeBuckets : activeBuckets.slice(0, 12)).map((bucket, idx) => {
-                const swatch = categoricalSwatch(idx);
+                const fill = originFill(idx);
                 const selected = selectedOriginKey === bucket.key;
                 const widthPct = `${Math.max(4, Math.round(bucket.share * 100))}%`;
                 return (
@@ -381,40 +404,37 @@ export function OriginsView({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setSelectedOriginKey(selected ? null : bucket.key)}
-                    className={`group grid min-h-11 gap-1 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      selected ? "border-primary bg-primary/5" : "border-edge bg-card hover:bg-muted/60"
+                    className={`group grid min-h-11 gap-1 rounded-md px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      selected ? "bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/60"
                     }`}
                   >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                      <span className="flex items-center gap-2 font-medium text-foreground">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+                      <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
                         <span
                           className="inline-block size-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: swatch.fill, opacity: Math.min(0.9, swatch.opacity + 0.36) }}
+                          style={{ backgroundColor: fill, opacity: ORIGIN_OPACITY }}
                           aria-hidden="true"
                         />
-                        <span>{bucket.label}</span>
+                        <span className="truncate">{bucket.label}</span>
                         {granularity === "regions" && bucket.country !== bucket.label && (
-                          <span className="text-xs font-normal text-muted-foreground">{bucket.country}</span>
+                          <span className="truncate text-xs font-normal text-muted-foreground">{bucket.country}</span>
                         )}
                       </span>
-                      <span className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
+                      <span className="figure flex items-center gap-2 text-xs text-muted-foreground">
                         {scope === "ancestors" && lineage === "all" && (bucket.paternalCount > 0 || bucket.maternalCount > 0) && (
-                          <span className="hidden sm:inline text-[11px]">
-                            P:{bucket.paternalCount} · M:{bucket.maternalCount}
+                          <span className="hidden text-[11px] sm:inline">
+                            <span className="text-line-pat-pat">P {bucket.paternalCount}</span> ·{" "}
+                            <span className="text-line-mat-mat">M {bucket.maternalCount}</span>
                           </span>
                         )}
                         <span className="font-semibold text-foreground">{bucket.count}</span>
                         <span>{formatShare(bucket.share)}</span>
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full transition-[width] duration-300"
-                        style={{
-                          width: widthPct,
-                          backgroundColor: swatch.fill,
-                          opacity: Math.min(0.9, swatch.opacity + 0.36),
-                        }}
+                        className="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
+                        style={{ width: widthPct, backgroundColor: fill, opacity: ORIGIN_OPACITY }}
                       />
                     </div>
                   </button>
@@ -425,7 +445,7 @@ export function OriginsView({
                 <button
                   type="button"
                   onClick={() => setShowAllOrigins((prev) => !prev)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-edge bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-10 items-center justify-start rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {showAllOrigins
                     ? "Show top 12 origins"
@@ -438,35 +458,92 @@ export function OriginsView({
                   type="button"
                   aria-pressed={selectedOriginKey === "__unknown__"}
                   onClick={() => setSelectedOriginKey(selectedOriginKey === "__unknown__" ? null : "__unknown__")}
-                  className={`flex min-h-11 items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                  className={`mt-1 flex min-h-10 items-center justify-between gap-2 rounded-md border-t border-dashed border-border-subtle px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
                     selectedOriginKey === "__unknown__"
-                      ? "border-primary bg-primary/5 text-foreground"
-                      : "border-edge bg-card/60 text-muted-foreground hover:bg-muted"
+                      ? "bg-primary/5 text-foreground ring-1 ring-primary/40"
+                      : "text-muted-foreground hover:bg-muted"
                   }`}
                 >
                   <span>Unrecorded birthplace (needs research)</span>
-                  <span className="font-mono tabular-nums">{report.unknownOriginCount}</span>
+                  <span className="figure">{report.unknownOriginCount}</span>
                 </button>
               )}
             </div>
           </div>
         )}
 
+        {/* Selected Origin Ancestor List */}
+        {selectedOriginPeople && selectedOriginLabel && (
+          <div className="border-l-2 border-primary pl-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-foreground">
+                {selectedOriginLabel}{" "}
+                <span className="figure text-xs font-normal text-muted-foreground">
+                  ({selectedOriginPeople.length} {selectedOriginPeople.length === 1 ? "person" : "people"})
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedOriginKey(null)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" aria-hidden="true" /> Clear
+              </button>
+            </div>
+            <ul className="mt-1 grid max-h-64 divide-y divide-border-subtle overflow-y-auto sm:grid-cols-2 sm:gap-x-4 sm:divide-y-0">
+              {selectedOriginPeople.map((entry) => {
+                const lBadge = lineageBadgeText(entry);
+                const active = entry.id === selectedId;
+                return (
+                  <li key={entry.id} className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1.5 ${active ? "bg-primary/5" : ""}`}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(entry.id)}
+                      onDoubleClick={() => onFocus(entry.id)}
+                      className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <p className="truncate text-sm font-medium text-foreground">{entry.name}</p>
+                      <p className="figure truncate text-[11px] text-muted-foreground">
+                        {privacySafeLifespan(entry.person)}
+                        {entry.generation !== null ? ` · Gen ${entry.generation}` : ""}
+                        {lBadge ? ` · ${lBadge}` : ""}
+                        {entry.edgeProposed ? " · proposed" : ""}
+                      </p>
+                      {entry.originPlaceText && !entry.person.living && !entry.person.livingStatusUnknown && (
+                        <p className="truncate text-[11px] text-muted-foreground">{entry.originPlaceText}</p>
+                      )}
+                    </button>
+                    <SafeLink
+                      href={personHref(entry.id)}
+                      className="inline-flex min-h-9 shrink-0 items-center rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
+                    >
+                      Open →
+                    </SafeLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         {/* Stacked Heritage Bars by Generation */}
         {scope === "ancestors" && generationFilter === null && report.byGeneration.length > 1 && (
-          <div className="grid gap-2 border-t border-border pt-4">
+          <div className="grid gap-2 border-t border-border-subtle pt-3">
             <p className="text-xs font-medium text-muted-foreground">
               Origin shift by generation ({granularity === "countries" ? "countries" : "states & regions"})
             </p>
-            <div className="grid gap-2">
+            <div className="grid gap-1.5">
               {report.byGeneration.map((genRow) => {
                 const slices = granularity === "countries" ? genRow.countrySlices : genRow.regionSlices;
                 const denom = Math.max(1, genRow.knownPeople);
                 return (
-                  <div key={genRow.generation} className="grid gap-1 sm:grid-cols-[12rem_minmax(0,1fr)_5rem] sm:items-center sm:gap-3">
+                  <div key={genRow.generation} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[12rem_minmax(0,1fr)_5rem]">
                     <span className="text-xs font-medium text-foreground">{genRow.label}</span>
+                    <span className="figure text-[11px] text-muted-foreground sm:order-last sm:text-right">
+                      {genRow.knownOrigins}/{genRow.knownPeople} known
+                    </span>
                     <div
-                      className="flex h-5 w-full overflow-hidden rounded-md border border-border bg-muted/50"
+                      className="col-span-2 flex h-4 w-full overflow-hidden rounded-sm bg-muted/60 sm:col-span-1"
                       role="group"
                       aria-label={`${genRow.label}: ${slices.map((s) => `${s.label} ${s.count}`).join(", ")}${genRow.unknownOrigins ? `, ${genRow.unknownOrigins} unknown` : ""}`}
                     >
@@ -480,7 +557,7 @@ export function OriginsView({
                             title={`${slice.label}: ${slice.count} of ${genRow.knownPeople}`}
                             onClick={() => setSelectedOriginKey(selectedOriginKey === slice.key ? null : slice.key)}
                             style={{ width: `${pct}%`, backgroundColor: swatch.fill, opacity: swatch.opacity }}
-                            className="h-full border-r border-card/70 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                            className="h-full border-r border-background/70 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
                             aria-label={`${genRow.label} · ${slice.label}: ${slice.count}`}
                           />
                         );
@@ -493,84 +570,24 @@ export function OriginsView({
                         />
                       )}
                     </div>
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground sm:text-right">
-                      {genRow.knownOrigins}/{genRow.knownPeople} known
-                    </span>
                   </div>
                 );
               })}
             </div>
           </div>
         )}
-
-        {/* Selected Origin Ancestor List */}
-        {selectedOriginPeople && selectedOriginLabel && (
-          <div className="rounded-lg border border-primary/40 bg-card p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-              <p className="text-sm font-semibold text-foreground">
-                {selectedOriginLabel}{" "}
-                <span className="font-mono text-xs font-normal text-muted-foreground">
-                  ({selectedOriginPeople.length} {selectedOriginPeople.length === 1 ? "person" : "people"})
-                </span>
-              </p>
-              <button
-                type="button"
-                onClick={() => setSelectedOriginKey(null)}
-                className="inline-flex min-h-11 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <X className="size-3.5" aria-hidden="true" /> Clear
-              </button>
-            </div>
-            <ul className="mt-2 grid max-h-64 gap-1.5 overflow-y-auto sm:grid-cols-2">
-              {selectedOriginPeople.map((entry) => {
-                const lBadge = lineageBadgeText(entry);
-                const active = entry.id === selectedId;
-                return (
-                  <li key={entry.id} className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 ${active ? "border-primary bg-primary/5" : "border-border bg-card"}`}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(entry.id)}
-                      onDoubleClick={() => onFocus(entry.id)}
-                      className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
-                    >
-                      <p className="truncate text-sm font-medium text-foreground">{entry.name}</p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">
-                        {privacySafeLifespan(entry.person)}
-                        {entry.generation !== null ? ` · Gen ${entry.generation}` : ""}
-                        {lBadge ? ` · ${lBadge}` : ""}
-                        {entry.edgeProposed ? " · proposed" : ""}
-                      </p>
-                      {entry.originPlaceText && !entry.person.living && !entry.person.livingStatusUnknown && (
-                        <p className="truncate text-[11px] text-muted-foreground">{entry.originPlaceText}</p>
-                      )}
-                    </button>
-                    <SafeLink
-                      href={personHref(entry.id)}
-                      className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-edge px-2 text-xs font-medium text-primary hover:bg-muted"
-                    >
-                      Open →
-                    </SafeLink>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
       </section>
 
       {/* 2. Surname & Spelling-Variant Explorer */}
-      <section aria-labelledby="surnames-heading" className="folio-tray grid gap-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <BookOpen className="size-5 text-primary" aria-hidden="true" />
-            <div>
-              <h3 id="surnames-heading" className="font-display text-xl font-semibold text-foreground">
-                Surname &amp; Spelling-Variant Explorer
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Surnames flowing through your tree, grouping recorded spelling variants together. Click any surname to highlight matching ancestors.
-              </p>
-            </div>
+      <section aria-labelledby="surnames-heading" className="grid gap-3 border-t border-border-subtle pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 items-baseline gap-x-3">
+            <h3 id="surnames-heading" className="font-display text-lg font-semibold text-foreground">
+              Surname &amp; Spelling-Variant Explorer
+            </h3>
+            <span className="figure shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+              {report.surnames.length} {report.surnames.length === 1 ? "cluster" : "clusters"}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -582,7 +599,7 @@ export function OriginsView({
                 value={surnameQuery}
                 onChange={(event) => setSurnameQuery(event.target.value)}
                 placeholder="Filter surnames…"
-                className="min-h-11 w-44 rounded-md border border-input bg-card pl-8 pr-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                className="min-h-10 w-44 rounded-md border border-border bg-surface-1 pl-8 pr-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
               />
             </div>
             {hasAnyVariants && (
@@ -590,10 +607,10 @@ export function OriginsView({
                 type="button"
                 aria-pressed={variantsOnly}
                 onClick={() => setVariantsOnly((v) => !v)}
-                className={`min-h-11 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${
+                className={`min-h-10 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary ${
                   variantsOnly
                     ? "border-annotation bg-annotation-surface text-foreground"
-                    : "border-edge bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                    : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 With spelling variants
@@ -603,7 +620,7 @@ export function OriginsView({
         </div>
 
         {visibleSurnames.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border bg-card p-4 text-sm text-muted-foreground">
+          <p className="border-y border-dashed border-border-subtle py-4 text-sm text-muted-foreground">
             {report.surnames.length === 0
               ? "No recorded surnames in this scope yet."
               : "No surnames or spelling variants match that filter."}
@@ -611,24 +628,24 @@ export function OriginsView({
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             {/* Frequency Bars */}
-            <div className="grid max-h-96 content-start gap-2 overflow-y-auto pr-1">
+            <div className="grid max-h-96 content-start gap-0.5 overflow-y-auto pr-1">
               {(showAllSurnames ? visibleSurnames : visibleSurnames.slice(0, 40)).map((cluster, idx) => {
                 const selected = selectedSurnameId === cluster.id;
                 const widthPct = `${Math.max(8, Math.round((cluster.count / maxSurnameCount) * 100))}%`;
-                const swatch = categoricalSwatch(idx);
+                const fill = originFill(idx);
                 return (
                   <button
                     key={cluster.id}
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setSelectedSurnameId(selected ? null : cluster.id)}
-                    className={`grid min-h-11 gap-1.5 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-                      selected ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "border-edge bg-card hover:bg-muted/60"
+                    className={`grid min-h-11 gap-1 rounded-md px-2 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      selected ? "bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/60"
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="font-medium text-foreground">{cluster.primaryLabel}</span>
-                      <span className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
+                      <span className="figure flex items-center gap-2 text-xs text-muted-foreground">
                         {cluster.generations.length > 0 && (
                           <span className="text-[11px]">
                             Gen {cluster.generations[0]}
@@ -638,10 +655,10 @@ export function OriginsView({
                         <span className="font-semibold text-foreground">{cluster.count}</span>
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className="h-full rounded-full"
-                        style={{ width: widthPct, backgroundColor: swatch.fill, opacity: Math.min(0.9, swatch.opacity + 0.35) }}
+                        style={{ width: widthPct, backgroundColor: fill, opacity: ORIGIN_OPACITY }}
                       />
                     </div>
                     {cluster.variants.length > 0 && (
@@ -664,7 +681,7 @@ export function OriginsView({
                 <button
                   type="button"
                   onClick={() => setShowAllSurnames((prev) => !prev)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-edge bg-card px-3 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                  className="inline-flex min-h-10 items-center justify-start rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   {showAllSurnames
                     ? "Show top 40 surnames"
@@ -679,13 +696,13 @@ export function OriginsView({
             </div>
 
             {/* Selected Surname Ancestor List */}
-            <div className="rounded-lg border border-border bg-card p-3.5">
+            <div className="border-t border-border-subtle pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
               {selectedSurname ? (
                 <div className="grid gap-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-2.5">
                     <div>
                       <h4 className="font-display text-lg font-semibold text-foreground">{selectedSurname.primaryLabel}</h4>
-                      <p className="font-mono text-xs text-muted-foreground">
+                      <p className="figure text-xs text-muted-foreground">
                         {selectedSurname.count} {selectedSurname.count === 1 ? "ancestor" : "ancestors"}
                         {selectedSurname.earliestYear !== null && (
                           <>
@@ -706,21 +723,19 @@ export function OriginsView({
                     <button
                       type="button"
                       onClick={() => setSelectedSurnameId(null)}
-                      className="inline-flex min-h-11 items-center gap-1 rounded-md border border-edge px-2.5 text-xs text-muted-foreground hover:bg-muted"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     >
                       <X className="size-3.5" aria-hidden="true" /> Clear
                     </button>
                   </div>
-                  <ul className="grid max-h-72 gap-1.5 overflow-y-auto">
+                  <ul className="grid max-h-72 divide-y divide-border-subtle overflow-y-auto">
                     {selectedSurname.people.map((entry) => {
                       const active = entry.id === selectedId;
                       const lBadge = lineageBadgeText(entry);
                       return (
                         <li
                           key={entry.id}
-                          className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 ${
-                            active ? "border-primary bg-primary/5" : "border-border bg-card"
-                          }`}
+                          className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1.5 ${active ? "bg-primary/5" : ""}`}
                         >
                           <button
                             type="button"
@@ -729,7 +744,7 @@ export function OriginsView({
                             className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                           >
                             <p className="truncate text-sm font-medium text-foreground">{entry.name}</p>
-                            <p className="truncate font-mono text-[11px] text-muted-foreground">
+                            <p className="figure truncate text-[11px] text-muted-foreground">
                               {privacySafeLifespan(entry.person)}
                               {entry.generation !== null ? ` · Gen ${entry.generation}` : ""}
                               {lBadge ? ` · ${lBadge}` : ""}
@@ -742,7 +757,7 @@ export function OriginsView({
                           </button>
                           <SafeLink
                             href={personHref(entry.id)}
-                            className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-edge px-2 text-xs font-medium text-primary hover:bg-muted"
+                            className="inline-flex min-h-9 shrink-0 items-center rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
                           >
                             Open →
                           </SafeLink>
@@ -752,7 +767,7 @@ export function OriginsView({
                   </ul>
                 </div>
               ) : (
-                <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
+                <div className="flex h-full min-h-24 flex-col items-center justify-center gap-2 p-3 text-center text-sm text-muted-foreground lg:min-h-40">
                   <Users className="size-5 text-muted-foreground" aria-hidden="true" />
                   <p>Select a surname bar to inspect its spelling variants and list every matching ancestor.</p>
                 </div>
@@ -763,24 +778,16 @@ export function OriginsView({
       </section>
 
       {/* 3. Lifespan & Era Distribution (Strictly Deceased Only) */}
-      <section aria-labelledby="lifespans-heading" className="folio-tray grid gap-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Hourglass className="size-5 text-primary" aria-hidden="true" />
-            <div>
-              <h3 id="lifespans-heading" className="font-display text-xl font-semibold text-foreground">
-                Lifespan &amp; Era Distribution
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Birth decades, ages at death and average lifespan across eras — strictly deceased ancestors only.
-              </p>
-            </div>
-          </div>
-          <p className="inline-flex items-center gap-1.5 rounded-full border border-evidence/40 bg-evidence-surface px-3 py-1 text-xs font-medium text-evidence">
+      <section aria-labelledby="lifespans-heading" className="grid gap-3 border-t border-border-subtle pt-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h3 id="lifespans-heading" className="font-display text-lg font-semibold text-foreground">
+            Lifespan &amp; Era Distribution
+          </h3>
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-evidence">
             <ShieldCheck className="size-3.5" aria-hidden="true" />
             Deceased only
             {report.lifespans.excludedLivingCount > 0 && (
-              <span className="font-mono text-[11px]">
+              <span className="figure text-[11px] font-normal text-muted-foreground">
                 · {report.lifespans.excludedLivingCount} living/unknown excluded
               </span>
             )}
@@ -788,7 +795,7 @@ export function OriginsView({
         </div>
 
         {/* Summary KPI Strip */}
-        <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
           {[
             {
               label: "Average lifespan",
@@ -810,9 +817,9 @@ export function OriginsView({
               value: `${report.lifespans.knownLifespanCount} / ${report.lifespans.deceasedCount}`,
             },
           ].map((stat) => (
-            <div key={stat.label} className="rounded-lg border border-border bg-card px-3 py-2.5">
+            <div key={stat.label} className="min-w-0">
               <dt className="text-[11px] text-muted-foreground">{stat.label}</dt>
-              <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-foreground">{stat.value}</dd>
+              <dd className="figure text-lg font-semibold text-foreground">{stat.value}</dd>
             </div>
           ))}
         </dl>
@@ -827,14 +834,14 @@ export function OriginsView({
 
         <div className="grid gap-4 lg:grid-cols-2">
           {/* Birth Decades Histogram */}
-          <div className="rounded-lg border border-border bg-card p-3.5">
+          <div className="min-w-0">
             <h4 className="text-sm font-semibold text-foreground">Birth Decades (Deceased)</h4>
             {report.lifespans.birthDecades.length === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">No deceased birth years recorded in this scope yet.</p>
             ) : (
               <div className="mt-3 grid gap-2">
                 <div
-                  className="flex h-36 items-end gap-1 border-b border-border pb-1"
+                  className="flex h-36 items-end gap-1 border-b border-border-subtle pb-1"
                   role="img"
                   aria-label={`Deceased birth decades histogram from ${report.lifespans.birthDecades[0].label} to ${report.lifespans.birthDecades[report.lifespans.birthDecades.length - 1].label}`}
                 >
@@ -843,18 +850,18 @@ export function OriginsView({
                     return (
                       <div key={bucket.decade} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
                         {bucket.count > 0 && (
-                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{bucket.count}</span>
+                          <span className="figure text-[10px] text-muted-foreground">{bucket.count}</span>
                         )}
                         <div
                           title={`${bucket.label}: ${bucket.count} deceased`}
                           style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-sm ${bucket.count > 0 ? "bg-primary/75" : "bg-transparent"}`}
+                          className={`w-full rounded-t-sm ${bucket.count > 0 ? "bg-line-mat-pat/80" : "bg-transparent"}`}
                         />
                       </div>
                     );
                   })}
                 </div>
-                <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                <div className="figure flex justify-between text-[10px] text-muted-foreground">
                   <span>{report.lifespans.birthDecades[0].label}</span>
                   {report.lifespans.birthDecades.length > 2 && (
                     <span>{report.lifespans.birthDecades[Math.floor(report.lifespans.birthDecades.length / 2)].label}</span>
@@ -866,14 +873,14 @@ export function OriginsView({
           </div>
 
           {/* Ages at Death Histogram */}
-          <div className="rounded-lg border border-border bg-card p-3.5">
+          <div className="min-w-0">
             <h4 className="text-sm font-semibold text-foreground">Age at Death</h4>
             {report.lifespans.knownLifespanCount === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">Add both birth and death years on deceased ancestors to see age-at-death distribution.</p>
             ) : (
               <div className="mt-3 grid gap-2">
                 <div
-                  className="flex h-36 items-end gap-1.5 border-b border-border pb-1"
+                  className="flex h-36 items-end gap-1.5 border-b border-border-subtle pb-1"
                   role="img"
                   aria-label={`Age at death histogram across ${report.lifespans.knownLifespanCount} deceased ancestors`}
                 >
@@ -882,18 +889,18 @@ export function OriginsView({
                     return (
                       <div key={bucket.id} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
                         {bucket.count > 0 && (
-                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{bucket.count}</span>
+                          <span className="figure text-[10px] text-muted-foreground">{bucket.count}</span>
                         )}
                         <div
                           title={`Age ${bucket.label}: ${bucket.count} deceased`}
                           style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-sm ${bucket.count > 0 ? "bg-evidence/75" : "bg-muted/40"}`}
+                          className={`w-full rounded-t-sm ${bucket.count > 0 ? "bg-line-pat-pat/80" : "bg-muted/40"}`}
                         />
                       </div>
                     );
                   })}
                 </div>
-                <div className="grid grid-cols-10 gap-1 text-center font-mono text-[10px] text-muted-foreground">
+                <div className="figure grid grid-cols-10 gap-1 text-center text-[10px] text-muted-foreground">
                   {report.lifespans.ageBuckets.map((bucket) => (
                     <span key={bucket.id} className="truncate">{bucket.label}</span>
                   ))}
@@ -905,22 +912,22 @@ export function OriginsView({
 
         {/* Average Lifespan Across Historical Eras */}
         {report.lifespans.eraAverages.length > 0 && (
-          <div className="rounded-lg border border-border bg-card p-3.5">
+          <div className="border-t border-border-subtle pt-3">
             <h4 className="text-sm font-semibold text-foreground">Average Lifespan Across Eras</h4>
             <div className="mt-3 grid gap-2">
               {report.lifespans.eraAverages.map((era) => {
                 const widthPct = `${Math.max(8, Math.round((era.averageAge / Math.max(100, maxEraAge)) * 100))}%`;
                 return (
                   <div key={era.id} className="grid gap-1 sm:grid-cols-[8rem_minmax(0,1fr)_9.5rem] sm:items-center sm:gap-3">
-                    <span className="font-mono text-xs text-foreground">{era.label}</span>
+                    <span className="figure text-xs text-foreground">{era.label}</span>
                     <div className="h-4 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full bg-accent/80"
+                        className="h-full rounded-full bg-line-pat-mat/80"
                         style={{ width: widthPct }}
                         title={`${era.label}: average ${era.averageAge} yrs (${era.count} deceased)`}
                       />
                     </div>
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground sm:text-right">
+                    <span className="figure text-xs text-muted-foreground sm:text-right">
                       <strong className="text-foreground">{era.averageAge} yrs</strong> · n={era.count} ({era.minAge}–{era.maxAge})
                     </span>
                   </div>

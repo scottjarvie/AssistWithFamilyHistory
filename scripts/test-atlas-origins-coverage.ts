@@ -5,6 +5,19 @@
  */
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  applyOriginsFilterSelection,
+  DEFAULT_ORIGINS_FILTERS,
+  OriginsView,
+  originsFilterSelection,
+} from "../components/atlas/OriginsView";
+import {
+  applyCoverageFilterSelection,
+  CoverageView,
+  coverageFilterSelection,
+} from "../components/atlas/CoverageView";
 import { assembleAtlasSnapshot } from "../lib/atlas/snapshot";
 import {
   buildOriginsReport,
@@ -534,5 +547,106 @@ describe("Research-Coverage Matrix & Generational Overlap builder", () => {
     assert.ok(sharedGen3);
     assert.equal(sharedGen3.edgeProposed, true, "Gen 3 slice keeps proposed marker even when an established Gen 4 path exists");
     assert.deepEqual(sharedGen3.lineages, ["paternal"], "Gen 3 slice keeps only Gen 3 lineage");
+  });
+});
+
+describe("Origins & Coverage compact layout (facelift Wave 2E)", () => {
+  const noop = () => {};
+
+  /** Instructional prose appears once, inside the help panel that starts hidden, before the first chart section. */
+  function assertProseOnlyInClosedHelp(markup: string, prose: string, firstSection: string) {
+    const panel = markup.indexOf('role="region"', markup.indexOf('aria-expanded="false" aria-controls'));
+    const panelTag = markup.slice(panel, markup.indexOf(">", panel));
+    assert.match(panelTag, /hidden=""/, "help panel starts closed");
+    const at = markup.indexOf(prose);
+    assert.ok(at > panel && at < markup.indexOf(firstSection), "prose sits inside the closed help panel, above the chart");
+    assert.equal(markup.split(prose).length, 2, "prose is not repeated in the visible layout");
+  }
+
+  test("Origins filters select only non-default choices, so Clear appears only when something differs", () => {
+    assert.deepEqual(originsFilterSelection(DEFAULT_ORIGINS_FILTERS), {});
+    const paternalGen3 = applyOriginsFilterSelection(DEFAULT_ORIGINS_FILTERS, { lineage: ["paternal"], generation: ["3"] });
+    assert.deepEqual(paternalGen3, { scope: "ancestors", lineage: "paternal", generationFilter: 3, granularity: "regions" });
+    assert.deepEqual(originsFilterSelection(paternalGen3), { lineage: ["paternal"], generation: ["3"] });
+
+    // The focus person (Gen 1) sits on neither line: a lineage slice drops a Gen 1 filter, as the old toggles did.
+    const gen1 = applyOriginsFilterSelection(DEFAULT_ORIGINS_FILTERS, { generation: ["1"] });
+    assert.equal(gen1.generationFilter, 1);
+    assert.equal(applyOriginsFilterSelection(gen1, { generation: ["1"], lineage: ["maternal"] }).generationFilter, null);
+
+    // Whole vault hides lineage/generation chips but keeps their values when toggling back to Ancestors; Clear uses onClear to reset everything.
+    const vaultOnly = applyOriginsFilterSelection(paternalGen3, { ...originsFilterSelection(paternalGen3), scope: ["vault"] });
+    assert.deepEqual(vaultOnly, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "regions" });
+    assert.deepEqual(originsFilterSelection(vaultOnly), { scope: ["vault"] });
+    assert.deepEqual(
+      applyOriginsFilterSelection(vaultOnly, {}),
+      { scope: "ancestors", lineage: "paternal", generationFilter: 3, granularity: "regions" },
+      "toggling Whole vault off restores paused lineage and generation filters",
+    );
+
+    const vault = applyOriginsFilterSelection(paternalGen3, { ...originsFilterSelection(paternalGen3), scope: ["vault"], group: ["countries"] });
+    assert.deepEqual(vault, { scope: "vault", lineage: "paternal", generationFilter: 3, granularity: "countries" });
+    assert.deepEqual(originsFilterSelection(vault), { scope: ["vault"], group: ["countries"] });
+    assert.deepEqual(applyOriginsFilterSelection(vault, { scope: ["vault"] }), { ...vault, granularity: "regions" });
+    assert.deepEqual(applyOriginsFilterSelection(vault, { group: ["countries"] }), {
+      scope: "ancestors",
+      lineage: "paternal",
+      generationFilter: 3,
+      granularity: "countries",
+    });
+  });
+
+  test("Coverage filters map generations, lineage and row filter with Gen 1–4 · All lines · All as defaults", () => {
+    assert.deepEqual(coverageFilterSelection({ maxGenerations: 4, lineage: "all", rowFilter: "all" }), {});
+    assert.deepEqual(applyCoverageFilterSelection({}), { maxGenerations: 4, lineage: "all", rowFilter: "all" });
+    const narrowed = applyCoverageFilterSelection({ generations: ["6"], lineage: ["maternal"], show: ["conflicts"] });
+    assert.deepEqual(narrowed, { maxGenerations: 6, lineage: "maternal", rowFilter: "conflicts" });
+    assert.deepEqual(coverageFilterSelection(narrowed), { generations: ["6"], lineage: ["maternal"], show: ["conflicts"] });
+    assert.deepEqual(applyCoverageFilterSelection({ generations: ["99"], show: ["bogus"] }), { maxGenerations: 4, lineage: "all", rowFilter: "all" });
+  });
+
+  test("Origins leads with the chart: sr-only view heading, one filter row, help closed, no boxed trays", () => {
+    const markup = renderToStaticMarkup(
+      createElement(OriginsView, { snapshot: fixture(), focusId: "ada", selectedId: "ada", onSelect: noop, onFocus: noop }),
+    );
+    assert.match(markup, /<h2 id="origins-heading" class="sr-only">Origins, Surnames &amp; Lifespans<\/h2>/);
+    assert.doesNotMatch(markup, /folio-tray/, "no card-in-card trays");
+    assertProseOnlyInClosedHelp(markup, "Click any slice or bar", '<section aria-labelledby="origins-breakdown-heading"');
+    assert.doesNotMatch(markup, /Clear \d+ filter/, "Clear is hidden while every filter is at its default");
+    assert.match(markup, /aria-label="How to read Origins, Surnames &amp; Lifespans"/);
+    assert.match(markup, /role="region" aria-label="Filters"/);
+    for (const category of ["Scope", "Lineage", "Generation", "Group by"]) assert.match(markup, new RegExp(`<span>${category}</span>`));
+
+    const order = [
+      markup.indexOf('role="region" aria-label="Filters"'),
+      markup.indexOf("Ancestral Origins Breakdown"),
+      markup.indexOf("Ancestral origins donut chart"),
+      markup.indexOf("Surname &amp; Spelling-Variant Explorer"),
+      markup.indexOf("Lifespan &amp; Era Distribution"),
+    ];
+    assert.ok(order.every((index) => index >= 0), "every section renders");
+    assert.deepEqual([...order].sort((a, b) => a - b), order, "filters → origins chart → surnames → lifespans");
+  });
+
+  test("Coverage leads with the heat grid: sr-only heading, one filter row, privacy note and legend stay visible", () => {
+    const markup = renderToStaticMarkup(
+      createElement(CoverageView, { snapshot: fixture(), focusId: "zed", selectedId: "zed", onSelect: noop, onFocus: noop }),
+    );
+    assert.match(markup, /<h2 id="coverage-heading" class="sr-only">Research Coverage &amp; Overlap<\/h2>/);
+    assert.doesNotMatch(markup, /folio-tray/);
+    assertProseOnlyInClosedHelp(markup, "Click any cell to open", '<section aria-labelledby="heatgrid-heading"');
+    assert.doesNotMatch(markup, /Clear \d+ filter/);
+    for (const category of ["Generations", "Lineage", "Show"]) assert.match(markup, new RegExp(`<span>${category}</span>`));
+    assert.match(markup, /Living relatives&#x27; dates stay private/);
+    assert.match(markup, /Living · N\/A/);
+    assert.match(markup, /catalogued place link for Places/);
+    assert.doesNotMatch(markup, /a reviewed source proves it/);
+    assert.match(markup, /id="overlap-anchor-select"[^>]*min-h-11/);
+    assert.match(markup, /Anchor overlap lens on [^"]*"[^>]*size-11/);
+    assert.match(markup, /min-h-11 w-full min-w-11/);
+    const grid = markup.indexOf("<table");
+    const overlap = markup.indexOf('id="overlap-heading"');
+    assert.ok(grid > 0 && overlap > grid, "the heat grid renders before the overlap lens");
+    assert.ok(markup.indexOf('role="region" aria-label="Filters"') < grid);
   });
 });
