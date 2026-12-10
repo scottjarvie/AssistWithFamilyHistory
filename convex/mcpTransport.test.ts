@@ -2560,16 +2560,20 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
     const rejectedOnlyId = results.find(r => r.kind === "person" && r.fsId === "GEN3-REJ")!.personId!;
     const sourceId = results.find(r => r.kind === "source")!.recordId!;
 
-    // 3. family_history_add_source_content accepts valid indexed_text, rejects empty/whitespace-only payloads even when reusing contentKey, and stays idempotent for valid replays.
+    // 3. family_history_add_source_content and family_history_save_records preserve verbatim whitespace/CRLF on indexed_text,
+    // reject empty/whitespace-only payloads even when reusing contentKey, and stay idempotent for valid replays.
+    const verbatimRow = "  1892 STRATHEARN, ISABELLA\r\nStatutory registers Marriages\n";
     const appended = await call("family_history_add_source_content", {
       operationId: "gen3-add-indexed-text",
       sourceId,
       contents: [
-        { contentKey: "scot-row-2", kind: "indexed_text", text: "1892 STRATHEARN, ISABELLA (Statutory registers Marriages)", madeBy: { kind: "indexer" } },
+        { contentKey: "scot-row-2", kind: "indexed_text", text: verbatimRow, madeBy: { kind: "indexer" } },
       ],
     });
     expect((appended.contentIds as string[]).length).toBe(1);
     const savedContentId = (appended.contentIds as string[])[0];
+    const storedAddRow = await t.run(async ctx => ctx.db.get(ctx.db.normalizeId("sourceContents", savedContentId)!));
+    expect(storedAddRow?.text).toBe(verbatimRow);
 
     const emptyReuseAdd = await client.callTool({
       name: "family_history_add_source_content",
@@ -2599,7 +2603,7 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
       operationId: "gen3-add-indexed-text-valid-reuse",
       sourceId,
       contents: [
-        { contentKey: "scot-row-2", kind: "indexed_text", text: "1892 STRATHEARN, ISABELLA (Statutory registers Marriages)", madeBy: { kind: "indexer" } },
+        { contentKey: "scot-row-2", kind: "indexed_text", text: verbatimRow, madeBy: { kind: "indexer" } },
       ],
     });
     expect(validReuseAdd.contentIds).toEqual([savedContentId]);
@@ -2620,6 +2624,27 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
     expect(evidenceResults).toEqual([
       expect.objectContaining({ status: "failed", reason: expect.stringContaining("VALIDATION_ERROR") }),
     ]);
+
+    const verbatimSaveText = "  Exact text\r\nSecond line\n";
+    const saveVerbatim = await call("family_history_save_records", {
+      operationId: "gen3-save-records-verbatim",
+      summary: "Save indexed_text with verbatim whitespace and CRLF",
+      evidence: [
+        {
+          source: { mode: "update", sourceId, expectedUpdatedAt: sourceUpdatedAt },
+          citation: { mode: "create", createKey: "gen3-verbatim-cit", confidence: "high" },
+          contents: [{ contentKey: "scot-row-3", kind: "indexed_text", text: verbatimSaveText, madeBy: { kind: "indexer" } }],
+        },
+      ],
+    });
+    const savedEvidence = (saveVerbatim.results as { evidence: Array<{ status: string }> }).evidence;
+    expect(savedEvidence[0]?.status).toBe("created");
+    const storedSaveRow = await t.run(async ctx =>
+      ctx.db.query("sourceContents").withIndex("by_source_import_key", q =>
+        q.eq("sourceId", ctx.db.normalizeId("sources", sourceId)!).eq("importKey", "mcp:scot-row-3"),
+      ).first(),
+    );
+    expect(storedSaveRow?.text).toBe(verbatimSaveText);
 
     // 4. Gap Radar sees Jennie's active linked headstone source -> burial moves from gaps into awaitingReview!
     const jennieRadar = await call("family_history_get_gap_radar", { personId: jennieId });

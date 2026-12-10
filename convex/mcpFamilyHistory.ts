@@ -71,6 +71,13 @@ function cleanText(value: unknown, label: string, max: number, required = false)
   return normalized || undefined;
 }
 
+function cleanVerbatimText(value: unknown, label: string, max: number): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") machineError("VALIDATION_ERROR", `${label} must be text.`, `Correct ${label} and retry.`);
+  if (value.length > max) machineError("VALIDATION_ERROR", `${label} is too long.`, `Shorten ${label} to ${max} characters or fewer.`);
+  return value.trim().length > 0 ? value : undefined;
+}
+
 function cleanKey(value: unknown, label: string): string {
   return cleanText(value, label, FAMILY_HISTORY_MCP_LIMITS.recordKey, true)!;
 }
@@ -1476,7 +1483,7 @@ async function appendSourceContents(
   const ids: string[] = [];
   for (const content of contents) {
     const contentKey = cleanKey(content.contentKey, "contentKey");
-    const text = cleanText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
+    const text = cleanVerbatimText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
     const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
     if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
     if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
