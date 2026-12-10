@@ -118,4 +118,19 @@ assert.match(sheetSource, /<SheetPrimitive\.Overlay/);
 assert.match(sheetSource, /<SheetPrimitive\.Content/);
 assert.match(sheetSource, /<SheetPrimitive\.Close/);
 
+const accountPanelSource = readFileSync(
+  new URL("../components/layout/VaultAccountPanel.tsx", import.meta.url),
+  "utf8"
+);
+assert.match(
+  accountPanelSource,
+  /surface === "rail"\s*\?\s*"text-rail-foreground hover:bg-rail-raised"/,
+  "AdminMenuLink must use high-contrast rail tokens when rendered inside the dark rail"
+);
+assert.match(
+  accountPanelSource,
+  /<AdminMenuLink surface="rail"/,
+  "SignedInAccountBody sits on the dark rail and must pass surface=\"rail\" to AdminMenuLink"
+);
+
 console.log("Navigation accessibility contract assertions passed");

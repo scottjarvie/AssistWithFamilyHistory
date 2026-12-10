@@ -125,7 +125,7 @@ export function ProviderSettings() {
     <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
       <SettingsRouteNav active="provider"/>
       <div className="mb-6">
-        <h1 className="mb-2 font-serif text-3xl font-semibold text-foreground">Settings</h1>
+        <h1 className="mb-2 text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Settings</h1>
         <p className="text-muted-foreground">
           Browser preferences, legacy provider controls, and the ways your data leaves the vault
         </p>

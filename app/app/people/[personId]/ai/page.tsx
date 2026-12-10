@@ -378,15 +378,15 @@ export default function AIProcessingPage({ params }: PageProps) {
   if (pageError || !pack) {
     return (
       <div className="p-4 sm:p-8">
-        <Card className="border-orange-300 bg-orange-50">
+        <Card className="border-annotation/30 bg-annotation-surface">
           <CardHeader>
-            <CardTitle className="text-orange-900">Cannot Start AI Analysis</CardTitle>
-            <CardDescription className="text-orange-800">
+            <CardTitle className="text-annotation">Cannot Start AI Analysis</CardTitle>
+            <CardDescription className="text-annotation">
               {pageError || "Evidence pack data is missing for this run."}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Button asChild className="bg-amber-700 hover:bg-amber-800">
+            <Button asChild>
               <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
             </Button>
           </CardContent>
@@ -396,10 +396,10 @@ export default function AIProcessingPage({ params }: PageProps) {
   }
 
   return (
-    <div className="light-island p-4 sm:p-8">
+    <div className="p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
-        className="mb-6 inline-flex items-center gap-1 text-stone-600 hover:text-stone-900"
+        className="mb-6 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to {personName}
@@ -407,11 +407,11 @@ export default function AIProcessingPage({ params }: PageProps) {
 
       <div className="mb-8 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-stone-900">
-            <Brain className="w-6 h-6 text-amber-700" />
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
+            <Brain className="w-6 h-6 text-annotation" />
             AI Analysis
           </h1>
-          <p className="mt-1 text-stone-600">
+          <p className="mt-1 text-muted-foreground">
             Run staged AI processing on run <span className="font-mono">{activeRunId}</span>
           </p>
         </div>
@@ -419,13 +419,13 @@ export default function AIProcessingPage({ params }: PageProps) {
       </div>
 
       {hasLivingIndicators && (
-        <Card className="mb-6 border-orange-300 bg-orange-50">
+        <Card className="mb-6 border-annotation/30 bg-annotation-surface">
           <CardContent className="py-4">
             <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 w-5 h-5 text-orange-600" />
+              <AlertTriangle className="mt-0.5 w-5 h-5 text-annotation" />
               <div>
-                <h3 className="font-medium text-orange-900">Living Person Indicators Detected</h3>
-                <p className="mt-1 text-sm text-orange-700">
+                <h3 className="font-medium text-annotation">Living Person Indicators Detected</h3>
+                <p className="mt-1 text-sm text-annotation">
                   This data may contain living-person details. Redaction is recommended before AI processing.
                 </p>
               </div>
@@ -438,7 +438,7 @@ export default function AIProcessingPage({ params }: PageProps) {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-amber-700" />
+              <Shield className="w-5 h-5 text-annotation" />
               <CardTitle className="text-lg">Privacy Controls</CardTitle>
             </div>
             <Badge variant={useRedacted ? "default" : "secondary"}>
@@ -449,14 +449,13 @@ export default function AIProcessingPage({ params }: PageProps) {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            <p className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600">
+            <p className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
               {getAiPrivacyDisclosure(useRedacted ? "redacted" : "original_reviewed")}
             </p>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant={useRedacted ? "default" : "outline"}
               onClick={() => setUseRedacted(true)}
-              className={useRedacted ? "bg-amber-700 hover:bg-amber-800" : ""}
             >
               <Shield className="w-4 h-4 mr-2" />
               Use Redacted Data
@@ -473,15 +472,15 @@ export default function AIProcessingPage({ params }: PageProps) {
         <TabsList className="h-auto flex-wrap gap-2">
           <TabsTrigger value="normalize" className="flex items-center gap-2">
             Stage 1: Normalize
-            {stages.normalize.status === "complete" && <Check className="w-4 h-4 text-green-600" />}
+            {stages.normalize.status === "complete" && <Check className="w-4 h-4 text-evidence" />}
           </TabsTrigger>
           <TabsTrigger value="cluster" className="flex items-center gap-2">
             Stage 2: Cluster
-            {stages.cluster.status === "complete" && <Check className="w-4 h-4 text-green-600" />}
+            {stages.cluster.status === "complete" && <Check className="w-4 h-4 text-evidence" />}
           </TabsTrigger>
           <TabsTrigger value="synthesize" className="flex items-center gap-2">
             Stage 3: Synthesize
-            {stages.synthesize.status === "complete" && <Check className="w-4 h-4 text-green-600" />}
+            {stages.synthesize.status === "complete" && <Check className="w-4 h-4 text-evidence" />}
           </TabsTrigger>
         </TabsList>
 
@@ -496,7 +495,7 @@ export default function AIProcessingPage({ params }: PageProps) {
                 <Button
                   onClick={() => runStage("normalize")}
                   disabled={stages.normalize.status === "processing"}
-                  className="bg-amber-700 hover:bg-amber-800"
+                 
                 >
                   {stages.normalize.status === "processing" ? (
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -516,7 +515,7 @@ export default function AIProcessingPage({ params }: PageProps) {
               </div>
 
               {stages.normalize.status === "error" && (
-                <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                   {stages.normalize.error}
                 </p>
               )}
@@ -532,13 +531,13 @@ export default function AIProcessingPage({ params }: PageProps) {
             </CardHeader>
             <CardContent className="space-y-4">
               {stages.normalize.status !== "complete" ? (
-                <p className="text-stone-600">Complete Stage 1 first.</p>
+                <p className="text-muted-foreground">Complete Stage 1 first.</p>
               ) : (
                 <div className="flex flex-wrap gap-3">
                   <Button
                     onClick={() => runStage("cluster")}
                     disabled={stages.cluster.status === "processing"}
-                    className="bg-amber-700 hover:bg-amber-800"
+                   
                   >
                     {stages.cluster.status === "processing" ? (
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -559,7 +558,7 @@ export default function AIProcessingPage({ params }: PageProps) {
               )}
 
               {stages.cluster.status === "error" && (
-                <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                   {stages.cluster.error}
                 </p>
               )}
@@ -575,13 +574,13 @@ export default function AIProcessingPage({ params }: PageProps) {
             </CardHeader>
             <CardContent className="space-y-4">
               {stages.cluster.status !== "complete" ? (
-                <p className="text-stone-600">Complete Stage 2 first.</p>
+                <p className="text-muted-foreground">Complete Stage 2 first.</p>
               ) : (
                 <div className="flex flex-wrap gap-3">
                   <Button
                     onClick={() => runStage("synthesize")}
                     disabled={stages.synthesize.status === "processing"}
-                    className="bg-amber-700 hover:bg-amber-800"
+                   
                   >
                     {stages.synthesize.status === "processing" ? (
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -602,13 +601,13 @@ export default function AIProcessingPage({ params }: PageProps) {
               )}
 
               {stages.synthesize.status === "complete" && contextualizedMarkdown && (
-                <div className="rounded-lg border border-green-200 bg-green-50 p-4">
-                  <div className="flex items-center gap-2 text-green-700">
+                <div className="rounded-lg border border-evidence/30 bg-evidence-surface p-4">
+                  <div className="flex items-center gap-2 text-evidence">
                     <Check className="w-5 h-5" />
                     <span className="font-medium">Contextualized dossier generated</span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button asChild size="sm" className="bg-green-700 hover:bg-green-800">
+                    <Button asChild size="sm">
                       <Link href={`/app/people/${personId}/contextualized?run=${activeRunId}`}>
                         View Dossier
                       </Link>
@@ -626,7 +625,7 @@ export default function AIProcessingPage({ params }: PageProps) {
               )}
 
               {stages.synthesize.status === "error" && (
-                <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                   {stages.synthesize.error}
                 </p>
               )}

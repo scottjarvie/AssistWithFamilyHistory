@@ -409,7 +409,7 @@ export function OriginsView({
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full transition-all"
+                        className="h-full rounded-full transition-[width] duration-300"
                         style={{
                           width: widthPct,
                           backgroundColor: swatch.fill,
@@ -455,7 +455,7 @@ export function OriginsView({
         {/* Stacked Heritage Bars by Generation */}
         {scope === "ancestors" && generationFilter === null && report.byGeneration.length > 1 && (
           <div className="grid gap-2 border-t border-border pt-4">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Origin shift by generation ({granularity === "countries" ? "countries" : "states & regions"})
             </p>
             <div className="grid gap-2">

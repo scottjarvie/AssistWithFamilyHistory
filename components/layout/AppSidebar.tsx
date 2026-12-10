@@ -61,7 +61,7 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
   const pathname = activePath ?? actualPath;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-800 bg-stone-900 text-white md:hidden">
+    <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
       <div className="flex h-16 items-center justify-between px-4">
         <SafeLink href="/" className="flex items-center gap-2">
           <SiteMark className="w-8 h-8 rounded-lg flex-shrink-0" />
@@ -73,14 +73,14 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
             <button
               type="button"
               aria-label="Open app navigation"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-stone-700 text-stone-200"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-rail-border text-rail-foreground hover:bg-rail-raised"
             >
               <Menu className="h-5 w-5" />
             </button>
           </SheetTrigger>
           <SheetContent
             side="left"
-            className="h-dvh max-h-dvh overflow-hidden gap-0 border-stone-800 bg-stone-900 p-0 text-white"
+            className="h-dvh max-h-dvh overflow-hidden gap-0 border-rail-border bg-rail p-0 text-rail-foreground"
           >
             <SheetHeader className="sr-only">
               <SheetTitle>App navigation</SheetTitle>
@@ -88,7 +88,7 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
                 Navigate between people, places, imports, research, and settings.
               </SheetDescription>
             </SheetHeader>
-            <div className="shrink-0 border-b border-stone-800 p-4">
+            <div className="shrink-0 border-b border-rail-border p-4">
               <SafeLink href="/" className="flex items-center gap-2">
                 <SiteMark className="w-8 h-8 rounded-lg flex-shrink-0" />
                 <span className="font-semibold text-sm">Family History</span>
@@ -103,15 +103,15 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
                   <SheetClose asChild>{link}</SheetClose>
                 )}
               />
-              <div className="mt-4 border-t border-stone-800 pt-4">
+              <div className="mt-4 border-t border-rail-border pt-4">
                 <SheetClose asChild>
                   <SafeLink
                     href="/app/settings"
                     className={cn(
                       "flex items-center gap-3 rounded-lg px-3 py-2.5",
                       isNavItemActive(pathname, "/app/settings")
-                        ? "bg-amber-700 text-white"
-                        : "text-stone-300 hover:bg-stone-800"
+                        ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-brass)]"
+                        : "text-rail-muted hover:bg-rail-raised hover:text-rail-foreground"
                     )}
                   >
                     <Settings className="w-5 h-5 flex-shrink-0" />
@@ -143,12 +143,12 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
   return (
     <aside 
       className={cn(
-        "fixed left-0 top-0 bottom-0 z-40 hidden flex-col bg-stone-900 text-white transition-all duration-300 md:flex",
+        "fixed left-0 top-0 bottom-0 z-40 hidden flex-col bg-rail text-rail-foreground transition-[width] duration-200 md:flex",
         collapsed ? "w-16" : "w-64"
       )}
     >
       {/* Logo */}
-      <div className="p-4 border-b border-stone-800">
+      <div className="p-4 border-b border-rail-border">
         <SafeLink
           href="/"
           aria-label={collapsed ? "Assist With Family History home" : undefined}
@@ -173,7 +173,7 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
       </nav>
 
       {/* Settings */}
-      <div className="border-t border-stone-800 p-2">
+      <div className="border-t border-rail-border p-2">
         <SafeLink
           href="/app/settings"
           aria-label={collapsed ? "Settings" : undefined}
@@ -181,8 +181,8 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
           className={cn(
             "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors",
             isNavItemActive(pathname, "/app/settings")
-              ? "bg-amber-700 text-white"
-              : "text-stone-400 hover:text-white hover:bg-stone-800",
+              ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-brass)]"
+              : "text-rail-muted hover:text-rail-foreground hover:bg-rail-raised",
             collapsed && "justify-center px-2"
           )}
         >
@@ -206,7 +206,7 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         aria-expanded={!collapsed}
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="absolute -right-3 top-20 w-6 h-6 bg-stone-800 border border-stone-700 rounded-full flex items-center justify-center text-stone-400 hover:text-white hover:bg-stone-700 transition-colors"
+        className="absolute -right-3 top-20 w-6 h-6 bg-rail-raised border border-rail-border rounded-full flex items-center justify-center text-rail-muted hover:text-rail-foreground transition-colors"
       >
         {collapsed ? (
           <ChevronRight className="w-4 h-4" />

@@ -37,11 +37,11 @@ export default async function NewPeoplePage() {
   if (!firstStartEligible) {
     return (
       <div className="mx-auto max-w-3xl p-4 sm:p-8">
-        <section className="border border-stone-200 dark:border-border bg-white dark:bg-background p-6 shadow-sm sm:p-8">
-          <UsersRound className="h-10 w-10 text-[#234d5e] dark:text-primary" />
-          <h1 className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-stone-900 dark:text-foreground">Your workspace has already begun.</h1>
-          <p className="mt-3 max-w-2xl leading-7 text-stone-600 dark:text-muted-foreground">This two-person guide is only for a genuinely empty private workspace. Continue from People so existing records, evidence, and relationships stay together.</p>
-          <Button asChild className="mt-6 min-h-11 bg-[#234d5e] text-[#f7f3e8] dark:bg-primary dark:text-primary-foreground hover:bg-[#173c49] dark:hover:bg-primary/90"><SafeLink href="/app/people">Open People</SafeLink></Button>
+        <section className="border border-border bg-card p-6 shadow-sm sm:p-8">
+          <UsersRound className="h-10 w-10 text-primary" />
+          <h1 className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground">Your workspace has already begun.</h1>
+          <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">This two-person guide is only for a genuinely empty private workspace. Continue from People so existing records, evidence, and relationships stay together.</p>
+          <Button asChild className="mt-6 min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90"><SafeLink href="/app/people">Open People</SafeLink></Button>
         </section>
       </div>
     );

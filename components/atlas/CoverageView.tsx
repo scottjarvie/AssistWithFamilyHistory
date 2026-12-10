@@ -688,7 +688,7 @@ function FragmentGroup({
                     title={`${row.name} · ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]} — ${cell.detail}`}
                     aria-label={`${row.name}, ${facet.label}: ${COVERAGE_STATUS_LABELS[cell.status]}. ${cell.detail}`}
                     aria-pressed={isActive}
-                    className={`mx-auto inline-flex min-h-10 w-full min-w-10 items-center justify-center rounded-md border transition-all focus-visible:outline-2 focus-visible:outline-primary ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
+                    className={`mx-auto inline-flex min-h-10 w-full min-w-10 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-primary ${CELL_STYLES[cell.status]} ${isActive ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : ""}`}
                   >
                     <CellGlyph status={cell.status} />
                   </button>

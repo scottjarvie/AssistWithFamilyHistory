@@ -36,10 +36,10 @@ export const metadata: Metadata = createPageMetadata({
 function NotAuthorized() {
   return (
     <div className="max-w-2xl p-6 sm:p-8">
-      <Card className="border-stone-200">
+      <Card className="border-border">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-5 w-5 text-amber-700" />
+            <ShieldAlert className="h-5 w-5 text-annotation" />
             <CardTitle>Operator access required</CardTitle>
           </div>
         </CardHeader>

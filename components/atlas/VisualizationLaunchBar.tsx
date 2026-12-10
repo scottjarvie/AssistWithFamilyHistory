@@ -381,7 +381,7 @@ export function VisualizationLaunchBar({
     return (
       <section aria-label={title} className={`mt-3 border-t border-border pt-3 ${className}`}>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Compass className="size-3.5 text-primary" aria-hidden={true} />
             <span>{title}</span>
           </p>
@@ -401,7 +401,7 @@ export function VisualizationLaunchBar({
                 <Icon className="size-3.5 shrink-0 text-primary" aria-hidden={true} />
                 <span>{visibleLabel}</span>
                 {item.lab && (
-                  <span className="rounded-sm border border-accent/60 px-1 font-mono text-[9px] text-annotation">
+                  <span className="rounded-sm border border-border px-1 text-[11px] font-normal text-muted-foreground">
                     Lab
                   </span>
                 )}
@@ -416,11 +416,11 @@ export function VisualizationLaunchBar({
   return (
     <nav
       aria-label={title}
-      className={`rounded-lg border border-border bg-card/90 px-3.5 py-3 shadow-xs sm:px-4 ${className}`}
+      className={`rounded-lg border border-border bg-card px-3.5 py-3 sm:px-4 ${className}`}
     >
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <p className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+          <p className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
             <Compass className="size-3.5 text-primary" aria-hidden={true} />
             <span>{title}</span>
           </p>
@@ -440,7 +440,7 @@ export function VisualizationLaunchBar({
                 <Icon className="size-4 shrink-0 text-primary" aria-hidden={true} />
                 <span>{item.label}</span>
                 {item.lab && (
-                  <span className="rounded-sm border border-accent/60 px-1 font-mono text-[10px] text-annotation">
+                  <span className="rounded-sm border border-border px-1 text-[11px] font-normal text-muted-foreground">
                     Lab
                   </span>
                 )}

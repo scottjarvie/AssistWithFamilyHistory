@@ -95,11 +95,12 @@ assert.equal(
 
 const globalCss = readFileSync("app/globals.css", "utf8");
 assert.match(globalCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+// Decorative loops (drift, pulse ring, shimmer) were retired; only purposeful entrance motion remains.
+for (const retired of ["animate-drift", "animate-pulse-ring", "shimmer-divider"]) {
+  assert.doesNotMatch(globalCss, new RegExp(`\\.${retired}\\b`), `${retired} should stay retired`);
+}
 for (const motionClass of [
   "animate-rise-in",
-  "animate-drift",
-  "animate-pulse-ring",
-  "shimmer-divider",
 ]) {
   assert.match(
     globalCss,

@@ -158,16 +158,16 @@ export default function RawDocumentPage({ params }: PageProps) {
   if (emptyState) {
     return (
       <div className="p-4 sm:p-8">
-        <Card className="border-orange-300 bg-orange-50">
+        <Card className="border-annotation/30 bg-annotation-surface">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-orange-900">
+            <CardTitle className="flex items-center gap-2 text-annotation">
               <AlertTriangle className="h-5 w-5" />
               {emptyState.title}
             </CardTitle>
-            <CardDescription className="text-orange-800">{emptyState.description}</CardDescription>
+            <CardDescription className="text-annotation">{emptyState.description}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
-            <Button asChild className="bg-amber-700 hover:bg-amber-800">
+            <Button asChild>
               <Link href={`/api/people/${personId}/context-pack?format=markdown`}>Download Context Pack</Link>
             </Button>
             <Button asChild variant="outline">
@@ -183,19 +183,19 @@ export default function RawDocumentPage({ params }: PageProps) {
   }
 
   return (
-    <div className="light-island p-4 sm:p-8">
+    <div className="p-4 sm:p-8">
       {/* Header */}
       <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <Link 
             href={`/app/people/${personId}`}
-            className="inline-flex items-center gap-1 text-stone-600 hover:text-stone-900 mb-2"
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground mb-2"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to {personName}
           </Link>
-          <h1 className="text-2xl font-bold text-stone-900 flex items-center gap-2">
-            <FileText className="w-6 h-6 text-amber-700" />
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+            <FileText className="w-6 h-6 text-annotation" />
             Raw Evidence Document
           </h1>
         </div>
@@ -210,7 +210,7 @@ export default function RawDocumentPage({ params }: PageProps) {
           </Button>
           <Button 
             onClick={handleDownload}
-            className="bg-amber-700 hover:bg-amber-800"
+           
           >
             <Download className="w-4 h-4 mr-2" />
             Download .md
@@ -221,7 +221,7 @@ export default function RawDocumentPage({ params }: PageProps) {
       {/* Document Content */}
       <Card>
         <CardContent className="p-6">
-          <pre className="whitespace-pre-wrap font-mono text-sm text-stone-700 leading-relaxed">
+          <pre className="whitespace-pre-wrap font-mono text-sm text-foreground leading-relaxed">
             {markdown}
           </pre>
         </CardContent>

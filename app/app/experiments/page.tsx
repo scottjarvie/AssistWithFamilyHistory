@@ -40,12 +40,12 @@ const privacyTone: Record<
 > = {
   low: {
     label: "Low privacy risk",
-    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    className: "border-evidence/30 bg-evidence-surface text-evidence",
     Icon: CheckCircle2,
   },
   medium: {
     label: "Privacy review",
-    className: "border-amber-200 bg-amber-50 text-amber-800",
+    className: "border-annotation/30 bg-annotation-surface text-annotation",
     Icon: ShieldAlert,
   },
   high: {
@@ -60,7 +60,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
   const PrivacyIcon = privacyTone[experiment.privacyRisk].Icon;
 
   return (
-    <Card className="border-stone-200 bg-white shadow-sm">
+    <Card className="border-border bg-card shadow-sm">
       <CardHeader className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-wrap gap-2">
@@ -78,31 +78,31 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
           </Badge>
         </div>
         <div>
-          <CardTitle className="text-xl text-stone-950">{experiment.title}</CardTitle>
+          <CardTitle className="text-xl text-foreground">{experiment.title}</CardTitle>
           <CardDescription className="mt-2 text-sm leading-6">{experiment.summary}</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
-        <p className="text-sm leading-6 text-stone-600">{experiment.purpose}</p>
+        <p className="text-sm leading-6 text-muted-foreground">{experiment.purpose}</p>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="border border-stone-200 bg-stone-50 px-4 py-4">
-            <p className="text-xs font-semibold text-stone-600">Required data</p>
-            <ul className="mt-3 space-y-2 text-sm text-stone-700">
+          <div className="border border-border bg-muted px-4 py-4">
+            <p className="text-xs font-semibold text-muted-foreground">Required data</p>
+            <ul className="mt-3 space-y-2 text-sm text-foreground">
               {experiment.requiredData.map((item) => (
                 <li key={item} className="flex gap-2">
-                  <span className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-stone-400" />
+                  <span className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-border-strong" />
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="border border-stone-200 bg-white px-4 py-4">
-            <p className="text-xs font-semibold text-stone-600">Review signals</p>
-            <ul className="mt-3 space-y-2 text-sm text-stone-700">
+          <div className="border border-border bg-card px-4 py-4">
+            <p className="text-xs font-semibold text-muted-foreground">Review signals</p>
+            <ul className="mt-3 space-y-2 text-sm text-foreground">
               {experiment.reviewSignals.map((item) => (
                 <li key={item} className="flex gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none text-emerald-700" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none text-evidence" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -110,19 +110,19 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
           </div>
         </div>
 
-        <div className="border border-stone-200 bg-stone-950 px-4 py-4 text-white">
+        <div className="border border-border bg-secondary px-4 py-4 text-foreground">
           <div className="flex items-center gap-2">
-            <LockKeyhole className="h-4 w-4 text-amber-300" />
-            <p className="text-xs font-semibold text-stone-300">Privacy boundary</p>
+            <LockKeyhole className="h-4 w-4 text-annotation" />
+            <p className="text-xs font-semibold text-muted-foreground">Privacy boundary</p>
           </div>
-          <ul className="mt-3 space-y-2 text-sm leading-6 text-stone-200">
+          <ul className="mt-3 space-y-2 text-sm leading-6 text-foreground">
             {experiment.privacyNotes.map((note) => (
               <li key={note}>{note}</li>
             ))}
           </ul>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <div className="flex flex-wrap gap-2">
             {experiment.relatedIssues.map((issue) => (
               <Badge key={issue} variant="outline">
@@ -131,7 +131,7 @@ function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
             ))}
           </div>
           {launchAvailable && experiment.launch.href ? (
-            <Button asChild className="bg-amber-700 hover:bg-amber-800">
+            <Button asChild>
               <SafeLink href={experiment.launch.href}>
                 Open
                 <ArrowRight className="ml-2 h-4 w-4" />
@@ -160,30 +160,30 @@ export default function ExperimentalToolsPage() {
   const privacyReviewCount = visibleExperiments.filter((experiment) => experiment.privacyRisk !== "low").length;
 
   return (
-    <div className="light-island p-4 sm:p-8">
-      <section className="border border-stone-200 bg-white px-6 py-7 shadow-sm">
+    <div className="p-4 sm:p-8">
+      <section className="border border-border bg-card px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
           <div>
             <Badge variant="secondary" className="mb-4 gap-1.5">
               <Beaker className="h-3.5 w-3.5" />
               Experimental tools lab
             </Badge>
-            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold leading-tight text-stone-950 sm:text-5xl">
+            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold leading-tight text-foreground sm:text-5xl">
               Try prototypes without turning them into promises.
             </h1>
-            <p className="mt-3 max-w-3xl text-stone-600">
+            <p className="mt-3 max-w-3xl text-muted-foreground">
               Beta and planned genealogy tools live here with maturity, data, privacy, and launch-state labels before they graduate into the core workflow.
             </p>
           </div>
-          <div className="grid grid-cols-3 border border-stone-200">
+          <div className="grid grid-cols-3 border border-border">
             {[
               ["Visible", visibleExperiments.length],
               ["Open", activeCount],
               ["Review", privacyReviewCount],
             ].map(([label, value]) => (
-              <div key={label} className="border-r border-stone-200 px-4 py-4 last:border-r-0">
-                <p className="text-xs text-stone-600">{label}</p>
-                <p className="mt-2 text-2xl font-semibold text-stone-950">{value}</p>
+              <div key={label} className="border-r border-border px-4 py-4 last:border-r-0">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
               </div>
             ))}
           </div>
@@ -196,9 +196,9 @@ export default function ExperimentalToolsPage() {
         ))}
       </section>
 
-      <section className="mt-6 border border-dashed border-stone-300 bg-stone-100 px-5 py-4 text-sm text-stone-600">
+      <section className="mt-6 border border-dashed border-border bg-muted px-5 py-4 text-sm text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
-          <Sparkles className="h-4 w-4 text-amber-700" />
+          <Sparkles className="h-4 w-4 text-annotation" />
           <span>{hiddenCount} hidden experiments require an explicit feature flag before they appear here.</span>
         </div>
       </section>

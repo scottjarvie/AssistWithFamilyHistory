@@ -74,34 +74,34 @@ export default async function YourStatsPage() {
   ];
 
   return (
-    <div className="light-island mx-auto max-w-5xl space-y-8 p-4 sm:p-8">
+    <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-stone-600">Your stats</p>
-        <h1 className="text-3xl font-semibold text-stone-900">Your family history, counted</h1>
-        <p className="max-w-2xl text-stone-600">
+        <p className="text-sm font-medium text-muted-foreground">Your stats</p>
+        <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Your family history, counted</h1>
+        <p className="max-w-2xl text-muted-foreground">
           Everything here is private to you. A plus sign means there may be more than the count shown.
         </p>
       </header>
 
       <section aria-labelledby="records-heading" className="space-y-3">
-        <h2 id="records-heading" className="text-lg font-semibold text-stone-900">Your records</h2>
+        <h2 id="records-heading" className="text-lg font-semibold text-foreground">Your records</h2>
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {tiles.map((tile) => (
             <li key={tile.label}>
               <Link
                 href={tile.href}
-                className="block min-h-[44px] rounded-lg border border-stone-200 bg-white p-4 hover:border-stone-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700"
+                className="block min-h-[44px] rounded-lg border border-border bg-card p-4 hover:border-border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700"
               >
-                <span className="block text-sm text-stone-600">{tile.label}</span>
-                <span className="block text-2xl font-semibold text-stone-900">{tile.value}</span>
-                <span className="block text-xs text-stone-600">{tile.note}</span>
+                <span className="block text-sm text-muted-foreground">{tile.label}</span>
+                <span className="block text-2xl font-semibold text-foreground">{tile.value}</span>
+                <span className="block text-xs text-muted-foreground">{tile.note}</span>
               </Link>
             </li>
           ))}
         </ul>
       </section>
 
-      <Card className="border-stone-200 bg-white">
+      <Card className="border-border bg-card">
         <CardHeader>
           <CardTitle>Vault footprint</CardTitle>
           <CardDescription>Stored file bytes include originals and any saved renditions. The B2 estimate uses $0.006 per GB per month.</CardDescription>
@@ -110,17 +110,17 @@ export default async function YourStatsPage() {
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {footprint.map(item => (
               <div key={item.label} className="space-y-1">
-                <dt className="text-sm text-stone-600">{item.label}</dt>
-                <dd className="text-lg font-semibold tabular-nums text-stone-900">{item.value}</dd>
+                <dt className="text-sm text-muted-foreground">{item.label}</dt>
+                <dd className="text-lg font-semibold tabular-nums text-foreground">{item.value}</dd>
               </div>
             ))}
           </dl>
-          <section className="space-y-1 border-t border-stone-200 pt-4" aria-labelledby="benchmark-heading">
-            <h2 id="benchmark-heading" className="font-semibold text-stone-900">1,000-ancestor benchmark</h2>
+          <section className="space-y-1 border-t border-border pt-4" aria-labelledby="benchmark-heading">
+            <h2 id="benchmark-heading" className="font-semibold text-foreground">1,000-ancestor benchmark</h2>
             {average === null ? (
-              <p className="text-sm text-stone-600">The projection appears once people and stored bytes are counted.</p>
+              <p className="text-sm text-muted-foreground">The projection appears once people and stored bytes are counted.</p>
             ) : (
-              <p className="text-sm text-stone-700">
+              <p className="text-sm text-foreground">
                 <strong>{formatBytes(Math.round(average * 1_000))}</strong> at your current average of {formatBytes(Math.round(average))} per person.
                 {storage?.averageUsesCappedCount ? " This projection uses the displayed minimum people count." : ""}
               </p>
@@ -135,7 +135,7 @@ export default async function YourStatsPage() {
             <CardTitle id="ai-heading">Your AI</CardTitle>
             <CardDescription>What connected AIs have done for you.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm text-stone-700">
+          <CardContent className="space-y-2 text-sm text-foreground">
             <p>
               <strong>{formatCount(stats.ai.activeConnections, stats.ai.connectionsCapped)}</strong> active connection{stats.ai.activeConnections === 1 ? "" : "s"}.{" "}
               <Link className="underline" href="/app/settings/ai">Manage connections</Link>
@@ -152,7 +152,7 @@ export default async function YourStatsPage() {
         <QueueOverview queue={stats.queue}/>
       </section>
 
-      <p className="text-sm text-stone-600">
+      <p className="text-sm text-muted-foreground">
         Want a copy of everything? <Link className="underline" href="/app/settings/data">Your data</Link> has the export.
       </p>
     </div>

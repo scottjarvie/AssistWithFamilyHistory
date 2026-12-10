@@ -79,12 +79,11 @@ test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark",
   assert.match(filters, /aria-disabled="true" className="[^"]*\btext-muted-foreground"[^>]*>Clear all/);
 });
 
-test("older hard-coded light pages keep the light tokens inside the dark workspace", () => {
-  const css = readFileSync("app/globals.css", "utf8");
-  assert.match(css, /:root,\s*\.dark \.light-island \{/);
-  assert.match(css, /\.light-island \{[^}]*background-color: var\(--background\);[^}]*color: var\(--foreground\);/);
+test("former light-island pages follow the theme through tokens", () => {
   for (const page of ["library", "me", "settings/data", "imports", "experiments"]) {
-    assert.match(readFileSync(`app/app/${page}/page.tsx`, "utf8"), /className="light-island /, page);
+    const source = readFileSync(`app/app/${page}/page.tsx`, "utf8");
+    assert.doesNotMatch(source, /light-island/, page);
+    assert.doesNotMatch(source, /(?<![:\w-])(?:text|bg|border)-(?:stone|zinc)-\d/, page);
   }
 });
 
@@ -113,14 +112,11 @@ test("dark: utilities switch off inside light islands; dark-ready pages are not 
   }
 });
 
-test("light-island labels clear 4.5:1 on parchment, white and stone-50", () => {
-  const stone600 = "#57534e";
-  for (const surface of ["#f7f3e8", "#ffffff", "#fafaf9", "#fdf9f0"]) {
-    const ratio = contrast(stone600, surface);
-    assert.ok(ratio >= 4.5, `stone-600 on ${surface} is ${ratio.toFixed(2)}:1`);
-  }
+test("workspace pages use theme tokens, not hard-coded stone text, in both themes", () => {
   for (const file of LIGHT_ISLAND_FILES) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /(?<![:\w-])text-stone-(300|400|500)(?![^"]*bg-stone-9)/, file);
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /light-island/, file);
+    assert.doesNotMatch(source, /(?<![:\w-])text-stone-\d/, file);
   }
 });
 

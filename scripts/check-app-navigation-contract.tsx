@@ -123,7 +123,7 @@ const mobileMarkup = renderToStaticMarkup(
 
 assert.match(mobileMarkup, /<a aria-current="page"[^>]*href="\/app\/people"/);
 assert.equal([...mobileMarkup.matchAll(/aria-current="page"/g)].length, 1, "Only the current destination is marked active");
-assert.match(mobileMarkup, /text-stone-300 hover:bg-stone-800/);
+assert.match(mobileMarkup, /text-rail-muted hover:bg-rail-raised hover:text-rail-foreground/);
 // Every destination is a real page: the navigation has no placeholder state.
 assert.match(mobileMarkup, /href="\/app\/timeline"/);
 assert.match(mobileMarkup, /href="\/app\/atlas"/);
@@ -164,7 +164,7 @@ const desktopMarkup = renderToStaticMarkup(
     variant="desktop"
   />
 );
-assert.match(desktopMarkup, /text-stone-400 hover:text-white hover:bg-stone-800/);
+assert.match(desktopMarkup, /text-rail-muted hover:text-rail-foreground hover:bg-rail-raised/);
 assert.doesNotMatch(desktopMarkup, /href="#"/);
 assert.doesNotMatch(desktopMarkup, /cursor-not-allowed/);
 

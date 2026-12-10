@@ -124,7 +124,7 @@ function StateStamp({ item, compact = false }: { item: QueueItemRecord; compact?
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold ",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ",
         compact && "px-2 py-0.5 text-[9px]",
       )}
       style={{ borderColor: `color-mix(in srgb, ${presentation.accent} 35%, transparent)`, color: presentation.accent, background: presentation.wash }}
@@ -140,10 +140,10 @@ function QueueLoading() {
     <div className="grid gap-5 xl:grid-cols-[minmax(18rem,0.8fr)_minmax(28rem,1.2fr)]" aria-label="Loading Queue" role="status">
       <div className="space-y-3">
         {[0, 1, 2].map((value) => (
-          <div key={value} className="h-36 animate-pulse rounded-lg border border-border bg-card/70" />
+          <div key={value} className="h-36 motion-safe:animate-pulse rounded-lg border border-border bg-card/70" />
         ))}
       </div>
-      <div className="h-[34rem] animate-pulse rounded-lg border border-border bg-card/70" />
+      <div className="h-[34rem] motion-safe:animate-pulse rounded-lg border border-border bg-card/70" />
     </div>
   );
 }
@@ -155,7 +155,7 @@ function QueueProblemCard({ problem, onRetry }: { problem: QueueProblem; onRetry
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-annotation">
         {permissionDenied ? <ShieldCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
       </div>
-      <p className="mt-5 font-mono text-[11px] text-annotation">
+      <p className="mt-5 text-xs font-medium text-muted-foreground">
         {permissionDenied ? "Private vault boundary" : "Continuity interrupted"}
       </p>
       <h2 className="mt-2 text-3xl font-semibold text-foreground">{problem.title}</h2>
@@ -207,7 +207,7 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
     <section className="queue-paper animate-rise-in rounded-lg border border-border" aria-labelledby="new-directive-title">
       <div className="flex items-start justify-between gap-5 border-b border-border px-5 py-5 sm:px-7">
         <div>
-          <p className="font-mono text-[10px] text-annotation">New continuity record</p>
+          <p className="text-xs font-medium text-muted-foreground">New continuity record</p>
           <h2 id="new-directive-title" className="mt-1 text-3xl font-semibold text-foreground">What should stay in the thread?</h2>
         </div>
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close new directive form">
@@ -350,10 +350,10 @@ function QueueDetail({
       <header className="border-b border-border px-5 py-6 sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-center gap-2">
           <StateStamp item={item} />
-          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] text-muted-foreground">
+          <Badge variant="outline" className="border-border bg-card/70 figure text-xs text-muted-foreground">
             {item.suggestionStatus==="open"?"Awaiting your decision":queueConditionLabel(item.condition)}
           </Badge>
-          <Badge variant="outline" className="border-border bg-card/70 font-mono text-[10px] text-muted-foreground">
+          <Badge variant="outline" className="border-border bg-card/70 figure text-xs text-muted-foreground">
             {item.priority} priority
           </Badge>
         </div>
@@ -363,7 +363,7 @@ function QueueDetail({
       <div className="grid min-w-0 gap-0 xl:grid-cols-[minmax(0,1fr)_13rem]">
         <div className="flex min-w-0 flex-col"><section aria-label="Current answer and actions" className="order-1 px-5 py-6 sm:px-8 lg:order-2">
           <section className="rounded-lg border border-border bg-muted/72 p-5" aria-labelledby="queue-focus-heading">
-            <p id="queue-focus-heading" className="font-mono text-[10px] text-annotation">{queueFocusLabel(item)}</p>
+            <p id="queue-focus-heading" className="text-xs font-medium text-muted-foreground">{queueFocusLabel(item)}</p>
             <p className="mt-2 text-lg font-semibold leading-7 text-foreground">{queueFocusText(item)}</p>
             <p className="mt-3 flex gap-2 text-sm leading-6 text-muted-foreground">
               {<FileClock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
@@ -371,7 +371,7 @@ function QueueDetail({
             </p>
             {resultLinks.length > 0 ? (
               <div className="mt-5 border-t border-border pt-4">
-                <p className="font-mono text-[10px] text-annotation">Saved in your workspace</p>
+                <p className="text-xs font-medium text-muted-foreground">Saved in your workspace</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {resultLinks.map((link) => (
                     <SafeLink
@@ -441,17 +441,17 @@ function QueueDetail({
             <div className="mt-4"><InlineAction item={item} command="reopen" label="Reopen this handoff" prompt="Explain why the result needs another pass. It returns to Waiting for your AI; nothing runs automatically." placeholder="A new source changes the household interpretation." submitLabel="Reopen in Waiting" onDone={actionDone} onReload={onReload} onCancel={() => setAction(null)} /></div>
           ) : null}
 
-          </section><section aria-label="Original directive" className="order-2 border-b border-border px-5 py-5 sm:px-8 lg:order-1"><p className="mb-3 font-mono text-xs text-annotation">{item.suggestionStatus==="open"?"AI suggested":"You asked"}</p>        <p className="mt-4 whitespace-pre-wrap text-[15px] leading-7 text-foreground">{item.directive}</p>
+          </section><section aria-label="Original directive" className="order-2 border-b border-border px-5 py-5 sm:px-8 lg:order-1"><p className="mb-3 text-xs font-medium text-muted-foreground">{item.suggestionStatus==="open"?"AI suggested":"You asked"}</p>        <p className="mt-4 whitespace-pre-wrap text-[15px] leading-7 text-foreground">{item.directive}</p>
         {item.requestedOutcome ? (
           <div className="mt-5 border-l-2 border-annotation pl-4">
-            <p className="font-mono text-[10px] text-annotation">Useful result</p>
+            <p className="text-xs font-medium text-muted-foreground">Useful result</p>
             <p className="mt-1 text-sm leading-6 text-foreground">{item.requestedOutcome}</p>
           </div>
         ) : null}
       </section><section className="order-3 border-t border-border px-5 py-6 sm:px-8" aria-labelledby="queue-activity-heading">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="font-mono text-[10px] text-annotation">Attributable history</p>
+                <p className="text-xs font-medium text-muted-foreground">Attributable history</p>
                 <h3 id="queue-activity-heading" className="mt-1 text-2xl font-semibold text-foreground">Activity trail</h3><p className="mt-1 text-xs text-muted-foreground">Loaded history · oldest first{!activityDone?" · earlier entries available":""}</p>
               </div>
               <History className="h-5 w-5 text-annotation" aria-hidden="true" />
@@ -470,7 +470,7 @@ function QueueDetail({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <p className="text-sm font-semibold text-foreground">{entry.summary}</p>
-                      <time className="font-mono text-[10px] text-muted-foreground">{formatQueueDate(entry.createdAt)}</time>
+                      <time className="figure text-xs text-muted-foreground">{formatQueueDate(entry.createdAt)}</time>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{queueActorLabel(entry.actorKind)} · version {entry.itemVersion}</p>
                     {entry.detail ? <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{entry.detail}</p> : null}
@@ -483,7 +483,7 @@ function QueueDetail({
         </div>
 
         <aside className="min-w-0 border-t border-border bg-muted/60 px-5 py-6 xl:border-l xl:border-t-0" aria-label="Queue item details">
-          <p className="font-mono text-[10px] text-annotation">Handoff ledger</p>
+          <p className="text-xs font-medium text-muted-foreground">Handoff ledger</p>
           <dl className="mt-4 space-y-4 text-sm">
             <div><dt className="text-xs text-muted-foreground">Submitted</dt><dd className="mt-1 font-medium text-foreground">{formatQueueDate(item.submittedAt)}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Last updated</dt><dd className="mt-1 font-medium text-foreground">{formatQueueDate(item.updatedAt)}</dd></div>
@@ -502,7 +502,7 @@ function QueueDetail({
             {item.authority.scopeNote&&<div><dt className="text-xs text-muted-foreground">Recorded authority note</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs leading-5">{item.authority.scopeNote}</dd></div>}
           </dl>
           <div className="mt-7 border-t border-border pt-5">
-            <p className="font-mono text-[10px] text-annotation">Attached context</p>
+            <p className="text-xs font-medium text-muted-foreground">Attached context</p>
             {groupedContext.length === 0 ? (
               <p className="mt-3 text-sm leading-6 text-muted-foreground">Directive only. No person, evidence, or work-thread records are attached.</p>
             ) : (
@@ -515,7 +515,7 @@ function QueueDetail({
                 ))}
               </div>
             )}
-            {item.context.length>0&&<details className="mt-3"><summary className="flex min-h-11 cursor-pointer items-center text-xs text-primary">Recorded context references</summary><ul className="space-y-2 text-xs leading-5">{item.context.map((ref,index)=><li key={`${ref.kind}-${ref.refId}-${index}`} className="break-all"><span className="font-semibold">{queueContextLabel(ref.kind)}</span> · {ref.refId}</li>)}</ul></details>}
+            {item.context.length>0&&<details className="mt-3"><summary className="disclosure flex min-h-11 cursor-pointer items-center text-xs text-primary">Recorded context references</summary><ul className="space-y-2 text-xs leading-5">{item.context.map((ref,index)=><li key={`${ref.kind}-${ref.refId}-${index}`} className="break-all"><span className="font-semibold">{queueContextLabel(ref.kind)}</span> · {ref.refId}</li>)}</ul></details>}
           </div>
           <div className="mt-7 border-t border-border pt-5">
             {action === "delete" ? (
@@ -769,9 +769,9 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
         <div className="max-sm:sr-only"><DialogTitle className="font-sans text-sm">Selected thread</DialogTitle><DialogDescription className="mt-1 text-xs">{navigationIndex>=0?"Previous/Next follow the visible rows":"Outside this loaded view"}</DialogDescription></div><div className="sm:hidden"><Button variant="ghost" className="min-h-11 px-2" aria-label="Back to loaded handoffs" onClick={closeSelection}><ArrowLeft/>Back</Button></div>
         <div className="flex gap-1"><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<=0} onClick={()=>{if(navigationIndex>0)navigateQueue({item:navigationItems[navigationIndex-1]._id});}} aria-label="Previous loaded handoff"><ArrowUp/><span className="hidden sm:inline"> Previous</span></Button><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<0||navigationIndex>=navigationItems.length-1} onClick={()=>{if(navigationIndex>=0&&navigationIndex<navigationItems.length-1)navigateQueue({item:navigationItems[navigationIndex+1]._id});}} aria-label="Next loaded handoff"><span className="hidden sm:inline">Next </span><ArrowDown/></Button><Button variant="outline" className="hidden min-h-11 sm:inline-flex" onClick={closeSelection}>Back to loaded handoffs</Button></div>
       </div>
-      {selectedId&&(detailProblem?<QueueProblemCard problem={detailProblem} onRetry={()=>void loadDetail(selectedId)}/>:detailLoading||!detail||detail.item._id!==selectedId?<div className="h-80 animate-pulse border border-border bg-muted" aria-label="Loading selected Queue item"/>:<QueueDetail key={detail.item._id} item={detail.item} activity={detail.activity.page} activityDone={detail.activity.isDone} activityLoading={activityLoading} onLoadMoreActivity={()=>void loadDetail(detail.item._id,true,detail.activity.continueCursor)} onChanged={itemChanged} onDeleted={itemDeleted} onReload={()=>loadDetail(selectedId,false,null,true)}/>)}
+      {selectedId&&(detailProblem?<QueueProblemCard problem={detailProblem} onRetry={()=>void loadDetail(selectedId)}/>:detailLoading||!detail||detail.item._id!==selectedId?<div className="h-80 motion-safe:animate-pulse rounded-lg border border-border bg-muted" aria-label="Loading selected Queue item"/>:<QueueDetail key={detail.item._id} item={detail.item} activity={detail.activity.page} activityDone={detail.activity.isDone} activityLoading={activityLoading} onLoadMoreActivity={()=>void loadDetail(detail.item._id,true,detail.activity.continueCursor)} onChanged={itemChanged} onDeleted={itemDeleted} onReload={()=>loadDetail(selectedId,false,null,true)}/>)}
     </DialogContent></Dialog>
-    {!filters.suggestions&&!filters.archived&&<section className="mt-6 rounded-lg border border-border bg-card px-4 py-2" aria-label="Queue state summary"><p className="mt-2 text-xs text-muted-foreground">Open-work state counts · current load</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border py-2 last:border-0"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="font-mono text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":stateFilter==="all"||stateFilter===state?counts[state]:"Not in this load"}</span></button></dt><dd className="pb-2 text-xs leading-5 text-muted-foreground">{QUEUE_STATE_PRESENTATION[state].short}</dd></div>)}</dl></section>}
-    <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-border py-5 text-xs leading-5 text-muted-foreground"><p className="flex items-start gap-2"><ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-evidence"/>Queue directives and activity stay private to this vault and share the item&apos;s deletion lifecycle.</p><p className="font-mono">Three states · input is a flag</p></footer>
+    {!filters.suggestions&&!filters.archived&&<section className="mt-6 rounded-lg border border-border bg-card px-4 py-2" aria-label="Queue state summary"><p className="mt-2 text-xs text-muted-foreground">Open-work state counts · current load</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border py-2 last:border-0"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="figure text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":stateFilter==="all"||stateFilter===state?counts[state]:"Not in this load"}</span></button></dt><dd className="pb-2 text-xs leading-5 text-muted-foreground">{QUEUE_STATE_PRESENTATION[state].short}</dd></div>)}</dl></section>}
+    <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-border py-5 text-xs leading-5 text-muted-foreground"><p className="flex items-start gap-2"><ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-evidence"/>Queue directives and activity stay private to this vault and share the item&apos;s deletion lifecycle.</p><p>Three states. Needs your input is a flag.</p></footer>
   </div>;
 }

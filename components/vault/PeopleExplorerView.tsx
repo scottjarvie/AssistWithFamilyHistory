@@ -11,8 +11,8 @@ import type { PeopleCollectionRow } from "@/lib/vault/peopleCollection";
 export type PeopleExplorerRow = PeopleCollectionRow;
 const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "name", label: "Name", sortOnly: true, render: (p) => p.displayName, sortValue: (p) => p.displayName },
-  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", render: p => `${p.birth?.date?.year || "?"}–${p.death?.date?.year || "?"}`, sortValue: p => p.birth?.date?.year || 0 },
-  { key: "state", introducedVersion: 2, label: "Research state", compactLabel: "research", render: p => p.researchStatus.replace(/_/g," "), sortValue: p => ["not_started","basic","in_progress","thorough","complete"].indexOf(p.researchStatus) },
+  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", render: p => p.birth?.date?.year || p.death?.date?.year ? `${p.birth?.date?.year || "?"}–${p.death?.date?.year || (p.living ? "" : "?")}` : "Dates unknown", sortValue: p => p.birth?.date?.year || 0 },
+  { key: "state", introducedVersion: 2, label: "Research state", compactLabel: "research", render: p => researchStates.find(([value]) => value === p.researchStatus)?.[1] ?? p.researchStatus.replace(/_/g," "), sortValue: p => ["not_started","basic","in_progress","thorough","complete"].indexOf(p.researchStatus) },
   { key: "sources", numeric: true, compactLabel: p => p.stats.sources === 1 ? "source" : "sources", label: "Sources", render: (p) => p.stats.sources, sortValue: (p) => p.stats.sources },
   { key: "imports", numeric: true, compactLabel: p => p.stats.imports === 1 ? "import" : "imports", label: "Imports", render: (p) => p.stats.imports, sortValue: (p) => p.stats.imports },
   { key: "memories", numeric: true, compactLabel: p => p.stats.memories === 1 ? "memory" : "memories", label: "Memories", render: (p) => p.stats.memories, sortValue: (p) => p.stats.memories },
@@ -29,7 +29,7 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
 }) {
   const status = researchStates.some(([value]) => value === requestedStatus) ? requestedStatus : "";
   const filtered = Boolean(query?.trim() || status);
-  const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Add someone you know</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import FamilySearch Capture</Link></Button>;
+  const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Add someone you know</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import a FamilySearch capture</Link></Button>;
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-3"><div>
       <h1 className="text-4xl font-semibold sm:text-5xl">People</h1>

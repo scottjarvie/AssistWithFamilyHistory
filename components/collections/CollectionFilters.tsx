@@ -72,7 +72,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
             <button type="button" aria-expanded={expanded} aria-controls={`${id}-options`} onClick={() => setOpenKey(expanded ? null : facet.key)}
               className={`${pill} ${chosen ? "border-primary/40 bg-primary/10 text-foreground" : expanded ? "border-foreground/30 bg-secondary text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"} ${chosen ? "rounded-r-none border-r-0 pr-2" : ""}`}>
               <span className="min-w-0 truncate">{facet.label}{chosen ? `: ${valueLabel(facet)}` : ""}</span>
-              {facet.count !== undefined && !chosen && <span className="font-mono text-xs tabular-nums">{facet.count}</span>}
+              {facet.count !== undefined && !chosen && <span className="figure text-xs text-muted-foreground">{facet.count}</span>}
               <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
             </button>
             {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} rounded-l-none border-primary/40 bg-primary/10 px-2 text-foreground`}>
@@ -89,13 +89,13 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
     {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`} className={`${rail} border-l-2 border-border pl-2`}>
       <SafeLink href={href({ [open.key]: "" })} onClick={keepTyped({ [open.key]: "" })} aria-current={!values[open.key] ? "true" : undefined}
         className={`${pill} ${!values[open.key] ? "border-foreground/30 bg-secondary font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
-        <span className="truncate">{open.defaultLabel || `Any ${open.label.toLowerCase()}`}</span>{open.count !== undefined && <span className="font-mono text-xs tabular-nums">{open.count}</span>}
+        <span className="truncate">{open.defaultLabel || `Any ${open.label.toLowerCase()}`}</span>{open.count !== undefined && <span className="figure text-xs text-muted-foreground">{open.count}</span>}
       </SafeLink>
       {open.options.map(option => {
         const selected = values[open.key] === option.value;
         return <SafeLink key={option.value} href={href({ [open.key]: option.value })} onClick={keepTyped({ [open.key]: option.value })} aria-current={selected ? "true" : undefined}
           className={`${pill} ${selected ? "border-primary/40 bg-primary/10 font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
-          <span className="truncate first-letter:uppercase">{option.label}</span>{option.count !== undefined && <span className="font-mono text-xs tabular-nums">{option.count}</span>}
+          <span className="truncate first-letter:uppercase">{option.label}</span>{option.count !== undefined && <span className="figure text-xs text-muted-foreground">{option.count}</span>}
         </SafeLink>;
       })}
     </div>}

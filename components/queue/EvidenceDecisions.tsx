@@ -86,7 +86,7 @@ export function EvidenceDecisions({ initial }: { initial?: EvidenceDecisionPage 
   }
 
   return <section className="mb-8 space-y-4" aria-labelledby="evidence-decisions">
-    <h2 id="evidence-decisions" className="text-2xl font-semibold">Decisions We Need From You</h2>
+    <h2 id="evidence-decisions" className="text-2xl font-semibold">Decisions we need from you</h2>
     <nav aria-label="Evidence decision views" className="flex flex-wrap gap-2">
       {(Object.keys(viewLabels) as View[]).map(next => <Button key={next} variant={view === next ? "default" : "outline"}
         disabled={working !== null} aria-pressed={view === next} onClick={() => {
@@ -137,7 +137,7 @@ export function EvidenceDecisions({ initial }: { initial?: EvidenceDecisionPage 
           </div>)}
         </div> : null}
         {row.history.length ? <details className="text-sm text-muted-foreground">
-          <summary className="cursor-pointer">Decision history</summary>
+          <summary className="disclosure cursor-pointer">Decision history</summary>
           <ol className="mt-2 space-y-1">
             {row.history.map(event => <li key={event.id}>
               {auditLabels[event.action]}{event.action === "resolved" ? ` (${event.reason})` : ""}

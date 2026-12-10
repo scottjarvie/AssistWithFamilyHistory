@@ -180,14 +180,14 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
   if (loading) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-amber-700" />
+        <Loader2 className="h-6 w-6 animate-spin text-annotation" />
       </div>
     );
   }
 
   if (error || !contextPack) {
     return (
-      <Card className="border-dashed border-stone-300">
+      <Card className="border-dashed border-border">
         <CardHeader>
           <CardTitle>Story Writer unavailable</CardTitle>
           <CardDescription>{error || "Could not load the person context pack."}</CardDescription>
@@ -218,12 +218,12 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[2rem] border border-stone-200 bg-white px-6 py-6 shadow-sm">
+      <section className="rounded-[2rem] border border-border bg-card px-6 py-6 shadow-sm">
         <Badge variant="secondary" className="mb-4">Context-pack driven</Badge>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-stone-900 sm:text-4xl">Story Writer</h1>
-            <p className="mt-2 max-w-3xl text-stone-600">
+            <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Story writer</h1>
+            <p className="mt-2 max-w-3xl text-muted-foreground">
               Turn {personName}&apos;s context pack into a short story, a longer narrative draft, or research-gap notes without leaving the vault.
             </p>
           </div>
@@ -234,29 +234,29 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               ["Places", contextPack.structured.stats.places],
               ["Packs", researchPackCount],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-2xl bg-stone-50 px-4 py-4 text-center">
-                <p className="text-xs text-stone-600">{label}</p>
-                <p className="mt-2 text-2xl font-semibold text-stone-900">{value}</p>
+              <div key={label} className="rounded-2xl bg-muted px-4 py-4 text-center">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      <Card className="border-amber-200 bg-amber-50">
+      <Card className="border-annotation/30 bg-annotation-surface">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-amber-950">
+          <CardTitle className="flex items-center gap-2 text-annotation">
             <AlertTriangle className="h-5 w-5" />
             AI Privacy Review
           </CardTitle>
-          <CardDescription className="text-amber-900">
+          <CardDescription className="text-annotation">
             {getAiPrivacyDisclosure("original_reviewed")}
           </CardDescription>
         </CardHeader>
         {privacyWarnings.length > 0 ? (
-          <CardContent className="space-y-2 text-sm text-amber-950">
+          <CardContent className="space-y-2 text-sm text-annotation">
             {privacyWarnings.map((warning) => (
-              <p key={warning} className="rounded-xl border border-amber-200 bg-white/60 px-3 py-2">
+              <p key={warning} className="rounded-xl border border-annotation/30 bg-card/60 px-3 py-2">
                 {warning}
               </p>
             ))}
@@ -264,7 +264,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
         ) : null}
       </Card>
 
-      <Card className="border-stone-200">
+      <Card className="border-border">
         <CardHeader>
           <CardTitle>Research Packs</CardTitle>
           <CardDescription>
@@ -273,13 +273,13 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               : "No reviewed AI-allowed locality or historical context packs are available for this person."}
           </CardDescription>
         </CardHeader>
-        <CardContent className="text-sm leading-6 text-stone-600">
+        <CardContent className="text-sm leading-6 text-muted-foreground">
           Research packs provide background setting only. Person-specific claims still need source-backed facts or citations before publication.
         </CardContent>
       </Card>
 
       <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-        <Card className="border-stone-200">
+        <Card className="border-border">
           <CardHeader>
             <CardTitle>Choose Output</CardTitle>
             <CardDescription>Each mode uses the same context pack but aims at a different deliverable.</CardDescription>
@@ -292,25 +292,25 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 onClick={() => setMode(option)}
                 className={`w-full rounded-2xl border px-4 py-4 text-left transition ${
                   mode === option
-                    ? "border-amber-300 bg-amber-50"
-                    : "border-stone-200 bg-white hover:border-amber-200"
+                    ? "border-annotation/30 bg-annotation-surface"
+                    : "border-border bg-card hover:border-annotation/30"
                 }`}
               >
-                <p className="font-medium text-stone-900">{STORY_WRITER_MODES[option].title}</p>
-                <p className="mt-2 text-sm leading-6 text-stone-600">{STORY_WRITER_MODES[option].description}</p>
+                <p className="font-medium text-foreground">{STORY_WRITER_MODES[option].title}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{STORY_WRITER_MODES[option].description}</p>
               </button>
             ))}
 
-            <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 px-4 py-4 text-sm leading-6 text-stone-600">
+            <div className="rounded-2xl border border-dashed border-border bg-muted px-4 py-4 text-sm leading-6 text-muted-foreground">
               If you don&apos;t want to use in-app generation, copy the prompt, run it in your preferred AI tool, then paste the result here and save it back into the vault.
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-stone-200">
+        <Card className="border-border">
           <CardHeader>
             <div className="flex flex-wrap items-center gap-3">
-              <Sparkles className="h-5 w-5 text-amber-700" />
+              <Sparkles className="h-5 w-5 text-annotation" />
               <CardTitle>{STORY_WRITER_MODES[mode].title}</CardTitle>
             </div>
             <CardDescription>
@@ -319,7 +319,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-3">
-              <Button onClick={handleGenerate} disabled={generating} className="bg-amber-700 hover:bg-amber-800">
+              <Button onClick={handleGenerate} disabled={generating}>
                 {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                 Generate In App
               </Button>
@@ -332,7 +332,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 Save Draft
               </Button>
               {savedStoryId ? (
-                <Button asChild className="bg-stone-900 hover:bg-stone-800">
+                <Button asChild className="bg-primary hover:bg-stone-800">
                   <Link href={`/app/stories/${savedStoryId}`}>
                     Review Saved Story
                     <ArrowRight className="ml-2 h-4 w-4" />

@@ -20,7 +20,7 @@ export default async function ArchivePage() {
     revalidatePath("/app", "layout");
   }
   return <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8">
-    <h1 className="font-serif text-3xl">Archive</h1>
+    <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Archive</h1>
     <p>Archived records and their evidence stay here until restored. Nothing here is permanently deleted. Showing up to 100 records of each kind.</p>
     <SafeLink href="/app/library" className="inline-flex min-h-11 items-center text-primary underline">Back to Library</SafeLink>
     {!rows.length && <p>Your Archive is empty.</p>}

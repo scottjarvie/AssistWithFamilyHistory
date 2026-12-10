@@ -7,7 +7,7 @@
  *
  * Notes:
  * - Pure presentational skeleton; no data access.
- * - Uses Tailwind animate-pulse on neutral stone blocks to stay
+ * - Uses a motion-safe pulse on neutral token blocks to stay
  *   consistent with the existing shadcn/Tailwind styling.
  */
 
@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { WORKSPACE_LOADING_LABEL } from "@/components/vault/WorkspaceStateCard";
 
 function Bar({ className }: { className?: string }) {
-  return <div className={`rounded bg-stone-200 ${className ?? ""}`} />;
+  return <div className={`rounded bg-secondary ${className ?? ""}`} />;
 }
 
 export default function AppLoading() {

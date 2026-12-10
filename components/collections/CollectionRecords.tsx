@@ -23,7 +23,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, compact, rowKey
     return <div className="text-[13px] leading-6 text-muted-foreground [overflow-wrap:anywhere]">{presented.map(({column,content},index)=>{
       const mode=(typeof column.fact==="function"?column.fact(row):column.fact)||(column.numeric?"suffix":"bare");
       const label=labelFor(column,row);
-      return <Fragment key={column.key}>{index>0&&<span aria-hidden="true"> · </span>}<span title={column.label} className={column.numeric||(mode==="prefix"&&typeof content==="string"&&`${label} ${content}`.length<30)?"inline-block whitespace-nowrap":"inline"}>{mode==="prefix"&&`${label} `}<span className="text-foreground tabular-nums">{content}</span>{mode==="suffix"&&` ${label}`}</span></Fragment>;
+      return <Fragment key={column.key}>{index>0&&<span aria-hidden="true"> · </span>}<span title={column.label} className={column.numeric||(mode==="prefix"&&typeof content==="string"&&`${label} ${content}`.length<30)?"inline-block whitespace-nowrap":"inline"}>{mode==="prefix"&&`${label} `}<span className="figure text-foreground">{content}</span>{mode==="suffix"&&` ${label}`}</span></Fragment>;
     })}</div>;
   };
   const weight=(column:CollectionColumn<Row>)=>column.width||(column.numeric?88:128);
@@ -38,18 +38,18 @@ export function CollectionRecords<Row>({ grouped, columns, view, compact, rowKey
         <thead className="bg-muted/60"><tr><th scope="col" className="w-11"><span className="sr-only">Select</span></th><th scope="col">{identityLabel}</th>{columns.map((column) => <th key={column.key} title={column.label} scope="col" className={column.numeric ? "text-right" : ""} aria-sort={sortKey === column.key ? descending ? "descending" : "ascending" : undefined}>
           {column.sortValue ? <button className="min-h-11 text-inherit md:pointer-fine:min-h-9" onClick={() => onSort(column.key)} aria-label={column.label}>{column.headerLabel||column.label}{sortKey === column.key ? descending ? " ↓" : " ↑" : ""}</button> : column.headerLabel||column.label}
         </th>)}</tr></thead>
-        {grouped.map(([name,rows])=><tbody key={name}>{name&&<tr className="border-t border-border bg-secondary/60"><th scope="rowgroup" colSpan={columns.length+2}><h2 className="py-1 font-sans text-sm font-semibold">{name}<span className="ml-2 font-mono text-xs">{rows.length}</span></h2></th></tr>}{rows.map((row) => <tr data-row={rowKey(row)} key={rowKey(row)} className="border-t border-border align-top hover:bg-muted/30">
+        {grouped.map(([name,rows])=><tbody key={name}>{name&&<tr className="border-t border-border bg-secondary/60"><th scope="rowgroup" colSpan={columns.length+2}><h2 className="py-1 font-sans text-sm font-semibold">{name}<span className="figure ml-2 text-xs font-normal text-muted-foreground">{rows.length}</span></h2></th></tr>}{rows.map((row) => <tr data-row={rowKey(row)} key={rowKey(row)} className="border-t border-border align-top transition-colors hover:bg-muted/40">
           <td>{select(row)}</td><th scope="row" className="min-w-0 font-normal [overflow-wrap:anywhere]"><div className="flex items-start gap-2"><div className="shrink-0 rounded bg-muted p-1">{picture(row)}</div><div className="min-w-0 flex-1"><RecordLink href={rowHref(row)} className="block min-h-9 text-primary underline-offset-4 hover:underline">{renderIdentity(row)}</RecordLink>{renderDetail?.(row,visibleColumnKeys)}{renderActions?.(row)}</div></div></th>
-          {columns.map((column) => <td key={column.key} data-label={column.label} className={`${column.numeric ? "text-right font-mono tabular-nums" : ""} [overflow-wrap:anywhere]`}><span className="text-muted-foreground sm:hidden">{column.label}</span><div>{column.render(row)}</div></td>)}
+          {columns.map((column) => <td key={column.key} data-label={column.label} className={`${column.numeric ? "figure text-right" : ""} [overflow-wrap:anywhere]`}><span className="text-muted-foreground sm:hidden">{column.label}</span><div>{column.render(row)}</div></td>)}
         </tr>)}</tbody>)}
       </table>
     </div>}
 {grouped.map(([name, rows]) => <section key={name} aria-label={name || "Loaded records"} className={view==="table"?"hidden":view==="auto"?"sm:hidden":""}>
-    {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="rounded-full bg-secondary px-2 py-1 font-mono text-xs">{rows.length}</span></h2>}
+    {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="figure text-xs font-normal text-muted-foreground">{rows.length}</span></h2>}
     {(view === "auto" || view === "list") && <ul className={`${view === "auto" ? "sm:hidden" : ""} divide-y divide-border rounded-lg border border-border bg-card`}>
       {rows.map((row) => <li data-row={rowKey(row)} key={rowKey(row)} className={`flex items-start gap-1 ${compact ? "px-2 py-2" : "px-3 py-3"}`}>
         {select(row)}<div className="min-w-0 flex-1"><RecordLink href={rowHref(row)} className="block min-h-11 text-primary underline-offset-4 hover:underline">
-          <div className="flex items-start gap-3"><div className="mt-1 shrink-0 self-start rounded bg-muted p-1">{picture(row)}</div><div className="min-w-0 flex-1">{renderIdentity(row)}</div>{primary && <p className="shrink-0 text-right font-mono text-sm tabular-nums">{primary.render(row)}<span className="block font-sans text-xs text-muted-foreground">{labelFor(primary,row)}</span></p>}</div><div className="mt-1">{facts(row, columns.filter((column) => column !== primary))}</div>
+          <div className="flex items-start gap-3"><div className="mt-1 shrink-0 self-start rounded bg-muted p-1">{picture(row)}</div><div className="min-w-0 flex-1">{renderIdentity(row)}</div>{primary && <p className="figure shrink-0 text-right text-sm font-medium text-foreground">{primary.render(row)}<span className="block font-sans text-xs text-muted-foreground">{labelFor(primary,row)}</span></p>}</div><div className="mt-1">{facts(row, columns.filter((column) => column !== primary))}</div>
         </RecordLink>{renderDetail?.(row,visibleColumnKeys)}{renderActions?.(row)}</div>
       </li>)}
     </ul>}

@@ -223,17 +223,17 @@ export default function ImportsPage() {
   const previewDiagnostics = previewResult ? getCaptureImportReviewState(previewResult) : null;
 
   return (
-    <div className="light-island p-4 sm:p-8">
-      <section className="mb-8 rounded-[2rem] border border-stone-200 bg-white px-6 py-7 shadow-sm">
+    <div className="p-4 sm:p-8">
+      <section className="mb-8 rounded-[2rem] border border-border bg-card px-6 py-7 shadow-sm">
         <Badge variant="secondary" className="mb-4">FamilySearch-first intake</Badge>
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-stone-900 sm:text-4xl">Imports</h1>
-            <p className="mt-2 max-w-3xl text-stone-600">
+            <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Imports</h1>
+            <p className="mt-2 max-w-3xl text-muted-foreground">
               Bring FamilySearch source captures and memories into the vault. Raw capture artifacts stay on disk, while the structured person, place, source, and memory graph is merged into Convex.
             </p>
           </div>
-          <Button onClick={() => setDialogOpen(true)} className="bg-amber-700 hover:bg-amber-800">
+          <Button onClick={() => setDialogOpen(true)}>
             <FileUp className="mr-2 h-4 w-4" />
             Import Capture Package
           </Button>
@@ -252,15 +252,15 @@ export default function ImportsPage() {
           <Card
             className={
               backendStatus.tone === "ready"
-                ? "border-emerald-200 bg-emerald-50/70"
-                : "border-amber-200 bg-amber-50/80"
+                ? "border-evidence/30 bg-evidence-surface/70"
+                : "border-annotation/30 bg-annotation-surface/80"
             }
           >
             <CardHeader>
-              <CardTitle className={backendStatus.tone === "ready" ? "text-emerald-900" : "text-amber-900"}>
+              <CardTitle className={backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}>
                 {backendStatus.title}
               </CardTitle>
-              <CardDescription className={backendStatus.tone === "ready" ? "text-emerald-800" : "text-amber-900"}>
+              <CardDescription className={backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}>
                 {backendStatus.description}
               </CardDescription>
             </CardHeader>
@@ -271,7 +271,7 @@ export default function ImportsPage() {
       <GedcomImportCard />
 
       <section className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
-        <Card className="border-stone-200 bg-white">
+        <Card className="border-border bg-card">
           <CardHeader>
             <CardTitle>What belongs in the vault</CardTitle>
             <CardDescription>Each import should deepen the same research graph, not create a new silo.</CardDescription>
@@ -294,23 +294,23 @@ export default function ImportsPage() {
                 text: "Each import run records warnings, merge status, page types, and any saved artifact paths.",
               },
             ].map((item) => (
-              <div key={item.title} className="rounded-2xl bg-stone-50 px-4 py-4">
-                <item.icon className="mb-3 h-5 w-5 text-amber-700" />
-                <p className="font-medium text-stone-900">{item.title}</p>
-                <p className="mt-2 text-sm leading-6 text-stone-600">{item.text}</p>
+              <div key={item.title} className="rounded-2xl bg-muted px-4 py-4">
+                <item.icon className="mb-3 h-5 w-5 text-annotation" />
+                <p className="font-medium text-foreground">{item.title}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.text}</p>
               </div>
             ))}
           </CardContent>
         </Card>
 
-        <Card className="border-stone-200 bg-white">
+        <Card className="border-border bg-card">
           <CardHeader>
             <CardTitle>Recent Imports</CardTitle>
             <CardDescription>The latest captures already merged into the research vault.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {recentImports.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-stone-200 px-4 py-10 text-center text-sm text-stone-600">
+              <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
                 No capture packages imported yet.
               </div>
             ) : (
@@ -319,22 +319,22 @@ export default function ImportsPage() {
                 const DiagnosticsIcon = diagnostics.tone === "ready" ? CheckCircle2 : AlertTriangle;
 
                 return (
-                  <div key={run._id} className="rounded-2xl border border-stone-200 px-4 py-4">
+                  <div key={run._id} className="rounded-2xl border border-border px-4 py-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <Link
                           href={`/app/people/${run.personRouteId || run.personFsId}`}
-                          className="font-medium text-stone-900 hover:text-amber-800"
+                          className="font-medium text-foreground hover:text-annotation"
                         >
                           {run.personName}
                         </Link>
-                        <p className="text-sm text-stone-600">{run.pageTypes.join(" + ")}</p>
+                        <p className="text-sm text-muted-foreground">{run.pageTypes.join(" + ")}</p>
                       </div>
                       <Badge variant={run.mergeStatus === "partial" ? "destructive" : "secondary"}>
                         {run.mergeStatus}
                       </Badge>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-4 text-sm text-stone-600">
+                    <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
                       <span>{run.counts.sources} sources</span>
                       <span>{run.counts.memories} memories</span>
                       <span>{run.counts.warnings} warnings</span>
@@ -349,18 +349,18 @@ export default function ImportsPage() {
                             <p className="mt-1 leading-6">{diagnostics.description}</p>
                           </div>
                         </div>
-                        <Button asChild size="sm" variant="outline" className="shrink-0 bg-white/70">
+                        <Button asChild size="sm" variant="outline" className="shrink-0 bg-card/70">
                           <Link href={diagnostics.href}>{diagnostics.linkLabel}</Link>
                         </Button>
                       </div>
                     </div>
                     {run.warnings.length > 0 ? (
-                      <div className="mt-3 space-y-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-3 py-3 text-sm text-amber-950">
+                      <div className="mt-3 space-y-2 rounded-2xl border border-annotation/30 bg-annotation-surface/70 px-3 py-3 text-sm text-annotation">
                         {run.warnings.slice(0, 2).map((warning) => (
                           <p key={warning}>{warning}</p>
                         ))}
                         {run.warnings.length > 2 ? (
-                          <p className="text-amber-800">+ {run.warnings.length - 2} more warning(s)</p>
+                          <p className="text-annotation">+ {run.warnings.length - 2} more warning(s)</p>
                         ) : null}
                       </div>
                     ) : null}
@@ -374,32 +374,32 @@ export default function ImportsPage() {
 
       {lastImportWarnings.length > 0 ? (
         <section className="mt-8">
-          <Card className="border-amber-200 bg-amber-50/80">
+          <Card className="border-annotation/30 bg-annotation-surface/80">
             <CardHeader>
-              <CardTitle className="text-amber-900">Latest Import Warnings</CardTitle>
-              <CardDescription className="text-amber-900">
+              <CardTitle className="text-annotation">Latest Import Warnings</CardTitle>
+              <CardDescription className="text-annotation">
                 These items were imported, but they still need a researcher review.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
-              <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-white/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-annotation/30 bg-card/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex gap-3">
-                  <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" />
+                  <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-annotation" />
                   <div>
-                    <p className="font-medium text-amber-950">Next action: review the generated work queue</p>
-                    <p className="mt-1 text-sm text-amber-900">
+                    <p className="font-medium text-annotation">Next action: review the generated work queue</p>
+                    <p className="mt-1 text-sm text-annotation">
                       Import warnings create review work. Check operations before using this import for story drafting.
                     </p>
                   </div>
                 </div>
-                <Button asChild size="sm" variant="outline" className="bg-white/80">
+                <Button asChild size="sm" variant="outline" className="bg-card/80">
                   <Link href="/app/operations?sortBy=newestImport">Open Operations</Link>
                 </Button>
               </div>
               {lastImportWarnings.map((warning) => (
                 <div
                   key={warning}
-                  className="rounded-xl border border-amber-200 bg-white/70 px-4 py-3 text-sm text-amber-950"
+                  className="rounded-xl border border-annotation/30 bg-card/70 px-4 py-3 text-sm text-annotation"
                 >
                   {warning}
                 </div>
@@ -413,7 +413,7 @@ export default function ImportsPage() {
         <DialogContent className="max-h-[min(88vh,760px)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0">
           <DialogHeader>
             <div className="px-6 pt-6">
-              <DialogTitle>Import FamilySearch Capture</DialogTitle>
+              <DialogTitle>Import a FamilySearch capture</DialogTitle>
               <DialogDescription className="mt-2 pr-8">
               Paste either a v2 capture package or a legacy source capture artifact. The importer will save raw artifacts and merge structured data into the vault.
               </DialogDescription>
@@ -432,7 +432,7 @@ export default function ImportsPage() {
               className="max-h-[42vh] min-h-[220px] resize-y overflow-y-auto font-mono text-sm"
             />
             {importError ? (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                 {importError}
               </div>
             ) : null}
@@ -485,7 +485,7 @@ export default function ImportsPage() {
                     variant="outline"
                     size="sm"
                     onClick={copyReviewReport}
-                    className="mt-3 bg-white/70"
+                    className="mt-3 bg-card/70"
                   >
                     Copy Validation Report
                   </Button>
@@ -493,8 +493,8 @@ export default function ImportsPage() {
               </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap gap-3 border-t bg-white px-6 py-4">
-            <Button onClick={handlePreview} disabled={importing} className="bg-amber-700 hover:bg-amber-800">
+          <div className="flex flex-wrap gap-3 border-t bg-card px-6 py-4">
+            <Button onClick={handlePreview} disabled={importing}>
               {importing ? "Checking..." : "Review Package"}
             </Button>
             <Button
@@ -540,7 +540,7 @@ function getRecentImportDiagnostics(run: RecentImport) {
 }
 
 function diagnosticsClasses(tone: CaptureImportTone) {
-  if (tone === "ready") return "border-emerald-200 bg-emerald-50 text-emerald-950";
-  if (tone === "warning") return "border-amber-200 bg-amber-50 text-amber-950";
-  return "border-red-200 bg-red-50 text-red-800";
+  if (tone === "ready") return "border-evidence/30 bg-evidence-surface text-evidence";
+  if (tone === "warning") return "border-annotation/30 bg-annotation-surface text-annotation";
+  return "border-destructive/30 bg-destructive/10 text-destructive";
 }
