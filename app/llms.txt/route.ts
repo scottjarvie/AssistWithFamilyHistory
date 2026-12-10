@@ -1,6 +1,6 @@
 import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS, FAMILY_HISTORY_TOOLS } from "@/lib/mcp/catalog";
 import { AI_SETUP_PATH } from "@/lib/mcp/setupCopy";
-import { SITE_BRIEF } from "@/lib/mcp/siteBrief";
+import { HARVEST_STORAGE_GUIDANCE, SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 const body = [
@@ -18,6 +18,7 @@ const body = [
   `- The catalog has ${FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} canonical tools.`,
   "- family_history_get_gap_radar returns a compact overview of gaps or contested facets within the connection’s approved reach.",
   "- Writes are owner-scoped.",
+  `- ${HARVEST_STORAGE_GUIDANCE}`,
   `- Support: ${SUPPORT_EMAIL}`,
   "",
 ].join("\n");

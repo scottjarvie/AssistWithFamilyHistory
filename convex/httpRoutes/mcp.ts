@@ -884,7 +884,7 @@ export function createFamilyHistoryServer(
         requestHash: await hashMcpInput({ toolName, ...semanticInput }),
         input: semanticInput,
       });
-      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal);
+      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal, response.storageWarning);
       const result=toolResult(response);
       await touch(toolName);
       return result;

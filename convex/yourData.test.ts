@@ -167,4 +167,26 @@ describe("your data", () => {
     expect(shown.length).toBeGreaterThanOrEqual(4);
     expect(shown.length).toBeLessThanOrEqual(LIBRARY_PROMPTS.length);
   });
+
+  test("the vault export includes only the owner's source metadata history", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async ({ db }) => {
+      for (const vaultOwnerId of [OWNER, OTHER]) {
+        const sourceId = await db.insert("sources", {
+          vaultOwnerId, title: "Updated source", type: "other", createdAt: 1, updatedAt: 2,
+        });
+        await db.insert("sourceMetadataHistory", {
+          vaultOwnerId, sourceId, title: "Earlier source", notes: `Earlier notes for ${vaultOwnerId}`,
+          previousUpdatedAt: 1, changedAt: 2,
+        });
+      }
+    });
+    const page = await t.query(internal.yourData.exportPageInternal, {
+      vaultOwnerId: OWNER, table: "sourceMetadataHistory", cursor: null,
+    });
+    expect(page).toMatchObject({
+      cursor: null,
+      rows: [{ vaultOwnerId: OWNER, title: "Earlier source", notes: `Earlier notes for ${OWNER}` }],
+    });
+  });
 });

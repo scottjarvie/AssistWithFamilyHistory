@@ -6,7 +6,7 @@ import {
   FAMILY_HISTORY_TOOLS,
 } from "@/lib/mcp/catalog";
 import { AI_SETUP_PATH, MCP_CONNECTION_URL } from "@/lib/mcp/setupCopy";
-import { SITE_BRIEF } from "@/lib/mcp/siteBrief";
+import { HARVEST_STORAGE_GUIDANCE, SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 export function GET() {
@@ -30,6 +30,7 @@ export function GET() {
     "5. Use family_history_get_evidence for approved evidence or eligible cleaned uploads. Uploaded media can deliver real bytes. Reference-only media can return BYTES_NOT_AVAILABLE. An eligible exact original uses a short-lived link.",
     "6. Queue work requested by the person uses ai_on_request. Your suggestions use ai_suggestion and a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
     "7. Check uploadFileCaps.image and uploadFileCaps.original in the brief. Automatic read-back covers only eligible cleaned images from this connection’s own uploads.",
+    HARVEST_STORAGE_GUIDANCE,
     "",
     "## Publishing",
     "Publication requires the right permission and current review and privacy checks. Secrets are refused. Provide the exact acknowledgeContactDetails counts for the batch when needed. An active connection can unpublish without publish permission.",

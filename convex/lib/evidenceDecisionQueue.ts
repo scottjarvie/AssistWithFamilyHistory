@@ -118,7 +118,7 @@ export async function evidenceDecisionPage(
     return {
       id: decision._id, state: decision.state, kind: decision.kind, reason: decision.reason,
       updatedAt: decision.updatedAt, proposedChange: decision.proposedChange, choices,
-      canUndo: decision.state === "auto_accepted" && !!record && acceptance?.recordUpdatedAt === record.updatedAt &&
+      canUndo: decision.state === "auto_accepted" && ownedActive(record, owner) && acceptance?.recordUpdatedAt === record.updatedAt &&
         ("factType" in record ? record.status === "ai_accepted" : "reviewStatus" in record && record.reviewStatus === "ai_accepted"),
       history: history.filter(event => event.vaultOwnerId === owner)
         .map(event => ({ id: event._id, action: event.action, at: event._creationTime, reason: event.reason, targetId: event.targetId,

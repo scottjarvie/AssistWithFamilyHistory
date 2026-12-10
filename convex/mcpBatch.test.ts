@@ -412,7 +412,7 @@ describe("batch key transport and rollback boundaries", () => {
   });
 });
 
-const RECORD_TABLES = ["persons", "places", "topics", "relationships", "events", "personEvents", "sources", "citations", "citationLinks", "sourceContents", "recordPersonas", "sourceFacts", "stories", "connections", "mcpRecordKeys"] as const;
+const RECORD_TABLES = ["persons", "places", "topics", "relationships", "events", "personEvents", "sources", "sourceMetadataHistory", "citations", "citationLinks", "sourceContents", "recordPersonas", "sourceFacts", "stories", "connections", "mcpRecordKeys"] as const;
 type BatchTest = ReturnType<typeof convexTest>;
 async function recordSnapshot(t: BatchTest) {
   return t.run(async (ctx) => Object.fromEntries(await Promise.all(RECORD_TABLES.map(async (table) => [table, await ctx.db.query(table).collect()]))));
@@ -540,4 +540,77 @@ describe("row rollback across inserts, updates and shared references", () => {
     await expect(saveBatch(t, foreign, "wrong-grant-owner", input)).rejects.toThrow(/GRANT_REQUIRED/);
     expect(await recordSnapshot(t)).toEqual(before);
   });
+});
+
+test.each([false, true])("saves nullable evidence fields and returns usable connection IDs (atomic=%s)", async atomic => {
+  const t = convexTest(schema, modules);
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER });
+  const saved = await saveBatch(t, grantId, "evidence-nullable", {
+    summary: "Save a source with unavailable metadata and link it to two people.",
+    atomic,
+    people: [personRow("first-person", "First"), personRow("second-person", "Second")],
+    evidence: [{
+      source: { mode: "create", createKey: "linked-source", title: "Synthetic source", type: "census", author: null, publicationDate: null, repository: null, url: null },
+      citation: { mode: "create", createKey: "linked-citation", confidence: "high", page: null, url: null, accessDate: null },
+      links: ["first-person", "second-person"].map(targetCreateKey => ({ targetType: "person", targetCreateKey })),
+    }],
+  });
+  expect(saved.counts).toMatchObject({ created: 3, failed: 0 });
+  const row = saved.results.evidence[0];
+  expect(row).toMatchObject({ sourceId: expect.any(String), citationId: row.id });
+  const connected = await saveBatch(t, grantId, "evidence-connections", {
+    summary: "Connect both records using their typed IDs.",
+    connections: [
+      { createKey: "from-citation", from: { kind: "citation", id: row.citationId }, to: { kind: "person", id: saved.results.people[0].id }, relation: "mentions" },
+      { createKey: "from-source", from: { kind: "source", id: row.sourceId }, to: { kind: "person", id: saved.results.people[1].id }, relation: "mentions" },
+    ],
+  });
+  expect(connected.counts).toMatchObject({ created: 2, failed: 0 });
+  expect(await t.run(ctx => ctx.db.query("citationLinks").collect())).toHaveLength(2);
+});
+
+test("source key reuse reports metadata differences and intentional updates retain the prior title and notes", async () => {
+  const t = convexTest(schema, modules);
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER });
+  const row = {
+    source: { mode: "create", createKey: "metadata-source", title: "Initial title", type: "census",
+      notes: "Initial notes", repository: "Initial repository" },
+    citation: { mode: "create", createKey: "metadata-citation", confidence: "high",
+      page: "15", url: "https://example.test/citation", accessDate: "2026-12-09" },
+  };
+  const original = await saveBatch(t, grantId, "metadata-seed", { summary: "Seed metadata", evidence: [row] });
+  const { sourceId, citationId } = original.results.evidence[0];
+  const collision = await saveBatch(t, grantId, "metadata-collision", {
+    summary: "Accidentally reuse a key for conflicting metadata.",
+    evidence: [{ ...row, source: { ...row.source, title: "Conflicting title", notes: "Conflicting notes" } }],
+  });
+  expect(collision.results.evidence[0]).toMatchObject({
+    status: "failed", reason: expect.stringContaining("SOURCE_METADATA_DIFFERS"),
+  });
+
+  const versions = await t.run(async ctx => ({
+    source: await ctx.db.get(ctx.db.normalizeId("sources", sourceId!)!),
+    citation: await ctx.db.get(ctx.db.normalizeId("citations", citationId!)!),
+  }));
+  expect(versions.source).toMatchObject({ title: "Initial title", notes: "Initial notes" });
+  const input = { summary: "Correct the checked source and citation.", evidence: [{
+    source: { mode: "update", sourceId, expectedUpdatedAt: versions.source!.updatedAt, title: "Corrected title", notes: null, repository: null },
+    citation: { mode: "update", citationId, expectedUpdatedAt: versions.citation!.updatedAt, page: null, url: null, accessDate: null },
+  }] };
+  const corrected = await saveBatch(t, grantId, "metadata-corrected", input);
+  expect(corrected.results.evidence[0]).toMatchObject({ status: "updated", id: citationId, sourceId, citationId });
+  expect(await saveBatch(t, grantId, "metadata-corrected", input)).toEqual({ ...corrected, deduplicated: true });
+  const after = await t.run(async ctx => ({
+    source: await ctx.db.get(versions.source!._id),
+    citation: await ctx.db.get(versions.citation!._id),
+    history: await ctx.db.query("sourceMetadataHistory").collect(),
+  }));
+  expect(after.source).toMatchObject({ title: "Corrected title" });
+  expect(after.source).not.toHaveProperty("notes");
+  expect(after.source).not.toHaveProperty("repository");
+  for (const field of ["page", "url", "accessDate"]) expect(after.citation).not.toHaveProperty(field);
+  expect(after.history).toMatchObject([{
+    vaultOwnerId: OWNER, sourceId, title: "Initial title", notes: "Initial notes",
+    previousUpdatedAt: versions.source!.updatedAt, operationId: "metadata-corrected",
+  }]);
 });
