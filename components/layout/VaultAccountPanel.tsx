@@ -19,11 +19,23 @@ interface VaultAccountPanelProps {
 }
 
 /** The way into the Admin Command Center. Rendered only for the admin, decided on the server. */
-export function AdminMenuLink({ className }: { className?: string }) {
+export function AdminMenuLink({
+  className,
+  surface = "card",
+}: {
+  className?: string;
+  surface?: "card" | "rail";
+}) {
   return (
     <Link
       href="/admin"
-      className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-card-foreground hover:bg-muted", className)}
+      className={cn(
+        "inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+        surface === "rail"
+          ? "text-rail-foreground hover:bg-rail-raised"
+          : "text-card-foreground hover:bg-muted",
+        className,
+      )}
     >
       <ShieldHalf className="h-4 w-4" aria-hidden="true" />
       Admin
@@ -73,8 +85,7 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
         </div>
         <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
       </div>
-      {/* The account panel sits on the ink rail in both themes, so the link takes rail roles here. */}
-      {isAdmin ? <AdminMenuLink className="mt-2 -mx-1 text-rail-foreground hover:bg-rail-raised" /> : null}
+      {isAdmin ? <AdminMenuLink surface="rail" className="mt-2 -mx-1" /> : null}
     </div>
   );
 }

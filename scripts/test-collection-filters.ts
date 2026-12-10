@@ -277,7 +277,8 @@ test("AI analysis and Imports actions are sentence case, and person back links a
 
 test("the Admin link on the rail uses rail roles, not card ink", async () => {
   const panel = readFileSync("components/layout/VaultAccountPanel.tsx", "utf8");
-  assert.match(panel, /<AdminMenuLink className="[^"]*\btext-rail-foreground\b[^"]*\bhover:bg-rail-raised\b/);
+  assert.match(panel, /<AdminMenuLink surface="rail"/);
+  assert.match(panel, /surface === "rail"\s*\? "text-rail-foreground hover:bg-rail-raised"/);
   const { cn } = await import("../lib/utils");
   assert.equal(cn("text-card-foreground hover:bg-muted", "text-rail-foreground hover:bg-rail-raised"), "text-rail-foreground hover:bg-rail-raised");
 });
