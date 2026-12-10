@@ -77,7 +77,7 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
         aria-controls={loupeId}
         aria-haspopup="dialog"
         onClick={() => setOpen(current => !current)}
-        className="group/fact inline-flex max-w-full items-baseline gap-1.5 rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="group/fact inline-flex min-h-11 max-w-full items-center gap-1.5 md:pointer-fine:min-h-0 md:pointer-fine:items-baseline rounded-sm text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {label ? <span className="text-sm text-muted-foreground">{label}</span> : null}
         <span className={cn("figure text-foreground underline decoration-1 underline-offset-4 transition-colors duration-150 [overflow-wrap:anywhere]", VALUE_STYLE[status])}>{value}</span>
@@ -113,8 +113,8 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
                 <span className="min-w-0 flex-1">
                   {citation.href ? (
                     isExternal(citation.href)
-                      ? <SafeAnchor href={citation.href} target="_blank" rel="noreferrer noopener" className="font-medium text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{citation.title}</SafeAnchor>
-                      : <SafeLink href={citation.href} className="font-medium text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]">{citation.title}</SafeLink>
+                      ? <SafeAnchor href={citation.href} target="_blank" rel="noreferrer noopener" className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere] md:pointer-fine:min-h-0">{citation.title}</SafeAnchor>
+                      : <SafeLink href={citation.href} className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere] md:pointer-fine:min-h-0">{citation.title}</SafeLink>
                   ) : (
                     <span className="font-medium text-foreground [overflow-wrap:anywhere]">{citation.title}</span>
                   )}
@@ -128,7 +128,7 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
           </span>
         ) : null}
         {claimsHref ? (
-          <SafeLink href={claimsHref} className="mt-3 inline-flex min-h-8 items-center text-sm font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11">
+          <SafeLink href={claimsHref} className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-2 hover:underline md:pointer-fine:min-h-8">
             All sources and claims
           </SafeLink>
         ) : null}

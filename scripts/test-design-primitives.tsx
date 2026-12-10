@@ -241,6 +241,9 @@ test("IconAction: icon + aria-label + tip on phones, words from md up", () => {
   assert.match(button, /<button type="button" aria-label="Export chart"[^>]*min-h-11 min-w-11/);
   assert.match(button, /class="sr-only md:not-sr-only[^"]*">Export</);
   assert.match(button, /aria-hidden="true" data-icon-tip=""[^>]*md:hidden[^>]*>Export chart</);
+  assert.match(button, /data-state="closed"[^>]*class="[^"]*\bhidden\b/, "closed tip stays hidden so off-edge controls never cause horizontal overflow");
+  assert.match(button, /max-w-\[calc\(100vw-1rem\)\]/, "open tip stays bounded to the viewport width");
+  assert.match(button, /--tip-shift-x/, "open tip supports viewport-edge horizontal clamping");
   const link = html(<IconAction icon={<svg />} label="Open timeline" href="/app/timeline" alwaysLabel />);
   assert.match(link, /<a [^>]*href="\/app\/timeline"/);
   assert.doesNotMatch(link, /data-icon-tip/);

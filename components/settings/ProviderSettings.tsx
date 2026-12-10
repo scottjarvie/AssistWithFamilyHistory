@@ -13,13 +13,14 @@
  * - @/components/ui/*
  * - @/lib/ai/types
  * 
- * Last Updated: Initial setup
+ * Layout: archival hairline sections (title column beside controls) on the
+ * Living Archival Studio token ladder; the storage ledger is passed in by the
+ * server route so this client component never reads Convex itself.
  */
 
 "use client";
 
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState, useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,7 +55,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoRedact: true,
 };
 
-export function ProviderSettings() {
+export function ProviderSettings({ storage }: { storage?: ReactNode } = {}) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showAdminDialog, setShowAdminDialog] = useState(false);
@@ -124,221 +125,187 @@ export function ProviderSettings() {
   return (
     <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
       <SettingsRouteNav active="provider"/>
-      <div className="mb-6">
-        <h1 className="mb-2 text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Settings</h1>
-        <p className="text-muted-foreground">
+      <header className="mb-2 max-w-3xl">
+        <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Settings</h1>
+        <p className="mt-2 text-pencil">
           Browser preferences, legacy provider controls, and the ways your data leaves the vault
         </p>
-      </div>
+        <nav aria-label="Preference sections" className="mt-3 flex flex-wrap gap-x-1 text-sm">{[...(storage?[["#storage","Storage"]]:[]),["#provider-key","Provider key"],["#ai-model","AI model"],["#privacy","Privacy"],["#admin-mode","Admin Mode"],["#your-data","Your data"]].map(([href,label])=><a key={href} href={href} className="inline-flex min-h-11 items-center px-2 text-primary underline decoration-primary/40 underline-offset-4 first:pl-0 hover:decoration-primary">{label}</a>)}</nav>
+      </header>
 
-      <div className="space-y-6">
-        <nav aria-label="Preference sections" className="flex flex-wrap gap-2 text-sm"><a href="#provider-key" className="inline-flex min-h-11 items-center px-3 text-primary underline">Provider key</a><a href="#your-data" className="inline-flex min-h-11 items-center px-3 text-primary underline">Your data</a></nav>
-        {/* API Key Section */}
-        <Card id="provider-key" className="scroll-mt-24">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Key className="w-5 h-5 text-primary" />
-              <CardTitle>OpenRouter API Key</CardTitle>
-            </div>
-            <CardDescription>
-              Required for in-app AI processing. Get your key from{" "}
-              <a 
-                href="https://openrouter.ai/keys" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="text-primary hover:underline"
-              >
-                openrouter.ai/keys
-              </a>
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Label htmlFor="openrouter-api-key" className="sr-only">
-                  OpenRouter API key
-                </Label>
-                <Input
-                  id="openrouter-api-key"
-                  type={showApiKey ? "text" : "password"}
-                  placeholder="sk-or-..."
-                  value={settings.openRouterApiKey}
-                  onChange={(e) => setSettings({ ...settings, openRouterApiKey: e.target.value })}
-                  className="h-11 pr-12"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey(!showApiKey)}
-                  aria-label={showApiKey ? "Hide API key" : "Show API key"}
-                  aria-pressed={showApiKey}
-                  className="absolute right-0 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                >
-                  {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              <Button 
-                variant="outline" 
-                onClick={testApiKey}
-                disabled={testingKey}
-                className="min-h-11 w-full sm:w-auto"
-              >
-                {testingKey ? "Testing..." : "Test"}
-              </Button>
-            </div>
-            {keyValid !== null && (
-              <div className={`flex items-center gap-2 text-sm ${keyValid ? "text-primary" : "text-destructive"}`}>
-                {keyValid ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    Provider check responded successfully
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="w-4 h-4" />
-                    Provider check failed
-                  </>
-                )}
-              </div>
-            )}
-            <Button 
-              onClick={() => saveSettings(settings)}
-              className="min-h-11 bg-primary hover:bg-primary/90"
-            >
-              Save API Key
-            </Button>
-          </CardContent>
-        </Card>
+      {storage}
 
-        {/* Model Selection */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Brain className="w-5 h-5 text-primary" />
-              <CardTitle>AI Model</CardTitle>
-            </div>
-            <CardDescription>
-              Choose which model to use for AI processing
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {AVAILABLE_MODELS.map((model) => (
-                <button
-                  key={model.id}
-                  data-model={model.id}
-                  aria-pressed={settings.selectedModel===model.id}
-                  onClick={() => saveSettings({ ...settings, selectedModel: model.id })}
-                  className={`p-4 rounded-lg border text-left transition-colors ${
-                    settings.selectedModel === model.id
-                      ? "border-primary bg-primary/5"
-                      : "border-edge hover:border-primary/50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-medium text-foreground">{model.name}</span>
-                    {settings.selectedModel === model.id && (
-                      <Check className="w-4 h-4 text-primary" />
-                    )}
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    {model.provider} • ${model.costPer1kTokens}/1k tokens
-                  </div>
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Privacy Settings */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-primary" />
-              <CardTitle>Privacy</CardTitle>
-            </div>
-            <CardDescription>
-              Control how sensitive information is handled
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-4 rounded-lg bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <Label className="text-foreground font-medium">
-                  Auto-redact sensitive information
-                </Label>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Save your auto-redaction preference in this browser. Processing uses its own explicit redacted/original review controls; this saved preference is not currently read by those routes.
-                </p>
-              </div>
+      {/* API Key Section */}
+      <PreferenceSection id="provider-key" icon={<Key className="size-5 text-primary" />} title="OpenRouter API Key"
+        description={<>Required for in-app AI processing. Get your key from{" "}
+          <a
+            href="https://openrouter.ai/keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+          >
+            openrouter.ai/keys
+          </a></>}>
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Label htmlFor="openrouter-api-key" className="sr-only">
+                OpenRouter API key
+              </Label>
+              <Input
+                id="openrouter-api-key"
+                type={showApiKey ? "text" : "password"}
+                placeholder="sk-or-..."
+                value={settings.openRouterApiKey}
+                onChange={(e) => setSettings({ ...settings, openRouterApiKey: e.target.value })}
+                className="h-11 pr-12"
+              />
               <button
-                onClick={() => saveSettings({ ...settings, autoRedact: !settings.autoRedact })}
-                aria-label={settings.autoRedact ? "Disable auto-redact" : "Enable auto-redact"}
-                aria-checked={settings.autoRedact}
-                role="switch"
-                className="relative flex min-h-11 w-12 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                type="button"
+                onClick={() => setShowApiKey(!showApiKey)}
+                aria-label={showApiKey ? "Hide API key" : "Show API key"}
+                aria-pressed={showApiKey}
+                className="absolute right-0 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-md text-pencil hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
-                <span
-                  aria-hidden="true"
-                  className={`relative h-6 w-12 rounded-full transition-colors ${
-                    settings.autoRedact ? "bg-primary" : "bg-border"
-                  }`}
-                >
-                  <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
-                    settings.autoRedact ? "translate-x-6" : "translate-x-0"
-                  }`} />
-                </span>
+                {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Admin Mode */}
-        <Card className={settings.adminMode ? "border-annotation/40 bg-annotation/5" : ""}>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <AlertTriangle className={`w-5 h-5 ${settings.adminMode ? "text-annotation" : "text-muted-foreground"}`} />
-              <CardTitle>Admin Mode</CardTitle>
-              {settings.adminMode && (
-                <Badge className="bg-annotation">Active</Badge>
+            <Button
+              variant="outline"
+              onClick={testApiKey}
+              disabled={testingKey}
+              className="min-h-11 w-full sm:w-auto"
+            >
+              {testingKey ? "Testing..." : "Test"}
+            </Button>
+          </div>
+          {keyValid !== null && (
+            <p role="status" className={`flex items-center gap-2 text-sm ${keyValid ? "text-evidence" : "text-destructive"}`}>
+              {keyValid ? (
+                <>
+                  <Check className="size-4" />
+                  Provider check responded successfully
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="size-4" />
+                  Provider check failed
+                </>
               )}
-            </div>
-            <CardDescription>
-              Legacy browser preference for development and testing. The extension has its own Admin Mode setting.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 text-sm text-muted-foreground">
-                {settings.adminMode 
-                  ? "This browser preference is enabled. Check Admin Mode in the extension itself before a capture. This does not grant operator access."
-                  : "Enable for development and testing purposes only."
-                }
-              </div>
-              <Button
-                variant={settings.adminMode ? "destructive" : "outline"}
-                onClick={handleAdminToggle}
-                className="min-h-11 w-full sm:w-auto"
-              >
-                {settings.adminMode ? "Disable" : "Enable"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            </p>
+          )}
+          <Button
+            onClick={() => saveSettings(settings)}
+            className="min-h-11"
+          >
+            Save API Key
+          </Button>
+        </div>
+      </PreferenceSection>
 
-      <div className="mt-6"><DataWaysOut/></div>
+      {/* Model Selection */}
+      <PreferenceSection id="ai-model" icon={<Brain className="size-5 text-primary" />} title="AI Model"
+        description="Choose which model to use for AI processing">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {AVAILABLE_MODELS.map((model) => {
+            const selected = settings.selectedModel === model.id;
+            return (
+              <button
+                key={model.id}
+                type="button"
+                data-model={model.id}
+                aria-pressed={selected}
+                onClick={() => saveSettings({ ...settings, selectedModel: model.id })}
+                className={`min-h-11 min-w-0 rounded-md border px-4 py-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                  selected
+                    ? "border-primary bg-primary/5"
+                    : "border-edge bg-surface-1 hover:border-primary"
+                }`}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 font-semibold text-ink">{model.name}</span>
+                  {selected && (
+                    <Check className="size-4 shrink-0 text-primary" />
+                  )}
+                </span>
+                <span className="mt-0.5 block text-sm text-pencil">
+                  {model.provider} • <span className="figure">${model.costPer1kTokens}/1k tokens</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </PreferenceSection>
+
+      {/* Privacy Settings */}
+      <PreferenceSection id="privacy" icon={<Shield className="size-5 text-primary" />} title="Privacy"
+        description="Control how sensitive information is handled">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <Label className="font-semibold text-ink">
+              Auto-redact sensitive information
+            </Label>
+            <p className="mt-1 text-sm leading-6 text-pencil">
+              Save your auto-redaction preference in this browser. Processing uses its own explicit redacted/original review controls; this saved preference is not currently read by those routes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => saveSettings({ ...settings, autoRedact: !settings.autoRedact })}
+            aria-label={settings.autoRedact ? "Disable auto-redact" : "Enable auto-redact"}
+            aria-checked={settings.autoRedact}
+            role="switch"
+            className="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative h-6 w-12 rounded-full transition-colors ${
+                settings.autoRedact ? "bg-primary" : "bg-border"
+              }`}
+            >
+              <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
+                settings.autoRedact ? "translate-x-6" : "translate-x-0"
+              }`} />
+            </span>
+          </button>
+        </div>
+      </PreferenceSection>
+
+      {/* Admin Mode */}
+      <PreferenceSection id="admin-mode" icon={<AlertTriangle className={`size-5 ${settings.adminMode ? "text-annotation" : "text-pencil"}`} />}
+        title="Admin Mode"
+        badge={settings.adminMode ? <Badge className="bg-annotation text-primary-foreground">Active</Badge> : null}
+        description="Legacy browser preference for development and testing. The extension has its own Admin Mode setting.">
+        <div className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between ${settings.adminMode ? "border-l-2 border-annotation pl-4" : ""}`}>
+          <p className="min-w-0 text-sm leading-6 text-pencil">
+            {settings.adminMode
+              ? "This browser preference is enabled. Check Admin Mode in the extension itself before a capture. This does not grant operator access."
+              : "Enable for development and testing purposes only."
+            }
+          </p>
+          <Button
+            variant={settings.adminMode ? "destructive" : "outline"}
+            onClick={handleAdminToggle}
+            className="min-h-11 w-full sm:w-auto"
+          >
+            {settings.adminMode ? "Disable" : "Enable"}
+          </Button>
+        </div>
+      </PreferenceSection>
+
+      <div className="mt-2"><DataWaysOut/></div>
 
       {/* Admin Mode Confirmation Dialog */}
       <Dialog open={showAdminDialog} onOpenChange={setShowAdminDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-annotation" />
+            <DialogTitle className="flex items-center gap-2 font-display text-xl font-semibold">
+              <AlertTriangle className="size-5 text-annotation" />
               Enable Admin Mode preference?
             </DialogTitle>
             <DialogDescription asChild><div>
               The extension stores its own Admin Mode setting. When enabled there, Admin Mode is intended for development and testing only. It:
-              <ul className="list-disc pl-5 mt-2 space-y-1">
+              <ul className="mt-2 list-disc space-y-1 pl-5">
                 <li>Uses faster extraction pacing</li>
                 <li>Removes expansion caps</li>
                 <li>May trigger rate limiting on FamilySearch</li>
@@ -349,8 +316,8 @@ export function ProviderSettings() {
             <Button className="min-h-11" variant="outline" onClick={() => setShowAdminDialog(false)}>
               Cancel
             </Button>
-            <Button 
-              className="min-h-11 bg-annotation hover:bg-annotation/90"
+            <Button
+              className="min-h-11 bg-annotation text-primary-foreground hover:bg-annotation/90"
               onClick={confirmAdminMode}
             >
               I understand, enable Admin Mode
@@ -359,5 +326,23 @@ export function ProviderSettings() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** One preference on an archival hairline: title column beside its controls, never a box inside a box. */
+function PreferenceSection({ id, icon, title, description, badge, children }: { id: string; icon: ReactNode; title: string; description: ReactNode; badge?: ReactNode; children: ReactNode }) {
+  const headingId = `${id}-heading`;
+  return (
+    <section id={id} aria-labelledby={headingId} className="grid scroll-mt-24 gap-3 border-t border-border-subtle py-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          {icon}
+          <h2 id={headingId} className="font-display text-xl font-semibold text-ink">{title}</h2>
+          {badge}
+        </div>
+        <p className="mt-1 text-sm leading-6 text-pencil">{description}</p>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
   );
 }

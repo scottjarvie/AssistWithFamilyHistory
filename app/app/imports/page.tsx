@@ -2,13 +2,13 @@
 
 import { GedcomImportCard } from "./GedcomImportCard";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
-import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, FileUp, FolderSync, Images, ScrollText } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardList, FileUp, FolderSync, Images, PencilLine, ScrollText, Sparkles } from "lucide-react";
+import { HelpToggle, PROVENANCE_ORIGINS, type ProvenanceOrigin } from "@/components/design";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -31,6 +31,49 @@ type BackendStatus = {
   title: string;
   description: string;
 };
+
+const VAULT_CONTENTS = [
+  {
+    icon: ScrollText,
+    title: "Evidence sources",
+    text: "Source lists, expanded source details, citations, indexed facts, and record links.",
+  },
+  {
+    icon: Images,
+    title: "Memories",
+    text: "Photos, scans, and uploaded memories linked back to people and places.",
+  },
+  {
+    icon: FolderSync,
+    title: "Merge history",
+    text: "Each import run records warnings, merge status, page types, and any saved artifact paths.",
+  },
+];
+
+const laneLink = "inline-flex min-h-11 items-center gap-2 text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
+
+/** One intake path on the archival strip: step figure, origin glyph, display title, then its controls. */
+function IntakeLane({ step, origin, id, title, description, children }: { step: number; origin: ProvenanceOrigin; id: string; title: string; description: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${id}-heading`} className="min-w-0 border-t border-border-subtle py-5 first:border-t-0 lg:border-t-0 lg:px-6 lg:py-6 lg:first:pl-0 lg:last:pr-0">
+      <IntakeHeading step={step} origin={origin} id={`${id}-heading`} title={title} />
+      <p className="mt-2 text-sm leading-6 text-pencil">{description}</p>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+function IntakeHeading({ step, origin, id, title }: { step: number; origin: ProvenanceOrigin; id: string; title: string }) {
+  return (
+    <h3 id={id} className="flex items-baseline gap-2 font-display text-xl font-semibold text-ink">
+      <span className="figure text-base text-pencil" aria-hidden="true">{step}</span>
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 self-center text-primary">
+        <path d={PROVENANCE_ORIGINS[origin].path} />
+      </svg>
+      <span className="min-w-0">{title}</span>
+    </h3>
+  );
+}
 
 export default function ImportsPage() {
   const [recentImports, setRecentImports] = useState<RecentImport[]>([]);
@@ -185,7 +228,7 @@ export default function ImportsPage() {
       if (outcome.status === "accepted_unverifiable") {
         const recovery = getAcceptedCaptureImportMergeRecovery();
         const message =
-          "The server accepted the import, but its response could not be verified. Check Recent Imports before trying again.";
+          "The server accepted the import, but its response could not be verified. Check Recent imports before trying again.";
         setPreviewPayload(recovery.previewPayload);
         setPreviewResult(recovery.previewResult);
         if (recovery.refreshRecentImports) await loadRecentImports();
@@ -223,197 +266,181 @@ export default function ImportsPage() {
   const previewDiagnostics = previewResult ? getCaptureImportReviewState(previewResult) : null;
 
   return (
-    <div className="p-4 sm:p-8">
-      <section className="mb-8 rounded-[2rem] border border-border bg-card px-6 py-7 shadow-sm">
-        <Badge variant="secondary" className="mb-4">FamilySearch-first intake</Badge>
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Imports</h1>
-            <p className="mt-2 max-w-3xl text-muted-foreground">
-              Bring FamilySearch source captures and memories into the vault. Raw capture artifacts stay on disk, while the structured person, place, source, and memory graph is merged into Convex.
-            </p>
-          </div>
-          <Button onClick={() => setDialogOpen(true)}>
-            <FileUp className="mr-2 h-4 w-4" />
-            Import capture package
-          </Button>
+    <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="max-w-3xl">
+          <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Imports</h1>
+          <p className="mt-2 text-pencil">
+            Bring FamilySearch source captures and memories into the vault. Raw capture artifacts stay on disk, while the structured person, place, source, and memory graph is merged into Convex.
+          </p>
+          <p className="mt-2 text-sm text-pencil">
+            Browser capture stays user-mediated. Nothing is imported automatically: every package is reviewed before it merges.
+          </p>
         </div>
-      </section>
-
-      <VisualizationLaunchBar
-        context="research"
-        heading="Visual Evidence & Atlas"
-        description="Inspect imported sources, open conflicts, and geographic event patterns in one tap."
-        className="mb-6"
-      />
+        <HelpToggle label="What belongs in the vault" title="What belongs in the vault"
+          legend={VAULT_CONTENTS.map((item) => ({ mark: <item.icon className="size-4 text-annotation" />, label: `${item.title}: ${item.text}` }))}>
+          <p>Each import should deepen the same research graph, not create a new silo.</p>
+        </HelpToggle>
+      </header>
 
       {backendStatus ? (
-        <section className="mb-8">
-          <Card
-            className={
-              backendStatus.tone === "ready"
-                ? "border-evidence/30 bg-evidence-surface/70"
-                : "border-annotation/30 bg-annotation-surface/80"
-            }
-          >
-            <CardHeader>
-              <CardTitle className={backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}>
-                {backendStatus.title}
-              </CardTitle>
-              <CardDescription className={backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}>
-                {backendStatus.description}
-              </CardDescription>
-            </CardHeader>
-          </Card>
+        <section aria-label="Vault backend" role="status" className={`mt-6 border-l-2 py-1 pl-4 ${backendStatus.tone === "ready" ? "border-evidence" : "border-annotation"}`}>
+          <h2 className={`text-sm font-semibold ${backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}`}>{backendStatus.title}</h2>
+          <p className="mt-0.5 max-w-4xl text-sm leading-6 text-pencil">{backendStatus.description}</p>
         </section>
       ) : null}
 
-      <GedcomImportCard />
+      <section aria-labelledby="intake-heading" className="mt-8">
+        <h2 id="intake-heading" className="font-display text-2xl font-semibold text-ink">Three ways in</h2>
+        <div className="mt-3 grid border-y border-border-subtle lg:grid-cols-3 lg:divide-x lg:divide-border-subtle">
+          <IntakeLane step={1} origin="familysearch" id="intake-capture" title="FamilySearch extension capture"
+            description="The reviewed browser flow. Capture a FamilySearch person or source page with the extension, then paste the package here to check it before anything merges.">
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setDialogOpen(true)} className="min-h-11">
+                <FileUp className="h-4 w-4" />
+                Import capture package
+              </Button>
+              <Button asChild variant="outline" className="min-h-11">
+                <Link href="/extension">Get the extension</Link>
+              </Button>
+            </div>
+          </IntakeLane>
+          <div className="min-w-0 border-t border-border-subtle py-5 lg:border-t-0 lg:px-6 lg:py-6">
+            <GedcomImportCard step={2} />
+          </div>
+          <IntakeLane step={3} origin="manual" id="intake-manual" title="Start by hand or hand off to your AI"
+            description="Enter a first person yourself, or let your connected AI save what it finds. AI changes that need your judgement (living people, conflicts or unverified claims) stay pencilled in until you review them. Clear, source-backed facts about deceased ancestors can be recorded straight away, with full provenance and Undo.">
+            <ul className="space-y-1 text-sm">
+              <li>
+                <Link href="/app/people/new" className={laneLink}>
+                  <PencilLine className="size-4 shrink-0" aria-hidden="true" />Add a person by hand
+                </Link>
+              </li>
+              <li>
+                <Link href="/ai" className={laneLink}>
+                  <Sparkles className="size-4 shrink-0" aria-hidden="true" />Connect your AI for capture
+                </Link>
+              </li>
+              <li>
+                <Link href="/app/library#prompts" className={laneLink}>
+                  <ScrollText className="size-4 shrink-0" aria-hidden="true" />Copy an AI playbook
+                </Link>
+              </li>
+            </ul>
+          </IntakeLane>
+        </div>
+      </section>
 
-      <section className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle>What belongs in the vault</CardTitle>
-            <CardDescription>Each import should deepen the same research graph, not create a new silo.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 md:grid-cols-3">
-            {[
-              {
-                icon: ScrollText,
-                title: "Evidence sources",
-                text: "Source lists, expanded source details, citations, indexed facts, and record links.",
-              },
-              {
-                icon: Images,
-                title: "Memories",
-                text: "Photos, scans, and uploaded memories linked back to people and places.",
-              },
-              {
-                icon: FolderSync,
-                title: "Merge history",
-                text: "Each import run records warnings, merge status, page types, and any saved artifact paths.",
-              },
-            ].map((item) => (
-              <div key={item.title} className="rounded-2xl bg-muted px-4 py-4">
-                <item.icon className="mb-3 h-5 w-5 text-annotation" />
-                <p className="font-medium text-foreground">{item.title}</p>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.text}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+      <section aria-labelledby="recent-imports-heading" className="mt-10">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="recent-imports-heading" className="font-display text-2xl font-semibold text-ink">Recent imports</h2>
+          <p className="text-sm text-pencil">The latest captures already merged into the research vault.</p>
+        </div>
+        {recentImports.length === 0 ? (
+          <p className="mt-3 border-y border-dashed border-border py-8 text-center text-sm text-pencil">
+            No capture packages imported yet.
+          </p>
+        ) : (
+          <ol className="mt-3 divide-y divide-border-subtle border-y border-border-subtle">
+            {recentImports.map((run) => {
+              const diagnostics = getRecentImportDiagnostics(run);
+              const DiagnosticsIcon = diagnostics.tone === "ready" ? CheckCircle2 : AlertTriangle;
 
-        <Card className="border-border bg-card">
-          <CardHeader>
-            <CardTitle>Recent Imports</CardTitle>
-            <CardDescription>The latest captures already merged into the research vault.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {recentImports.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-                No capture packages imported yet.
-              </div>
-            ) : (
-              recentImports.map((run) => {
-                const diagnostics = getRecentImportDiagnostics(run);
-                const DiagnosticsIcon = diagnostics.tone === "ready" ? CheckCircle2 : AlertTriangle;
-
-                return (
-                  <div key={run._id} className="rounded-2xl border border-border px-4 py-4">
+              return (
+                <li key={run._id} className="grid min-w-0 gap-3 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-8">
+                  <div className="min-w-0">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
+                      <div className="min-w-0">
                         <Link
                           href={`/app/people/${run.personRouteId || run.personFsId}`}
-                          className="font-medium text-foreground hover:text-annotation"
+                          className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:text-primary hover:underline"
                         >
                           {run.personName}
                         </Link>
-                        <p className="text-sm text-muted-foreground">{run.pageTypes.join(" + ")}</p>
+                        <p className="text-sm text-pencil">{run.pageTypes.join(" + ")}</p>
                       </div>
                       <Badge variant={run.mergeStatus === "partial" ? "destructive" : "secondary"}>
                         {run.mergeStatus}
                       </Badge>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
-                      <span>{run.counts.sources} sources</span>
-                      <span>{run.counts.memories} memories</span>
-                      <span>{run.counts.warnings} warnings</span>
+                    <p className="figure mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-pencil">
+                      <span><span className="font-semibold text-ink">{run.counts.sources}</span> sources</span>
+                      <span><span className="font-semibold text-ink">{run.counts.memories}</span> memories</span>
+                      <span><span className="font-semibold text-ink">{run.counts.warnings}</span> warnings</span>
                       <span>{new Date(run.importedAt).toLocaleDateString()}</span>
-                    </div>
-                    <div className={`mt-3 rounded-2xl border px-3 py-3 text-sm ${diagnosticsClasses(diagnostics.tone)}`}>
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="flex gap-2">
-                          <DiagnosticsIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                          <div>
-                            <p className="font-medium">{diagnostics.title}</p>
-                            <p className="mt-1 leading-6">{diagnostics.description}</p>
-                          </div>
+                    </p>
+                  </div>
+                  <div className="min-w-0 space-y-3">
+                    <div className={`flex flex-col gap-3 border-l-2 py-1 pl-3 text-sm sm:flex-row sm:items-start sm:justify-between ${diagnosticsRuleClasses(diagnostics.tone)}`}>
+                      <div className="flex min-w-0 gap-2">
+                        <DiagnosticsIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-semibold">{diagnostics.title}</p>
+                          <p className="mt-1 leading-6 text-pencil">{diagnostics.description}</p>
                         </div>
-                        <Button asChild size="sm" variant="outline" className="shrink-0 bg-card/70">
-                          <Link href={diagnostics.href}>{diagnostics.linkLabel}</Link>
-                        </Button>
                       </div>
+                      <Button asChild size="sm" variant="outline" className="min-h-11 shrink-0">
+                        <Link href={diagnostics.href}>{diagnostics.linkLabel}</Link>
+                      </Button>
                     </div>
                     {run.warnings.length > 0 ? (
-                      <div className="mt-3 space-y-2 rounded-2xl border border-annotation/30 bg-annotation-surface/70 px-3 py-3 text-sm text-annotation">
+                      <div className="space-y-1 border-l-2 border-annotation/50 pl-3 text-sm text-annotation">
                         {run.warnings.slice(0, 2).map((warning) => (
                           <p key={warning}>{warning}</p>
                         ))}
                         {run.warnings.length > 2 ? (
-                          <p className="text-annotation">+ {run.warnings.length - 2} more warning(s)</p>
+                          <p className="figure text-annotation">+ {run.warnings.length - 2} more warning(s)</p>
                         ) : null}
                       </div>
                     ) : null}
                   </div>
-                );
-              })
-            )}
-          </CardContent>
-        </Card>
+                </li>
+              );
+            })}
+          </ol>
+        )}
       </section>
 
       {lastImportWarnings.length > 0 ? (
-        <section className="mt-8">
-          <Card className="border-annotation/30 bg-annotation-surface/80">
-            <CardHeader>
-              <CardTitle className="text-annotation">Latest Import Warnings</CardTitle>
-              <CardDescription className="text-annotation">
-                These items were imported, but they still need a researcher review.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-annotation/30 bg-card/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex gap-3">
-                  <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-annotation" />
-                  <div>
-                    <p className="font-medium text-annotation">Next action: review the generated work queue</p>
-                    <p className="mt-1 text-sm text-annotation">
-                      Import warnings create review work. Check operations before using this import for story drafting.
-                    </p>
-                  </div>
-                </div>
-                <Button asChild size="sm" variant="outline" className="bg-card/80">
-                  <Link href="/app/operations?sortBy=newestImport">Open Operations</Link>
-                </Button>
+        <section aria-labelledby="latest-warnings-heading" className="mt-10 border-l-2 border-annotation pl-4">
+          <h2 id="latest-warnings-heading" className="font-display text-xl font-semibold text-annotation">Latest import warnings</h2>
+          <p className="mt-1 text-sm text-pencil">
+            These items were imported, but they still need a researcher review.
+          </p>
+          <div className="mt-3 flex flex-col gap-3 border-y border-border-subtle py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-3">
+              <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-annotation" />
+              <div>
+                <p className="font-semibold text-ink">Next action: review the generated work queue</p>
+                <p className="mt-1 text-sm text-pencil">
+                  Import warnings create review work. Check operations before using this import for story drafting.
+                </p>
               </div>
-              {lastImportWarnings.map((warning) => (
-                <div
-                  key={warning}
-                  className="rounded-xl border border-annotation/30 bg-card/70 px-4 py-3 text-sm text-annotation"
-                >
-                  {warning}
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+            </div>
+            <Button asChild size="sm" variant="outline" className="min-h-11">
+              <Link href="/app/operations?sortBy=newestImport">Open operations</Link>
+            </Button>
+          </div>
+          <ul className="divide-y divide-border-subtle text-sm text-annotation">
+            {lastImportWarnings.map((warning) => (
+              <li key={warning} className="py-2">{warning}</li>
+            ))}
+          </ul>
         </section>
       ) : null}
+
+      <VisualizationLaunchBar
+        context="research"
+        heading="Visual Evidence & Atlas"
+        description="Inspect imported sources, open conflicts, and geographic event patterns in one tap."
+        className="mt-10"
+      />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[min(88vh,760px)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0">
           <DialogHeader>
             <div className="px-6 pt-6">
-              <DialogTitle>Import a FamilySearch capture</DialogTitle>
+              <DialogTitle className="font-display text-2xl font-semibold">Import a FamilySearch capture</DialogTitle>
               <DialogDescription className="mt-2 pr-8">
               Paste either a v2 capture package or a legacy source capture artifact. The importer will save raw artifacts and merge structured data into the vault.
               </DialogDescription>
@@ -485,26 +512,27 @@ export default function ImportsPage() {
                     variant="outline"
                     size="sm"
                     onClick={copyReviewReport}
-                    className="mt-3 bg-card/70"
+                    className="mt-3 min-h-11 bg-card/70"
                   >
-                    Copy Validation Report
+                    Copy validation report
                   </Button>
                 ) : null}
               </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap gap-3 border-t bg-card px-6 py-4">
-            <Button onClick={handlePreview} disabled={importing}>
-              {importing ? "Checking..." : "Review Package"}
+          <div className="flex flex-wrap gap-3 border-t border-border-subtle bg-card px-6 py-4">
+            <Button onClick={handlePreview} disabled={importing} className="min-h-11">
+              {importing ? "Checking..." : "Review package"}
             </Button>
             <Button
               onClick={handleImport}
               disabled={importing || !previewDiagnostics?.canMerge}
               variant="outline"
+              className="min-h-11"
             >
-              {importing ? "Merging..." : "Merge into Vault"}
+              {importing ? "Merging..." : "Merge into vault"}
             </Button>
-            <Button asChild variant="outline">
+            <Button asChild variant="outline" className="min-h-11">
               <Link href="/app/people">
                 Go to People Explorer
                 <ArrowRight className="ml-2 h-4 w-4" />
@@ -537,6 +565,12 @@ function getRecentImportDiagnostics(run: RecentImport) {
     href: `/app/people/${run.personRouteId || run.personFsId}`,
     linkLabel: "Open Workspace",
   };
+}
+
+function diagnosticsRuleClasses(tone: CaptureImportTone) {
+  if (tone === "ready") return "border-evidence text-evidence";
+  if (tone === "warning") return "border-annotation text-annotation";
+  return "border-destructive text-destructive";
 }
 
 function diagnosticsClasses(tone: CaptureImportTone) {
