@@ -8,7 +8,7 @@ import { convexTest } from "convex-test";
 import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HISTORY_TOOLS } from "../lib/mcp/catalog";
 import { seedGrant } from "../lib/mcp/testSupport";
 import { SITE_BRIEF } from "../lib/mcp/siteBrief";
@@ -230,7 +230,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("a47abda498eb462fdaf2c831b8e3fb6d98013e7e1d21ff8d2d1f6130a367d436");
+      .toBe("36508864282aa6e02b22a9653aad8ffd68811ede844a135d7d7cb1a81dec1f21");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1952,8 +1952,10 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
   const blockedSession = await t.run(ctx => ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", SUBJECT).eq("operationId", "census-household-blocked-1")).unique());
   expect(blockedSession).toBeNull();
 
-  // If an additional attached person is archived mid-upload, finish refuses with NOT_FOUND.
+  // If an additional attached person is archived mid-upload, finish refuses with NOT_FOUND,
+  // while settling an in-flight multipart part still releases activeParts cleanly so restoring allows retry.
   await t.run(async ctx => {
+    await ctx.db.patch(session!._id, { multipartUploadId: "mp-test-1", partSizeBytes: 5_242_880, activeParts: [1] });
     await ctx.db.patch(ctx.db.normalizeId("persons", caleb.id)!, { archivedAt: Date.now() });
   });
   const archivedFinish = await call("family_history_finish_evidence_upload", {
@@ -1962,4 +1964,24 @@ test("zero-click MCP flow: playbooks, GEDCOM import, search fsId/proofLevel, aud
   });
   expect(archivedFinish.isError).toBe(true);
   expect(archivedFinish.structuredContent.error.code).toBe("NOT_FOUND");
+  // Settle in-flight part while Caleb is archived -> clears activeParts instead of stranding part 1.
+  await t.mutation(internal.mediaEvidenceControl.settleEvidencePut, {
+    uploadRef: session!.ref,
+    relayTokenHash: session!.relayTokenHash,
+    partNumber: 1,
+    succeeded: false,
+    uncertain: false,
+  });
+  const settledSession = await t.run(ctx => ctx.db.get(session!._id));
+  expect(settledSession?.activeParts).toEqual([]);
+  // Restoring Caleb allows relayAuthorization for part 1 to retry cleanly.
+  await t.run(async ctx => {
+    await ctx.db.patch(ctx.db.normalizeId("persons", caleb.id)!, { archivedAt: undefined });
+  });
+  const retriedRelay = await t.mutation(internal.mediaEvidenceControl.relayAuthorization, {
+    uploadRef: session!.ref,
+    relayTokenHash: session!.relayTokenHash,
+    partNumber: 1,
+  });
+  expect(retriedRelay?.multipartUploadId).toBe("mp-test-1");
 });

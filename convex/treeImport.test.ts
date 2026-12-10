@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { convexTest } from "convex-test";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { seedGrant, type SeedGrantOptions } from "../lib/mcp/testSupport";
 import { hashMcpInput } from "../lib/mcp/contract";
@@ -214,7 +215,8 @@ test("imports a rich graph, preserves original wording and replays across batche
     importKey: "rich-tree", batchIndex: 0,
     people: [{ ...person(1), sex: "female", living: false, death: { date: "1962" },
       birth: { date: "ABT 1888", place: "Invented Township" },
-      spellingVariants: [{ variant: "Fiksture" }], proofLevel: "audited", model: "Self-reported fixture" }],
+      spellingVariants: [{ variant: "Fiksture" }], proofLevel: "audited",
+      proofAuditNote: "Cross-checked 1920 census transcription and 1962 death date.", model: "Self-reported fixture" }],
     events: [{ importKey: eventKey, personFsId: person(1).fsId, type: "census", date: "1920", role: "primary" }],
     sources: [{
       fsId: "RECORD:SYNTHETIC-7", importKey: "census-7", type: "census", title: "Invented census",
@@ -241,7 +243,7 @@ test("imports a rich graph, preserves original wording and replays across batche
     links: await ctx.db.query("citationLinks").collect(),
   }));
   expect(data.people[0]).toMatchObject({ living: false, sex: "female", birth: { date: { original: "ABT 1888", year: 1888 } },
-    proofLevel: "audited", proofProvenance: { actorKind: "ai", model: "Self-reported fixture" },
+    proofLevel: "audited", proofProvenance: { actorKind: "ai", model: "Self-reported fixture", whyLeading: "Cross-checked 1920 census transcription and 1962 death date." },
     creationProvenance: { actorId: principal.clientId, actorKind: "chosen_ai" } });
   expect(data.events).toHaveLength(1);
   expect(data.roles).toMatchObject([{ personId: data.people[0]._id, eventId: data.events[0]._id }]);
@@ -256,6 +258,8 @@ test("rejects age-based death, human proof rungs, and oversized nested imports",
   const base = { importKey: "bad-input", batchIndex: 0 };
   expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), living: false, birth: { date: "1780" } }] }).success).toBe(false);
   expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), proofLevel: "accepted" }] }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), proofLevel: "audited" }] }).success).toBe(false);
+  expect(treeImportBatchSchema.safeParse({ ...base, people: [{ ...person(6), proofLevel: "harvested", proofAuditNote: "Should be rejected on harvested" }] }).success).toBe(false);
   expect(treeImportBatchSchema.safeParse({
     ...base,
     people: Array.from({ length: 499 }, (_, index) => person(index)),
@@ -443,4 +447,92 @@ test("enforces 3 MiB combined GEDCOM cap, bounded active staging per grant, and 
   ].join("\n");
   await expect(runGedcom({ importKey: "ged-bytes-refuse", text: gedcomBytesFail })).rejects.toThrow(/REQUEST_TOO_LARGE/);
   expect(await t.run(ctx => ctx.db.query("persons").collect())).toHaveLength(2);
+
+  //    d) Tight 330-byte cap accepts a source titled "Census" with 100 ASCII chars of transcription (omits empty citations[]).
+  await t.run(async ctx => {
+    const settings = await ctx.db.query("usageLimitSettings").first();
+    await ctx.db.patch(settings!._id, { mcpBatchMaxItems: 32, mcpBatchMaxBytes: 330 });
+  });
+  const gedcomTightSource = [
+    "0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8",
+    "0 @S1@ SOUR", "1 TITL Census", `1 TEXT ${"x".repeat(100)}`,
+    "0 TRLR",
+  ].join("\n");
+  const tightResult = await runGedcom({ importKey: "ged-tight-source", text: gedcomTightSource });
+  expect(tightResult).toMatchObject({ status: "imported", added: { source: 1 } });
+
+  // 4. Repeated invalid GEDCOMs leave ZERO pending cleanup jobs and ZERO leaked sessions.
+  await expect(runGedcom({ importKey: "ged-bad-repeat", text: "NOT A GEDCOM" })).rejects.toThrow(/VALIDATION_ERROR/);
+  await expect(runGedcom({ importKey: "ged-bad-repeat", text: "STILL NOT A GEDCOM" })).rejects.toThrow(/VALIDATION_ERROR/);
+  const pendingBadJobs = await t.run(async ctx => {
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+    return jobs.filter(j => j.state.kind === "pending" && JSON.stringify(j.args).includes("ged-bad-repeat"));
+  });
+  expect(pendingBadJobs).toHaveLength(0);
+  expect(await t.run(ctx => ctx.db.query("gedcomImports").withIndex("by_owner_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ged-bad-repeat")).unique())).toBeNull();
+
+  // 5. Lease extension near expiry replaces the single cleanup job; stale/expired worker cannot clobber replacement upload.
+  await t.run(async ctx => {
+    const settings = await ctx.db.query("usageLimitSettings").first();
+    await ctx.db.patch(settings!._id, { mcpBatchMaxItems: 32, mcpBatchMaxBytes: 1_000 });
+  });
+  await runGedcom({ importKey: "ged-fence", partIndex: 0, totalParts: 2, text: "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n" });
+  const oldSession = await t.run(async ctx => {
+    const row = await ctx.db.query("gedcomImports").withIndex("by_owner_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ged-fence")).unique();
+    // Simulate near-expiry staging -> final part extends lease and reschedules cleanup uniquely.
+    await ctx.db.patch(row!._id, { expiresAt: Date.now() + 5_000 });
+    return row!._id;
+  });
+  const claimedExtended = await t.mutation(internal.treeImport.claimOrStageGedcom, {
+    principal: identity.principal, grantId: identity.grantId, importKey: "ged-fence",
+    partIndex: 1, totalParts: 2, text: "0 @I5@ INDI\n1 NAME Owen /Lane/\n0 TRLR", textHash: "hash-p1", byteLength: 36,
+  });
+  expect(claimedExtended.action).toBe("import");
+  const pendingFenceJobs = await t.run(async ctx => {
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+    return jobs.filter(j => j.state.kind === "pending" && JSON.stringify(j.args).includes("ged-fence"));
+  });
+  expect(pendingFenceJobs).toHaveLength(1);
+
+  // Lower live usageLimitSettings mid-flight to 1 byte: admitted chunk for oldSession STILL commits under its snapshotted admittedLimits!
+  await t.run(async ctx => {
+    const settings = await ctx.db.query("usageLimitSettings").first();
+    await ctx.db.patch(settings!._id, { mcpBatchMaxBytes: 1 });
+  });
+  const admittedOutcomes = await t.mutation(internal.treeImport.applyGedcomChunk, {
+    vaultOwnerId: owner,
+    fileKey: "ged-admitted-test",
+    input: { people: [{ fsId: "GED-5", name: { given: "Owen", surname: "Lane" }, sex: "unknown", living: true }] },
+    mcp: { principal: identity.principal, grantId: identity.grantId, sessionId: oldSession },
+  });
+  expect(admittedOutcomes).toEqual([{ kind: "person", status: "created" }]);
+
+  // Now expire oldSession, start a replacement upload under the same importKey, and verify oldSession's worker cannot touch it.
+  await t.run(async ctx => {
+    await ctx.db.patch(oldSession, { expiresAt: Date.now() - 1_000 });
+    const settings = await ctx.db.query("usageLimitSettings").first();
+    await ctx.db.patch(settings!._id, { mcpBatchMaxBytes: 100_000 });
+  });
+  const replacement = await runGedcom({ importKey: "ged-fence", partIndex: 0, totalParts: 2, text: "0 HEAD\n" });
+  expect(replacement).toMatchObject({ status: "part_stored", receivedParts: [0], missingParts: [1] });
+  // Stale worker's fail/complete/chunk must NOT delete replacement's staged part or write rows.
+  await t.mutation(internal.treeImport.failGedcomImport, {
+    vaultOwnerId: owner, grantId: identity.grantId as Id<"mcpGrants">, sessionId: oldSession, importKey: "ged-fence",
+  });
+  await expect(t.mutation(internal.treeImport.applyGedcomChunk, {
+    vaultOwnerId: owner,
+    fileKey: "ged-stale-chunk",
+    input: { people: [{ fsId: "GED-6", name: { given: "Stale", surname: "Write" }, sex: "unknown", living: true }] },
+    mcp: { principal: identity.principal, grantId: identity.grantId, sessionId: oldSession },
+  })).rejects.toThrow(/STALE_VERSION/);
+  await expect(t.mutation(internal.treeImport.completeGedcomImport, {
+    principal: identity.principal, grantId: identity.grantId, sessionId: oldSession, importKey: "ged-fence",
+    fileKey: "ged-stale-complete",
+    result: { version: "5.5.1", ignoredReferences: 0, shortenedFields: 0, added: { person: 0, relationship: 0, event: 0, source: 0 }, skipped: 0, existing: 0 },
+  })).rejects.toThrow(/STALE_VERSION/);
+  const replacementSession = await t.run(ctx => ctx.db.query("gedcomImports").withIndex("by_owner_key", q => q.eq("vaultOwnerId", owner).eq("importKey", "ged-fence")).unique());
+  expect(replacementSession).not.toBeNull();
+  expect(replacementSession!._id).not.toBe(oldSession);
+  const replacementParts = await t.run(ctx => ctx.db.query("gedcomUploadParts").withIndex("by_session", q => q.eq("sessionId", replacementSession!._id)).collect());
+  expect(replacementParts).toHaveLength(1);
 });

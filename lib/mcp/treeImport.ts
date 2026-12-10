@@ -35,10 +35,30 @@ export const treePersonSchema = z.object({
   tags: z.array(detail).max(24).optional(),
   researchStatus: z.enum(["not_started", "basic", "in_progress", "thorough", "complete"]).optional(),
   proofLevel: harvestProofLevel.optional(),
+  proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
   model: modelHint.optional(),
-}).strict().refine(input => input.living !== false || Boolean(input.death || input.deceasedEvidenceNote), {
-  message: "Mark a person deceased only with explicit death evidence or deceasedEvidenceNote.",
-  path: ["living"],
+}).strict().superRefine((input, ctx) => {
+  if (input.living === false && !input.death && !input.deceasedEvidenceNote) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Mark a person deceased only with explicit death evidence or deceasedEvidenceNote.",
+      path: ["living"],
+    });
+  }
+  if (input.proofLevel === "audited" && !input.proofAuditNote) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Marking a person audited requires a proofAuditNote (at least 8 characters) summarizing what evidence was cross-checked.",
+      path: ["proofAuditNote"],
+    });
+  }
+  if (input.proofAuditNote && input.proofLevel !== "audited") {
+    ctx.addIssue({
+      code: "custom",
+      message: "proofAuditNote applies only when setting proofLevel to audited.",
+      path: ["proofAuditNote"],
+    });
+  }
 });
 
 export const treeRelationshipSchema = z.object({

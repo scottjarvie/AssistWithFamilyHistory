@@ -2247,9 +2247,15 @@ export default defineSchema({
     vaultOwnerId: v.string(),
     grantId: v.id("mcpGrants"),
     importKey: v.string(),
-    state: v.union(v.literal("staging"), v.literal("importing"), v.literal("imported"), v.literal("failed")),
+    state: v.union(v.literal("staging"), v.literal("importing"), v.literal("imported")),
     totalParts: v.number(),
     partHashes: v.optional(v.array(v.string())),
+    cleanupJobId: v.optional(v.id("_scheduled_functions")),
+    admittedLimits: v.optional(v.object({
+      enforcement: v.union(v.literal("off"), v.literal("log"), v.literal("warn"), v.literal("on")),
+      maxItems: v.number(),
+      maxBytes: v.number(),
+    })),
     result: v.optional(v.object({
       version: v.string(),
       ignoredReferences: v.number(),
@@ -2268,6 +2274,7 @@ export default defineSchema({
   gedcomUploadParts: defineTable({
     vaultOwnerId: v.string(),
     grantId: v.id("mcpGrants"),
+    sessionId: v.id("gedcomImports"),
     importKey: v.string(),
     partIndex: v.number(),
     totalParts: v.number(),
@@ -2278,8 +2285,8 @@ export default defineSchema({
     expiresAt: v.number(),
   })
     .index("by_owner", ["vaultOwnerId"])
-    .index("by_owner_key", ["vaultOwnerId", "importKey"])
-    .index("by_owner_key_part", ["vaultOwnerId", "importKey", "partIndex"]),
+    .index("by_session", ["sessionId"])
+    .index("by_session_part", ["sessionId", "partIndex"]),
 
   /**
    * MCP OPERATION RECEIPTS

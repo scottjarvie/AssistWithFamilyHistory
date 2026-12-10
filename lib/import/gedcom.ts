@@ -376,10 +376,15 @@ export function planGedcomImport(text: string, fileKey: string) {
     let smallSources: Source[] = [];
     let smallItems = 0;
     const perSourceChildren = Math.max(1, Math.min(6, size - 1));
+    const packSource = (base: Omit<Source, "citations" | "sourceContents">, citations: NonNullable<Source["citations"]>, sourceContents: NonNullable<Source["sourceContents"]>): Source => ({
+      ...base,
+      ...(citations.length ? { citations } : {}),
+      ...(sourceContents.length ? { sourceContents } : {}),
+    });
     for (const source of sources.values()) {
       const { citations = [], sourceContents = [], ...base } = source;
       const singleSize = 1 + citations.length + sourceContents.length;
-      const entry = { ...base, citations };
+      const entry = packSource(base, citations, []);
       const singleFitsBytes = !encoder || !maxBytes || encoder.encode(JSON.stringify({ sources: [entry] })).byteLength <= maxBytes;
       if (!sourceContents.length && citations.length <= 12 && singleSize <= size && singleFitsBytes) {
         const exceedsBytes = Boolean(
@@ -401,25 +406,25 @@ export function planGedcomImport(text: string, fileKey: string) {
         smallItems = 0;
       }
       if (!citations.length && !sourceContents.length) {
-        yield { sources: [{ ...base, citations: [], sourceContents: [] }] };
+        yield { sources: [packSource(base, [], [])] };
         continue;
       }
       if (size <= 2) {
-        for (const citation of citations) yield { sources: [{ ...base, citations: [citation], sourceContents: [] }] };
-        for (const content of sourceContents) yield { sources: [{ ...base, citations: [], sourceContents: [content] }] };
+        for (const citation of citations) yield { sources: [packSource(base, [citation], [])] };
+        for (const content of sourceContents) yield { sources: [packSource(base, [], [content])] };
         continue;
       }
       const step = Math.max(1, Math.min(perSourceChildren, Math.floor((size - 1) / (citations.length && sourceContents.length ? 2 : 1))));
       for (let i = 0; i < Math.max(1, citations.length, sourceContents.length); i += step) {
         const sliceCitations = citations.slice(i, i + step);
         const sliceContents = sourceContents.slice(i, i + step);
-        const chunk = { sources: [{ ...base, citations: sliceCitations, sourceContents: sliceContents }] };
+        const chunk = { sources: [packSource(base, sliceCitations, sliceContents)] };
         if (
           encoder && maxBytes && (sliceCitations.length + sliceContents.length > 1)
           && encoder.encode(JSON.stringify(chunk)).byteLength > maxBytes
         ) {
-          for (const citation of sliceCitations) yield { sources: [{ ...base, citations: [citation], sourceContents: [] }] };
-          for (const content of sliceContents) yield { sources: [{ ...base, citations: [], sourceContents: [content] }] };
+          for (const citation of sliceCitations) yield { sources: [packSource(base, [citation], [])] };
+          for (const content of sliceContents) yield { sources: [packSource(base, [], [content])] };
         } else {
           yield chunk;
         }

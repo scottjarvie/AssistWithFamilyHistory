@@ -77,6 +77,7 @@ export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, arg
   principal?: { issuer: string; subject: string; clientId: string; scopes: string[] };
   grantId?: string; uploadRef?: string; operationId?: string; relayTokenHash?: string;
   input?: { personId: string; additionalPersonIds?: string[] };
+  succeeded?: boolean;
 }) {
   const session = args.uploadRef && !args.input
     ? await ctx.db.query("mediaUploadSessions").withIndex("by_ref", q => q.eq("ref", args.uploadRef!)).unique()
@@ -102,7 +103,10 @@ export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, arg
       ...(session!.personIds.length > 1 ? { additionalPersonIds: session!.personIds.slice(1).map(String) } : {}),
     },
   });
-  if (session && !args.input) {
+  // Verify every attached person is still owned and active before authorizing or finalizing;
+  // settleEvidencePut (which supplies `succeeded`) skips this so archiving a person mid-PUT
+  // still releases the part's activeParts slot cleanly.
+  if (session && !args.input && args.succeeded === undefined) {
     const owner = principal.subject.trim();
     for (const pid of session.personIds) {
       await ownedPerson(ctx, owner, String(pid));
