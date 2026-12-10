@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
 import { useMemo } from "react";
 import { Printer } from "lucide-react";
 import { buildFamilyGroupSheet, type SheetPerson } from "@/lib/atlas/family";
@@ -13,7 +14,6 @@ const PRINT_CSS = `@media print {
   .atlas-print-sheet .print-hidden { display: none !important; }
 }`;
 
-const CONFIDENCE_LABEL: Record<string, string> = { very_high: "Very high", high: "High", medium: "Medium", low: "Low", very_low: "Very low" };
 
 function Vital({ label, date, place }: { label: string; date: string | null; place: string | null }) {
   return (
@@ -231,7 +231,7 @@ export function FamilyGroupSheetView({ snapshot, focusId, selectedId, includePro
                   <span>
                     <span className="font-medium text-foreground">{row.sourceTitle}</span>
                     {row.citation.page && <span className="text-muted-foreground">, {row.citation.page}</span>}
-                    <span className="ml-2 font-mono text-[11px] text-muted-foreground">{CONFIDENCE_LABEL[row.citation.confidence]} confidence · {row.citation.isEvidence ? "evidence" : "conclusion"}</span>
+                    <span className="ml-2 font-mono text-[11px] text-muted-foreground"><ConfidenceBadge {...row.citation}/> · {row.citation.isEvidence ? "evidence" : "conclusion"}</span>
                     <span className="block text-xs text-muted-foreground">Supports: {row.supports.join("; ")}</span>
                   </span>
                 </li>

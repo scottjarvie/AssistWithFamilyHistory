@@ -1,3 +1,5 @@
+import { assessRelationship, linkRelationshipEvidence, recordEvidenceDecision, activeCitation } from "./lib/evidenceDecisions";
+import { confidenceDetails } from "../lib/vault/confidence";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -241,7 +243,11 @@ async function processRows(
       if (!gedcomKey && row.treeImportNameHash && row.proofProvenance?.actorKind !== "human" &&
           row.proofLevel !== "accepted" && row.proofLevel !== "proof_ready") {
         if (row.sex === "unknown" && input.sex && input.sex !== "unknown") patch.sex = input.sex;
-        if (row.livingStatusUnknown && input.living !== undefined) {
+        if (row.livingStatusUnknown && input.living === false && (!write || write.grant)) {
+          if (write) await recordEvidenceDecision(write.ctx, owner, "living_person", row._id, "living_person", {
+            proposedChange: [ "Proposed living status: deceased.", input.death?.date, input.death?.place, input.deceasedEvidenceNote ].filter(Boolean).join(" ").slice(0, 1000),
+          });
+        } else if (row.livingStatusUnknown && input.living !== undefined) {
           patch.living = input.living;
           patch.livingStatusUnknown = undefined;
           if (input.deceasedEvidenceNote && !row.deceasedEvidenceNote) patch.deceasedEvidenceNote = input.deceasedEvidenceNote;
@@ -320,13 +326,15 @@ async function processRows(
     people.set(fsId, ref);
     if (!write) previewNames.set(personKey(ref), { ref, name });
     if (write && id) {
+      if (write.grant && input.living !== false) await recordEvidenceDecision(write.ctx, owner, "living_person", id, "living_person");
       for (const candidate of suggestions) {
-        await write.ctx.db.insert("connections", {
+        const suggestionId = await write.ctx.db.insert("connections", {
           vaultOwnerId: owner, from: { kind: "person", id }, to: { kind: "person", id: candidate.id! },
           relation: "possibly_same_as", state: "proposed",
           reason: "Matching name on a separate FamilySearch identity. Review before linking.",
           creationProvenance: write.provenance, createdAt: now, updatedAt: now,
         });
+        if (write.grant) await recordEvidenceDecision(write.ctx, owner, "duplicate", suggestionId, "duplicate");
       }
     }
     return {
@@ -346,6 +354,27 @@ async function processRows(
     const edge: Edge = { fsId, slot, type, lineage: childRelationType, person1: personKey(first), person2: personKey(second) };
     const pairKey = edgePair(edge);
     const samePair = (other: Edge) => edgePair(other) === pairKey;
+    async function queueAlternative(other: Edge | undefined) {
+      if (!write?.grant || !other?.id || other.archived || !first?.id || !second?.id) return;
+      const importKey = `review:${await hashMcpInput([other.id, type, first.id, second.id, childRelationType ?? null])}`;
+      const earlier = await write.ctx.db.query("relationships").withIndex("by_owner_import_key", q =>
+        q.eq("vaultOwnerId", owner).eq("importKey", importKey)).first();
+      if (earlier) return;
+      const id = await write.ctx.db.insert("relationships", {
+        vaultOwnerId: owner, importKey, type, person1: first.id, person2: second.id, childRelationType,
+        treeImportParentSlot: slot, treeImportConflictAlternative: true, ...confidenceDetails(input),
+        reviewStatus: "proposed", proofLevel: "harvested", proofProvenance: harvestProvenance(write, now),
+        creationProvenance: write.provenance, createdAt: now, updatedAt: now,
+      });
+      const citations: string[] = [];
+      for (const citation of input.citationIds ?? []) {
+        const id = ctx.db.normalizeId("citations", citation);
+        if (id && await activeCitation(ctx, owner, id)) citations.push(id);
+      }
+      await linkRelationshipEvidence(write.ctx, owner, id, citations);
+      await recordEvidenceDecision(write.ctx, owner, "relationship", id, "conflict", { competingIds: [other.id] });
+    }
+
     const lookup = gedcomKey
       ? await ctx.db.query("relationships").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", `${gedcomKey}:${fsId}`)).take(4)
       : await ctx.db.query("relationships").withIndex("by_owner_fs_id", q => q.eq("vaultOwnerId", owner).eq("familySearchId", fsId)).take(4);
@@ -359,10 +388,14 @@ async function processRows(
         (!slot || !other.slot || other.type !== "ParentChild" || other.person2 !== edge.person2 || samePair(other)))) {
       return failed("RELATIONSHIP_ID_CONFLICT");
     }
-    if (exact[0] && !samePair(exact[0])) return failed("RELATIONSHIP_ID_CONFLICT");
+    if (exact[0] && !samePair(exact[0])) {
+      if (exact[0].person2 === edge.person2 && exact[0].type === type) await queueAlternative(exact[0]);
+      return failed("RELATIONSHIP_ID_CONFLICT");
+    }
 
     const lookupPair = (person1: Id<"persons">, person2: Id<"persons">) => ctx.db.query("relationships")
-      .withIndex("by_owner_type_pair", q => q.eq("vaultOwnerId", owner).eq("type", type).eq("person1", person1).eq("person2", person2)).take(2);
+      .withIndex("by_owner_type_pair", q => q.eq("vaultOwnerId", owner).eq("type", type).eq("person1", person1).eq("person2", person2))
+      .filter(q => q.eq(q.field("treeImportConflictAlternative"), undefined)).take(2);
     const direct = first.id && second.id ? await lookupPair(first.id, second.id) : [];
     const reverse = type === "Couple" && first.id && second.id ? await lookupPair(second.id, first.id) : [];
     if (direct.length + reverse.length > 1) return failed("AMBIGUOUS_RELATIONSHIP_PAIR");
@@ -373,6 +406,7 @@ async function processRows(
       return failed("RELATIONSHIP_PAIR_CONFLICT");
     }
     const lineageDiffers = existing && childRelationType && childRelationType !== existing.lineage;
+    if (lineageDiffers) await queueAlternative(existing);
     if (existing?.fsId) return lineageDiffers
       ? { status: "kept", code: "RELATIONSHIP_LINEAGE_DIFFERS" }
       : { status: "unchanged" };
@@ -380,18 +414,24 @@ async function processRows(
     if (existing) edge.lineage = existing.lineage;
     const identifiers = gedcomKey ? { importKey: `${gedcomKey}:${fsId}` } : { familySearchId: fsId };
 
+    for (const citationId of input.citationIds ?? []) {
+      const id = ctx.db.normalizeId("citations", citationId);
+      if (!id || !await activeCitation(ctx, owner, id)) return failed("UNRESOLVED_CITATION");
+    }
     if (!write) {
       previewEdgesById.set(fsId, [...(previewEdgesById.get(fsId) ?? []), edge]);
       previewEdgesByPair.set(pairKey, edge);
     } else if (existing?.id) {
       await write.ctx.db.patch(existing.id, { ...identifiers, treeImportParentSlot: slot, updatedAt: now });
     } else {
-      await write.ctx.db.insert("relationships", {
+      const relationshipId = await write.ctx.db.insert("relationships", {
         vaultOwnerId: owner, type, person1: first.id!, person2: second.id!,
-        ...identifiers, treeImportParentSlot: slot, childRelationType,
+        ...identifiers, treeImportParentSlot: slot, childRelationType, ...confidenceDetails(input),
         reviewStatus: "proposed", proofLevel: "harvested", proofProvenance: harvestProvenance(write, now),
         creationProvenance: write.provenance, createdAt: now, updatedAt: now,
       });
+      await linkRelationshipEvidence(write.ctx, owner, relationshipId, input.citationIds ?? []);
+      if (write.grant) await assessRelationship(write.ctx, owner, (await write.ctx.db.get(relationshipId))!, { grantId: write.grant._id, operationId: write.provenance.operationId, clientId: write.provenance.actorId });
     }
     return { status: existing ? "linked" : "created", ...(lineageDiffers ? { code: "RELATIONSHIP_LINEAGE_DIFFERS" } : {}) };
   }

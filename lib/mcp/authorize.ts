@@ -246,7 +246,8 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
     case "family_history_save_relationship": {
       pushId(found.personIds, args.person1);
       pushId(found.personIds, args.person2);
-      if (args.mode === "update") found.unattributable = true;
+      // Existing citation IDs can point to evidence outside the selected people.
+      if (args.mode === "update" || (Array.isArray(args.citationIds) && args.citationIds.length > 0)) found.unattributable = true;
       break;
     }
     case "family_history_save_event": {
@@ -301,7 +302,7 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       for (const relationship of Array.isArray(args.relationships) ? args.relationships : []) {
         pushId(found.personIds, relationship?.person1);
         pushId(found.personIds, relationship?.person2);
-        if (relationship?.mode === "update") found.unattributable = true;
+        if (relationship?.mode === "update" || (Array.isArray(relationship?.citationIds) && relationship.citationIds.length > 0)) found.unattributable = true;
       }
       for (const event of Array.isArray(args.events) ? args.events : []) {
         for (const role of Array.isArray(event?.personRoles) ? event.personRoles : []) {

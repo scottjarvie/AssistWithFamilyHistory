@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfidenceBadge } from "./ConfidenceBadge";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ShieldCheck, Upload } from "lucide-react";
@@ -26,7 +27,9 @@ type MediaItem = {
   description?: string;
   familySearchUrl?: string;
   privacyLevel?: "private" | "family_review" | "publish_candidate" | "public_source";
-  reviewStatus?: "unreviewed" | "reviewed" | "redacted" | "rejected";
+  reviewStatus?: "unreviewed" | "reviewed" | "redacted" | "rejected" | "ai_accepted";
+  confidenceScore?: number;
+  confidenceBasis?: string;
   rightsStatus?: "unknown" | "owned" | "permitted" | "public_domain" | "restricted";
   aiUseAllowed?: boolean;
   privacyReviewNote?: string;
@@ -97,7 +100,7 @@ export function MediaPrivacyReviewPanel({
         item._id,
         {
           privacyLevel: item.privacyLevel ?? "private",
-          reviewStatus: item.reviewStatus ?? "unreviewed",
+          reviewStatus: item.reviewStatus === "ai_accepted" ? "unreviewed" : item.reviewStatus ?? "unreviewed",
           rightsStatus: item.rightsStatus ?? "unknown",
           aiUseAllowed: item.aiUseAllowed === true,
           privacyReviewNote: item.privacyReviewNote ?? "",
@@ -187,9 +190,10 @@ export function MediaPrivacyReviewPanel({
                     <div>
                       <CardTitle role="heading" aria-level={2} className="text-lg">{item.title}</CardTitle>
                       <p className="mt-1 text-sm text-muted-foreground">{item.type}</p>
+                      <ConfidenceBadge {...item}/>
                     </div>
                     <Badge variant={publicEligible ? "default" : "secondary"}>
-                      {publicEligible ? "story eligible" : "review gated"}
+                      {publicEligible ? "story eligible" : item.reviewStatus === "ai_accepted" ? "Accepted by AI" : "review gated"}
                     </Badge>
                   </div>
                 </CardHeader>

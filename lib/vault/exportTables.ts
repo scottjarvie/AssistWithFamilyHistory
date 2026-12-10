@@ -10,6 +10,7 @@ export const EXPORT_TABLES = [
   "sourceFacts", "sourceContents", "recordPersonas", "topics", "connections", "media", "contextItems",
   "treeImports", "treeImportBatches", "vaultInstructions",
   "importRuns", "familySearchSync", "researchTasks", "researchLog",
+  "evidenceDecisions", "evidenceDecisionEvents",
   "queueItems", "queueActivity", "documents", "stories", "storyReviewEvents", "provisionalRelatives",
   "researchChecks", "historicalContext", "agentActivity", "mcpGrants", "mcpGrantHistory", "mcpCarriedRestrictions",
 ] as const satisfies readonly TableNames[];

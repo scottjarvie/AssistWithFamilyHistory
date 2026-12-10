@@ -88,7 +88,11 @@ export function indexAtlas(snapshot: AtlasSnapshot, includeProposed = false): At
   for (const row of snapshot.relationships) {
     if (row.reviewStatus === "accepted") addEstablished(row, true);
   }
-  // Pass 1b: index legacy unreviewed relationships (reviewStatus === null) next.
+  // AI-accepted links are established. A human-confirmed link wins when both exist.
+  for (const row of snapshot.relationships) {
+    if (row.reviewStatus === "ai_accepted") addEstablished(row, false);
+  }
+  // Index legacy unreviewed relationships after explicit decisions.
   for (const row of snapshot.relationships) {
     if (row.reviewStatus === null) addEstablished(row, false);
   }

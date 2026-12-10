@@ -1,3 +1,5 @@
+import { canReadAutoAcceptedCopy } from "./lib/evidenceDecisions";
+import { confidenceDetails } from "../lib/vault/confidence";
 /**
  * Protected evidence delivery for `family_history_get_evidence`.
  *
@@ -231,11 +233,15 @@ export const getEvidenceBatch = internalQuery({
       mimeType: string;
       storageId: NonNullable<Doc<"media">["storageId"]>;
       sizeBytes: number;
+      confidenceScore?: number;
+      confidenceBasis?: string;
       clean: boolean;
       transcript?: string;
     }> = [];
     const b2Stored: Array<{
       transcript?: string;
+      confidenceScore?: number;
+      confidenceBasis?: string;
       id: string;
       kind: string;
       title: string;
@@ -257,11 +263,12 @@ export const getEvidenceBatch = internalQuery({
         const id = ctx.db.normalizeId("media", item.id);
         const row = id ? await ctx.db.get(id) : null;
         const reason = mediaSkipReason(row, grant);
-        if (reason || !row) {
+        const auto = row?.reviewStatus === "ai_accepted" && await canReadAutoAcceptedCopy(ctx, row, grant);
+        if (!row || (reason && !auto)) {
           skipped.push(skip(item.id, item.kind, reason ?? "OUTSIDE_GRANT_BOUNDARY"));
           continue;
         }
-        const common = { id: row._id, kind: "media" as const, title: row.title,
+        const common = { id: row._id, kind: "media" as const, title: row.title, ...confidenceDetails(row),
           ...(row.type === "audio" && row.transcript ? { transcript: row.transcript } : {}) };
         if (row.b2Original || row.b2Renditions) {
           if (row.mediaState !== "ready") {
@@ -274,7 +281,7 @@ export const getEvidenceBatch = internalQuery({
               const file = row.b2Renditions[slot];
               if (file.metadataClean && file.bucketClass === "private" &&
                   isRenderedEvidenceImage(file.contentType) &&
-                  (!file.sourceSha256 || file.sourceSha256 === row.b2Original?.sha256) &&
+                  ((!auto && !file.sourceSha256) || file.sourceSha256 === row.b2Original?.sha256) &&
                   Number.isSafeInteger(file.sizeBytes) && file.sizeBytes > 0) copies.push({ slot, file });
             }
             if (!copies.length) skipped.push(skip(item.id, item.kind, "CLEAN_COPY_UNAVAILABLE"));

@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
 import { useMemo, useState } from "react";
 import { buildEvidenceXRay } from "@/lib/atlas/research";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
@@ -8,11 +9,12 @@ import { type AtlasViewProps } from "./AtlasParts";
 
 const STATUS_TONE: Record<AtlasClaim["status"], string> = {
   accepted: "border-evidence/40 bg-evidence-surface text-evidence",
+  ai_accepted: "border-evidence/40 bg-evidence-surface text-evidence",
   candidate: "border-accent/50 bg-annotation-surface text-annotation",
   conflict: "border-destructive/50 bg-destructive/10 text-destructive",
   rejected: "border-border bg-muted text-muted-foreground line-through",
 };
-const STATUS_LABEL: Record<AtlasClaim["status"], string> = { accepted: "Accepted", candidate: "Candidate", conflict: "Conflict", rejected: "Rejected" };
+const STATUS_LABEL: Record<AtlasClaim["status"], string> = { accepted: "Accepted", ai_accepted: "Accepted by AI", candidate: "Candidate", conflict: "Conflict", rejected: "Rejected" };
 
 function StatusBadge({ status }: { status: AtlasClaim["status"] }) {
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>;
@@ -127,7 +129,7 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
                                 <tr key={claim.id} className="border-t border-border/70">
                                   <td className="py-1 pr-2 text-muted-foreground">{claim.label}</td>
                                   <td className="py-1 pr-2 text-foreground">{claim.value}{claim.date && claim.date !== claim.value ? ` · ${claim.date}` : ""}{claim.place ? ` · ${claim.place}` : ""}</td>
-                                  <td className="py-1 pr-2 font-mono text-xs text-muted-foreground">{claim.confidence}</td>
+                                  <td className="py-1 pr-2 font-mono text-xs text-muted-foreground"><ConfidenceBadge {...claim}/></td>
                                   <td className="py-1"><StatusBadge status={claim.status} /></td>
                                 </tr>
                               ))}
@@ -147,7 +149,7 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
               <ul className="mt-2 grid gap-2 text-sm">
                 {selected.citations.map(({ citation, targets }) => (
                   <li key={citation.id} className="rounded-md border border-border p-2">
-                    <p className="text-foreground">{citation.page ?? "No page reference"} <span className="font-mono text-[11px] text-muted-foreground">· {citation.confidence.replaceAll("_", " ")} · {citation.isEvidence ? "evidence" : "conclusion"}{citation.conflictsWith.length ? ` · conflicts with ${citation.conflictsWith.length}` : ""}</span></p>
+                    <p className="text-foreground">{citation.page ?? "No page reference"} <span className="font-mono text-[11px] text-muted-foreground">· <ConfidenceBadge {...citation}/> · {citation.isEvidence ? "evidence" : "conclusion"}{citation.conflictsWith.length ? ` · conflicts with ${citation.conflictsWith.length}` : ""}</span></p>
                     <p className="text-xs text-muted-foreground">Supports: {targets.length ? targets.map((target) => target.label).join("; ") : "nothing linked yet"}</p>
                   </li>
                 ))}

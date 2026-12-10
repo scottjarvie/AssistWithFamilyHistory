@@ -74,19 +74,19 @@ export const FAMILY_HISTORY_SCOPE_INFO: readonly ScopeInfo[] = [
     scope: "family_history:evidence:read",
     label: "Open your reviewed evidence files",
     grants:
-      "Receive the contents of source files, images, and person documents that you have already marked reviewed and allowed for AI use.",
+      "Read reviewed, AI-allowed evidence and eligible cleaned copies from this connection’s own uploads.",
     writes: false,
     limit:
-      "Only reviewed, AI-allowed, unrestricted items inside your boundary. Delivered through this connection — the AI never receives a storage link it could share or scrape.",
+      "Human-reviewed evidence follows its AI-use and rights settings. Automatic read-back is limited to cleaned, source-linked, deceased-only images uploaded by this connection.",
   },
   {
     scope: "family_history:evidence:write",
     label: "Place new evidence in your private review queue",
     grants:
-      "Upload an attributed image into private evidence storage and leave it unreviewed for you to inspect.",
+      "Upload an attributed record into private evidence storage. Items needing your judgment appear in your Queue.",
     writes: true,
     limit:
-      "Upload only. It cannot review rights, approve AI use, accept extracted dates or locations, change conclusions, share, or publish. Provider URLs are never returned.",
+      "Uploads preserve rights and metadata review. Eligible images can be read back only as cleaned copies by the uploading connection.",
   },
   {
     scope: "family_history:research:write",
@@ -262,7 +262,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get evidence files",
     description:
-      "BATCH. Ask for up to 10 evidence items at once by {kind,id} and receive the reviewed, AI-allowed ones as content blocks. When an exact original is needed, explicitly request delivery `original` for one media item. Where the original is already eligible for AI use, this returns a Family History download link that expires within one minute and rechecks access at use. Cleaned copies remain eligible through the regular request. Anything not delivered comes back in `skipped` with the reason and what to do. Never ask the person for a storage link; this is the only supported way to see a private file.",
+      "BATCH. Ask for up to 10 evidence items at once by {kind,id} and receive approved evidence as content blocks, including eligible cleaned copies from this connection’s own uploads. When an exact original is needed, explicitly request delivery `original` for one media item. Where the original is already eligible for AI use, this returns a Family History download link that expires within one minute and rechecks access at use. Cleaned copies remain eligible through the regular request. Anything not delivered comes back in `skipped` with the reason and what to do. Never ask the person for a storage link; this is the only supported way to see a private file.",
     implementedBy: "convex/mcpEvidence.getEvidenceBatch",
   },
   {
@@ -280,7 +280,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Finish evidence upload",
     description:
-      "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and leave the result Private, unreviewed, rights-unknown, and unavailable to future AI reads until the person approves it. Check storageWarning at 75% and 90%. " + AI_STORAGE_NOTE,
+      "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and queue evidence needing review. With sufficient confidence and linked evidence for every deceased subject, the vault can accept a cleaned copy for read-back by the uploading connection. Check storageWarning at 75% and 90%. " + AI_STORAGE_NOTE,
     implementedBy: "convex/mediaEvidenceStorage.finishMcpEvidenceUpload",
   },
   {
@@ -323,7 +323,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save source evidence",
     description:
-      "Save a source plus one citation, target links, and candidate or conflicting source facts in one replay-safe call. Only the person accepts a fact, and evidence never overwrites a person's canonical conclusions.",
+      "Save a source plus one citation, target links, and candidate or conflicting source facts in one replay-safe call. Supply confidenceScore (1–10) and confidenceBasis with a short reason. The vault can accept supported, non-conflicting deceased-person evidence privately. Evidence never overwrites a person's canonical conclusions.",
     implementedBy: "convex/mcpFamilyHistory.saveSourceEvidence",
     sunsetNote: ALIAS_SUNSET,
   },

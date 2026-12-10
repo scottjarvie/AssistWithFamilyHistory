@@ -36,7 +36,21 @@ export const relationshipFactValidator = v.object({
   ...factValidator.fields,
 });
 
+export const confidenceFields = {
+  confidenceScore: v.optional(v.union(
+    v.literal(1), v.literal(2), v.literal(3), v.literal(4), v.literal(5),
+    v.literal(6), v.literal(7), v.literal(8), v.literal(9), v.literal(10),
+  )),
+  confidenceBasis: v.optional(v.string()),
+};
+
+export const acceptanceTarget = v.union(
+  v.id("sourceFacts"), v.id("relationships"), v.id("media"),
+  v.id("connections"), v.id("persons"), v.id("stories"),
+);
+
 export const sourceFactFields = {
+  ...confidenceFields,
   personId: v.id("persons"),
   sourceId: v.id("sources"),
   citationId: v.id("citations"),

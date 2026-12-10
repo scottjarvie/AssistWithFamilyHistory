@@ -57,6 +57,7 @@ const OWNED_TABLES = [
   "researchTasks",
   "researchLog",
   "queueCounters",
+  "evidenceDecisions", "evidenceDecisionEvents",
   "queueItems",
   "queueActivity",
   "queueCommandReceipts",

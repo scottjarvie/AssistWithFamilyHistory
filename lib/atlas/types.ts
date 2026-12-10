@@ -63,6 +63,8 @@ export type AtlasRelationshipFact = {
 };
 
 export type AtlasRelationship = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   id: string;
   type: "Couple" | "ParentChild" | "Godparent" | "Guardian" | "Other";
   /** Parent or first spouse. */
@@ -70,7 +72,7 @@ export type AtlasRelationship = {
   /** Child or second spouse. */
   person2: string;
   childRelationType: string | null;
-  reviewStatus: "proposed" | "accepted" | null;
+  reviewStatus: "proposed" | "accepted" | "ai_accepted" | null;
   facts: AtlasRelationshipFact[];
 };
 
@@ -115,6 +117,8 @@ export type AtlasSource = {
 };
 
 export type AtlasCitation = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   id: string;
   sourceId: string;
   page: string | null;
@@ -129,9 +133,11 @@ export type AtlasCitationLink = {
   targetId: string;
 };
 
-export type AtlasClaimStatus = "candidate" | "accepted" | "conflict" | "rejected";
+export type AtlasClaimStatus = "candidate" | "accepted" | "ai_accepted" | "conflict" | "rejected";
 
 export type AtlasClaim = {
+  confidenceScore?: number;
+  confidenceBasis?: string;
   id: string;
   personId: string;
   sourceId: string;

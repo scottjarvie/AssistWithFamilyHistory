@@ -28,7 +28,7 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
 }) {
   const status = researchStates.some(([value]) => value === requestedStatus) ? requestedStatus : "";
   const filtered = Boolean(query?.trim() || status);
-  const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Start with two people</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import FamilySearch Capture</Link></Button>;
+  const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Add someone you know</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import FamilySearch Capture</Link></Button>;
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-3"><div>
       <h1 className="text-4xl font-semibold sm:text-5xl">People</h1>

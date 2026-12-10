@@ -183,7 +183,7 @@ export function VisualAtlas({
 
   const definition = ATLAS_VIEWS.find((row) => row.id === view)!;
   const proposedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "proposed").length;
-  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted").length;
+  const acceptedRelationships = snapshot.relationships.filter((row) => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted").length;
   const unreviewedRelationships = snapshot.relationships.length - proposedRelationships - acceptedRelationships;
   const cappedTables = (Object.keys(snapshot.limits) as AtlasTable[]).filter((table) => snapshot.limits[table].capped);
   const scanStoppedEarly = cappedTables.some((table) => snapshot.limits[table].scanIncomplete);

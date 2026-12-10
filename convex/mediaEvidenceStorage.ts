@@ -1,4 +1,5 @@
 "use node";
+import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated internal references are runtime-validated by Convex. */
@@ -41,6 +42,7 @@ const principalValidator = v.object({
 });
 
 const uploadInputValidator = v.object({
+  ...confidenceFields,
   personId: v.string(),
   additionalPersonIds: v.optional(v.array(v.string())),
   sourceId: v.optional(v.string()),
@@ -191,7 +193,7 @@ export const beginMcpEvidenceUpload = internalAction({
     }
     if (planned.state === "ready") {
       return {
-        status: "pending_person_review" as const,
+        status: planned.autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
         uploadRef: planned.uploadRef,
         mediaId: String(planned.mediaId),
         replayed: true,
@@ -485,6 +487,20 @@ export const signEvidenceOriginal = internalAction({
   },
 });
 
+function uploadReviewFields(autoAccepted: boolean) {
+  return {
+    status: autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
+    privacy: autoAccepted ? "family_review" as const : "private" as const,
+    reviewStatus: autoAccepted ? "ai_accepted" as const : "unreviewed" as const,
+    rightsStatus: "unknown" as const,
+    aiUseAllowed: false,
+    ...(autoAccepted ? { cleanedCopyReadback: true } : {}),
+    next: autoAccepted
+      ? "Use family_history_get_evidence for the cleaned copy if this connection can read evidence. Original bytes and metadata still require review."
+      : "The person reviews the source, rights and people before allowing later AI reads.",
+  };
+}
+
 export const finishMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -503,15 +519,11 @@ export const finishMcpEvidenceUpload = internalAction({
     });
     if (session.state === "ready" && session.mediaId) {
       return {
-        status: "pending_person_review" as const,
+        ...uploadReviewFields(session.autoAccepted === true),
         mediaId: String(session.mediaId),
         uploadRef: session.ref,
         replayed: true,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
-        privacy: "private" as const,
-        reviewStatus: "unreviewed" as const,
-        rightsStatus: "unknown" as const,
-        aiUseAllowed: false,
       };
     }
     const store = storage();
@@ -561,17 +573,12 @@ export const finishMcpEvidenceUpload = internalAction({
           { uploadRef: session.ref },
         );
         return {
-          status: "pending_person_review" as const,
+          ...uploadReviewFields(committed.autoAccepted === true),
           mediaId: String(committed.mediaId),
           uploadRef: session.ref,
           replayed: committed.replayed,
           ...await uploadStorage(ctx, session.vaultOwnerId),
-          privacy: "private" as const,
-          reviewStatus: "unreviewed" as const,
-          rightsStatus: "unknown" as const,
-          aiUseAllowed: false,
           original: { contentType: file.original.contentType, sizeBytes: file.original.sizeBytes, keptExact: true },
-          next: "The person reviews source, rights and people before this connection can read the file later.",
         };
       }
       const verified = await finalizeEvidenceImage({
@@ -607,22 +614,17 @@ export const finishMcpEvidenceUpload = internalAction({
         { uploadRef: session.ref },
       );
       return {
-        status: "pending_person_review" as const,
+        ...uploadReviewFields(committed.autoAccepted === true),
         mediaId: String(committed.mediaId),
         uploadRef: session.ref,
         replayed: committed.replayed,
         ...await uploadStorage(ctx, session.vaultOwnerId),
-        privacy: "private" as const,
-        reviewStatus: "unreviewed" as const,
-        rightsStatus: "unknown" as const,
-        aiUseAllowed: false,
         metadata: {
           cameraCaptureTime: verified.metadataProposal.temporal.cameraCaptureTime ?? null,
           hasPrivateGpsProposal: Boolean(verified.metadataProposal.location),
           gpsAssociation: verified.metadataProposal.location?.association ?? null,
           gpsDisclosurePrecision: verified.metadataProposal.location?.disclosurePrecision ?? null,
         },
-        next: "The person reviews source, rights, people, date, and location before this connection can read the evidence later.",
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("MCP_FAMILY_HISTORY_ERROR:")) throw error;
