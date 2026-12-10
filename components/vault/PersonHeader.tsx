@@ -15,7 +15,9 @@ const plural = (count:number,one:string,many:string) => `${count} ${count===1?on
 const initials = (name:string) => name.split(/\s+/).filter(Boolean).filter((_,index,all)=>index===0||index===all.length-1).map(part=>part[0]!.toUpperCase()).join("") || "?";
 const CONNECTIONS_SHOWN = 4;
 
-/** Short labels under the Atlas buttons; the full name rides in the tooltip and accessible name. */
+/** Short labels under the Atlas buttons; the full name rides in the tooltip and accessible name.
+ * The row follows PRIMARY_ATLAS_VIEWS, so new primary views (heat map, origins, coverage) appear here
+ * without layout changes; a view without a short label falls back to its full label. */
 const ATLAS_SHORT: Record<string,string> = { pedigree:"Pedigree", fan:"Fan", descendancy:"Descend.", family:"Family", timeline:"Timeline", map:"Map" };
 
 function VitalFact({label,kind,date,place,evidence}:{label:string;kind:"birth"|"death";date?:string;place?:string;evidence?:Evidence}) {
@@ -96,8 +98,8 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
           <h2 id="person-atlas-heading" className="flex items-center gap-1.5 font-sans text-sm font-semibold"><SectionGlyph kind="atlas" className="text-primary"/>See in the Atlas</h2>
           <SafeLink href={atlasHref("pedigree",atlasPerson)} className="inline-flex min-h-11 items-center text-xs text-primary underline">All views</SafeLink>
         </div>
-        <ul className="grid grid-cols-6 gap-1 lg:grid-cols-3">
-          {PRIMARY_ATLAS_VIEWS.map(view=><li key={view.id}><IconTip tip={`${view.label}: ${view.summary}`} align={view.id==="pedigree"?"start":view.id==="map"?"end":"center"} className="w-full"><SafeLink href={atlasHref(view.id,atlasPerson)} aria-label={`${view.label} for ${person.displayName}`} className="flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-md border border-border bg-background/60 text-primary hover:bg-muted"><AtlasGlyph view={view.id} className="h-5 w-7"/><span className="whitespace-nowrap text-[10px] leading-3 text-muted-foreground">{ATLAS_SHORT[view.id]}</span></SafeLink></IconTip></li>)}
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-1 lg:grid-cols-3">
+          {PRIMARY_ATLAS_VIEWS.map((view,index)=><li key={view.id}><IconTip tip={`${view.label}: ${view.summary}`} align={index===0?"start":index===PRIMARY_ATLAS_VIEWS.length-1?"end":"center"} className="w-full"><SafeLink href={atlasHref(view.id,atlasPerson)} aria-label={`${view.label} for ${person.displayName}`} className="flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-md border border-border bg-background/60 text-primary hover:bg-muted"><AtlasGlyph view={view.id} className="h-5 w-7"/><span className="whitespace-nowrap text-[10px] leading-3 text-muted-foreground">{ATLAS_SHORT[view.id] ?? view.label}</span></SafeLink></IconTip></li>)}
         </ul>
       </section>
 
