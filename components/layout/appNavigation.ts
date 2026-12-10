@@ -4,8 +4,6 @@ import {
   ClipboardList,
   Compass,
   Database,
-  Clock,
-  ExternalLink,
   FileUp,
   FlaskConical,
   Gauge,
@@ -27,6 +25,7 @@ export type AppNavigationItem = Readonly<{
   label: string;
   icon: LucideIcon;
   exact?: boolean;
+  activePaths?: readonly string[];
 }>;
 
 export type AppNavigationSection = Readonly<{
@@ -73,6 +72,7 @@ export const appNavigationSections = [
         href: "/app/atlas",
         label: "Visual Atlas",
         icon: Compass,
+        activePaths: ["/app/timeline"],
       },
       {
         href: "/app/imports",
@@ -102,6 +102,10 @@ export const appNavigationSections = [
     ],
   },
   {
+    // Published stories are a filter tab inside Story Studio
+    // (/app/stories?status=published) and the Timeline is a lens inside the
+    // Visual Atlas (/app/atlas?view=timeline). Both URLs keep working; they
+    // simply no longer need their own sidebar rows.
     label: "Story Studio",
     items: [
       {
@@ -113,16 +117,6 @@ export const appNavigationSections = [
         href: "/app/story-writer",
         label: "Story Writer",
         icon: PenTool,
-      },
-      {
-        href: "/app/stories?status=published",
-        label: "Published Stories",
-        icon: ExternalLink,
-      },
-      {
-        href: "/app/timeline",
-        label: "Timeline",
-        icon: Clock,
       },
     ],
   },
@@ -184,8 +178,10 @@ export const appNavigationSections = [
 export function isNavItemActive(
   pathname: string,
   href: string,
-  exact?: boolean
+  exact?: boolean,
+  activePaths?: readonly string[]
 ): boolean {
   if (exact) return pathname === href;
-  return pathname.startsWith(href);
+  if (pathname.startsWith(href)) return true;
+  return activePaths?.some((alias) => pathname.startsWith(alias)) ?? false;
 }
