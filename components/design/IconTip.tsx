@@ -55,9 +55,9 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
       const maxRight = viewportWidth - pad;
       let dx = 0;
-      if (rect.right > maxRight) dx = maxRight - rect.right;
-      if (rect.left + dx < pad) dx = pad - rect.left;
-      el.style.setProperty("--tip-shift-x", `${Math.round(dx * 10) / 10}px`);
+      if (rect.right > maxRight) dx = Math.floor(maxRight - rect.right);
+      if (rect.left + dx < pad) dx = Math.ceil(pad - rect.left);
+      el.style.setProperty("--tip-shift-x", `${dx}px`);
     };
     clamp();
     window.addEventListener("resize", clamp);
@@ -73,7 +73,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       className={cn("relative inline-flex", className)}
       onMouseEnter={() => {
         setHovered(true);
-        setDismissed(false);
+        if (!focused) setDismissed(false);
       }}
       onMouseLeave={() => {
         setHovered(false);
