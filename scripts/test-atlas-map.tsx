@@ -357,3 +357,42 @@ test("Deep-linked initialPlaceId (pin, parent place, coordinate-free hierarchy, 
   ).match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
   assert.ok(yorkshireBox && bostonOnlyBox && yorkshireBox !== bostonOnlyBox, "Yorkshire resolves England hierarchy bounds");
 });
+
+test("Wave 2D audit regressions: min-w-0 overflow guard, honest unresolved-region disclosure copy, and Migration route key", () => {
+  // Unrecognized text-only place must never claim "Already shaded by region and country".
+  const unknownPlaceSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [person("p1", "Mystery", "Traveler", { birthYear: 1850, birthPlaceName: "Atlantis Township" })],
+    },
+    {},
+    1,
+  );
+  const unknownHeat = renderToStaticMarkup(
+    <MigrationMapView
+      snapshot={unknownPlaceSnap}
+      focusId="p1"
+      selectedId="p1"
+      initialHeatmapMode
+      onSelect={noop}
+      onFocus={noop}
+    />,
+  );
+  assert.match(unknownHeat, /grid min-w-0 grid-cols-\[minmax\(0,1fr\)\]/);
+  assert.doesNotMatch(unknownHeat, /Already shaded by region and country/);
+  assert.match(unknownHeat, /Not shaded on the heat map/);
+
+  // Migration & Pins mode renders the compact person-to-color route key when travelers have distinct colors.
+  const migrationHtml = renderToStaticMarkup(
+    <MigrationMapView
+      snapshot={fixture()}
+      focusId="ada"
+      selectedId="ada"
+      initialHeatmapMode={false}
+      onSelect={noop}
+      onFocus={noop}
+    />,
+  );
+  assert.match(migrationHtml, /data-map-route-key=""/);
+  assert.match(migrationHtml, /aria-label="Migration route colors"/);
+});

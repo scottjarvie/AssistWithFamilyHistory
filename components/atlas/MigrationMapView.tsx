@@ -367,21 +367,19 @@ export function MigrationMapView({
   const fewPeople = colorByPerson.size <= 10;
 
   // Travelers for the Migration & Pins `People` filter (inline finder when > 6 travelers).
+  // Union BOTH migration arcs and pin-only hotspots so pin-only people stay searchable alongside travelers.
   const travelerOptions = useMemo<FilterOption[]>(() => {
     const counts = new Map<string, { label: string; count: number }>();
-    if (heatmap.arcs.length > 0) {
-      for (const arc of heatmap.arcs) {
-        const prev = counts.get(arc.personId);
+    for (const arc of heatmap.arcs) {
+      const prev = counts.get(arc.personId);
+      if (prev) prev.count += 1;
+      else counts.set(arc.personId, { label: arc.personName, count: 1 });
+    }
+    for (const spot of heatmap.hotspots) {
+      for (const entry of spot.people) {
+        const prev = counts.get(entry.id);
         if (prev) prev.count += 1;
-        else counts.set(arc.personId, { label: arc.personName, count: 1 });
-      }
-    } else {
-      for (const spot of heatmap.hotspots) {
-        for (const entry of spot.people) {
-          const prev = counts.get(entry.id);
-          if (prev) prev.count += 1;
-          else counts.set(entry.id, { label: entry.name, count: 1 });
-        }
+        else counts.set(entry.id, { label: entry.name, count: 1 });
       }
     }
     return [...counts.entries()]
@@ -392,6 +390,23 @@ export function MigrationMapView({
         count: info.count,
       }));
   }, [heatmap.arcs, heatmap.hotspots, index.people]);
+
+  const mapHelpLegend = useMemo<HelpLegendItem[]>(() => {
+    if (heatmapMode || !fewPeople || colorByPerson.size === 0) return MAP_HELP_LEGEND;
+    const personSwatches: HelpLegendItem[] = [...colorByPerson.entries()].map(([id, color]) => ({
+      mark: <span className="h-1 w-4 rounded-full" style={{ backgroundColor: color }} />,
+      label: `${personName(index.people.get(id))} route`,
+    }));
+    return [...MAP_HELP_LEGEND, ...personSwatches];
+  }, [heatmapMode, fewPeople, colorByPerson, index.people]);
+
+  const { countryPolygonSet, statePolygonSet } = useMemo(
+    () => ({
+      countryPolygonSet: new Set(geometry.countries.map((c) => c.canonicalName)),
+      statePolygonSet: new Set(geometry.usStates.map((s) => s.canonicalName)),
+    }),
+    [geometry],
+  );
 
   const highlightedSet = useMemo(() => {
     if (heatmapMode || highlightedPersonIds.length === 0) return null;
@@ -531,8 +546,32 @@ export function MigrationMapView({
   const boundsMin = heatmap.yearBounds?.minYear ?? 1700;
   const boundsMax = heatmap.yearBounds?.maxYear ?? 2025;
   const hasYearSpan = Boolean(heatmap.yearBounds && boundsMax > boundsMin);
-  const effectiveFrom = fromYear ?? boundsMin;
-  const effectiveTo = toYear ?? boundsMax;
+  const clampedFrom = Math.min(boundsMax, Math.max(boundsMin, fromYear ?? boundsMin));
+  const clampedTo = Math.min(boundsMax, Math.max(clampedFrom, toYear ?? boundsMax));
+  const effectiveFrom = eraChoice === "custom" ? clampedFrom : (fromYear ?? boundsMin);
+  const effectiveTo = eraChoice === "custom" ? clampedTo : (toYear ?? boundsMax);
+
+  useEffect(() => {
+    if (eraChoice !== "custom") return;
+    if (fromYear !== clampedFrom) setFromYear(clampedFrom);
+    if (toYear !== clampedTo) setToYear(clampedTo);
+  }, [eraChoice, fromYear, toYear, clampedFrom, clampedTo]);
+
+  const shadedUngeocodedCount = useMemo(() => {
+    if (!showHeatmap) return 0;
+    let count = 0;
+    for (const row of heatmap.ungeocoded) {
+      const parsed = parsePlaceRegion(row.name);
+      const shadedState = Boolean(
+        parsed.mapUsState && statePolygonSet.has(parsed.mapUsState) && heatmap.usStateHeat[parsed.mapUsState],
+      );
+      const shadedCountry = Boolean(
+        parsed.mapCountry && countryPolygonSet.has(parsed.mapCountry) && heatmap.countryHeat[parsed.mapCountry],
+      );
+      if (shadedState || shadedCountry) count += 1;
+    }
+    return count;
+  }, [showHeatmap, heatmap.ungeocoded, heatmap.usStateHeat, heatmap.countryHeat, statePolygonSet, countryPolygonSet]);
 
   const filterCategories = useMemo(
     () =>
@@ -617,8 +656,10 @@ export function MigrationMapView({
       setFromYear(1901);
       setToYear(Math.max(boundsMax, 2026));
     } else if (nextEra === "custom") {
-      setFromYear((prev) => prev ?? boundsMin);
-      setToYear((prev) => prev ?? boundsMax);
+      const nextFrom = Math.min(boundsMax, Math.max(boundsMin, fromYear ?? boundsMin));
+      const nextTo = Math.min(boundsMax, Math.max(nextFrom, toYear ?? boundsMax));
+      setFromYear(nextFrom);
+      setToYear(nextTo);
     }
   };
 
@@ -668,13 +709,22 @@ export function MigrationMapView({
     if (nextEra !== eraChoice) applyEraChoice(nextEra);
 
     // 5. People (Migration & Pins traveler highlighting)
-    if (!heatmapMode) {
-      const nextPeople = next.people ?? [];
-      const added = nextPeople.find((id) => !highlightedPersonIds.includes(id));
-      setHighlightedPersonIds(nextPeople);
-      if (added) onSelect(added);
-    } else if (isClearAll && highlightedPersonIds.length > 0) {
-      setHighlightedPersonIds([]);
+    // Preserve selections across Who scope switches; only clear on explicit Clear or chip removal.
+    if (isClearAll) {
+      if (highlightedPersonIds.length > 0) setHighlightedPersonIds([]);
+    } else if (!heatmapMode) {
+      const prevVisible = filterSelection.people ?? [];
+      const nextVisible = next.people ?? [];
+      const peopleChanged =
+        prevVisible.length !== nextVisible.length || prevVisible.some((id, idx) => id !== nextVisible[idx]);
+      if (peopleChanged) {
+        const removedSet = new Set(prevVisible.filter((id) => !nextVisible.includes(id)));
+        const added = nextVisible.filter((id) => !highlightedPersonIds.includes(id));
+        setHighlightedPersonIds([
+          ...highlightedPersonIds.filter((id) => !removedSet.has(id)),
+          ...added,
+        ]);
+      }
     }
   };
 
@@ -726,14 +776,14 @@ export function MigrationMapView({
   );
 
   return (
-    <section aria-labelledby="map-heading" className="grid gap-2.5">
+    <section aria-labelledby="map-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
       <h2 id="map-heading" className="sr-only">
         Migration Map
       </h2>
       {heatmapMode && <span className="sr-only">Event Heat Map</span>}
 
       {/* Compact single-line mode switch, honest scope summary, and quiet ? help */}
-      <div data-map-toolbar="" className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+      <div data-map-toolbar="" className="flex min-w-0 flex-wrap items-center justify-between gap-2 print:hidden">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <ViewSwitch
             label="Map mode"
@@ -771,7 +821,7 @@ export function MigrationMapView({
         <HelpToggle
           label="How to read the map and heat scale"
           title={heatmapMode ? "Event Heat Map" : "Migration & Pins"}
-          legend={MAP_HELP_LEGEND}
+          legend={mapHelpLegend}
         >
           <p>
             Shaded countries and U.S. states include every recorded place in that region, even before exact pin coordinates are added.
@@ -783,7 +833,7 @@ export function MigrationMapView({
       </div>
 
       {/* Inline horizontal filter rows (max 3 rows, collapsible on mobile) */}
-      <div className="print:hidden">
+      <div className="min-w-0 print:hidden">
         <InlineFilterRows
           key={heatmapMode ? "heatmap" : "migration"}
           label="Map filters"
@@ -831,7 +881,7 @@ export function MigrationMapView({
       )}
 
       {/* Full-bleed Map Stage + Archival Region Ledger & Place Inspector */}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="relative min-w-0">
           {/* Floating top-left Fit ⌄ zoom preset popover + active region chip */}
           <div
@@ -847,12 +897,21 @@ export function MigrationMapView({
                 aria-expanded={presetMenuOpen}
                 aria-controls={presetMenuOpen ? presetMenuId : undefined}
                 aria-label={`Map zoom preset: ${activePresetMeta.label}`}
-                onClick={() => setPresetMenuOpen((open) => !open)}
+                onClick={(event) => {
+                  if (!presetMenuOpen && event.detail === 0) focusPresetOnOpen.current = "first";
+                  setPresetMenuOpen((open) => !open);
+                }}
                 onKeyDown={(event) => {
-                  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !presetMenuOpen) {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                     event.preventDefault();
-                    focusPresetOnOpen.current = event.key === "ArrowUp" ? "last" : "first";
-                    setPresetMenuOpen(true);
+                    if (!presetMenuOpen) {
+                      focusPresetOnOpen.current = event.key === "ArrowUp" ? "last" : "first";
+                      setPresetMenuOpen(true);
+                    } else {
+                      const items = presetItemRefs.current.filter((item): item is HTMLButtonElement => item !== null);
+                      if (event.key === "ArrowUp") items[items.length - 1]?.focus();
+                      else items[0]?.focus();
+                    }
                   }
                 }}
                 className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border-subtle bg-card/90 px-3 text-sm font-medium text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11"
@@ -872,7 +931,7 @@ export function MigrationMapView({
                   role="menu"
                   aria-label="Map zoom presets and overlays"
                   onKeyDown={handlePresetMenuKeyDown}
-                  className="absolute left-0 top-full z-30 mt-1.5 w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+                  className="absolute left-0 top-full z-30 mt-1.5 max-h-[min(56dvh,22rem)] w-52 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
                 >
                   {MAP_ZOOM_PRESET_OPTIONS.map((opt, idx) => {
                     const checked = !customCamera && preset === opt.id;
@@ -1187,9 +1246,7 @@ export function MigrationMapView({
                   {showArcs && heatmap.arcs.length > 0 && (
                     <g aria-label="Migration paths">
                       {heatmap.arcs.map((arc, i) => {
-                        const isHighlighted = highlightedSet
-                          ? highlightedSet.has(arc.personId)
-                          : arc.personId === selectedId;
+                        const isHighlighted = highlightedSet !== null && highlightedSet.has(arc.personId);
                         const isDimmed = highlightedSet !== null && !isHighlighted;
                         const stroke =
                           (highlightedSet && isHighlighted) || fewPeople
@@ -1286,10 +1343,29 @@ export function MigrationMapView({
               );
             }}
           </ZoomPanSvg>
+
+          {/* Compact person-to-color route key in Migration & Pins mode when few travelers have distinct route colors */}
+          {!heatmapMode && fewPeople && colorByPerson.size > 0 && (
+            <ul
+              data-map-route-key=""
+              aria-label="Migration route colors"
+              className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+            >
+              {[...colorByPerson.entries()].map(([id, color]) => {
+                const active = highlightedSet === null || highlightedSet.has(id);
+                return (
+                  <li key={id} className={`inline-flex items-center gap-1.5 ${active ? "text-foreground" : "opacity-45"}`}>
+                    <span className="h-1 w-4 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+                    <span>{personName(index.people.get(id))}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
         {/* Right / Below Column: Active Place Inspector + 1-Line Archival Ledger + Quiet Coordinates Disclosure */}
-        <div className="grid content-start gap-3">
+        <div className="grid min-w-0 content-start gap-3">
           {/* Place / Region Inspector (shown only when a place, region, or deep link is active) */}
           {hasInspectorSelection && (
             <div
@@ -1680,8 +1756,14 @@ export function MigrationMapView({
               </summary>
               <p className="mt-1 text-xs text-muted-foreground">
                 {heatmapMode
-                  ? "Already shaded by region and country on the heat map. Add coordinates to plot exact pins. "
-                  : "Included in region totals above. Add coordinates to plot pins on the map. "}
+                  ? !showHeatmap
+                    ? "Heat shading is turned off, and these places have no coordinates for pins yet. Add coordinates to plot exact pins. "
+                    : shadedUngeocodedCount === heatmap.ungeocoded.length
+                      ? "Included in shaded regions on the heat map. Add coordinates to plot exact pins. "
+                      : shadedUngeocodedCount > 0
+                        ? `${shadedUngeocodedCount} of ${heatmap.ungeocoded.length} included in shaded regions on the heat map; places without a recognized country or state appear below. Add coordinates to plot exact pins. `
+                        : "Not shaded on the heat map (no recognized country or state polygon) and without pin coordinates yet. Add coordinates to plot exact pins. "
+                  : "Included in region totals where a country or state is recognized. Add coordinates to plot pins on the map. "}
                 <SafeLink href="/app/places" className="font-medium text-primary hover:underline">
                   Open Places →
                 </SafeLink>
