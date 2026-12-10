@@ -77,14 +77,14 @@ export function applyCoverageFilterSelection(next: FilterSelection): CoverageFil
 
 /** Ink & Pencil trust colours: ink/evidence proves, pencil records, red pencil flags conflicts. */
 const CELL_STYLES: Record<CoverageCellStatus, string> = {
-  verified: "border-evidence/45 bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
-  recorded: "border-pencil-stroke/55 bg-surface-1 text-pencil hover:ring-1 hover:ring-pencil-stroke",
-  missing: "border-dashed border-border bg-transparent text-muted-foreground/70 hover:bg-muted/60",
-  conflict: "border-red-pencil/55 bg-red-pencil-surface text-red-pencil hover:ring-1 hover:ring-red-pencil",
-  exempt: "border-transparent bg-transparent text-muted-foreground/50",
+  verified: "border-evidence bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
+  recorded: "border-pencil-stroke bg-surface-1 text-pencil hover:ring-1 hover:ring-pencil-stroke",
+  missing: "border-dashed border-edge bg-transparent text-muted-foreground hover:bg-muted/60",
+  conflict: "border-red-pencil bg-red-pencil-surface text-red-pencil hover:ring-1 hover:ring-red-pencil",
+  exempt: "border-transparent bg-transparent text-muted-foreground",
 };
 
-const STATUS_TEXT_STYLES: Record<CoverageCellStatus, string> = {
+const STATUS_BADGE_STYLES: Record<CoverageCellStatus, string> = {
   verified: "text-evidence",
   recorded: "text-pencil",
   missing: "text-muted-foreground",
@@ -255,7 +255,7 @@ export function CoverageView({
         {/* Quiet status key with counts — glyph + word, no pills */}
         <ul aria-label="Coverage status counts" className="figure flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {(["verified", "recorded", "missing", "conflict"] as const).map((status) => (
-            <li key={status} className={`inline-flex items-center gap-1 ${STATUS_TEXT_STYLES[status]}`}>
+            <li key={status} className={`inline-flex items-center gap-1 ${STATUS_BADGE_STYLES[status]}`}>
               <CellGlyph status={status} />
               <span>{COVERAGE_STATUS_LABELS[status]}</span>
               <span className="text-muted-foreground">{matrix.totals[status]}</span>
@@ -283,7 +283,7 @@ export function CoverageView({
                 <span className="text-xs text-muted-foreground">
                   {COVERAGE_FACETS.find((f) => f.id === inspectedSelection.cell.facet)?.label}
                 </span>
-                <span className={`inline-flex items-center gap-1 text-xs font-medium ${STATUS_TEXT_STYLES[inspectedSelection.cell.status]}`}>
+                <span className={`inline-flex items-center gap-1 text-xs font-medium ${STATUS_BADGE_STYLES[inspectedSelection.cell.status]}`}>
                   <CellGlyph status={inspectedSelection.cell.status} />
                   {COVERAGE_STATUS_LABELS[inspectedSelection.cell.status]}
                 </span>
@@ -574,7 +574,7 @@ export function CoverageView({
                           type="button"
                           onClick={() => onSelect(row.person.id)}
                           onDoubleClick={() => onFocus(row.person.id)}
-                          className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                          className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                         >
                           <p className="truncate text-xs font-semibold text-foreground">
                             {row.name}
@@ -710,7 +710,7 @@ function FragmentGroup({
                   type="button"
                   onClick={() => onSelectPerson(row.person.id)}
                   onDoubleClick={() => onFocusPerson(row.person.id)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span className="block truncate text-sm font-medium text-foreground">{row.name}</span>
                   <span className="figure block truncate text-[11px] text-muted-foreground">
