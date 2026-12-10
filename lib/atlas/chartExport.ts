@@ -46,7 +46,9 @@ export function resolveExportColor(color: string): string {
 }
 
 export function escapeXml(value: string): string {
+  // Strip XML 1.0-forbidden control characters before escaping punctuation.
   return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -210,7 +212,18 @@ export type FanExportLegendEntry = {
   swatch: ChartExportSwatch;
 };
 
-/** Computes the Fan Chart legend for export/print, withholding living birth regions when redacted. */
+export const LIVING_REDACTED_SWATCH: ChartExportSwatch = {
+  fill: EXPORT_PALETTE.muted,
+  opacity: 0.9,
+  dashed: true,
+};
+
+/** True when a Fan Chart lens encodes personal or evidence data that must be withheld for redacted living people. */
+export function isEvidenceSensitiveFanLens(lens: FanLens): boolean {
+  return lens !== "generation";
+}
+
+/** Computes the Fan Chart legend for export/print, withholding living-person evidence & birth regions when redacted. */
 export function buildFanExportLegend(
   fan: FanChart,
   options: {
@@ -221,7 +234,7 @@ export function buildFanExportLegend(
 ): FanExportLegendEntry[] {
   const livingCount = countLivingInPeople(fan.arcs.map((arc) => arc.person));
   const exportLegend: FanExportLegendEntry[] = [];
-  if (options.redactLiving && options.lens === "birthRegion" && livingCount > 0) {
+  if (options.redactLiving && isEvidenceSensitiveFanLens(options.lens) && livingCount > 0) {
     const counts = new Map<string, { label: string; order: number; count: number }>();
     let redactedSlots = 0;
     for (const arc of fan.arcs) {
@@ -244,7 +257,7 @@ export function buildFanExportLegend(
         key: "living-private",
         label: "Living (private)",
         count: redactedSlots,
-        swatch: { fill: EXPORT_PALETTE.muted, opacity: 0.9, dashed: true },
+        swatch: LIVING_REDACTED_SWATCH,
       });
     }
     return exportLegend;
@@ -309,8 +322,8 @@ export function buildFanChartExportSvg(
     .map((arc) => {
       const redacted = options.redactLiving && isPrivacyGatedPerson(arc.person);
       const swatch =
-        redacted && options.lens === "birthRegion"
-          ? { fill: EXPORT_PALETTE.muted, opacity: 0.9, dashed: true }
+        redacted && isEvidenceSensitiveFanLens(options.lens)
+          ? LIVING_REDACTED_SWATCH
           : options.lensSwatch(arc.lens.key, exportLegendIndex.get(arc.lens.key) ?? options.legendIndex.get(arc.lens.key) ?? 0);
       const fill = resolveExportColor(swatch.fill);
       const path = sectorPath(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
@@ -406,4 +419,60 @@ export function downloadSvgFile(svgMarkup: string, filename: string): void {
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Prints standalone SVG markup from a privacy-safe `about:blank` iframe so
+ * browser print headers/footers never disclose the parent Atlas URL (which can
+ * carry a living person's FamilySearch ID in `?person=`).
+ */
+export function printSvgMarkup(svgMarkup: string, documentTitle: string): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  iframe.style.visibility = "hidden";
+  document.body.appendChild(iframe);
+
+  const cleanup = () => {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+  };
+
+  try {
+    const frameDoc = iframe.contentDocument;
+    const frameWin = iframe.contentWindow;
+    if (!frameDoc || !frameWin) {
+      cleanup();
+      window.print();
+      return;
+    }
+
+    frameDoc.title = documentTitle;
+    const style = frameDoc.createElement("style");
+    style.textContent =
+      "@page { margin: 12mm; } html, body { margin: 0; padding: 0; background: #fff; color: #1d212a; } svg { display: block; width: 100%; height: auto; max-height: 95vh; }";
+    frameDoc.head.appendChild(style);
+
+    const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    const svgRoot = parsed.documentElement;
+    if (!svgRoot || svgRoot.tagName.toLowerCase() !== "svg") {
+      cleanup();
+      window.print();
+      return;
+    }
+    frameDoc.body.appendChild(frameDoc.importNode(svgRoot, true));
+
+    frameWin.addEventListener("afterprint", cleanup, { once: true });
+    frameWin.focus();
+    frameWin.print();
+    setTimeout(cleanup, 60_000);
+  } catch {
+    cleanup();
+    window.print();
+  }
 }

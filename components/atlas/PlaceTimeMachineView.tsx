@@ -13,23 +13,43 @@ const WIDTHS = [
 ];
 
 export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPlaceId = null, onPlaceChange, onSelect }: AtlasViewProps) {
-  const options = useMemo(() => placeOptions(snapshot), [snapshot]);
+  const baseOptions = useMemo(() => placeOptions(snapshot), [snapshot]);
   const index = indexAtlas(snapshot);
+  const options = useMemo(() => {
+    if (!initialPlaceId || baseOptions.some((row) => row.placeId === initialPlaceId)) return baseOptions;
+    const cataloguedPlace = index.places.get(initialPlaceId);
+    if (!cataloguedPlace) return baseOptions;
+    return [
+      {
+        placeId: cataloguedPlace.id,
+        name: cataloguedPlace.fullName,
+        catalogued: true,
+        activity: 0,
+        firstYear: null,
+        lastYear: null,
+      },
+      ...baseOptions,
+    ];
+  }, [baseOptions, index.places, initialPlaceId]);
+  const requestedFound = Boolean(initialPlaceId && options.some((row) => row.placeId === initialPlaceId));
+  const missingRequestedPlace = Boolean(initialPlaceId && !requestedFound);
   const { preferred, focusBirthYear } = useMemo(() => {
     const person = snapshot.people.find((row) => row.id === focusId);
-    const requested = initialPlaceId && options.some((row) => row.placeId === initialPlaceId) ? initialPlaceId : null;
     const birthPlaceKey =
       person?.birthPlaceId && options.some((row) => row.placeId === person.birthPlaceId)
         ? person.birthPlaceId
         : person?.birthPlaceName
           ? options.find((row) => row.placeId === `text:${person.birthPlaceName!.trim().toLowerCase()}`)?.placeId ?? null
           : null;
-    return { preferred: requested ?? birthPlaceKey ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
-  }, [snapshot, focusId, initialPlaceId, options]);
-  const baseKey = initialPlaceId ?? "";
-  const [placeChoice, setPlaceChoice] = useState<{ base: string; value: string } | null>(null);
+    return { preferred: birthPlaceKey ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
+  }, [snapshot, focusId, options]);
+  const [uncontrolledPlaceId, setUncontrolledPlaceId] = useState<string | null>(null);
+  const [textPlaceChoice, setTextPlaceChoice] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const placeId = (placeChoice?.base === baseKey ? placeChoice.value : null) ?? preferred;
+  const controlledPlaceId = requestedFound ? initialPlaceId : null;
+  const placeId = onPlaceChange
+    ? controlledPlaceId ?? textPlaceChoice ?? preferred
+    : uncontrolledPlaceId ?? controlledPlaceId ?? preferred;
   const option = options.find((row) => row.placeId === placeId);
   const defaultDecade = Math.floor((focusBirthYear ?? option?.firstYear ?? 1900) / 10) * 10;
   const [decadeChoice, setDecadeChoice] = useState<{ placeId: string | null; decade: number } | null>(null);
@@ -47,13 +67,27 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
   }, [options, filter]);
 
   if (!options.length) {
-    return <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">No catalogued places carry dated events yet. Link births, deaths or events to a place to travel through it here.</p>;
+    return (
+      <div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
+        {missingRequestedPlace && (
+          <p role="status" className="mb-2 text-annotation">
+            The linked place is not available in this loaded Atlas snapshot{snapshot.limits.places.capped ? " (places hit the Atlas snapshot cap)" : ""}.
+          </p>
+        )}
+        <p>No catalogued places carry dated events yet. Link births, deaths or events to a place to travel through it here.</p>
+      </div>
+    );
   }
   return (
     <section aria-labelledby="place-heading" className="grid gap-3">
       <header>
         <h2 id="place-heading" className="font-display text-2xl font-semibold text-foreground">Place Time-Machine</h2>
         <p className="text-sm text-muted-foreground">Pick a place, then scrub through the decades: everyone, every event and every local history note active in that window, including places within it.</p>
+        {missingRequestedPlace && (
+          <p role="status" className="mt-1 text-xs text-annotation">
+            The linked place is not in this loaded Atlas snapshot{snapshot.limits.places.capped ? " (places hit the Atlas snapshot cap)" : ""}. Showing {option?.name ?? "another recorded place"} instead.
+          </p>
+        )}
       </header>
       <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="grid content-start gap-2">
@@ -64,8 +98,17 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
             value={placeId ?? ""}
             onChange={(event) => {
               const next = event.target.value;
-              setPlaceChoice({ base: baseKey, value: next });
-              onPlaceChange?.(next);
+              if (!onPlaceChange) {
+                setUncontrolledPlaceId(next);
+                return;
+              }
+              if (next.startsWith("text:")) {
+                setTextPlaceChoice(next);
+                onPlaceChange(null);
+              } else {
+                setTextPlaceChoice(null);
+                onPlaceChange(next);
+              }
             }}
             className="min-h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           >

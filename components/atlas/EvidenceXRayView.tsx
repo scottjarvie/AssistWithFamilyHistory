@@ -21,11 +21,13 @@ function StatusBadge({ status }: { status: AtlasClaim["status"] }) {
 }
 
 export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null, onSourceChange, onSelect }: AtlasViewProps) {
-  const baseKey = initialSourceId ?? "";
-  const [sourceChoice, setSourceChoice] = useState<{ base: string; value: string } | null>(null);
+  const [uncontrolledSourceId, setUncontrolledSourceId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const activeSourceId = sourceChoice?.base === baseKey ? sourceChoice.value : initialSourceId ?? null;
+  const activeSourceId = onSourceChange ? initialSourceId : uncontrolledSourceId ?? initialSourceId;
   const xray = useMemo(() => buildEvidenceXRay(snapshot, activeSourceId), [snapshot, activeSourceId]);
+  const missingRequestedSource = Boolean(
+    activeSourceId && !xray.sources.some((row) => row.source.id === activeSourceId),
+  );
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (needle ? xray.sources.filter((row) => row.source.title.toLowerCase().includes(needle)) : xray.sources).slice(0, 200);
@@ -54,6 +56,11 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
       <header>
         <h2 id="xray-heading" className="font-display text-2xl font-semibold text-foreground">Evidence X-Ray</h2>
         <p className="text-sm text-muted-foreground">Every person, citation and competing claim linked to one record. Sources with open conflicts rise to the top.</p>
+        {missingRequestedSource && selected && (
+          <p role="status" className="mt-1 text-xs text-annotation">
+            The linked source is not in this loaded Atlas snapshot{snapshot.limits.sources.capped ? " (sources hit the Atlas snapshot cap)" : ""}. Showing {selected.source.title} instead.
+          </p>
+        )}
         {xray.evidenceIncomplete && (
           <p role="status" className="mt-1 text-xs text-annotation">
             Evidence in this snapshot hit the Atlas read cap, so some citations, links or claims may be omitted here.
@@ -73,8 +80,8 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
                     type="button"
                     aria-current={active ? "true" : undefined}
                     onClick={() => {
-                      setSourceChoice({ base: baseKey, value: row.source.id });
-                      onSourceChange?.(row.source.id);
+                      if (onSourceChange) onSourceChange(row.source.id);
+                      else setUncontrolledSourceId(row.source.id);
                     }}
                     className={`grid min-h-11 w-full gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-secondary" : "hover:bg-muted"}`}
                   >

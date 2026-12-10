@@ -7,6 +7,7 @@ import {
   countLivingInPeople,
   downloadSvgFile,
   isPrivacyGatedPerson,
+  printSvgMarkup,
 } from "@/lib/atlas/chartExport";
 import { buildPedigreeTree, layoutPedigree, type PedigreeLayoutNode } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
@@ -41,14 +42,20 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
     else onSelect(node.person.id);
   };
 
-  const handleDownloadSvg = () => {
-    const svg = buildPedigreeExportSvg(tree, layout, {
+  const buildCurrentSvg = () =>
+    buildPedigreeExportSvg(tree, layout, {
       redactLiving,
       includeProposed,
       nodeWidth: NODE_WIDTH,
       nodeHeight: NODE_HEIGHT,
     });
-    downloadSvgFile(svg, chartExportFilename("pedigree", focusPerson, redactLiving));
+
+  const handleDownloadSvg = () => {
+    downloadSvgFile(buildCurrentSvg(), chartExportFilename("pedigree", focusPerson, redactLiving));
+  };
+
+  const handlePrint = () => {
+    printSvgMarkup(buildCurrentSvg(), printTitle);
   };
 
   return (
@@ -69,7 +76,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
             livingCount={livingCount}
             onToggleRedactLiving={() => setRedactLiving((prev) => !prev)}
             onDownloadSvg={handleDownloadSvg}
-            onPrint={() => window.print()}
+            onPrint={handlePrint}
           />
         </div>
       </header>
@@ -156,12 +163,12 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
       <div className="atlas-print-chart hidden print:block" aria-hidden="true">
         <div className="mb-3 border-b border-foreground/40 pb-2">
           <h3 className="font-display text-2xl font-semibold text-foreground">{printTitle}</h3>
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="atlas-print-muted font-mono text-xs text-muted-foreground">
             {tree.generations} generations{includeProposed ? " · includes proposed links" : ""}
             {redactLiving && livingCount > 0 ? " · living people redacted" : ""}
           </p>
         </div>
-        <svg viewBox={`${printViewBox.x} ${printViewBox.y} ${printViewBox.width} ${printViewBox.height}`} className="block h-auto w-full">
+        <svg viewBox={`${printViewBox.x} ${printViewBox.y} ${printViewBox.width} ${printViewBox.height}`} className="atlas-print-chart-svg block h-auto w-full">
           <g>
             {layout.links.map(({ from, to }) => {
               const x1 = from.x + NODE_WIDTH;

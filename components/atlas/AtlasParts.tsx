@@ -117,6 +117,7 @@ export function FocusPersonPicker({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const results = useMemo(() => searchPeople(snapshot, query, 10), [snapshot, query]);
   const focus = indexAtlas(snapshot).people.get(focusId);
@@ -133,6 +134,7 @@ export function FocusPersonPicker({
         <label htmlFor={`${listId}-input`} className="sr-only">Find a person by name or FamilySearch ID</label>
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
+          ref={inputRef}
           id={`${listId}-input`}
           role="combobox"
           aria-expanded={open && query.trim().length > 0}
@@ -161,7 +163,7 @@ export function FocusPersonPicker({
               choose(results[clampedActive]);
             } else if (event.key === "Escape") setOpen(false);
           }}
-          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
         />
         {query && (
           <button
@@ -172,8 +174,9 @@ export function FocusPersonPicker({
               setQuery("");
               setOpen(false);
               setActive(0);
+              inputRef.current?.focus();
             }}
-            className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+            className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

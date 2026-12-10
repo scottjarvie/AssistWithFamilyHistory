@@ -84,18 +84,23 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
 export { resolveInitialPerson };
 
 /** Single route-state URL writer so SSR, map/place/source controls, tab switches, and popstate never diverge. */
-function writeUrl(state: {
-  view: AtlasViewId;
-  personId: string;
-  includeProposed: boolean;
-  layer: HeatmapLayer;
-  placeId: string | null;
-  sourceId: string | null;
-  heatmapMode: boolean;
-}) {
+function writeUrl(
+  state: {
+    view: AtlasViewId;
+    personId: string | null;
+    explicitPerson: boolean;
+    includeProposed: boolean;
+    layer: HeatmapLayer;
+    placeId: string | null;
+    sourceId: string | null;
+    heatmapMode: boolean;
+  },
+  mode: "push" | "replace" = "replace",
+) {
   const params = new URLSearchParams(window.location.search);
   params.set("view", state.view === "map" && state.heatmapMode ? "heatmap" : state.view);
-  params.set("person", state.personId);
+  if (state.explicitPerson && state.personId) params.set("person", state.personId);
+  else params.delete("person");
   if (state.includeProposed) params.set("proposed", "1");
   else params.delete("proposed");
 
@@ -121,7 +126,11 @@ function writeUrl(state: {
   } else {
     params.delete("source");
   }
-  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  const nextUrl = `${window.location.pathname}?${params.toString()}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}`;
+  if (nextUrl === currentUrl) return;
+  if (mode === "push") window.history.pushState(null, "", nextUrl);
+  else window.history.replaceState(null, "", nextUrl);
 }
 
 function handleTabListKeyDown<T extends string>(
@@ -162,9 +171,11 @@ export function VisualAtlas({
   initialHeatmapMode?: boolean;
   initialIncludeProposed?: boolean;
 }) {
-  const initialSafePlaceId = sanitizeAtlasPlaceParam(initialPlaceId);
-  const initialSafeSourceId = sanitizeAtlasSourceParam(initialSourceId);
-  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialSafeSourceId ?? ""}|${initialLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
+  const initialSafePlaceId =
+    initialView === "map" || initialView === "place" ? sanitizeAtlasPlaceParam(initialPlaceId) : null;
+  const initialSafeSourceId = initialView === "xray" ? sanitizeAtlasSourceParam(initialSourceId) : null;
+  const initialSafeLayer: HeatmapLayer = initialView === "map" ? initialLayer : "all";
+  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialSafeSourceId ?? ""}|${initialSafeLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
   const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
   const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
   const [nav, setNav] = useState(() => ({
@@ -174,8 +185,8 @@ export function VisualAtlas({
     selectedId: defaultFocus,
     placeId: initialSafePlaceId,
     sourceId: initialSafeSourceId,
-    layer: initialLayer,
-    heatmapMode: initialHeatmapMode,
+    layer: initialSafeLayer,
+    heatmapMode: initialView === "map" && initialHeatmapMode,
     labOpen: defaultLabOpen,
     includeProposed: initialIncludeProposed,
     explicitPerson: Boolean(initialPersonId),
@@ -190,8 +201,8 @@ export function VisualAtlas({
           selectedId: defaultFocus,
           placeId: initialSafePlaceId,
           sourceId: initialSafeSourceId,
-          layer: initialLayer,
-          heatmapMode: initialHeatmapMode,
+          layer: initialSafeLayer,
+          heatmapMode: initialView === "map" && initialHeatmapMode,
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
           explicitPerson: Boolean(initialPersonId),
@@ -246,22 +257,26 @@ export function VisualAtlas({
     };
     setNav(nextState);
     if (nextFocus) {
-      writeUrl({
-        view: nextState.view,
-        personId: nextFocus,
-        includeProposed: nextProposed,
-        layer: nextState.layer,
-        placeId: nextState.placeId,
-        sourceId: nextState.sourceId,
-        heatmapMode: nextState.heatmapMode,
-      });
+      writeUrl(
+        {
+          view: nextState.view,
+          personId: nextFocus,
+          explicitPerson: nextState.explicitPerson,
+          includeProposed: nextProposed,
+          layer: nextState.layer,
+          placeId: nextState.placeId,
+          sourceId: nextState.sourceId,
+          heatmapMode: nextState.heatmapMode,
+        },
+        "replace",
+      );
     }
   };
   const chooseView = (next: AtlasViewId) => {
     // Clicking Migration Map tab explicitly exits heatmap-only alias mode; leaving a view clears its unrelated deep links.
     const leavingMap = next !== "map";
-    const keepsPlace = next === "map" || next === "place";
-    const keepsSource = next === "xray";
+    const keepsPlace = (next === "map" || next === "place") && Boolean(current.placeId && index.places.has(current.placeId));
+    const keepsSource = next === "xray" && Boolean(current.sourceId && index.sources.has(current.sourceId));
     const nextState = {
       ...current,
       propKey,
@@ -274,20 +289,25 @@ export function VisualAtlas({
     };
     setNav(nextState);
     if (current.focusId) {
-      writeUrl({
-        view: nextState.view,
-        personId: current.focusId,
-        includeProposed: nextState.includeProposed,
-        layer: nextState.layer,
-        placeId: nextState.placeId,
-        sourceId: nextState.sourceId,
-        heatmapMode: nextState.heatmapMode,
-      });
+      writeUrl(
+        {
+          view: nextState.view,
+          personId: current.focusId,
+          explicitPerson: nextState.explicitPerson,
+          includeProposed: nextState.includeProposed,
+          layer: nextState.layer,
+          placeId: nextState.placeId,
+          sourceId: nextState.sourceId,
+          heatmapMode: nextState.heatmapMode,
+        },
+        "push",
+      );
     }
   };
   const updateMapRoute = (patch: AtlasMapRoutePatch) => {
     const nextLayer = patch.layer !== undefined ? patch.layer : current.layer;
-    const nextPlaceId = patch.placeId !== undefined ? sanitizeAtlasPlaceParam(patch.placeId) : current.placeId;
+    const rawPlaceId = patch.placeId !== undefined ? sanitizeAtlasPlaceParam(patch.placeId) : current.placeId;
+    const nextPlaceId = rawPlaceId && index.places.has(rawPlaceId) ? rawPlaceId : null;
     const nextHeatmapMode = patch.heatmapMode !== undefined ? patch.heatmapMode : current.heatmapMode;
     const nextState = {
       ...current,
@@ -298,61 +318,79 @@ export function VisualAtlas({
     };
     setNav(nextState);
     if (current.focusId && current.view === "map") {
-      writeUrl({
-        view: "map",
-        personId: current.focusId,
-        includeProposed: current.includeProposed,
-        layer: nextLayer,
-        placeId: nextPlaceId,
-        sourceId: null,
-        heatmapMode: nextHeatmapMode,
-      });
+      writeUrl(
+        {
+          view: "map",
+          personId: current.focusId,
+          explicitPerson: current.explicitPerson,
+          includeProposed: current.includeProposed,
+          layer: nextLayer,
+          placeId: nextPlaceId,
+          sourceId: null,
+          heatmapMode: nextHeatmapMode,
+        },
+        "replace",
+      );
     }
   };
   const updatePlaceRoute = (nextPlace: string | null) => {
-    const safePlace = sanitizeAtlasPlaceParam(nextPlace);
+    const sanitized = sanitizeAtlasPlaceParam(nextPlace);
+    const safePlace = sanitized && index.places.has(sanitized) ? sanitized : null;
     const nextState = { ...current, propKey, placeId: safePlace };
     setNav(nextState);
     if (current.focusId && (current.view === "place" || current.view === "map")) {
-      writeUrl({
-        view: current.view,
-        personId: current.focusId,
-        includeProposed: current.includeProposed,
-        layer: current.layer,
-        placeId: safePlace,
-        sourceId: null,
-        heatmapMode: current.heatmapMode,
-      });
+      writeUrl(
+        {
+          view: current.view,
+          personId: current.focusId,
+          explicitPerson: current.explicitPerson,
+          includeProposed: current.includeProposed,
+          layer: current.layer,
+          placeId: safePlace,
+          sourceId: null,
+          heatmapMode: current.heatmapMode,
+        },
+        "push",
+      );
     }
   };
   const updateSourceRoute = (nextSource: string | null) => {
-    const safeSource = sanitizeAtlasSourceParam(nextSource);
+    const sanitized = sanitizeAtlasSourceParam(nextSource);
+    const safeSource = sanitized && index.sources.has(sanitized) ? sanitized : null;
     const nextState = { ...current, propKey, sourceId: safeSource };
     setNav(nextState);
     if (current.focusId && current.view === "xray") {
-      writeUrl({
-        view: "xray",
-        personId: current.focusId,
-        includeProposed: current.includeProposed,
-        layer: "all",
-        placeId: null,
-        sourceId: safeSource,
-        heatmapMode: false,
-      });
+      writeUrl(
+        {
+          view: "xray",
+          personId: current.focusId,
+          explicitPerson: current.explicitPerson,
+          includeProposed: current.includeProposed,
+          layer: "all",
+          placeId: null,
+          sourceId: safeSource,
+          heatmapMode: false,
+        },
+        "push",
+      );
     }
   };
   const focus = (personId: string) => {
     const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true };
     setNav(nextState);
-    writeUrl({
-      view: nextState.view,
-      personId,
-      includeProposed: nextState.includeProposed,
-      layer: nextState.layer,
-      placeId: nextState.placeId,
-      sourceId: nextState.sourceId,
-      heatmapMode: nextState.heatmapMode,
-    });
+    writeUrl(
+      {
+        view: nextState.view,
+        personId,
+        explicitPerson: true,
+        includeProposed: nextState.includeProposed,
+        layer: nextState.layer,
+        placeId: nextState.placeId,
+        sourceId: nextState.sourceId,
+        heatmapMode: nextState.heatmapMode,
+      },
+      "push",
+    );
   };
 
   if (!snapshot.people.length || !focusId) return <AtlasEmptyState />;

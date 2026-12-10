@@ -13,10 +13,18 @@ export const CHART_PRINT_CSS = `@media print {
     border: 0 !important;
     box-shadow: none !important;
     background: #fff !important;
-    color: #111 !important;
+    color: #1d212a !important;
     padding: 0 !important;
   }
-  .atlas-print-chart svg {
+  .atlas-print-chart h3,
+  .atlas-print-chart span {
+    color: #1d212a !important;
+  }
+  .atlas-print-chart p,
+  .atlas-print-chart .atlas-print-muted {
+    color: #5f665f !important;
+  }
+  .atlas-print-chart svg.atlas-print-chart-svg {
     width: 100% !important;
     height: auto !important;
     max-height: 92vh !important;

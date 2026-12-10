@@ -31,9 +31,16 @@ function latestUpdate(rows: readonly ({updatedAt?:number|string;createdAt?:numbe
 export function PersonWorkspaceView({workspace,personId,documents=[],documentsError=null,documentsOwner,readonlyPreview=false}:{workspace:PersonWorkspace|PersonOverview;personId:string;documents?:DocumentRecord[];documentsError?:string|null;documentsOwner?:string;readonlyPreview?:boolean}) {
   const routeId = workspace.person.routeId || personId;
   const atlasPersonId = String(workspace.person._id);
-  const includeProposedAtlas =
+  const parentChildRels = workspace.relationships.filter(
+    (row): row is NonNullable<typeof row> => row !== null && row.type === "ParentChild",
+  );
+  const hasProposedOnlyAncestry =
+    parentChildRels.some((row) => row.reviewStatus === "proposed") &&
+    !parentChildRels.some((row) => row.reviewStatus === "accepted" || row.reviewStatus === "ai_accepted");
+  const hasProposedOnlyAny =
     workspace.relationships.some((row) => row?.reviewStatus === "proposed") &&
     !workspace.relationships.some((row) => row?.reviewStatus === "accepted" || row?.reviewStatus === "ai_accepted");
+  const includeProposedAtlas = hasProposedOnlyAncestry || hasProposedOnlyAny;
   const documentTab = "documentTab" in workspace ? workspace.documentTab : { count: documents.length, updatedAt: latestUpdate(documents) };
   const previewStories = "stories" in workspace ? workspace.stories : [];
   const storyTab = "storyTab" in workspace ? workspace.storyTab : { ids: previewStories.map(story => story._id), updatedAt: latestUpdate(previewStories) };

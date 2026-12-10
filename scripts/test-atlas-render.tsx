@@ -25,6 +25,7 @@ import {
   buildFanChartExportSvg,
   buildPedigreeExportSvg,
   chartExportFilename,
+  escapeXml,
 } from "../lib/atlas/chartExport";
 import { buildFanChartArcs, buildPedigreeTree, layoutPedigree } from "../lib/atlas/family";
 import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
@@ -282,11 +283,15 @@ test("atlasHref supports place, source, layer and proposed deep links while reje
     "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth&proposed=1",
   );
   assert.equal(atlasHref("place", null, { placeId: "text:private street, utah" }), "/app/atlas?view=place");
+  assert.equal(atlasHref("place", null, { placeId: "42 Private Street" }), "/app/atlas?view=place");
   assert.equal(atlasHref("xray", "ada", { sourceId: "bad source id" }), "/app/atlas?view=xray&person=ada");
+  assert.equal(atlasHref("xray", "ada", { sourceId: "TEXT:PrivateCorrespondence" }), "/app/atlas?view=xray&person=ada");
   assert.equal(atlasHref("pedigree", "ada", { placeId: "boston", sourceId: "s1", layer: "birth" }), "/app/atlas?view=pedigree&person=ada");
   assert.equal(sanitizeAtlasPlaceParam("text:123 main st"), null);
+  assert.equal(sanitizeAtlasPlaceParam("42 Private Street"), null);
   assert.equal(sanitizeAtlasSourceParam("s2"), "s2");
   assert.equal(sanitizeAtlasSourceParam("has space"), null);
+  assert.equal(sanitizeAtlasSourceParam("TEXT:PrivateCorrespondence"), null);
 });
 
 test("VisualizationLaunchBar builds context-aware one-tap Atlas launchers across every workspace surface", () => {
@@ -330,25 +335,46 @@ test("VisualizationLaunchBar builds context-aware one-tap Atlas launchers across
   assert.match(compactMarkup, />Lab</);
 });
 
-test("VisualAtlas deep-links initialPlaceId into Place Time-Machine and initialSourceId into Evidence X-Ray", () => {
+test("VisualAtlas deep-links initialPlaceId (including parent places) into Place Time-Machine and initialSourceId into Evidence X-Ray, flagging unavailable records", () => {
   const placeMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="place" initialPersonId="ada" initialPlaceId="leeds" />,
   );
   assert.match(placeMarkup, /<option value="leeds" selected=""/);
   assert.match(placeMarkup, /href="\/app\/places\/leeds"/);
 
+  // Parent place ("mass") with activity only in child place ("boston") opens directly instead of falling back.
+  const parentPlaceMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="place" initialPersonId="ada" initialPlaceId="mass" />,
+  );
+  assert.match(parentPlaceMarkup, /<option value="mass" selected=""/);
+  assert.match(parentPlaceMarkup, /href="\/app\/places\/mass"/);
+  assert.doesNotMatch(parentPlaceMarkup, /The linked place is not in this loaded Atlas snapshot/);
+
+  // Unavailable place ID surfaces an honest status notice.
+  const missingPlaceMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="place" initialPersonId="ada" initialPlaceId="missing-place-id" />,
+  );
+  assert.match(missingPlaceMarkup, /The linked place is not in this loaded Atlas snapshot/);
+
   const xrayMarkup = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="xray" initialPersonId="ada" initialSourceId="s2" />,
   );
   assert.match(xrayMarkup, /<h3[^>]*>Invented parish register<\/h3>/);
+  assert.doesNotMatch(xrayMarkup, /The linked source is not in this loaded Atlas snapshot/);
+
+  // Unavailable source ID surfaces an honest status notice.
+  const missingSourceMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="xray" initialPersonId="ada" initialSourceId="missing-source-id" />,
+  );
+  assert.match(missingSourceMarkup, /The linked source is not in this loaded Atlas snapshot/);
 });
 
-test("Pedigree and Fan Chart SVG export and print redact living people by default and resolve all theme tokens", () => {
+test("Pedigree and Fan Chart SVG export and print redact living and livingStatusUnknown across all evidence lenses, strip control chars, and scope print CSS", () => {
   const snap = assembleAtlasSnapshot(
     {
       ...emptySlices(),
       persons: [
-        person("living-focus", "Secret", "Livington", {
+        person("living-focus", "Secret\u0001", "Livington", {
           living: true,
           birthYear: 1991,
           birthPlaceName: "Hidden Town, Atlantis",
@@ -356,7 +382,7 @@ test("Pedigree and Fan Chart SVG export and print redact living people by defaul
         }),
         person("unknown-parent", "Mystery", "Unknowns", {
           sex: "female",
-          living: true,
+          living: false,
           livingStatusUnknown: true,
           birthYear: 1962,
           birthPlaceName: "Private Valley, Wakanda",
@@ -373,10 +399,31 @@ test("Pedigree and Fan Chart SVG export and print redact living people by defaul
         { id: "r1", type: "ParentChild", person1: "deceased-parent", person2: "living-focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
         { id: "r2", type: "ParentChild", person1: "unknown-parent", person2: "living-focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
       ],
+      sources: [
+        { id: "src-live-1", title: "Private doc 1", type: "other", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+        { id: "src-live-2", title: "Private doc 2", type: "other", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+        { id: "src-live-3", title: "Private doc 3", type: "other", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+        { id: "src-live-4", title: "Private doc 4", type: "other", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+      ],
+      citations: [
+        { id: "cit-1", sourceId: "src-live-1", page: null, confidence: "high", isEvidence: true, conflictsWith: [] },
+        { id: "cit-2", sourceId: "src-live-2", page: null, confidence: "high", isEvidence: true, conflictsWith: [] },
+        { id: "cit-3", sourceId: "src-live-3", page: null, confidence: "high", isEvidence: true, conflictsWith: [] },
+        { id: "cit-4", sourceId: "src-live-4", page: null, confidence: "high", isEvidence: true, conflictsWith: [] },
+      ],
+      sourceFacts: [
+        { id: "cl-1", personId: "living-focus", sourceId: "src-live-1", citationId: "cit-1", factType: "birth", label: "Birth", value: "1991", date: "1991", year: 1991, place: null, confidence: "high", status: "conflict" },
+        { id: "cl-2", personId: "living-focus", sourceId: "src-live-2", citationId: "cit-2", factType: "birth", label: "Birth", value: "1992", date: "1992", year: 1992, place: null, confidence: "high", status: "candidate" },
+        { id: "cl-3", personId: "living-focus", sourceId: "src-live-3", citationId: "cit-3", factType: "name", label: "Name", value: "Secret", date: null, year: null, place: null, confidence: "high", status: "accepted" },
+        { id: "cl-4", personId: "living-focus", sourceId: "src-live-4", citationId: "cit-4", factType: "residence", label: "Res", value: "Atlantis", date: null, year: null, place: null, confidence: "high", status: "accepted" },
+      ],
     },
     {},
     1,
   );
+
+  // XML 1.0 forbidden control characters are stripped cleanly.
+  assert.equal(escapeXml("Hello\u0001\u0008 & <World>"), "Hello &amp; &lt;World&gt;");
 
   const tree = buildPedigreeTree(snap, "living-focus", 3);
   const layout = layoutPedigree(tree, { nodeWidth: 200, nodeHeight: 60 });
@@ -384,41 +431,54 @@ test("Pedigree and Fan Chart SVG export and print redact living people by defaul
   assert.match(redactedPedigree, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.match(redactedPedigree, />Living</);
   assert.match(redactedPedigree, /Arthur &amp; Sons Elder/);
-  assert.doesNotMatch(redactedPedigree, /Secret|Livington|1991|LIVE-999|Mystery|Unknowns|1962/);
+  assert.doesNotMatch(redactedPedigree, /Secret|Livington|1991|LIVE-999|Mystery|Unknowns|1962|\u0001/);
   assert.doesNotMatch(redactedPedigree, /var\(--/, "exported SVG must resolve all CSS variables");
 
   const privatePedigree = buildPedigreeExportSvg(tree, layout, { redactLiving: false });
   assert.match(privatePedigree, /Secret Livington/);
   assert.match(privatePedigree, /Mystery Unknowns/);
+  assert.doesNotMatch(privatePedigree, /\u0001/, "control characters are stripped even when unredacted");
 
-  const fan = buildFanChartArcs(snap, "living-focus", 3, { lens: "birthRegion", span: 180 });
-  const legendIndex = new Map(fan.legend.map((entry, idx) => [entry.key, idx]));
-  const redactedFan = buildFanChartExportSvg(fan, {
-    redactLiving: true,
-    lens: "birthRegion",
-    lensLabel: "Birth region",
-    legendIndex,
-    lensSwatch,
-  });
-  assert.match(redactedFan, />Living</);
-  assert.match(redactedFan, /Living \(private\)/);
-  assert.match(redactedFan, /England/);
-  assert.doesNotMatch(redactedFan, /Secret|Livington|1991|Atlantis|Mystery|Unknowns|1962|Wakanda/);
-  assert.doesNotMatch(redactedFan, /var\(--/, "exported Fan Chart SVG must resolve all CSS variables");
+  // All four evidence/origin Fan Chart lenses must withhold living-person evidence and counts when redacted.
+  for (const [lens, forbiddenLabel] of [
+    ["birthRegion", /Atlantis|Wakanda/],
+    ["proofStatus", /Conflicted/],
+    ["sourceDepth", /4\+ sources/],
+    ["gapHeatmap", /Complete|1 gap/],
+  ] as const) {
+    const fan = buildFanChartArcs(snap, "living-focus", 3, { lens, span: 180 });
+    const legendIndex = new Map(fan.legend.map((entry, idx) => [entry.key, idx]));
+    const redactedFan = buildFanChartExportSvg(fan, {
+      redactLiving: true,
+      lens,
+      lensLabel: lens,
+      legendIndex,
+      lensSwatch,
+    });
+    assert.match(redactedFan, />Living</);
+    assert.match(redactedFan, /Living \(private\) \(2\)/, `${lens} groups both living and livingStatusUnknown under Living (private)`);
+    assert.doesNotMatch(redactedFan, forbiddenLabel, `${lens} must not disclose living-person evidence`);
+    assert.doesNotMatch(redactedFan, /Secret|Livington|1991|Mystery|Unknowns|1962|\u0001/);
+    assert.doesNotMatch(redactedFan, /var\(--/, "exported Fan Chart SVG must resolve all CSS variables");
+  }
 
   const focusPerson = snap.people.find((p) => p.id === "living-focus");
+  const unknownParent = snap.people.find((p) => p.id === "unknown-parent");
   const deceasedPerson = snap.people.find((p) => p.id === "deceased-parent");
   assert.equal(chartExportFilename("pedigree", focusPerson, true), "ancestor-pedigree.svg");
   assert.equal(chartExportFilename("fan", focusPerson, true), "ancestor-fan-chart.svg");
+  assert.equal(chartExportFilename("pedigree", unknownParent, true), "ancestor-pedigree.svg");
   assert.equal(chartExportFilename("pedigree", deceasedPerson, true), "arthur-sons-elder-pedigree.svg");
   assert.equal(chartExportFilename("fan", focusPerson, false), "secret-livington-fan-chart.svg");
 
-  // Print-isolated markup rendered in PedigreeView and FanChartView redacts living people by default.
+  // Print-isolated markup rendered in PedigreeView and FanChartView redacts living people by default and scopes print SVG sizing.
   const pedigreeMarkup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="pedigree" initialPersonId="living-focus" />);
   assert.match(pedigreeMarkup, /Download SVG/);
   assert.match(pedigreeMarkup, /Living hidden in export/);
+  assert.match(pedigreeMarkup, /\.atlas-print-chart svg\.atlas-print-chart-svg/);
   const printPedigree = pedigreeMarkup.match(/<div class="atlas-print-chart[\s\S]*?<\/svg><\/div>/)?.[0] ?? "";
   assert.ok(printPedigree.length > 0, "Pedigree print chart container is rendered");
+  assert.match(printPedigree, /atlas-print-chart-svg/);
   assert.match(printPedigree, />Living</);
   assert.doesNotMatch(printPedigree, /Secret|Livington|1991|Mystery|Unknowns|1962/);
 
@@ -427,6 +487,7 @@ test("Pedigree and Fan Chart SVG export and print redact living people by defaul
   assert.match(fanMarkup, /Living hidden in export/);
   const printFan = fanMarkup.match(/<div class="atlas-print-chart[\s\S]*?<\/div><\/section>/)?.[0] ?? "";
   assert.ok(printFan.length > 0, "Fan Chart print chart container is rendered");
+  assert.match(printFan, /atlas-print-chart-svg/);
   assert.match(printFan, />Living</);
   assert.doesNotMatch(printFan, /Secret|Livington|1991|Mystery|Unknowns|1962/);
 });

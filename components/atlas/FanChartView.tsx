@@ -2,12 +2,15 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
+  LIVING_REDACTED_SWATCH,
   buildFanChartExportSvg,
   buildFanExportLegend,
   chartExportFilename,
   countLivingInPeople,
   downloadSvgFile,
+  isEvidenceSensitiveFanLens,
   isPrivacyGatedPerson,
+  printSvgMarkup,
   resolveExportColor,
 } from "@/lib/atlas/chartExport";
 import { buildFanChartArcs, FAN_LENSES, PROOF_STATE_LABELS, type FanArc, type FanLens } from "@/lib/atlas/family";
@@ -59,8 +62,8 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
   );
   const printLegendIndex = useMemo(() => new Map(printLegend.map((entry, i) => [entry.key, i])), [printLegend]);
 
-  const handleDownloadSvg = () => {
-    const svg = buildFanChartExportSvg(fan, {
+  const buildCurrentSvg = () =>
+    buildFanChartExportSvg(fan, {
       redactLiving,
       lens,
       lensLabel,
@@ -68,7 +71,13 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
       legendIndex,
       lensSwatch,
     });
-    downloadSvgFile(svg, chartExportFilename("fan", focusPerson, redactLiving));
+
+  const handleDownloadSvg = () => {
+    downloadSvgFile(buildCurrentSvg(), chartExportFilename("fan", focusPerson, redactLiving));
+  };
+
+  const handlePrint = () => {
+    printSvgMarkup(buildCurrentSvg(), printTitle);
   };
 
   return (
@@ -88,7 +97,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
             livingCount={livingCount}
             onToggleRedactLiving={() => setRedactLiving((prev) => !prev)}
             onDownloadSvg={handleDownloadSvg}
-            onPrint={() => window.print()}
+            onPrint={handlePrint}
           />
         </div>
       </header>
@@ -231,18 +240,18 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
       <div className="atlas-print-chart hidden print:block" aria-hidden="true">
         <div className="mb-3 border-b border-foreground/40 pb-2">
           <h3 className="font-display text-2xl font-semibold text-foreground">{printTitle}</h3>
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="atlas-print-muted font-mono text-xs text-muted-foreground">
             {fan.generations} generations · Lens: {lensLabel}
             {includeProposed ? " · includes proposed links" : ""}
             {redactLiving && livingCount > 0 ? " · living people redacted" : ""}
           </p>
         </div>
-        <svg viewBox={`0 0 ${width} ${height}`} className="mx-auto block h-auto w-full">
+        <svg viewBox={`0 0 ${width} ${height}`} className="atlas-print-chart-svg mx-auto block h-auto w-full">
           {fan.arcs.map((arc) => {
             const redacted = redactLiving && isPrivacyGatedPerson(arc.person);
             const swatch =
-              redacted && lens === "birthRegion"
-                ? { fill: "#f1ecdf", opacity: 0.9, dashed: true }
+              redacted && isEvidenceSensitiveFanLens(lens)
+                ? LIVING_REDACTED_SWATCH
                 : lensSwatch(arc.lens.key, printLegendIndex.get(arc.lens.key) ?? legendIndex.get(arc.lens.key) ?? 0);
             const path = sectorPath(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
             const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
@@ -309,7 +318,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
                 <rect x="0.5" y="0.5" width="13" height="9" rx="2" fill={resolveExportColor(entry.swatch.fill)} fillOpacity={entry.swatch.opacity} stroke="#d7cfbf" strokeDasharray={entry.swatch.dashed ? "3 2" : undefined} />
               </svg>
               <span>{entry.label}</span>
-              <span className="font-mono text-muted-foreground">({entry.count})</span>
+              <span className="atlas-print-muted font-mono text-muted-foreground">({entry.count})</span>
             </span>
           ))}
         </div>

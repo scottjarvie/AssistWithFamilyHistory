@@ -62,19 +62,21 @@ export type AtlasHrefOptions = {
   includeProposed?: boolean;
 };
 
-/** Only allow safe, catalogued place IDs in Atlas URLs (never private text `name:` / `text:` keys). */
+const SAFE_OPAQUE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Only allow safe, opaque catalogued place IDs in Atlas URLs (never private text or free-form strings). */
 export function sanitizeAtlasPlaceParam(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("name:") || trimmed.startsWith("text:") || trimmed.length > 64) return null;
+  if (!SAFE_OPAQUE_ID_RE.test(trimmed)) return null;
   return trimmed;
 }
 
-/** Only allow safe, catalogued source IDs in Atlas URLs. */
+/** Only allow safe, opaque catalogued source IDs in Atlas URLs. */
 export function sanitizeAtlasSourceParam(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("name:") || trimmed.startsWith("text:") || trimmed.length > 64 || /\s/.test(trimmed)) return null;
+  if (!SAFE_OPAQUE_ID_RE.test(trimmed)) return null;
   return trimmed;
 }
 
@@ -86,7 +88,7 @@ export function atlasHref(
 ): string {
   const params = new URLSearchParams({ view });
   const safePerson = personId?.trim();
-  if (safePerson && safePerson.length <= 64) params.set("person", safePerson);
+  if (safePerson && SAFE_OPAQUE_ID_RE.test(safePerson)) params.set("person", safePerson);
   if (view === "map" || view === "heatmap" || view === "place") {
     const safePlace = sanitizeAtlasPlaceParam(options.placeId);
     if (safePlace) params.set("place", safePlace);
