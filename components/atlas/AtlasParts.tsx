@@ -96,8 +96,8 @@ export function Segmented<T extends string | number>({
               onChange(options[next].value);
               buttonRefs.current[next]?.focus();
             }}
-            className={`min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-              active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+              active ? "bg-card text-foreground shadow-sm ring-1 ring-edge" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
           >
             {option.label}

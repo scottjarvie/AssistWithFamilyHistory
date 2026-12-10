@@ -189,7 +189,7 @@ export default function RawDocumentPage({ params }: PageProps) {
         <div>
           <Link 
             href={`/app/people/${personId}`}
-            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground mb-2"
+            className="inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to {personName}

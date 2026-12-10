@@ -235,14 +235,17 @@ function ScopeExplainer({
     <li className="rounded-lg border border-border bg-card p-4">
       <div className="flex gap-3">
         {onToggle ? (
-          <input
-            id={inputId}
-            type="checkbox"
-            checked={checked}
-            disabled={disabled}
-            onChange={(event) => onToggle(event.target.checked)}
-            className="mt-1 h-5 w-5 shrink-0 accent-primary"
-          />
+          // The label is the 44px hit box; the box itself stays a quiet 20px.
+          <label htmlFor={inputId} className="-m-3 flex size-11 shrink-0 cursor-pointer justify-center p-3">
+            <input
+              id={inputId}
+              type="checkbox"
+              checked={checked}
+              disabled={disabled}
+              onChange={(event) => onToggle(event.target.checked)}
+              className="mt-1 h-5 w-5 shrink-0 accent-primary"
+            />
+          </label>
         ) : (
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         )}
@@ -399,15 +402,17 @@ function ApprovalForm({
           {BOUNDARY_CHOICES.map((choice) => (
             <li key={choice.kind} className="rounded-lg border border-border bg-card p-4">
               <div className="flex gap-3">
-                <input
-                  id={`boundary-${connection.id}-${choice.kind}`}
-                  type="radio"
-                  name={`boundary-${connection.id}`}
-                  checked={boundaryKind === choice.kind}
-                  disabled={busy}
-                  onChange={() => setBoundaryKind(choice.kind)}
-                  className="mt-1 h-5 w-5 shrink-0 accent-primary"
-                />
+                <label htmlFor={`boundary-${connection.id}-${choice.kind}`} className="-m-3 flex size-11 shrink-0 cursor-pointer justify-center p-3">
+                  <input
+                    id={`boundary-${connection.id}-${choice.kind}`}
+                    type="radio"
+                    name={`boundary-${connection.id}`}
+                    checked={boundaryKind === choice.kind}
+                    disabled={busy}
+                    onChange={() => setBoundaryKind(choice.kind)}
+                    className="mt-1 h-5 w-5 shrink-0 accent-primary"
+                  />
+                </label>
                 <div className="min-w-0">
                   <Label
                     htmlFor={`boundary-${connection.id}-${choice.kind}`}
@@ -630,11 +635,11 @@ function ActiveConnectionControls({
         </div>
       </div>
 
-      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4">
+      <div className="rounded-lg border border-destructive/50 bg-destructive-surface p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-destructive">
           <ShieldOff className="h-4 w-4" aria-hidden="true" /> Turn this connection off
         </p>
-        <p className="mt-1 text-sm leading-6 text-destructive/80">
+        <p className="mt-1 text-sm leading-6 text-destructive">
           This takes effect on the connection&apos;s very next request — not whenever its sign-in
           happens to run out. The moment you turn it off, the next thing that AI tries is refused.
         </p>

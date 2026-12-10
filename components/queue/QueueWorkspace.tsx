@@ -519,7 +519,7 @@ function QueueDetail({
           </div>
           <div className="mt-7 border-t border-border pt-5">
             {action === "delete" ? (
-              <div className="rounded-xl border border-destructive/35 bg-destructive/5 p-3">
+              <div className="rounded-xl border border-destructive/50 bg-destructive-surface p-3">
                 <p className="text-xs leading-5 text-destructive">Permanently delete this directive, its activity, and command receipts?</p>
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" variant="destructive" onClick={deleteItem} disabled={readonlyPreview || isDeleting}>

@@ -88,9 +88,9 @@ export function TimelineWorkspace({
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-xs text-muted-foreground">Story Studio · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Timeline</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Compare lives side by side, see the eras they lived through, and find the long stretches no accepted source covers yet.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Story Studio · read-only</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {proposedRelationships > 0 && (

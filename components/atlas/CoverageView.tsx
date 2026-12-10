@@ -39,19 +39,19 @@ const ROW_FILTER_OPTIONS: readonly { value: RowFilter; label: string }[] = [
 ];
 
 const CELL_STYLES: Record<CoverageCellStatus, string> = {
-  verified: "border-evidence/50 bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
-  recorded: "border-accent/55 bg-annotation-surface text-annotation hover:ring-1 hover:ring-accent",
-  missing: "border-border bg-muted/70 text-muted-foreground hover:bg-muted",
-  conflict: "border-destructive/60 bg-destructive/15 text-destructive hover:ring-1 hover:ring-destructive",
-  exempt: "border-dashed border-border/70 bg-card/50 text-muted-foreground/70",
+  verified: "border-evidence bg-evidence-surface text-evidence hover:ring-1 hover:ring-evidence",
+  recorded: "border-annotation bg-annotation-surface text-annotation hover:ring-1 hover:ring-annotation",
+  missing: "border-edge bg-muted/70 text-muted-foreground hover:bg-muted",
+  conflict: "border-destructive bg-destructive-surface text-destructive hover:ring-1 hover:ring-destructive",
+  exempt: "border-dashed border-edge bg-card/50 text-muted-foreground",
 };
 
 const STATUS_BADGE_STYLES: Record<CoverageCellStatus, string> = {
-  verified: "border-evidence/50 bg-evidence-surface text-evidence",
-  recorded: "border-accent/55 bg-annotation-surface text-annotation",
-  missing: "border-border bg-muted text-muted-foreground",
-  conflict: "border-destructive/60 bg-destructive/15 text-destructive",
-  exempt: "border-dashed border-border bg-card text-muted-foreground",
+  verified: "border-evidence bg-evidence-surface text-evidence",
+  recorded: "border-annotation bg-annotation-surface text-annotation",
+  missing: "border-edge bg-muted text-muted-foreground",
+  conflict: "border-destructive bg-destructive-surface text-destructive",
+  exempt: "border-dashed border-edge bg-card text-muted-foreground",
 };
 
 function CellGlyph({ status }: { status: CoverageCellStatus }) {
@@ -530,7 +530,7 @@ export function CoverageView({
                           type="button"
                           onClick={() => onSelect(row.person.id)}
                           onDoubleClick={() => onFocus(row.person.id)}
-                          className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                          className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                         >
                           <p className="truncate text-xs font-semibold text-foreground">
                             {row.name}
@@ -666,7 +666,7 @@ function FragmentGroup({
                   type="button"
                   onClick={() => onSelectPerson(row.person.id)}
                   onDoubleClick={() => onFocusPerson(row.person.id)}
-                  className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                  className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span className="block truncate text-sm font-medium text-foreground">{row.name}</span>
                   <span className="block truncate font-mono text-[11px] text-muted-foreground">

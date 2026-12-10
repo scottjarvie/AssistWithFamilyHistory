@@ -219,6 +219,7 @@ test("44px targets: tab triggers, the filter remove link and Atlas coverage acti
   const trigger = tabs.match(/data-slot="tabs-trigger"[^]*?className=\{cn\(\s*"([^"]*)"/)?.[1] ?? "";
   assert.ok(trigger.split(" ").includes("min-h-11"), "tab triggers are 44px tall");
   assert.doesNotMatch(trigger, /\bh-\[calc/);
+  assert.match(trigger, /data-\[state=active\]:border-edge\b/, "the selected tab is bounded by the 3:1 control edge");
   const list = tabs.match(/data-slot="tabs-list"[^]*?className=\{cn\(\s*"([^"]*)"/)?.[1] ?? "";
   assert.ok(list.split(" ").includes("h-auto") && list.split(" ").includes("flex-wrap"), "the padded list grows around its triggers");
   assert.doesNotMatch(list, /(?<![\w-])h-9\b|overflow-hidden/);
@@ -226,6 +227,59 @@ test("44px targets: tab triggers, the filter remove link and Atlas coverage acti
   assert.match(filters, /const pill = "inline-flex min-h-11 [^"]*\bshrink-0\b/);
   assert.match(filters, /aria-label=\{`Remove \$\{facet\.label\} \$\{facet\.kind === "order" \? "ordering" : "filter"\}`\} className=\{`\$\{pill\} min-w-11 justify-center /);
   assert.doesNotMatch(readFileSync("components/atlas/CoverageView.tsx", "utf8"), /(?<![\w:-])(?:min-h|min-w)-(?:8|9|10)\b|\bsize-7 shrink-0 items-center/);
+});
+
+test("phone-width controls are 44px whatever the pointer reports", () => {
+  const button = readFileSync("components/ui/button.tsx", "utf8");
+  assert.match(button, /whitespace-nowrap max-md:min-h-11 pointer-coarse:min-h-11/);
+  for (const size of ["icon", "\"icon-sm\"", "\"icon-lg\""]) assert.match(button, new RegExp(`${size}: "size-\\d+ max-md:min-w-11 pointer-coarse:min-w-11"`));
+  assert.match(readFileSync("app/globals.css", "utf8"), /summary\.disclosure \{[^}]*min-height: 2\.75rem;[^}]*align-content: center;/);
+  const parts = readFileSync("components/atlas/AtlasParts.tsx", "utf8");
+  assert.match(parts, /className=\{`min-h-11 min-w-11 rounded-md px-3/, "a short segmented option such as All is still 44px wide");
+  assert.match(parts, /ring-1 ring-edge/, "the selected segment is bounded by the control edge");
+});
+
+test("destructive text sits on the destructive surface, never a faint wash", () => {
+  const files = ["components/ai/AiConnectionCenter.tsx", "components/ai/ConnectionMatrix.tsx", "components/atlas/CoverageView.tsx", "components/atlas/EvidenceXRayView.tsx", "components/queue/QueueWorkspace.tsx", "components/vault/PersonWorkspaceView.tsx", "components/ui/dropdown-menu.tsx", "app/app/imports/page.tsx", "app/app/people/[personId]/ai/page.tsx"];
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /bg-destructive\/(?:5|10|15|20)\b/, `${file} keeps no faint destructive wash under text`);
+    assert.doesNotMatch(source, /text-destructive\/\d/, `${file} keeps destructive text at full strength`);
+  }
+  const { light, dark } = themeRoles();
+  for (const theme of [light, dark]) assert.ok(contrast(paint(theme, "destructive"), paint(theme, "destructive-surface")) >= 4.5);
+});
+
+test("Atlas coverage: status edges are full-strength roles and no status line sits above a hero", () => {
+  const coverage = readFileSync("components/atlas/CoverageView.tsx", "utf8");
+  // Decorative gridlines and legend chips may stay faint; the cell buttons and status badges may not.
+  const statusStyles = coverage.match(/const CELL_STYLES[^]*?const STATUS_BADGE_STYLES[^]*?\};/)?.[0] ?? "";
+  assert.ok(statusStyles.includes("conflict:"));
+  assert.doesNotMatch(statusStyles, /(?:border|text)-[a-z-]+\/\d|bg-destructive\//);
+  assert.equal(coverage.match(/className="min-h-11 min-w-0 flex-1 text-left/g)?.length, 2, "both ancestor row buttons are 44px tall");
+  for (const file of ["components/atlas/VisualAtlas.tsx", "components/atlas/TimelineWorkspace.tsx"]) {
+    const source = readFileSync(file, "utf8");
+    const hero = source.indexOf("<h1 ");
+    assert.ok(hero > 0 && source.indexOf("read-only</p>") > hero, `${file} shows its read-only status under the headline`);
+  }
+});
+
+test("AI analysis and Imports actions are sentence case, and person back links are 44px", () => {
+  const ai = readFileSync("app/app/people/[personId]/ai/page.tsx", "utf8");
+  assert.doesNotMatch(ai, /Use Redacted Data|Use Original Data|Export Prompt|Import Results|AI Analysis/);
+  assert.doesNotMatch(readFileSync("app/app/imports/page.tsx", "utf8"), /Import Capture Package/);
+  for (const page of ["ai", "contextualized", "raw"]) {
+    assert.match(readFileSync(`app/app/people/[personId]/${page}/page.tsx`, "utf8"), /className="[^"]*\bmin-h-11\b[^"]*"\s*>\s*<ArrowLeft[^>]*\/>\s*Back to \{personName\}/);
+  }
+  const center = readFileSync("components/ai/AiConnectionCenter.tsx", "utf8");
+  assert.equal(center.match(/<label htmlFor=\{[^>]+\} className="-m-3 flex size-11 /g)?.length, 2, "the scope checkbox and the boundary radio sit in 44px labels");
+});
+
+test("the Admin link on the rail uses rail roles, not card ink", async () => {
+  const panel = readFileSync("components/layout/VaultAccountPanel.tsx", "utf8");
+  assert.match(panel, /<AdminMenuLink className="[^"]*\btext-rail-foreground\b[^"]*\bhover:bg-rail-raised\b/);
+  const { cn } = await import("../lib/utils");
+  assert.equal(cn("text-card-foreground hover:bg-muted", "text-rail-foreground hover:bg-rail-raised"), "text-rail-foreground hover:bg-rail-raised");
 });
 
 test("one density: no density toggle, and legacy saved views still open", async () => {

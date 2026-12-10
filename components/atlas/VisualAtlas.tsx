@@ -454,7 +454,6 @@ export function VisualAtlas({
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
-          <p className="font-mono text-xs text-muted-foreground">Vault · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Visual Atlas</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Your family drawn twelve ways from what the vault records:{" "}
@@ -482,6 +481,8 @@ export function VisualAtlas({
             <span className="font-mono tabular-nums text-foreground">{snapshot.events.length.toLocaleString("en-US")}</span> events and{" "}
             <span className="font-mono tabular-nums text-foreground">{snapshot.sources.length.toLocaleString("en-US")}</span> sources.
           </p>
+          {/* The vault status sits under the headline, never above it. */}
+          <p className="mt-2 text-xs text-muted-foreground">Vault · read-only</p>
         </div>
         {proposedRelationships > 0 && (
           <button
@@ -588,7 +589,7 @@ export function VisualAtlas({
             aria-expanded={labOpen}
             aria-controls="atlas-lab-views"
             onClick={toggleLab}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-dashed border-accent/70 px-4 text-sm font-medium text-annotation hover:bg-annotation-surface focus-visible:outline-2 focus-visible:outline-primary"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-dashed border-edge px-4 text-sm font-medium text-annotation hover:bg-annotation-surface focus-visible:outline-2 focus-visible:outline-primary"
           >
             <FlaskConical className="size-4" aria-hidden="true" /> Explorer Lab
             <span className="font-mono text-[11px]">{LAB_ATLAS_VIEWS.length}</span>

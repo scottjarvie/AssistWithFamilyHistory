@@ -11,7 +11,7 @@ const STATUS_TONE: Record<AtlasClaim["status"], string> = {
   accepted: "border-evidence/40 bg-evidence-surface text-evidence",
   ai_accepted: "border-evidence/40 bg-evidence-surface text-evidence",
   candidate: "border-accent/50 bg-annotation-surface text-annotation",
-  conflict: "border-destructive/50 bg-destructive/10 text-destructive",
+  conflict: "border-destructive/50 bg-destructive-surface text-destructive",
   rejected: "border-border bg-muted text-muted-foreground line-through",
 };
 const STATUS_LABEL: Record<AtlasClaim["status"], string> = { accepted: "Accepted", ai_accepted: "Accepted by AI", candidate: "Candidate", conflict: "Conflict", rejected: "Rejected" };

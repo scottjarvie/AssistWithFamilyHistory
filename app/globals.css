@@ -353,7 +353,8 @@
 /* Disclosure rows: the browser triangle is replaced by a quiet chevron that
    sits right after the summary text and turns when the row is open. */
 @layer components {
-  summary.disclosure { list-style: none; cursor: pointer; }
+  /* A disclosure row is a 44px target; its label stays centred in that height. */
+  summary.disclosure { list-style: none; cursor: pointer; min-height: 2.75rem; align-content: center; }
   summary.disclosure::-webkit-details-marker { display: none; }
   summary.disclosure::after {
     content: "";

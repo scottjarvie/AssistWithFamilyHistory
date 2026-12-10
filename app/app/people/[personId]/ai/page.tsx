@@ -399,7 +399,7 @@ export default function AIProcessingPage({ params }: PageProps) {
     <div className="p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
-        className="mb-6 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+        className="mb-3 inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to {personName}
@@ -458,10 +458,10 @@ export default function AIProcessingPage({ params }: PageProps) {
               onClick={() => setUseRedacted(true)}
             >
               <Shield className="w-4 h-4 mr-2" />
-              Use Redacted Data
+              Use redacted data
             </Button>
             <Button variant={!useRedacted ? "default" : "outline"} onClick={() => setUseRedacted(false)}>
-              Use Original Data
+              Use original data
             </Button>
           </div>
           </div>
@@ -506,16 +506,16 @@ export default function AIProcessingPage({ params }: PageProps) {
                 </Button>
                 <Button variant="outline" onClick={() => handleExport("normalize")}>
                   <Download className="w-4 h-4 mr-2" />
-                  Export Prompt
+                  Export prompt
                 </Button>
                 <Button variant="outline" onClick={() => handleImport("normalize")}>
                   <Upload className="w-4 h-4 mr-2" />
-                  Import Results
+                  Import results
                 </Button>
               </div>
 
               {stages.normalize.status === "error" && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <p className="rounded-lg border border-destructive/50 bg-destructive-surface p-3 text-sm text-destructive">
                   {stages.normalize.error}
                 </p>
               )}
@@ -548,17 +548,17 @@ export default function AIProcessingPage({ params }: PageProps) {
                   </Button>
                   <Button variant="outline" onClick={() => handleExport("cluster")}>
                     <Download className="w-4 h-4 mr-2" />
-                    Export Prompt
+                    Export prompt
                   </Button>
                   <Button variant="outline" onClick={() => handleImport("cluster")}>
                     <Upload className="w-4 h-4 mr-2" />
-                    Import Results
+                    Import results
                   </Button>
                 </div>
               )}
 
               {stages.cluster.status === "error" && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <p className="rounded-lg border border-destructive/50 bg-destructive-surface p-3 text-sm text-destructive">
                   {stages.cluster.error}
                 </p>
               )}
@@ -591,11 +591,11 @@ export default function AIProcessingPage({ params }: PageProps) {
                   </Button>
                   <Button variant="outline" onClick={() => handleExport("synthesize")}>
                     <Download className="w-4 h-4 mr-2" />
-                    Export Prompt
+                    Export prompt
                   </Button>
                   <Button variant="outline" onClick={() => handleImport("synthesize")}>
                     <Upload className="w-4 h-4 mr-2" />
-                    Import Results
+                    Import results
                   </Button>
                 </div>
               )}
@@ -625,7 +625,7 @@ export default function AIProcessingPage({ params }: PageProps) {
               )}
 
               {stages.synthesize.status === "error" && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <p className="rounded-lg border border-destructive/50 bg-destructive-surface p-3 text-sm text-destructive">
                   {stages.synthesize.error}
                 </p>
               )}
