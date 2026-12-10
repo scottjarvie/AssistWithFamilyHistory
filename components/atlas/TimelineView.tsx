@@ -91,7 +91,7 @@ export function TimelineView({ snapshot, focusId, selectedId, includeProposed = 
               type="button"
               aria-pressed={!hidden}
               onClick={() => update({ hidden: hidden ? current.hidden.filter((row) => row !== id) : [...current.hidden, id] })}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm focus-visible:outline-2 focus-visible:outline-primary ${hidden ? "border-dashed border-border text-muted-foreground" : "border-border bg-card text-foreground"} ${id === focusId ? "ring-1 ring-accent" : ""}`}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm focus-visible:outline-2 focus-visible:outline-primary ${hidden ? "border-dashed border-edge text-muted-foreground" : "border-edge bg-card text-foreground"} ${id === focusId ? "ring-1 ring-accent" : ""}`}
             >
               {personName(person)}
               {!hidden && current.added.includes(id) ? <X className="size-3.5" aria-label="Hide" /> : null}
@@ -248,7 +248,7 @@ export function TimelineView({ snapshot, focusId, selectedId, includeProposed = 
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => { setActiveEvent({ personId, mark }); onSelect(personId); }}
-                      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary ${isSelected ? "border-primary bg-secondary text-foreground" : "border-border bg-card text-foreground hover:bg-muted"}`}
+                      className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary ${isSelected ? "border-primary bg-secondary text-foreground" : "border-edge bg-card text-foreground hover:bg-muted"}`}
                     >
                       <span className="min-w-0 truncate">
                         <span className="font-mono text-xs text-muted-foreground">{mark.year}</span>{" "}

@@ -88,9 +88,9 @@ export function TimelineWorkspace({
     <div className="grid gap-4 p-4 sm:p-6 lg:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-xs text-muted-foreground">Story Studio · read-only</p>
           <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Timeline</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Compare lives side by side, see the eras they lived through, and find the long stretches no accepted source covers yet.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Story Studio · read-only</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {proposedRelationships > 0 && (
@@ -101,14 +101,14 @@ export function TimelineWorkspace({
               className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
                 includeProposed
                   ? "border-annotation bg-annotation-surface text-foreground"
-                  : "border-border bg-card text-foreground hover:bg-muted"
+                  : "border-edge bg-card text-foreground hover:bg-muted"
               }`}
             >
               {includeProposed ? "Showing proposed links" : "Include proposed links"}
               <span className="font-mono text-xs text-muted-foreground">{proposedRelationships.toLocaleString("en-US")}</span>
             </button>
           )}
-          <SafeLink href={fullAtlasHref} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-4 text-sm font-medium text-primary hover:bg-muted">
+          <SafeLink href={fullAtlasHref} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-edge bg-card px-4 text-sm font-medium text-primary hover:bg-muted">
             <Compass className="size-4" aria-hidden="true" /> Open the full Visual Atlas
           </SafeLink>
         </div>
