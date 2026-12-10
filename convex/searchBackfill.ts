@@ -1,8 +1,7 @@
 import { v } from "convex/values";
-// The backfill writes search fields directly to avoid refreshing unrelated vault projections.
-import { internalMutation, internalAction, internalQuery } from "./_generated/server";
+import { internalMutation, internalAction, internalQuery } from "./searchServer";
 import { internal } from "./_generated/api";
-import { SEARCH_TABLES, SEARCH_TEXT_REVISIONS, searchFields, type SearchTable } from "./searchWrites";
+import { SEARCH_TABLES, SEARCH_TEXT_REVISIONS, refreshSearchFields, type SearchTable } from "./searchWrites";
 
 function progressKey(table: SearchTable) {
   const revision = SEARCH_TEXT_REVISIONS[table];
@@ -18,10 +17,7 @@ export const step = internalMutation({
     const page = await ctx.db.query(table).paginate({
       cursor: state?.cursor ?? null, numItems: 200, maximumBytesRead: 1_000_000,
     });
-    for (const row of page.page) {
-      const fields = searchFields(table, row);
-      if (row.searchText !== fields.searchText || (table === "persons" && (!("nameGivenKey" in row) || row.nameGivenKey !== fields.nameGivenKey))) await ctx.db.patch(row._id, fields);
-    }
+    for (const row of page.page) await refreshSearchFields(ctx, table, row);
     const value = { table: key, cursor: page.continueCursor, complete: page.isDone };
     if (state) await ctx.db.patch(state._id, value);
     else await ctx.db.insert("searchBuildState", value);

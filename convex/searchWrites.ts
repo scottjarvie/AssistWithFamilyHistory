@@ -83,10 +83,21 @@ export async function syncContextItemPeople(ctx: {db: MutationCtx["db"]}, id: st
   for (const personId of wanted) await ctx.db.insert("contextItemPeople", {personId, contextItemId: itemId});
 }
 
-const writeScopes = new WeakMap<object, {flush: () => Promise<void>}>();
+type SearchWriteScope = {
+  flush: () => Promise<void>;
+  refreshSearchFields: (table: SearchTable, row: Doc<SearchTable>) => Promise<void>;
+};
+const writeScopes = new WeakMap<object, SearchWriteScope>();
 /** Drain queued writes before the mutation ends; maintenance errors cannot be swallowed. */
 export async function flushSearchWrites(ctx: {db: MutationCtx["db"]}) {
   await writeScopes.get(ctx.db)?.flush();
+}
+
+/** Refresh derived fields without treating the backfill as a source record edit. */
+export async function refreshSearchFields(ctx: Pick<MutationCtx, "db">, table: SearchTable, row: Doc<SearchTable>) {
+  const scope = writeScopes.get(ctx.db);
+  if (!scope) throw new Error("Search refresh requires a tracked mutation.");
+  await scope.refreshSearchFields(table, row);
 }
 
 /** Keep the source-table index in the same transaction as every normal write. */
@@ -146,6 +157,15 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
     const value = Reflect.get(target, key);
     return typeof value === "function" ? value.bind(target) : value;
   } });
-  writeScopes.set(wrapped, {flush: async () => {await pending; if (maintenanceError) throw maintenanceError;}});
+  writeScopes.set(wrapped, {
+    flush: async () => {await pending; if (maintenanceError) throw maintenanceError;},
+    refreshSearchFields: (table, row) => serialized(async () => {
+      const fields = searchFields(table, row);
+      if (row.searchText !== fields.searchText ||
+          (table === "persons" && (!("nameGivenKey" in row) || row.nameGivenKey !== fields.nameGivenKey))) {
+        await db.patch(row._id, fields);
+      }
+    }),
+  });
   return {...ctx, db: wrapped};
 }
