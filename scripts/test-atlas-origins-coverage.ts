@@ -148,15 +148,17 @@ describe("Origins, Surnames & Lifespans builder", () => {
         persons: [
           person("c1", "Arthur", "Smith Jones", { birthYear: 1880, spellingVariants: ["Smyth Jones"] }),
           person("c2", "Ellen", "Jones", { birthYear: 1882 }),
+          person("c3", "Rose Marie", "Smith Jones", { birthYear: 1885, spellingVariants: ["Rose Jones"] }),
         ],
       },
       {},
       1,
     );
     const compoundReport = buildOriginsReport(compoundSnap, "c1", { scope: "vault" });
-    assert.equal(compoundReport.surnames.length, 2, "Smith Jones and Jones remain separate clusters");
+    assert.equal(compoundReport.surnames.length, 2, "Smith Jones and Jones remain separate clusters even with Rose Jones variant");
     const sj = compoundReport.surnames.find((c) => c.primaryLabel === "Smith Jones")!;
-    assert.deepEqual(sj.variants, ["Smyth Jones"]);
+    assert.ok(sj.variants.includes("Smyth Jones"));
+    assert.ok(sj.variants.includes("Rose Jones"));
   });
 
   test("lifespan & era distributions strictly exclude living and unknown-status people and reject anomalous spans", () => {
@@ -475,5 +477,59 @@ describe("Research-Coverage Matrix & Generational Overlap builder", () => {
     assert.equal(famine.startYear, 1845, "historical start year is never rewritten to clipped draw bound");
     assert.equal(famine.endYear, 1852);
     assert.equal(famine.drawStartYear, famineOverlap.timelineStart);
+
+    // 8. Capped snapshot (persons or personEvents capped) skips event fallback so a dropped living spouse's event year never leaks.
+    const cappedSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("cf", "Focus", "Capped", { birthYear: 1920, deathYear: 1995 }),
+          person("cp", "Undated", "Spouse", { sex: "female" }), // deceased, undated; living co-participant was dropped by cap
+        ],
+        relationships: [
+          { id: "cr1", type: "ParentChild", person1: "cp", person2: "cf", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+        events: [
+          { id: "cev", type: "marriage", label: "Marriage", year: 2013, date: "2013", endYear: null, placeId: null, placeName: null, description: null },
+        ],
+        personEvents: [
+          { personId: "cp", eventId: "cev", role: "primary" },
+        ],
+      },
+      { persons: true },
+      1,
+    );
+    const cappedOverlap = buildGenerationalOverlap(cappedSnap, "cf", { currentYear: 2026 });
+    assert.ok(!cappedOverlap.rows.some((r) => r.person.id === "cp"), "capped persons snapshot disables event-date fallback in Overlap");
+
+    // 9. Origins generationFilter keeps edgeProposed & lineages scoped strictly to the filtered generation.
+    const collapseSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("r", "Root", "Person", { birthYear: 1920 }),
+          person("d", "Dad", "Person", { sex: "male", birthYear: 1890 }),
+          person("m", "Mom", "Person", { sex: "female", birthYear: 1892 }),
+          person("mgf", "MatGF", "Person", { sex: "male", birthYear: 1865 }),
+          person("shared", "Shared", "Ancestor", { sex: "male", birthYear: 1840, birthPlaceName: "Cork, Ireland" }),
+        ],
+        relationships: [
+          { id: "x1", type: "ParentChild", person1: "d", person2: "r", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "x2", type: "ParentChild", person1: "m", person2: "r", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          // Proposed Gen 3 paternal path to `shared`
+          { id: "x3", type: "ParentChild", person1: "shared", person2: "d", childRelationType: null, reviewStatus: "proposed", facts: [] },
+          // Established Gen 4 maternal path to `shared`
+          { id: "x4", type: "ParentChild", person1: "mgf", person2: "m", childRelationType: null, reviewStatus: "accepted", facts: [] },
+          { id: "x5", type: "ParentChild", person1: "shared", person2: "mgf", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+      },
+      {},
+      1,
+    );
+    const gen3Only = buildOriginsReport(collapseSnap, "r", { generationFilter: 3, includeProposed: true });
+    const sharedGen3 = gen3Only.countries[0]?.people.find((p) => p.id === "shared");
+    assert.ok(sharedGen3);
+    assert.equal(sharedGen3.edgeProposed, true, "Gen 3 slice keeps proposed marker even when an established Gen 4 path exists");
+    assert.deepEqual(sharedGen3.lineages, ["paternal"], "Gen 3 slice keeps only Gen 3 lineage");
   });
 });

@@ -83,13 +83,15 @@ export function CoverageView({
   focusId,
   selectedId,
   includeProposed = false,
+  selectionEpoch = 0,
   onSelect,
   onFocus,
 }: AtlasViewProps) {
   const [maxGenerations, setMaxGenerations] = useState<number>(4);
   const [lineage, setLineage] = useState<OriginLineageFilter>("all");
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
-  const filterKey = `${focusId}|${includeProposed ? "1" : "0"}|${lineage}|${maxGenerations}`;
+  const [localResetEpoch, setLocalResetEpoch] = useState<number>(0);
+  const filterKey = `${focusId}|${includeProposed ? "1" : "0"}|${selectionEpoch}|${localResetEpoch}`;
   const [activeCellState, setActiveCellState] = useState<{ key: string; personId: string; facet: CoverageFacetId } | null>(null);
   const activeCell = activeCellState && activeCellState.key === filterKey ? activeCellState : null;
   const setActiveCell = (next: { personId: string; facet: CoverageFacetId } | null) =>
@@ -99,6 +101,16 @@ export function CoverageView({
   const setOverlapAnchorId = (anchorId: string | null) =>
     setOverlapAnchorState(anchorId ? { key: filterKey, anchorId } : null);
   const [overlapFilter, setOverlapFilter] = useState<OverlapFilter>("all");
+
+  const handleGenerationsChange = (next: number) => {
+    setMaxGenerations(next);
+    setLocalResetEpoch((v) => v + 1);
+  };
+
+  const handleLineageChange = (next: OriginLineageFilter) => {
+    setLineage(next);
+    setLocalResetEpoch((v) => v + 1);
+  };
 
   const matrix = useMemo(
     () => buildCoverageMatrix(snapshot, focusId, { maxGenerations, lineage, includeProposed }),
@@ -125,7 +137,9 @@ export function CoverageView({
       .map((group) => ({
         ...group,
         rows: group.rows.filter((row) =>
-          rowFilter === "conflicts" ? row.conflictCount > 0 : row.missingCount > 0 || row.conflictCount > 0,
+          rowFilter === "conflicts"
+            ? row.conflictCount > 0
+            : row.missingCount > 0 || row.conflictCount > 0 || row.recordedCount > 0,
         ),
       }))
       .filter((group) => group.rows.length > 0);
@@ -172,8 +186,8 @@ export function CoverageView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Generations" value={maxGenerations} options={GENERATION_OPTIONS} onChange={setMaxGenerations} />
-          <Segmented label="Lineage" value={lineage} options={LINEAGE_OPTIONS} onChange={setLineage} />
+          <Segmented label="Generations" value={maxGenerations} options={GENERATION_OPTIONS} onChange={handleGenerationsChange} />
+          <Segmented label="Lineage" value={lineage} options={LINEAGE_OPTIONS} onChange={handleLineageChange} />
         </div>
       </header>
 

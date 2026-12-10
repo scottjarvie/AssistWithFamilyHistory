@@ -793,13 +793,18 @@ function resolveDeceasedSpan(
   index: AtlasIndex,
   person: AtlasPerson,
   currentYear: number,
+  allowEventFallback: boolean,
 ): { startYear: number; endYear: number; startEstimated: boolean; endEstimated: boolean } | null {
   if (isLivingPrivate(person)) return null;
 
   // Never borrow dates from events shared with any living or unknown-status participant.
-  const eventYears = (index.eventsByPerson.get(person.id) ?? [])
-    .filter((link) => link.role === "primary" && link.event.year !== null && !eventTouchesLivingPerson(index, link.event.id))
-    .map((link) => link.event.year as number);
+  // When persons or personEvents were capped, skip event fallback altogether so a truncated
+  // living co-participant cannot hide behind a retained event.
+  const eventYears = allowEventFallback
+    ? (index.eventsByPerson.get(person.id) ?? [])
+        .filter((link) => link.role === "primary" && link.event.year !== null && !eventTouchesLivingPerson(index, link.event.id))
+        .map((link) => link.event.year as number)
+    : [];
 
   let startYear = person.birthYear;
   let endYear = person.deathYear;
@@ -942,12 +947,14 @@ export function buildGenerationalOverlap(
     endEstimated: boolean;
   })[] = [];
 
+  const allowEventFallback = !snapshot.limits.persons.capped && !snapshot.limits.personEvents.capped;
+
   for (const entry of [...seen.values()].sort((a, b) => a.ahnentafel - b.ahnentafel)) {
     if (isLivingPrivate(entry.person)) {
       excludedLivingCount += 1;
       continue;
     }
-    const span = resolveDeceasedSpan(index, entry.person, currentYear);
+    const span = resolveDeceasedSpan(index, entry.person, currentYear, allowEventFallback);
     if (!span) {
       undatedDeceasedCount += 1;
       continue;

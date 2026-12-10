@@ -133,6 +133,7 @@ export function VisualAtlas({
     labOpen: defaultLabOpen,
     includeProposed: initialIncludeProposed,
     explicitPerson: Boolean(initialPersonId),
+    selectionEpoch: 0,
   }));
   const current =
     nav.propKey === propKey
@@ -148,6 +149,7 @@ export function VisualAtlas({
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
           explicitPerson: Boolean(initialPersonId),
+          selectionEpoch: nav.selectionEpoch + 1,
         };
   const { view, focusId, selectedId, placeId, layer, heatmapMode, labOpen, includeProposed } = current;
   const index = indexAtlas(snapshot, includeProposed);
@@ -173,6 +175,7 @@ export function VisualAtlas({
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
         includeProposed: nextProposed,
         explicitPerson: Boolean(requestedPerson),
+        selectionEpoch: prev.selectionEpoch + 1,
       }));
     };
     window.addEventListener("popstate", onPopState);
@@ -195,6 +198,7 @@ export function VisualAtlas({
       includeProposed: nextProposed,
       focusId: nextFocus,
       selectedId: current.explicitPerson ? current.selectedId : nextFocus,
+      selectionEpoch: current.selectionEpoch + 1,
     };
     setNav(nextState);
     if (nextFocus) {
@@ -256,7 +260,7 @@ export function VisualAtlas({
     }
   };
   const focus = (personId: string) => {
-    const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true };
+    const nextState = { ...current, propKey, focusId: personId, selectedId: personId, explicitPerson: true, selectionEpoch: current.selectionEpoch + 1 };
     setNav(nextState);
     writeUrl({
       view: nextState.view,
@@ -463,6 +467,7 @@ export function VisualAtlas({
             focusId,
             selectedId,
             includeProposed,
+            selectionEpoch: current.selectionEpoch,
             initialPlaceId: placeId,
             initialLayer: layer,
             initialHeatmapMode: heatmapMode,

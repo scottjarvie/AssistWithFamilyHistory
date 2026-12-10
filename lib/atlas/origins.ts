@@ -211,14 +211,17 @@ export function extractSurnameFromVariant(
   const tokens = cleaned.split(" ");
   if (tokens.length === 1) return cleaned;
 
+  const surnameTokens = canonicalSurname.trim().split(/\s+/).filter(Boolean);
+  const minSurnameWords = Math.max(1, surnameTokens.length);
+
   const givenTokens = givenName.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (givenTokens.length > 0 && tokens.length > givenTokens.length) {
+  if (givenTokens.length > 0 && tokens.length >= givenTokens.length + minSurnameWords) {
     const matchesGiven = givenTokens.every((tok, idx) => tokens[idx].toLowerCase() === tok);
     if (matchesGiven) {
       return tokens.slice(givenTokens.length).join(" ");
     }
   }
-  if (givenTokens.length > 0 && tokens[0].toLowerCase() === givenTokens[0]) {
+  if (givenTokens.length > 0 && tokens.length >= 1 + minSurnameWords && tokens[0].toLowerCase() === givenTokens[0]) {
     return tokens.slice(1).join(" ");
   }
 
@@ -228,7 +231,6 @@ export function extractSurnameFromVariant(
   }
 
   // Compound canonical surname of the same word count (e.g. "Smyth Jones" for "Smith Jones").
-  const surnameTokens = canonicalSurname.trim().split(/\s+/).filter(Boolean);
   if (surnameTokens.length >= 2 && tokens.length === surnameTokens.length) {
     return cleaned;
   }
@@ -687,19 +689,42 @@ export function buildOriginsReport(
   if (scope === "ancestors" && focusPerson) {
     const tree = buildPedigreeTree(snapshot, focusPerson.id, maxGenerations, { includeProposed });
 
-    // Per-person aggregated info (handling pedigree collapse cleanly).
-    const personAcc = new Map<
-      string,
-      {
-        person: AtlasPerson;
-        generations: Set<number>;
-        lineages: Set<LineageTag>;
-        anyEstablished: boolean;
-      }
-    >();
+    // Per-person aggregated info (handling pedigree collapse cleanly):
+    // `personAcc` covers all generations (for generationCounts & byGeneration),
+    // while `filteredAcc` aggregates strictly within `generationFilter` so a
+    // proposed path in Gen 3 never borrows an established path from Gen 4.
+    type PersonAcc = {
+      person: AtlasPerson;
+      generations: Set<number>;
+      lineages: Set<LineageTag>;
+      anyEstablished: boolean;
+    };
+    const personAcc = new Map<string, PersonAcc>();
+    const filteredAcc = new Map<string, PersonAcc>();
     const peopleByGen = new Map<number, Set<string>>();
-
     const pathProposedByAhn = new Set<number>();
+
+    const recordAcc = (
+      target: Map<string, PersonAcc>,
+      person: AtlasPerson,
+      gen1: number,
+      tag: LineageTag,
+      pathProposed: boolean,
+    ) => {
+      let acc = target.get(person.id);
+      if (!acc) {
+        acc = {
+          person,
+          generations: new Set(),
+          lineages: new Set(),
+          anyEstablished: false,
+        };
+        target.set(person.id, acc);
+      }
+      acc.generations.add(gen1);
+      acc.lineages.add(tag);
+      if (!pathProposed) acc.anyEstablished = true;
+    };
 
     for (const node of tree.nodes) {
       const pathProposed =
@@ -717,19 +742,10 @@ export function buildOriginsReport(
 
       if (lineage !== "all" && tag !== lineage) continue;
 
-      let acc = personAcc.get(node.person.id);
-      if (!acc) {
-        acc = {
-          person: node.person,
-          generations: new Set(),
-          lineages: new Set(),
-          anyEstablished: false,
-        };
-        personAcc.set(node.person.id, acc);
+      recordAcc(personAcc, node.person, gen1, tag, pathProposed);
+      if (generationFilter === null || gen1 === generationFilter) {
+        recordAcc(filteredAcc, node.person, gen1, tag, pathProposed);
       }
-      acc.generations.add(gen1);
-      acc.lineages.add(tag);
-      if (!pathProposed) acc.anyEstablished = true;
 
       let genSet = peopleByGen.get(gen1);
       if (!genSet) {
@@ -739,11 +755,15 @@ export function buildOriginsReport(
       genSet.add(node.person.id);
     }
 
-    const refById = new Map<string, OriginPersonRef>();
-    for (const [id, acc] of personAcc.entries()) {
-      const origin = resolvePersonOrigin(index, acc.person);
+    const originByPersonId = new Map<string, { country: string | null; region: string | null; placeText: string | null }>();
+    const toOriginRef = (id: string, acc: PersonAcc): OriginPersonRef => {
+      let origin = originByPersonId.get(id);
+      if (!origin) {
+        origin = resolvePersonOrigin(index, acc.person);
+        originByPersonId.set(id, origin);
+      }
       const gens = [...acc.generations].sort((a, b) => a - b);
-      const ref: OriginPersonRef = {
+      return {
         id,
         person: acc.person,
         name: personName(acc.person),
@@ -755,7 +775,11 @@ export function buildOriginsReport(
         originRegion: origin.region,
         originPlaceText: origin.placeText,
       };
-      refById.set(id, ref);
+    };
+
+    const refById = new Map<string, OriginPersonRef>();
+    for (const [id, acc] of personAcc.entries()) {
+      refById.set(id, toOriginRef(id, acc));
     }
 
     for (let g = 1; g <= maxGenerations; g++) {
@@ -778,9 +802,8 @@ export function buildOriginsReport(
       }
     }
 
-    for (const ref of refById.values()) {
-      if (generationFilter !== null && !ref.generations.includes(generationFilter)) continue;
-      allScoped.push(ref);
+    for (const [id, acc] of filteredAcc.entries()) {
+      allScoped.push(toOriginRef(id, acc));
     }
   } else if (scope === "vault") {
     for (const person of snapshot.people) {

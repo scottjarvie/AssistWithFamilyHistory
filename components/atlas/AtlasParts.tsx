@@ -31,6 +31,8 @@ export type AtlasViewProps = {
   focusId: string;
   selectedId: string | null;
   includeProposed?: boolean;
+  /** Monotonically incremented when focus or includeProposed changes in the host shell. */
+  selectionEpoch?: number;
   initialPlaceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
