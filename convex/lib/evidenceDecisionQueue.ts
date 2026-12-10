@@ -146,9 +146,9 @@ export async function undoEvidenceAcceptance(ctx: MutationCtx, owner: string, id
   }
   const now = Date.now();
   if ("factType" in record && record.status === "ai_accepted") {
-    await ctx.db.patch(record._id, { status: "candidate", updatedAt: now });
+    await ctx.db.patch(record._id, { status: "candidate", humanEditedAt: now, updatedAt: now });
   } else if ("person1" in record && record.reviewStatus === "ai_accepted") {
-    await ctx.db.patch(record._id, { reviewStatus: "proposed", updatedAt: now });
+    await ctx.db.patch(record._id, { reviewStatus: "proposed", humanEditedAt: now, updatedAt: now });
   } else if ("personIds" in record && record.reviewStatus === "ai_accepted") {
     await ctx.db.patch(record._id, { reviewStatus: "unreviewed", privacyLevel: "private", aiUseAllowed: false,
       privacyReviewNote: "Automatic read-back was undone. Review this media before allowing AI use.", updatedAt: now });
@@ -185,6 +185,8 @@ export async function resolveEvidenceDecision(ctx: MutationCtx, owner: string, a
     const reviewed = args.action === "accept" ? ids : [chosen];
     for (const id of reviewed) {
       const record = await authorizeOwnedReferenceMutation(ctx, name, owner, await loadRecord(ctx, id), "Vault record");
+      // An archived alternative disappears on refresh. A stale screen should still recheck the choice.
+      if (id !== chosen && !versions.has(id) && "archivedAt" in record && record.archivedAt !== undefined) continue;
       if (!ownedActive(record, owner) || versions.get(id) !== record.updatedAt) {
         throw new Error("An option changed. Refresh the Queue before deciding.");
       }

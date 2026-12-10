@@ -86,6 +86,9 @@ export async function assessClaim(
     ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
       q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType)).take(scanLimit + 1),
   ]);
+  const priorHumanDecision = siblings.some(row => row._id !== claim._id &&
+    (row.status === "rejected" || row.status === "candidate" && row.humanEditedAt !== undefined) &&
+    sameFacet(row, claim) && normalize(row.value) === normalize(claim.value) && !conflictingClaims(row, claim));
   const others = siblings.filter(row => row._id !== claim._id && row.status !== "rejected");
   const competitors = others.filter(row => conflictingClaims(row, claim) || (sameFacet(row, claim) && row.status === "conflict"));
   const validCitation = citation?.sourceId === claim.sourceId ? citation : null;
@@ -105,7 +108,7 @@ export async function assessClaim(
     conflict: competitors.length > 0 || claim.status === "conflict" || Boolean(claim.conflictReason) || Boolean(profileConflict),
     livingOrUnknown: !isKnownDeceased(person, owner),
     privacyRisk: claim.factType === "other" && !/^(burial|interment)$/i.test(claim.label.trim()),
-    humanOverride: claim.humanEditedAt !== undefined || siblings.length > scanLimit,
+    humanOverride: claim.humanEditedAt !== undefined || priorHumanDecision || siblings.length > scanLimit,
   });
   if (verdict.accepted) await ctx.db.patch(claim._id, { status: "ai_accepted" });
   else if (verdict.reason === "conflict" && claim.status !== "conflict") await ctx.db.patch(claim._id, { status: "conflict" });
@@ -136,13 +139,23 @@ export async function assessRelationship(ctx: MutationCtx, owner: string, edge: 
   const previous = await ctx.db.query("evidenceDecisions").withIndex("by_owner_target", q =>
     q.eq("vaultOwnerId", owner).eq("targetId", edge._id)).unique();
   if (previous && (previous.state !== "open" || previous.reason === "undone" || previous.reason === "conflict")) return;
-  const [first, second, links, relationships] = await Promise.all([
+  const pair = (person1: Id<"persons">, person2: Id<"persons">) =>
+    ctx.db.query("relationships").withIndex("by_owner_type_pair", q =>
+      q.eq("vaultOwnerId", owner).eq("type", edge.type).eq("person1", person1).eq("person2", person2));
+  const priorManualReview = (person1: Id<"persons">, person2: Id<"persons">) =>
+    pair(person1, person2).filter(q => q.or(
+      q.eq(q.field("reviewStatus"), "rejected"),
+      q.and(q.eq(q.field("reviewStatus"), "proposed"), q.neq(q.field("humanEditedAt"), undefined)),
+    )).first();
+  const [first, second, links, relationships, directReview, reverseReview] = await Promise.all([
     ctx.db.get(edge.person1), ctx.db.get(edge.person2),
     ctx.db.query("citationLinks").withIndex("by_owner_target", q => q.eq("vaultOwnerId", owner)
       .eq("targetType", "relationship").eq("targetId", edge._id)).take(scanLimit + 1),
     ctx.db.query("relationships").withIndex("by_person2", q => q.eq("person2", edge.person2))
       .filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("archivedAt"), undefined),
         q.eq(q.field("type"), edge.type), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1),
+    priorManualReview(edge.person1, edge.person2),
+    edge.type === "Couple" ? priorManualReview(edge.person2, edge.person1) : null,
   ]);
   const otherEdges = relationships.filter(other => other._id !== edge._id);
   const alternatives = otherEdges.filter(other => conflictingRelationships(edge, other));
@@ -159,8 +172,7 @@ export async function assessRelationship(ctx: MutationCtx, owner: string, edge: 
     }
   }
   if (edge.type === "Couple") {
-    const reverse = await ctx.db.query("relationships").withIndex("by_owner_type_pair", q =>
-      q.eq("vaultOwnerId", owner).eq("type", "Couple").eq("person1", edge.person2).eq("person2", edge.person1))
+    const reverse = await pair(edge.person2, edge.person1)
       .filter(q => q.and(q.eq(q.field("archivedAt"), undefined), q.neq(q.field("reviewStatus"), "rejected"))).take(scanLimit + 1);
     alternatives.push(...reverse.filter(other => conflictingRelationships(edge, other)));
     if (reverse.length > scanLimit) relationships.push(...reverse);
@@ -173,7 +185,8 @@ export async function assessRelationship(ctx: MutationCtx, owner: string, edge: 
     livingOrUnknown: !isKnownDeceased(first, owner) || !isKnownDeceased(second, owner),
     privacyRisk: !["Couple", "ParentChild"].includes(edge.type) ||
       edge.type === "ParentChild" && !["Biological", "Step"].includes(edge.childRelationType ?? ""),
-    humanOverride: edge.humanEditedAt !== undefined || relationships.length > scanLimit || links.length > scanLimit,
+    humanOverride: edge.humanEditedAt !== undefined || Boolean(directReview || reverseReview) ||
+      relationships.length > scanLimit || links.length > scanLimit,
   });
   if (verdict.accepted) await ctx.db.patch(edge._id, { reviewStatus: "ai_accepted" });
   await recordEvidenceDecision(ctx, owner, "relationship", edge._id, verdict.accepted ? "supported" : verdict.reason, {

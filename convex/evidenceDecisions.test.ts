@@ -79,7 +79,9 @@ test("an accepted MCP claim clears Gap Radar, stays in the ledger, and can be un
   expect((await list("open")).page).toMatchObject([{ reason: "undone", canUndo: false }]);
   expect((await list("ledger")).page[0].history.map(row => row.action)).toEqual(["undone", "auto_accepted"]);
   expect(await t.run(ctx => ctx.db.query("sourceFacts").withIndex("by_person", q => q.eq("personId", personId)).unique()))
-    .toMatchObject({ status: "candidate", confidenceBasis: "Transcribed from the register." });
+    .toMatchObject({ status: "candidate", humanEditedAt: expect.any(Number), confidenceBasis: "Transcribed from the register." });
+  await save("same-after-undo", "1880");
+  expect((await list("open")).page.map(row => row.reason)).toContain("human_override");
 });
 
 test("competing records stay human-gated, show both sources, and record the chosen conclusion", async () => {
@@ -122,7 +124,7 @@ test("archived evidence and living subjects cannot pass automatic acceptance", a
 });
 
 test("relationship approval needs linked evidence and the matching lineage stays separate from an alternative", async () => {
-  const { t, personId, list, grantId, radar } = await setup();
+  const { t, personId, website, list, grantId, radar } = await setup();
   const { relativeId, citationId } = await t.run(async ctx => {
     const relativeId = await ctx.db.insert("persons", {
       ...base, name: { given: "Synthetic", surname: "Parent" }, living: false, sex: "female", researchStatus: "basic",
@@ -140,11 +142,24 @@ test("relationship approval needs linked evidence and the matching lineage stays
   await saveRelationship("biological-parent", "Biological");
   expect((await list("ledger")).page).toMatchObject([{ kind: "relationship", canUndo: true }]);
   await saveRelationship("step-parent", "Step");
-  expect((await list("open")).page).toMatchObject([{
+  const [conflict] = (await list("open")).page;
+  expect(conflict).toMatchObject({
     reason: "conflict", choices: [{ detail: "Step parent–child relationship" }, { detail: "Biological parent–child relationship" }],
-  }]);
+  });
   expect((await radar()).facets).toMatchObject({ parents: "contested" });
-  expect((await t.run(ctx => ctx.db.query("relationships").collect())).map(row => row.reviewStatus)).toEqual(["ai_accepted", "proposed"]);
+  const [biological, step] = await t.run(ctx => ctx.db.query("relationships").collect());
+  expect([biological.reviewStatus, step.reviewStatus]).toEqual(["ai_accepted", "proposed"]);
+  await t.run(ctx => ctx.db.patch(biological._id, { archivedAt: Date.now() }));
+  const resolve = (decision: typeof conflict) => website.mutation(api.queue.resolveEvidenceDecision, {
+    vaultOwnerId: owner, action: "accept", decisionId: decision.id, expectedUpdatedAt: decision.updatedAt,
+    choiceId: step._id, versions: decision.choices.map(({ id, updatedAt }) => ({ id, updatedAt })),
+  });
+  await expect(resolve(conflict)).rejects.toThrow("An option changed");
+  const [refreshed] = (await list("open")).page;
+  expect(refreshed.choices.map(row => row.id)).toEqual([step._id]);
+  await resolve(refreshed);
+  expect(await t.run(ctx => ctx.db.get(step._id))).toMatchObject({ reviewStatus: "accepted" });
+  expect(await t.run(ctx => ctx.db.get(biological._id))).toMatchObject({ reviewStatus: "ai_accepted", archivedAt: expect.any(Number) });
 });
 
 test("a selected-people grant cannot attach an opaque citation from elsewhere in the vault", async () => {
@@ -187,4 +202,33 @@ test("proposed living-person identity changes remain private and leave the curre
   expect(change.person).toMatchObject({ reviewRequired: true });
   expect(await t.run(ctx => ctx.db.get(initial.person.id))).toMatchObject({ living: true });
   expect((await list("open")).page).toMatchObject([{ kind: "living_person", proposedChange: "Living status: deceased" }]);
+});
+
+test("rejected evidence stays in human review when resubmitted under new AI keys", async () => {
+  const { t, personId, grantId, website, list, save } = await setup();
+  await save("first-year", "1880", 4);
+  const { relativeId, citationId } = await t.run(async ctx => ({
+    relativeId: await ctx.db.insert("persons", {
+      ...base, name: { given: "Synthetic", surname: "Spouse" }, sex: "unknown", living: false, researchStatus: "basic",
+    }),
+    citationId: (await ctx.db.query("citations").unique())!._id,
+  }));
+  const savePair = (key: string, score: number, reversed = false) => t.mutation(internal.mcpFamilyHistory.saveRelationship, {
+    principal, grantId, operationId: key, requestHash: key,
+    input: { mode: "create", createKey: key, type: "Couple", person1: reversed ? personId : relativeId,
+      person2: reversed ? relativeId : personId, confidenceScore: score, citationIds: [citationId] },
+  });
+  await savePair("initial-couple", 4);
+  for (const decision of (await list("open")).page) {
+    await website.mutation(api.queue.resolveEvidenceDecision, {
+      vaultOwnerId: owner, action: "reject", decisionId: decision.id, expectedUpdatedAt: decision.updatedAt,
+      versions: decision.choices.map(({ id, updatedAt }) => ({ id, updatedAt })),
+    });
+  }
+  await save("second-year", "1880");
+  await savePair("retry-couple", 9, true);
+  expect((await list("ledger")).page).toEqual([]);
+  expect((await list("open")).page.map(row => [row.kind, row.reason]).sort()).toEqual([
+    ["claim", "human_override"], ["relationship", "human_override"],
+  ]);
 });

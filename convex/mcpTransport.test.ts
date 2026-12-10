@@ -233,7 +233,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("c66139c00edcaf2a22259fccf031a7bc10e4b859406a700c67adbece48bdc89e");
+      .toBe("380d67b2ee040a6cf5681491a2e0d3e817122cceb12c1ab943bbd391f98b78c0");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -271,6 +271,32 @@ describe("stateless Family History MCP transport", () => {
       for (const tool of tools) expect(tool.description).toBe(descriptions.get(tool.name));
     },
   );
+
+  test("save_records accepts numeric claim confidence without requiring a legacy band", async () => {
+    const t = convexTest(schema, modules);
+    await approvedConnection(t);
+    const token = await accessToken();
+    const personId = await t.run(ctx => ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT, name: { given: "Synthetic", surname: "Ancestor" },
+      sex: "unknown", living: false, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+    }));
+    const name = "family_history_save_records";
+    const response = await t.fetch("/mcp", modernRequest("tools/call", token, {
+      name, arguments: {
+        operationId: "batch-numeric-confidence", summary: "Save a cited year",
+        evidence: [{
+          source: { mode: "create", createKey: "synthetic-register", type: "vital_record", title: "Synthetic register" },
+          citation: { mode: "create", createKey: "synthetic-page", confidenceScore: 9 },
+          facts: [{ personId, factKey: "synthetic-birth", factType: "birth", label: "Birth year", value: "1834",
+            confidenceScore: 8, confidenceBasis: "The register records the year." }],
+        }],
+      },
+    }, name));
+    expect((await response.json()).result.isError).not.toBe(true);
+    expect(await t.run(ctx => ctx.db.query("sourceFacts").unique())).toMatchObject({
+      personId, confidenceScore: 8, confidenceBasis: "The register records the year.", status: "ai_accepted",
+    });
+  });
 
   test("site_brief matches public discovery for different accounts and grants", async () => {
     const t = convexTest(schema, modules);
