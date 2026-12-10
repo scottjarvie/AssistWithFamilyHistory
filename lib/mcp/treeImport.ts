@@ -102,13 +102,16 @@ const citation = z.object({
 }).strict();
 const sourceContent = z.object({
   importKey,
-  kind: z.enum(["indexed_fields", "transcription", "extract", "full_text"]),
+  kind: z.enum(["indexed_fields", "indexed_text", "transcription", "extract", "full_text"]),
   text: z.string().min(1).max(100_000).optional(),
   fields: z.array(z.object({ label: detail, value: z.string().max(8_000) }).strict()).min(1).max(32).optional(),
   language: detail.optional(),
   location: detail.optional(),
   madeBy: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]).optional(),
-}).strict().refine(item => Boolean(item.text || item.fields), { message: "Supply verbatim text or indexed fields." });
+}).strict().refine(
+  item => (item.text === undefined || item.text.trim().length > 0) && Boolean(item.text?.trim() || item.fields?.length),
+  { message: "Supply non-blank verbatim text or indexed fields." },
+);
 const sourceFact = z.object({
   ...confidenceSchemaFields,
   importKey,
