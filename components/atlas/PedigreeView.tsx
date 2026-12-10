@@ -105,7 +105,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
   };
 
   return (
-    <section aria-labelledby="pedigree-heading" className="grid gap-2">
+    <section aria-labelledby="pedigree-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <style>{CHART_PRINT_CSS}</style>
       <h2 id="pedigree-heading" className="sr-only">Pedigree</h2>
       <div data-tree-controls="pedigree" className="flex flex-wrap items-center gap-2 print:hidden">
@@ -250,7 +250,11 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
               const x2 = to.x;
               const y2 = to.y + NODE_HEIGHT / 2;
               const mid = (x1 + x2) / 2;
-              const line = trustStroke(treeTrust(to.person, to.edgeProposed), { forExport: true });
+              const toRedacted = redactLiving && isPrivacyGatedPerson(to.person);
+              const linkTrust = toRedacted
+                ? (to.edgeProposed ? "pencil" : "ink")
+                : treeTrust(to.person, to.edgeProposed);
+              const line = trustStroke(linkTrust, { forExport: true });
               return (
                 <path
                   key={`print-${from.ahnentafel}-${to.ahnentafel}`}
@@ -277,7 +281,10 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                 );
               }
               const redacted = redactLiving && isPrivacyGatedPerson(person);
-              const outline = trustStroke(treeTrust(person, node.edgeProposed), { forExport: true });
+              const cardTrust = redacted
+                ? (node.edgeProposed ? "pencil" : "ink")
+                : treeTrust(person, node.edgeProposed);
+              const outline = trustStroke(cardTrust, { forExport: true });
               const line = lineageOf(node.ahnentafel);
               return (
                 <g key={`print-${node.ahnentafel}`} transform={`translate(${node.x} ${node.y})`}>

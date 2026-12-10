@@ -218,7 +218,7 @@ test("Pedigree and Fan stages fit the drawing instead of a fixed tall box", () =
     renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="dora" selectedId="dora" onSelect={noop} onFocus={noop} />),
     renderToStaticMarkup(<FanChartView snapshot={snap} focusId="dora" selectedId="dora" onSelect={noop} onFocus={noop} />),
   ]) {
-    assert.match(markup, /<svg[^>]*role="group"[^>]*style="aspect-ratio:\d+(\.\d+)?;max-height:72vh"/);
+    assert.match(markup, /<svg[^>]*role="group"[^>]*class="[^"]*min-h-\[180px\][^"]*"[^>]*style="aspect-ratio:\d+(\.\d+)?;max-height:72vh"/);
     assert.doesNotMatch(markup, /720px|height:\s*\d+px/);
   }
   const fan = renderToStaticMarkup(<FanChartView snapshot={snap} focusId="dora" selectedId="dora" onSelect={noop} onFocus={noop} />);
@@ -253,4 +253,55 @@ test("living people stay redacted in print and export by default", () => {
   });
   assert.doesNotMatch(svg, /var\(--/, "exported Fan Chart SVG resolves every colour");
   assert.doesNotMatch(svg, /Secret|Livington|1991/);
+});
+
+test("Wave 2B audit regressions: print evidence redaction, sparse stage min-height, closed IconTip hidden, Fan dashed active wedge, conflicted spouse mark", () => {
+  // 1. Pedigree browser print never leaks private evidence status on living or livingStatusUnknown people.
+  const makePrintSnap = (sourceCount: number) =>
+    assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("p-live", "Secret", "Live", { living: true, birthYear: 1985 }),
+          person("p-unk", "Secret", "Unknown", { living: false, livingStatusUnknown: true, birthYear: 1955 }),
+        ],
+        relationships: [
+          { id: "r-lu", type: "ParentChild", person1: "p-unk", person2: "p-live", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        ],
+        sources: sourceCount > 0 ? [{ id: "s1", title: "Private Doc", type: "document", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null }] : [],
+        citations: sourceCount > 0 ? [{ id: "c1", sourceId: "s1", page: null, confidence: "high", isEvidence: true, conflictsWith: [] }] : [],
+        citationLinks: sourceCount > 0 ? [
+          { citationId: "c1", targetType: "person", targetId: "p-live" },
+          { citationId: "c1", targetType: "person", targetId: "p-unk" },
+        ] : [],
+      },
+      {},
+      1,
+    );
+  const extractPrint = (m: string) => m.match(/<div class="atlas-print-chart[\s\S]*<\/svg>/)?.[0] ?? "";
+  const unsourcedPrint = extractPrint(
+    renderToStaticMarkup(<PedigreeView snapshot={makePrintSnap(0)} focusId="p-live" selectedId="p-live" onSelect={noop} onFocus={noop} />),
+  );
+  const sourcedPrint = extractPrint(
+    renderToStaticMarkup(<PedigreeView snapshot={makePrintSnap(1)} focusId="p-live" selectedId="p-live" onSelect={noop} onFocus={noop} />),
+  );
+  assert.equal(unsourcedPrint, sourcedPrint, "changing evidence status on living/unknown people never changes redacted print strokes");
+
+  // 2. Closed IconTip applies `hidden` so off-screen tooltips never cause 390px horizontal overflow.
+  const ped = renderToStaticMarkup(<PedigreeView snapshot={fixture()} focusId="dora" selectedId="dora" onSelect={noop} onFocus={noop} />);
+  assert.match(ped, /data-icon-tip=""[^>]*data-state="closed"[^>]*class="[^"]*\bhidden\b/);
+
+  // 3. Fan Chart preserves dashed pencil stroke even when an unsourced wedge (Jane Doe) is selected/active.
+  const fanActiveUnsourced = renderToStaticMarkup(
+    <FanChartView snapshot={fixture()} focusId="dora" selectedId="jane" onSelect={noop} onFocus={noop} />,
+  );
+  const janeWedge = nodeFor(fanActiveUnsourced, "Jane Doe");
+  assert.match(janeWedge, /stroke="var\(--foreground\)"[^>]*stroke-dasharray="3 3"/);
+
+  // 4. Descendancy spouse button is 44px on touch and shows red-pencil ≠ for a conflicted spouse (Tom Reed when starting from Mary Lane).
+  const descMary = renderToStaticMarkup(
+    <DescendancyView snapshot={fixture()} focusId="mary" selectedId="mary" onSelect={noop} onFocus={noop} />,
+  );
+  assert.match(descMary, /min-h-11[^>]*><span[^>]*>Tom Reed</);
+  assert.match(descMary, /Tom Reed[\s\S]*?data-conflict-mark=""/);
 });

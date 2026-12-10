@@ -129,7 +129,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
   };
 
   return (
-    <section aria-labelledby="fan-heading" className="grid gap-2">
+    <section aria-labelledby="fan-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <style>{CHART_PRINT_CSS}</style>
       <h2 id="fan-heading" className="sr-only">Fan Chart</h2>
       <div data-tree-controls="fan" className="flex flex-wrap items-center gap-2 print:hidden">
@@ -233,7 +233,7 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
                       stroke={active ? "var(--foreground)" : arc.person ? outline.stroke : "var(--pencil-stroke)"}
                       strokeOpacity={active ? 1 : arc.person ? (trust === "ink" ? 0.6 : 1) : 0.5}
                       strokeWidth={active ? 2 : trust === "ink" ? 0.85 : 1}
-                      strokeDasharray={active ? undefined : swatch.dashed || trust === "pencil" ? "3 3" : undefined}
+                      strokeDasharray={swatch.dashed || trust === "pencil" ? "3 3" : undefined}
                     />
                     {showLabel && (
                       arc.generation === 0 ? (

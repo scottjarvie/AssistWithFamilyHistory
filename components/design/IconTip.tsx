@@ -68,7 +68,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
         className={cn(
           "absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium leading-none text-background shadow-sm transition-opacity duration-150 motion-reduce:transition-none after:absolute after:inset-x-0 after:h-2 after:content-['']",
           side === "top" ? "bottom-full mb-1.5 after:top-full" : "top-full mt-1.5 after:bottom-full",
-          open ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
+          open ? "pointer-events-auto opacity-100" : "hidden pointer-events-none opacity-0",
           hideFromMd && "md:hidden",
         )}
       >

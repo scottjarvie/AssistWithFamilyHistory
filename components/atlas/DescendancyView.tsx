@@ -108,7 +108,7 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
                 <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Heart className="size-3.5 text-annotation" aria-hidden="true" />
                   {family.spouse ? (
-                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="min-h-9 rounded px-1 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
+                    <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="inline-flex min-h-11 items-center gap-1 rounded px-1 text-left text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-9">
                       <span className={family.spouseProposed ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(family.spouse)}</span>{" "}
                       <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(family.spouse)}</span>
                       {family.spouseProposed && <span className="sr-only"> · proposed relationship</span>}
@@ -117,6 +117,13 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
                     <span>Other parent not recorded</span>
                   )}
                   {family.marriageYear && <span className="font-mono text-xs">m. {family.marriageYear}</span>}
+                  {family.spouse && hasConflict(family.spouse) && (
+                    <IconTip label="Competing claims on this person">
+                      <span role="img" aria-label="Competing claims" data-conflict-mark="" className="inline-flex size-5 items-center justify-center">
+                        <TrustGlyph status="conflict" />
+                      </span>
+                    </IconTip>
+                  )}
                   {family.spouseProposed && (
                     <IconTip label="Proposed relationship, pending review">
                       <span role="img" aria-label="Proposed relationship, pending review" data-trust-mark="unsourced" className="inline-flex size-5 items-center justify-center">
@@ -163,7 +170,7 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
   };
 
   return (
-    <section aria-labelledby="descendancy-heading" className="grid gap-2">
+    <section aria-labelledby="descendancy-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <h2 id="descendancy-heading" className="sr-only">Descendancy</h2>
       <div data-tree-controls="descendancy" className="flex flex-wrap items-center gap-2">
         <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />

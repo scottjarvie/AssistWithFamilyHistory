@@ -150,19 +150,6 @@
   --line-mat-pat: #3d5f88;
   --line-mat-mat: #963c38;
 
-  /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper and surface-2). */
-  --ink: #1c2633;
-  --pencil: #575b54;
-  --pencil-stroke: #74766f;
-  --red-pencil: #a8322a;
-  --red-pencil-surface: #f8e3dd;
-  --hearsay: #6e5476;
-  /* Lineage hues: heritage green, brass ochre, slate blue, terracotta. */
-  --line-pat-pat: #2f6b4f;
-  --line-pat-mat: #7c5210;
-  --line-mat-pat: #3d5f88;
-  --line-mat-mat: #963c38;
-
   /* Aliases (shadcn names). Base surfaces stay literal so contrast checks can read them. */
   --background: #f7f3e8;
   --foreground: #1d212a;
