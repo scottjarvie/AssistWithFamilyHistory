@@ -235,7 +235,7 @@ export default function ImportsPage() {
           </div>
           <Button onClick={() => setDialogOpen(true)}>
             <FileUp className="mr-2 h-4 w-4" />
-            Import Capture Package
+            Import capture package
           </Button>
         </div>
       </section>
@@ -432,7 +432,7 @@ export default function ImportsPage() {
               className="max-h-[42vh] min-h-[220px] resize-y overflow-y-auto font-mono text-sm"
             />
             {importError ? (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div className="rounded-xl border border-destructive/50 bg-destructive-surface px-4 py-3 text-sm text-destructive">
                 {importError}
               </div>
             ) : null}
@@ -542,5 +542,5 @@ function getRecentImportDiagnostics(run: RecentImport) {
 function diagnosticsClasses(tone: CaptureImportTone) {
   if (tone === "ready") return "border-evidence/30 bg-evidence-surface text-evidence";
   if (tone === "warning") return "border-annotation/30 bg-annotation-surface text-annotation";
-  return "border-destructive/30 bg-destructive/10 text-destructive";
+  return "border-destructive/50 bg-destructive-surface text-destructive";
 }

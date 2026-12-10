@@ -50,7 +50,7 @@ const privacyTone: Record<
   },
   high: {
     label: "High privacy risk",
-    className: "border-rose-200 bg-rose-50 text-rose-800",
+    className: "border-destructive/40 bg-destructive-surface text-destructive",
     Icon: LockKeyhole,
   },
 };
@@ -164,16 +164,16 @@ export default function ExperimentalToolsPage() {
       <section className="border border-border bg-card px-6 py-7 shadow-sm">
         <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
           <div>
-            <Badge variant="secondary" className="mb-4 gap-1.5">
-              <Beaker className="h-3.5 w-3.5" />
-              Experimental tools lab
-            </Badge>
-            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold leading-tight text-foreground sm:text-5xl">
+            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-bold leading-tight text-foreground sm:text-5xl">
               Try prototypes without turning them into promises.
             </h1>
             <p className="mt-3 max-w-3xl text-muted-foreground">
               Beta and planned genealogy tools live here with maturity, data, privacy, and launch-state labels before they graduate into the core workflow.
             </p>
+            <Badge variant="secondary" className="mt-4 gap-1.5">
+              <Beaker className="h-3.5 w-3.5" />
+              Experimental tools lab
+            </Badge>
           </div>
           <div className="grid grid-cols-3 border border-border">
             {[
@@ -183,7 +183,7 @@ export default function ExperimentalToolsPage() {
             ].map(([label, value]) => (
               <div key={label} className="border-r border-border px-4 py-4 last:border-r-0">
                 <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
+                <p className="figure mt-2 text-2xl font-semibold text-foreground">{value}</p>
               </div>
             ))}
           </div>

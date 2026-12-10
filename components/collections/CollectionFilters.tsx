@@ -18,8 +18,8 @@ export type CollectionFacet = {
 const rail = "min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
 const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
 const pill = `inline-flex ${touchHeight} max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
-const idle = "border-border bg-card text-muted-foreground hover:text-foreground";
-const selected = "border-primary/40 bg-secondary font-medium text-foreground";
+const idle = "border-edge bg-card text-muted-foreground hover:text-foreground";
+const selected = "border-primary bg-secondary font-medium text-foreground";
 
 /** URL-backed facets. Categories and their options occupy their own inline scroll rows. */
 export function CollectionFilters({ path, noun, query, queryLabel, placeholder, values = {}, facets = [], searchLabel = "Search" }: {

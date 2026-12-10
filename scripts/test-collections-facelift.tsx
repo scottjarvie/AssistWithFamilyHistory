@@ -134,7 +134,7 @@ test("collection presentation retains table, list, grid, sorting, selection, col
     assert.match(markup, /role="search"/);
     assert.match(markup, /data-row="jane-draft"/);
     if (view === "table") {
-      assert.match(markup, /<table\b[^>]*is-compact/);
+      assert.match(markup, /<table\b[^>]*collection-table/);
       assert.match(markup, /<button[^>]*aria-label="Sources"/);
     } else {
       assert.match(markup, view === "grid" ? /<ul class="grid\b/ : /<ul class="divide-y\b/);

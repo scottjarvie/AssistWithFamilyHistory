@@ -12,7 +12,7 @@ import { resolveCollectionColumns } from "@/lib/collections/columnPreferences";
 import { canonicalFilters, applyCollectionFilters } from "@/lib/collections/viewFilters";
 import type { CollectionColumn, CollectionGroup, BuiltInCollectionView } from "./types";
 export type { CollectionColumn, CollectionGroup } from "./types";
-import { useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
+import { SINGLE_DENSITY, useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
 const viewSwitchTargets = "[&>button]:min-h-11 md:pointer-fine:[&>button]:min-h-9";
 const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
@@ -103,7 +103,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const allSelected = rows.length > 0 && rows.every(row => selectedKeys.has(rowKey(row)));
   const toggle = (row: Row) => setSelected((previous) => previous.includes(rowKey(row)) ? previous.filter((key) => key !== rowKey(row)) : [...previous, rowKey(row)]);
   const select = (row: Row) => <label className="flex min-h-11 w-11 items-center justify-center"><input type="checkbox" checked={selectedKeys.has(rowKey(row))} onChange={() => toggle(row)} aria-label={`Select ${rowTitle(row)}`} className="h-4 w-4 accent-primary" /></label>;
-  const control = `${touchHeight} min-w-0 max-w-full rounded-md border border-border bg-card px-3 text-sm text-foreground`;
+  const control = `${touchHeight} min-w-0 max-w-full rounded-md border border-edge bg-card px-3 text-sm text-foreground`;
   const shownCount = visibleRows.length;
   const comparisonCount = onlySelected ? rows.length : countScope?.total;
   const compared = comparisonCount !== undefined && comparisonCount !== shownCount;
@@ -167,7 +167,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
     {onLoadMore && <div className="mt-4"><Button variant="outline" className={touchHeight} onClick={onLoadMore}>Load more {noun}</Button></div>}
     {loadMoreHref && <div className="mt-4"><Button asChild variant="outline" className={touchHeight}><SafeLink href={loadMoreHref}>Load more {noun}</SafeLink></Button></div>}
     <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();modalOrigin.current?.focus();}}><DialogHeader><DialogTitle>Save a view</DialogTitle><DialogDescription>Remember these filters and presentation in this browser, for this account. Saved search text stays here after sign-out until you remove the view. No record objects are copied.</DialogDescription></DialogHeader>
-      <form onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; const value = { ...current, columnVersion, id: createViewId(), name: newName.trim() }; const persisted = saveSettings({ ...settings, activeViewId: value.id, saved: [...allSaved, value] }); setSaveOpen(false); setMessage(persisted ? `Saved view “${value.name}” in this browser.` : "View available for this session only. Browser storage is unavailable; it will not survive reload."); }} className="space-y-4">
+      <form onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; const value = { ...current, compact: SINGLE_DENSITY, columnVersion, id: createViewId(), name: newName.trim() }; const persisted = saveSettings({ ...settings, activeViewId: value.id, saved: [...allSaved, value] }); setSaveOpen(false); setMessage(persisted ? `Saved view “${value.name}” in this browser.` : "View available for this session only. Browser storage is unavailable; it will not survive reload."); }} className="space-y-4">
         <label htmlFor={`${id}-name`} className="block text-sm font-medium">View name</label><Input id={`${id}-name`} value={newName} className={touchHeight} onChange={(e) => setNewName(e.target.value)} maxLength={80} required autoFocus /><Button type="submit" className="min-h-11">Save view</Button>
       </form>
     </DialogContent></Dialog>

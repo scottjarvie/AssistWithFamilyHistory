@@ -73,7 +73,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
       className={`${view === "auto" ? "hidden sm:block" : ""} min-w-0 max-w-full overflow-x-auto rounded-lg border border-border bg-card`}
       role="region" tabIndex={0} aria-label="Record comparison table"
     >
-      <table className="collection-table is-compact w-full table-fixed text-left text-sm">
+      <table className="collection-table w-full table-fixed text-left text-sm">
         <caption className="sr-only">Loaded records and their selected fields</caption>
         <colgroup className="hidden sm:table-column-group">
           <col className="w-[3.25rem]" /><col style={{ width: share(240) }} />

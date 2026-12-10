@@ -431,7 +431,7 @@ export function OperationRowActions({
                       type="button"
                       onClick={() => void mergeProvisional(candidate)}
                       disabled={readonlyPreview || mergingTargetId !== null || !reviewNoteReady}
-                      className="flex w-full items-center justify-between rounded-2xl border border-border px-4 py-4 text-left transition hover:border-primary hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex w-full items-center justify-between rounded-2xl border border-edge px-4 py-4 text-left transition hover:border-primary hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <div>
                         <p className="font-medium text-foreground">{candidate.displayName}</p>
