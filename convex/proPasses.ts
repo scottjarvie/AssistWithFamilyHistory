@@ -85,7 +85,10 @@ async function auditPass(ctx: MutationCtx, row: { at: number; actor: string; pas
 }
 
 /** What the kit's last write in this transaction replaced (null for a new pass), read back by the grant wrapper. */
-type WriteBefore = { userId: string | null; email: string | null; expiresAt: number; revokedAt: number | null; revokedReason: string | null };
+type WriteBefore = {
+  userId: string | null; email: string | null; expiresAt: number; revokedAt: number | null; revokedReason: string | null;
+  note: string | null; durationDays: number;
+};
 const lastWriteBefore = new WeakMap<object, WriteBefore | null>();
 
 const adminOptions = {
@@ -102,10 +105,16 @@ const adminOptions = {
   now: () => Date.now(),
   audit: async (ctx: MutationCtx, entry: {
     at: number; actor: string; passId: string; action: string;
-    before: { userId: string | null; email: string | null; expiresAt: number; revokedAt: number | null; revokedReason?: string | null } | null;
+    before: {
+      userId: string | null; email: string | null; expiresAt: number; revokedAt: number | null; revokedReason?: string | null;
+      note?: string | null; durationDays: number;
+    } | null;
   }) => {
     const b = entry.before;
-    lastWriteBefore.set(ctx, b ? { userId: b.userId, email: b.email, expiresAt: b.expiresAt, revokedAt: b.revokedAt, revokedReason: b.revokedReason ?? null } : null);
+    lastWriteBefore.set(ctx, b ? {
+      userId: b.userId, email: b.email, expiresAt: b.expiresAt, revokedAt: b.revokedAt, revokedReason: b.revokedReason ?? null,
+      note: b.note ?? null, durationDays: b.durationDays,
+    } : null);
     await auditPass(ctx, { at: entry.at, actor: entry.actor, passId: entry.passId, action: entry.action });
   },
 };
@@ -350,7 +359,7 @@ async function bindToCurrentHolder(ctx: MutationCtx, email: string | null, now: 
 
 /** An invitation for `email` carrying the time an email grant gave, for its real owner. */
 async function insertInvitation(
-  ctx: MutationCtx, fields: { email: string | null; userId: string | null; grantedAt: number; durationDays: number; grantedBy: string },
+  ctx: MutationCtx, fields: { email: string | null; userId: string | null; grantedAt: number; durationDays: number; grantedBy: string; note?: string | null },
 ): Promise<string> {
   const id = await ctx.db.insert("proPasses", {
     email: fields.email,
@@ -358,7 +367,7 @@ async function insertInvitation(
     grantedAt: fields.grantedAt,
     expiresAt: fields.grantedAt + fields.durationDays * DAY_MS,
     durationDays: fields.durationDays,
-    note: null,
+    note: fields.note ?? null,
     grantedBy: fields.grantedBy,
     revokedAt: null,
     revokedReason: null,
@@ -383,10 +392,15 @@ async function moveLedgerEntry(ctx: MutationCtx, operationHash: string | undefin
 async function undoRenewal(ctx: MutationCtx, binding: Binding, pass: PassDoc, now: number) {
   const before = binding.beforeExpiresAt ?? pass.expiresAt;
   const after = binding.afterExpiresAt ?? pass.expiresAt;
+  // The email grant's note (if it set one) was meant for the real owner: the account gets its own note back.
+  const noteBack = binding.note !== undefined && pass.note === binding.note && binding.beforeNote !== undefined ? { note: binding.beforeNote } : {};
   if (pass.expiresAt === after) {
-    await ctx.db.patch(pass._id, { expiresAt: before, revokedAt: binding.beforeRevokedAt ?? pass.revokedAt, revokedReason: binding.beforeRevokedReason ?? pass.revokedReason });
+    await ctx.db.patch(pass._id, {
+      expiresAt: before, revokedAt: binding.beforeRevokedAt ?? pass.revokedAt, revokedReason: binding.beforeRevokedReason ?? pass.revokedReason,
+      ...(binding.beforeDurationDays !== undefined ? { durationDays: binding.beforeDurationDays } : {}), ...noteBack,
+    });
   } else {
-    await ctx.db.patch(pass._id, { expiresAt: pass.expiresAt - (after - before) });
+    await ctx.db.patch(pass._id, { expiresAt: pass.expiresAt - (after - before), ...noteBack });
   }
   await auditPass(ctx, { at: now, actor: CLAIM_ACTOR, passId: binding.passId, action: "correct" });
   if (!adminRevoked(pass)) await restoreReplaced(ctx, binding, now);
@@ -394,6 +408,7 @@ async function undoRenewal(ctx: MutationCtx, binding: Binding, pass: PassDoc, no
   if (!binding.email) return;
   const invitation = await insertInvitation(ctx, {
     email: binding.email, userId: null, grantedAt: binding.boundAt, durationDays: binding.durationDays ?? DEFAULT_PRO_PASS_DAYS, grantedBy: pass.grantedBy,
+    note: binding.note ?? null,
   });
   await auditPass(ctx, { at: now, actor: CLAIM_ACTOR, passId: invitation, action: "create" });
   await moveLedgerEntry(ctx, binding.operationHash, invitation);
@@ -487,6 +502,14 @@ async function settleProvisionalBindings(ctx: MutationCtx, passId: string) {
   for (const binding of await ctx.db.query("proPassEmailBindings").withIndex("by_passId", (q) => q.eq("passId", passId)).collect()) {
     if (binding.kind !== "renew") await ctx.db.delete(binding._id);
   }
+}
+
+/** Whether a pass is bound provisionally (from Clerk proof) for this address. */
+async function hasProvisionalBinding(ctx: MutationCtx, passId: string, emailHash: string): Promise<boolean> {
+  for (const binding of await ctx.db.query("proPassEmailBindings").withIndex("by_passId", (q) => q.eq("passId", passId)).collect()) {
+    if (binding.kind !== "renew" && binding.emailHash === emailHash) return true;
+  }
+  return false;
 }
 
 /** An admin revoke: nothing a binding replaced on this account may come back later. */
@@ -599,14 +622,20 @@ export const grantFriendProPass = mutationGeneric({
     } else if (holder && emailHash && email && result.pass.userId === holder && (before === null || before?.userId === null)) {
       // The email's invitation, bound only because Clerk shows the holder.
       await recordBindings(ctx, holder, [{ passId: result.pass.id, emailHash }], await trimLivePasses(ctx, holder, now, actor), now);
-    } else if (holder && emailHash && email && before && before.userId === holder && normalizeProPassEmail(before.email) !== email) {
-      // Time added to a pass the holder already had, only because Clerk shows the holder.
+    } else if (holder && emailHash && email && before && before.userId === holder) {
+      // Time added to a pass the holder already had, only because Clerk shows the holder (even when
+      // that pass carries the same email): recorded so a late event showing the holder had already
+      // given the address up takes it back. A provisional binding of this pass for the same address
+      // already moves the whole pass, so it needs no second record.
       const replaced = await trimLivePasses(ctx, holder, now, actor);
-      await ctx.db.insert("proPassEmailBindings", {
-        passId: result.pass.id, userId: holder, emailHash, boundAt: now, replaced, kind: "renew", email, durationDays,
-        beforeExpiresAt: before.expiresAt, beforeRevokedAt: before.revokedAt, beforeRevokedReason: before.revokedReason,
-        afterExpiresAt: result.pass.expiresAt, operationHash,
-      });
+      if (!(await hasProvisionalBinding(ctx, result.pass.id, emailHash))) {
+        await ctx.db.insert("proPassEmailBindings", {
+          passId: result.pass.id, userId: holder, emailHash, boundAt: now, replaced, kind: "renew", email, durationDays,
+          beforeExpiresAt: before.expiresAt, beforeRevokedAt: before.revokedAt, beforeRevokedReason: before.revokedReason,
+          beforeNote: before.note, beforeDurationDays: before.durationDays, ...(args.note !== undefined ? { note: args.note } : {}),
+          afterExpiresAt: result.pass.expiresAt, operationHash,
+        });
+      }
     } else {
       await settlePass(ctx, result.pass.id, actor);
     }
@@ -638,11 +667,12 @@ export const extendFriendProPass = mutationGeneric({
     const id = ctx.db.normalizeId("proPasses", args.passId);
     const pass = id ? await ctx.db.get(id) : null;
     const now = Date.now();
-    if (pass) {
-      if (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId))) throw accountDeleted();
-      if (!isProPassActive(pass, now) && (await otherLivePasses(ctx, pass, now, 1)).length) throw alreadyLive();
-    }
-    const { result, fresh } = await ledgeredRowAction(ctx, "extend", args, [args.extraDays ?? DEFAULT_PRO_PASS_DAYS], () => handlers.extend(ctx, args));
+    if (pass && (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId)))) throw accountDeleted();
+    // A retry of this exact request is answered before the live-pass check, so it always returns what it did.
+    const { result, fresh } = await ledgeredRowAction(ctx, "extend", args, [args.extraDays ?? DEFAULT_PRO_PASS_DAYS], async () => {
+      if (pass && !isProPassActive(pass, now) && (await otherLivePasses(ctx, pass, now, 1)).length) throw alreadyLive();
+      return handlers.extend(ctx, args);
+    });
     if (fresh) await settlePass(ctx, result.pass.id, await requireProPassAdmin(ctx));
     return result;
   },
@@ -717,13 +747,12 @@ export const regrantFriendProPass = mutationGeneric({
     const id = ctx.db.normalizeId("proPasses", args.passId);
     const pass = id ? await ctx.db.get(id) : null;
     // A missing pass falls through to the kit's own `not_found`.
-    if (pass) {
-      if (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId))) throw accountDeleted();
-      if ((await otherLivePasses(ctx, pass, Date.now(), 1)).length) throw alreadyLive();
-    }
-    const { result, fresh } = await ledgeredRowAction(
-      ctx, "regrant", args, [args.durationDays ?? DEFAULT_PRO_PASS_DAYS, textArg(args.note)], () => handlers.regrant(ctx, args),
-    );
+    if (pass && (isErasedProPass(pass) || (await isDeletedProPassAccount(ctx, pass.userId)))) throw accountDeleted();
+    // A retry of this exact request is answered before the live-pass check, so it always returns what it did.
+    const { result, fresh } = await ledgeredRowAction(ctx, "regrant", args, [args.durationDays ?? DEFAULT_PRO_PASS_DAYS, textArg(args.note)], async () => {
+      if (pass && (await otherLivePasses(ctx, pass, Date.now(), 1)).length) throw alreadyLive();
+      return handlers.regrant(ctx, args);
+    });
     if (fresh) await settlePass(ctx, result.pass.id, await requireProPassAdmin(ctx));
     return result;
   },
@@ -916,7 +945,7 @@ async function erasePass(ctx: MutationCtx, pass: PassDoc, deletedUserId: string,
       .withIndex("by_emailHash_userId", (q) => q.eq("emailHash", binding.emailHash).eq("userId", deletedUserId))
       .first();
     await ctx.db.patch(binding._id, {
-      passId: String(copy), userId: PRO_PASS_DELETED_ACCOUNT, email: undefined, replaced: [],
+      passId: String(copy), userId: PRO_PASS_DELETED_ACCOUNT, email: undefined, note: undefined, beforeNote: undefined, replaced: [],
       proofVerifiedAt: proof?.verifiedAt,
     });
   }

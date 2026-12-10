@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { parseProPassQuery, proPassRefusal, ProPassActionSchema, PRO_PASS_PAGE_MAX } from "../lib/proPasses/adminRequest";
 import {
-  flattenProPassPages, initialProPassPages, nextProPassStatusChangeDelay, PRO_PASS_REFRESH_MIN_MS, proPassPagesReducer, proPassSearchSummary,
+  flattenProPassPages, initialProPassPages, nextProPassStatusChangeDelay, PRO_PASS_REFRESH_MIN_MS, proPassGrantBody, proPassPagesReducer, proPassSearchSummary,
   rereadFromStart, type ProPassPagesAction, type ProPassPagesState,
 } from "../components/v2/admin/proPassPages";
 import { PRO_PASS_CLAIM_RETRY_MS, shouldClaimProPass } from "../lib/proPasses/claimGate";
@@ -257,4 +257,15 @@ test("a failed refresh after a change marks the rows out of date until a refresh
   assert.equal(state.stale, false);
   assert.equal(state.error, null);
   assert.deepEqual(ids(state), ["b", "a"]);
+});
+
+test("a blank note box sends no note, so a grant that renews a pass keeps its note", () => {
+  const base = { email: "friend@example.test", userId: null, durationDays: 365, operationId: "op" };
+  assert.deepEqual(proPassGrantBody({ ...base, note: null }), base);
+  assert.deepEqual(proPassGrantBody({ ...base, note: "   " }), base);
+  assert.deepEqual(proPassGrantBody({ ...base, note: "Beta tester" }), { ...base, note: "Beta tester" });
+  assert.deepEqual(proPassGrantBody(base), base);
+  // The card sends grants through it; row actions are untouched.
+  const card = readFileSync("components/v2/admin/FriendProPasses.tsx", "utf8");
+  assert.match(card, /action === "grant" \? proPassGrantBody\(args\) : args/);
 });

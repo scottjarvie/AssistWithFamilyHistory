@@ -24,6 +24,7 @@ import {
   flattenProPassPages,
   initialProPassPages,
   nextProPassStatusChangeDelay,
+  proPassGrantBody,
   proPassSearchSummary,
   proPassPagesReducer,
   rereadFromStart,
@@ -143,7 +144,7 @@ export function FriendProPasses() {
     const result = await readJson<unknown>(await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, args }),
+      body: JSON.stringify({ action, args: action === "grant" ? proPassGrantBody(args) : args }),
     }));
     await refresh();
     return result;

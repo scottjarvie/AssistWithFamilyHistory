@@ -138,6 +138,12 @@ export default defineSchema({
     beforeRevokedAt: v.optional(v.union(v.number(), v.null())),
     beforeRevokedReason: v.optional(v.union(v.string(), v.null())),
     afterExpiresAt: v.optional(v.number()),
+    // A renewal also keeps the pass's note and length before it and the note the
+    // email grant set (omitted: it kept the note), so undoing it restores the
+    // account's own note and gives the grant's note to the real owner.
+    beforeNote: v.optional(v.union(v.string(), v.null())),
+    beforeDurationDays: v.optional(v.number()),
+    note: v.optional(v.union(v.string(), v.null())),
     operationHash: v.optional(v.string()),
     proofVerifiedAt: v.optional(v.number()),
   })

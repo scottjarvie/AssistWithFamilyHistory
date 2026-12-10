@@ -957,3 +957,47 @@ test("an account made before the Clerk webhook claims its invitation by reading 
     vi.unstubAllGlobals();
   }
 });
+
+test("an email grant renewing a pass for the same email from stale proof is taken back by the late removal", async () => {
+  const t = webhookTest();
+  await holds(t, friend, [friendEmail]);
+  const bound = await grant(t, { userId: friend, email: friendEmail, durationDays: 30 });
+  expect(bound.pass).toMatchObject({ userId: friend, email: friendEmail });
+  // The friend gave the address up 30s ago; Clerk has not delivered that yet.
+  const renewed = await grant(t, { email: friendEmail, durationDays: 30 });
+  expect(renewed).toMatchObject({ action: "extend", pass: { id: bound.pass.id, expiresAt: T0 + 60 * DAY_MS } });
+  await clerkUpdate(t, friend, [], Date.now() - HANDOVER_AGO, "msg_late_removal_same_email");
+  expect(await rowOf(t, bound.pass.id)).toMatchObject({ userId: friend, expiresAt: T0 + 30 * DAY_MS });
+  // The renewal's 30 days wait for whoever holds the address next.
+  const waiting = (await passRows(t)).filter((row) => row.userId === null && row.revokedAt === null);
+  expect(waiting).toHaveLength(1);
+  expect(waiting[0]).toMatchObject({ email: friendEmail, expiresAt: T0 + 30 * DAY_MS, note: null });
+});
+
+test("undoing a stale renewal gives the account its own note back and the real owner the grant's note", async () => {
+  const t = webhookTest();
+  const own = await grant(t, { userId: friend, durationDays: 30, note: "Friend's own note" });
+  await holds(t, friend, [friendEmail]);
+  const renewed = await grant(t, { email: friendEmail, durationDays: 30, note: "For the address's owner" });
+  expect(await rowOf(t, renewed.pass.id)).toMatchObject({ note: "For the address's owner" });
+  await strangerHeldItEarlier(t);
+  expect(await rowOf(t, own.pass.id)).toMatchObject({ userId: friend, note: "Friend's own note", durationDays: 30, expiresAt: T0 + 30 * DAY_MS });
+  const strangers = (await passRows(t)).filter((row) => row.userId === stranger);
+  expect(strangers).toHaveLength(1);
+  expect(strangers[0]).toMatchObject({ note: "For the address's owner", email: friendEmail });
+});
+
+test("an exact retry of Give Pro again returns what it did even after another live pass appears", async () => {
+  const t = setup();
+  const given = await grant(t, { userId: friend, durationDays: 30 });
+  const revoked = await as(t, admin).mutation(api.proPasses.revokeFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: given.pass.revision });
+  const retryId = opId();
+  const again = await as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: retryId, expectedRevision: revoked.pass.revision });
+  expect(again.action).toBe("regrant");
+  await t.run((ctx) => ctx.db.insert("proPasses", rawPass({ email: null, userId: friend, grantedAt: T0, expiresAt: T0 + DAY_MS })));
+  expect(await as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: retryId, expectedRevision: revoked.pass.revision }))
+    .toMatchObject({ action: "regrant", pass: { id: given.pass.id } });
+  // A new request is still refused while another live pass exists.
+  await expect(as(t, admin).mutation(api.proPasses.regrantFriendProPass, { passId: given.pass.id, operationId: opId(), expectedRevision: again.pass.revision }))
+    .rejects.toMatchObject({ data: { code: "already_live" } });
+});

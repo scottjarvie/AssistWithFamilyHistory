@@ -104,6 +104,18 @@ export function proPassPagesReducer(state: ProPassPagesState, action: ProPassPag
   }
 }
 
+/**
+ * The grant request as sent to the server: a blank note box sends no note at
+ * all, so +1 year or "Give Pro again" through a grant keeps the pass's note
+ * (a new pass still starts with none). A typed note is sent as written.
+ */
+export function proPassGrantBody(args: unknown): unknown {
+  if (!args || typeof args !== "object" || !("note" in args)) return args;
+  const note = (args as { note?: unknown }).note;
+  if (note !== null && note !== undefined && !(typeof note === "string" && note.trim() === "")) return args;
+  return Object.fromEntries(Object.entries(args).filter(([key]) => key !== "note"));
+}
+
 /** Every loaded row once, in server order (a pass that moved between ranges keeps its first place). */
 export function flattenProPassPages(pages: readonly ProPassLoadedPage[]): ProPassAdminRow[] {
   const seen = new Set<string>();
