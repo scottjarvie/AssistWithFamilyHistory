@@ -14,6 +14,14 @@
  *   --accent-brass     brass: one quiet highlight (active marker, selection rule)
  *   --tone-*           evidence (supported), annotation (needs review), danger
  *   --rail-*           the ink navigation rail, both themes
+ *   --ink / --pencil / --red-pencil / --hearsay
+ *                      trust grammar: sourced facts are inked, unsourced are
+ *                      pencilled (dashed), conflicts get the editor's red
+ *                      pencil, family lore is quoted. Colour never stands
+ *                      alone: every mark also differs in shape and has a label.
+ *   --line-*           four quiet lineage hues (father's father, father's
+ *                      mother, mother's father, mother's mother) for the Fan
+ *                      Chart, Pedigree and Origins.
  *
  * The shadcn-style names (--background, --card, --primary, …) are aliases of
  * the ladder so existing utilities keep working and every edit is site-wide.
@@ -43,7 +51,17 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-instrument-sans);
   --font-mono: var(--font-ibm-plex-mono);
-  --font-display: var(--font-cormorant-garamond);
+  --font-display: var(--font-newsreader);
+  --color-ink: var(--ink);
+  --color-pencil: var(--pencil);
+  --color-pencil-stroke: var(--pencil-stroke);
+  --color-red-pencil: var(--red-pencil);
+  --color-red-pencil-surface: var(--red-pencil-surface);
+  --color-hearsay: var(--hearsay);
+  --color-line-pat-pat: var(--line-pat-pat);
+  --color-line-pat-mat: var(--line-pat-mat);
+  --color-line-mat-pat: var(--line-mat-pat);
+  --color-line-mat-mat: var(--line-mat-mat);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -111,6 +129,19 @@
   --rail-border: #ffffff17;
   --rail-foreground: #f2ede2;
   --rail-muted: #b9bfb4;
+
+  /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper). */
+  --ink: #1c2633;
+  --pencil: #62655e;
+  --pencil-stroke: #84857e;
+  --red-pencil: #a8322a;
+  --red-pencil-surface: #f8e3dd;
+  --hearsay: #6e5476;
+  /* Lineage hues: heritage green, brass ochre, slate blue, terracotta. */
+  --line-pat-pat: #2f6b4f;
+  --line-pat-mat: #8a5d17;
+  --line-mat-pat: #3d5f88;
+  --line-mat-mat: #963c38;
 
   /* Aliases (shadcn names). Base surfaces stay literal so contrast checks can read them. */
   --background: #f7f3e8;
@@ -188,6 +219,17 @@
   --rail-foreground: #f2ede2;
   --rail-muted: #b3bcc2;
 
+  --ink: #eee8dc;
+  --pencil: #aab1b5;
+  --pencil-stroke: #7b838a;
+  --red-pencil: #f08b77;
+  --red-pencil-surface: #3b201d;
+  --hearsay: #c9aad2;
+  --line-pat-pat: #8fc4a3;
+  --line-pat-mat: #dfb062;
+  --line-mat-pat: #93b5dd;
+  --line-mat-mat: #e5927f;
+
   --background: #12161d;
   --foreground: #f5f0e6;
   --card: #181d25;
@@ -247,13 +289,17 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-instrument-sans), ui-sans-serif, sans-serif;
+    /* Older pages still name the retired display face; they now get Newsreader. */
+    --font-cormorant-garamond: var(--font-newsreader);
   }
   h1,
   h2,
   h3,
   [data-display="true"] {
-    font-family: var(--font-cormorant-garamond), ui-serif, serif;
-    letter-spacing: -0.01em;
+    font-family: var(--font-newsreader), ui-serif, Georgia, serif;
+    font-weight: 600;
+    font-optical-sizing: auto;
+    letter-spacing: -0.012em;
   }
   /* Dates, lifespans, generations and citation counts line up in columns. */
   time,

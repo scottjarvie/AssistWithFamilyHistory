@@ -20,7 +20,9 @@
   color: var(--foreground);
 }
 .fh-home.dark,
-.fh-dialog.dark {
+.fh-dialog.dark,
+.dark .fh-home,
+.dark .fh-dialog {
   --draw-muted: #a0aea7;
   --draw-ai: #a7bdf5;
   --draw-ai-fill: #283d66;

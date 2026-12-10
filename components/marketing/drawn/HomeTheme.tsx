@@ -48,15 +48,25 @@ function chooseTheme(choice: ThemeChoice) {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+/**
+ * Mirror the theme onto <html> so portals (dialogs, sheets) and every route,
+ * marketing and /app alike, share one palette. The pre-paint script in
+ * app/layout.tsx applies the same rule before hydration, so this only keeps
+ * <html> in step with later changes.
+ */
+function applyRootTheme(theme: Theme) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", theme === "dark");
+  root.style.colorScheme = theme;
+}
+
 export function HomeTheme({ children, folio }: { children: React.ReactNode; folio?: boolean }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => "light" as Theme);
-  // Mirror the theme onto <html> so portals (dialogs, sheets) and every route
-  // wrapped in HomeTheme, marketing and /app alike, share one palette.
+  // While hydrating, `theme` is the server snapshot ("light"), so read the live
+  // choice instead of trusting it. There is no cleanup: the choice is
+  // site-wide, and clearing <html> on unmount flashed light between routes.
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle("dark", theme === "dark");
-    root.style.colorScheme = theme;
-    return () => { root.classList.remove("dark"); root.style.colorScheme = ""; };
+    applyRootTheme(readTheme());
   }, [theme]);
   return (
     <ThemeContext.Provider value={theme}>
