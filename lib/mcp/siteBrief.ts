@@ -1,5 +1,8 @@
 import { MCP_CONNECTION_URL, STORY_PUBLICATION_SUMMARY } from "./setupCopy";
 
+export const HARVEST_STORAGE_GUIDANCE =
+  "A deduplicated upload reuses the existing mediaId. Check storageWarning at 75% and 90% during a harvest.";
+
 /** Public orientation shared by MCP discovery and the AI guides. */
 export const SITE_BRIEF = [
   "Assist With Family History is a private workspace for family history evidence, research, and stories.",

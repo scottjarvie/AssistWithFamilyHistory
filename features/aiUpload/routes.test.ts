@@ -274,3 +274,143 @@ test("interrupted transfer with a visible original adopts it without reopening t
   expect(completedReplay.storageNote).toContain("viewing copies");
   expect(completedReplay.storageNote).toContain("in-flight");
 });
+
+test.each(["application/pdf", "image/png"])("reuses exact ready %s bytes and links each requested person once", async contentType => {
+  const bytes = contentType === "image/png"
+    ? await sharp({ create: { width: 2, height: 2, channels: 3, background: "white" } }).png().toBuffer()
+    : new TextEncoder().encode("%PDF-1.4\n%%EOF\n");
+  const f = await fixture(bytes, contentType);
+  const first = await f.begin();
+  expect((await f.put(first)).status).toBe(204);
+  const finished = await f.finish(first);
+  expect(finished.status).toBe("pending_person_review");
+  const before = await f.rows();
+  const originalFiles = [...provider.objects.keys()];
+  const personIds = await f.t.run(async ctx => {
+    const person = (await ctx.db.query("persons").first())!;
+    const { _id, _creationTime, ...fields } = person;
+    return Promise.all([ctx.db.insert("persons", fields), ctx.db.insert("persons", fields)]);
+  });
+  const request = {
+    operationId: "synthetic-duplicate",
+    requestHash: "synthetic-duplicate-request",
+    input: { ...f.args.input, personId: String(personIds[0]), additionalPersonIds: [String(personIds[1]), String(personIds[0])] },
+  };
+  const duplicate = await f.begin(request);
+  expect(duplicate).toMatchObject({
+    status: "deduplicated", deduplicated: true, mediaId: finished.mediaId,
+    linkedPersonIds: personIds, replayed: false, storage: finished.storage, storageNote: expect.any(String),
+  });
+  expect(duplicate).not.toHaveProperty("upload");
+  expect(duplicate).not.toHaveProperty("uploadRef");
+  expect(await f.begin(request)).toMatchObject({ ...duplicate, replayed: true });
+  await expect(f.begin({ ...request, requestHash: "changed-request" })).rejects.toThrow("OPERATION_CONFLICT");
+  const after = await f.rows();
+  expect(after.media).toHaveLength(1);
+  expect(after.media[0]).toMatchObject({
+    personIds: [f.args.input.personId, ...personIds],
+    reviewStatus: "unreviewed", aiUseAllowed: false,
+  });
+  expect(after.holds).toEqual(before.holds);
+  expect(after.counters).toEqual(before.counters);
+  expect(after.jobs).toEqual(before.jobs);
+  expect([...provider.objects.keys()]).toEqual(originalFiles);
+  expect(originalFiles).toHaveLength(contentType === "image/png" ? 4 : 1);
+  expect(after.sessions).toEqual(before.sessions);
+  await f.t.run(ctx => ctx.db.patch(after.media[0]._id, { archivedAt: Date.now() }));
+  await expect(f.begin(request)).rejects.toThrow("NOT_FOUND");
+  expect(await f.begin({ ...request, operationId: "new-after-archive" })).toMatchObject({ status: "pending_upload" });
+});
+
+test("hash matches outside the vault or the approved people do not disclose or change media", async () => {
+  const f = await fixture();
+  const first = await f.begin();
+  await f.put(first);
+  await f.finish(first);
+  const media = (await f.rows()).media[0];
+  const [inside, foreign] = await f.t.run(async ctx => {
+    const { _id, _creationTime, ...person } = (await ctx.db.query("persons").first())!;
+    const { _id: _mediaId, _creationTime: _created, ...evidence } = media;
+    const foreign = await ctx.db.insert("persons", { ...person, vaultOwnerId: "synthetic-foreign-owner" });
+    await ctx.db.insert("media", { ...evidence, vaultOwnerId: "synthetic-foreign-owner", personIds: [foreign] });
+    return [await ctx.db.insert("persons", person), foreign];
+  });
+  await expect(f.begin({ operationId: "foreign-person", input: { ...f.args.input, additionalPersonIds: [String(foreign)] } })).rejects.toThrow("NOT_FOUND");
+  await f.t.run(async ctx => {
+    const grant = (await ctx.db.query("mcpGrants").first())!;
+    await ctx.db.patch(grant._id, { boundary: { kind: "selected_people", personIds: [String(inside)] } });
+  });
+  const input = { ...f.args.input, personId: String(inside) };
+  await expect(f.begin({ operationId: "outside-person", input: { ...input, additionalPersonIds: [f.args.input.personId] } })).rejects.toThrow("OUTSIDE_GRANT_BOUNDARY");
+  expect(await f.begin({ operationId: "outside-media", input })).toMatchObject({ status: "pending_upload" });
+  expect((await f.rows()).media.filter(row => row.vaultOwnerId === f.args.principal.subject)).toEqual([media]);
+
+  await f.t.run(async ctx => {
+    const grant = (await ctx.db.query("mcpGrants").first())!;
+    await ctx.db.patch(grant._id, { boundary: { kind: "selected_people", personIds: [String(inside), f.args.input.personId] } });
+  });
+  expect(await f.begin({ operationId: "inside-media", input })).toMatchObject({ status: "deduplicated", mediaId: media._id });
+  expect((await f.rows()).media.find(row => row._id === media._id)?.personIds).toEqual([f.args.input.personId, inside]);
+});
+
+test("a narrowed or revoked grant cannot replay a deduplicated receipt", async () => {
+  const f = await fixture();
+  const first = await f.begin();
+  await f.put(first);
+  await f.finish(first);
+  const second = await f.t.run(async ctx => {
+    const { _id, _creationTime, ...person } = (await ctx.db.query("persons").first())!;
+    return ctx.db.insert("persons", person);
+  });
+  const request = { operationId: "synthetic-duplicate", input: { ...f.args.input, personId: String(second) } };
+  expect(await f.begin(request)).toMatchObject({ status: "deduplicated" });
+  await f.t.run(async ctx => {
+    const grant = (await ctx.db.query("mcpGrants").first())!;
+    await ctx.db.patch(grant._id, { boundary: { kind: "selected_people", personIds: [String(second)] } });
+  });
+  await expect(f.begin(request)).rejects.toThrow("NOT_FOUND");
+  await f.t.run(async ctx => {
+    const grant = (await ctx.db.query("mcpGrants").first())!;
+    await ctx.db.patch(grant._id, { status: "revoked" });
+  });
+  await expect(f.begin(request)).rejects.toThrow("GRANT_REVOKED");
+});
+
+test.each([[74, undefined], [75, "warning"], [89, "warning"], [90, "critical"]] as const)(
+  "begin and finish show storage warnings at %i%%", async (percentUsed, level) => {
+    const f = await fixture(new TextEncoder().encode("A".repeat(percentUsed)));
+    await f.t.run(ctx => ctx.db.insert("usageLimitSettings", {
+      key: "site", enforcement: "on", backfillCompletedAt: 1, planStoredBytes: { free: 100 },
+      updatedAt: 1, updatedBy: "synthetic",
+    }));
+    const began = await f.begin();
+    expect((await f.put(began)).status).toBe(204);
+    const finished = await f.finish(began);
+    const replay = await f.finish(began);
+    for (const reply of [began, finished, replay]) {
+      expect(reply.storageWarning).toEqual(level ? {
+        level, percentUsed, usedBytes: percentUsed, limitBytes: 100, remainingBytes: 100 - percentUsed,
+        plan: "free", message: expect.any(String),
+      } : undefined);
+    }
+  },
+);
+
+test("an approved original can be reused without expanding its reviewed associations", async () => {
+  const f = await fixture();
+  const first = await f.begin();
+  await f.put(first);
+  const finished = await f.finish(first);
+  const addedPerson = await f.t.run(async ctx => {
+    const media = (await ctx.db.query("media").first())!;
+    await ctx.db.patch(media._id, { reviewStatus: "reviewed", rightsStatus: "owned", aiUseAllowed: true });
+    const { _id, _creationTime, ...person } = (await ctx.db.query("persons").first())!;
+    return ctx.db.insert("persons", person);
+  });
+  expect(await f.begin({ operationId: "reuse-reviewed" })).toMatchObject({ status: "deduplicated", mediaId: finished.mediaId });
+  expect(await f.begin({ operationId: "new-reviewed-link", input: { ...f.args.input, personId: String(addedPerson) } }))
+    .toMatchObject({ status: "pending_upload" });
+  expect((await f.rows()).media[0]).toMatchObject({
+    personIds: [f.args.input.personId], reviewStatus: "reviewed", aiUseAllowed: true,
+  });
+});

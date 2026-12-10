@@ -16,7 +16,7 @@ import {
 import { GET as aiTxtGet } from "../app/ai.txt/route";
 import AiSetupPage from "../app/ai/page";
 import { GET as llmsTxtGet } from "../app/llms.txt/route";
-import { SITE_BRIEF } from "../lib/mcp/siteBrief";
+import { HARVEST_STORAGE_GUIDANCE, SITE_BRIEF } from "../lib/mcp/siteBrief";
 import {
   AI_SIGN_IN_SUMMARY,
   CLAUDE_PLUGINS_HELP,
@@ -50,6 +50,7 @@ async function checkGeneratedGuides() {
   }
   for (const body of [aiTxt, llmsTxt]) {
     assert.ok(body.split("\n").includes(SITE_BRIEF), "The public guides must publish the MCP site brief verbatim");
+    assert.ok(body.includes(HARVEST_STORAGE_GUIDANCE), "Both public guides must describe upload deduplication and storage warnings");
     assert.ok(body.includes(MCP_CONNECTION_URL));
     assert.ok(body.includes(STORY_PUBLICATION_SUMMARY));
     for (const name of new Set(body.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) {

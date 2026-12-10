@@ -7,13 +7,29 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 export const SEARCH_TABLES = ["persons", "sources", "stories", "researchTasks", "researchLog", "events", "places", "topics"] as const;
 export type SearchTable = typeof SEARCH_TABLES[number];
+export const SEARCH_TEXT_REVISIONS: Partial<Record<SearchTable, number>> = { persons: 2, researchTasks: 2, researchLog: 2 };
 export function searchText(table: SearchTable, row: any): string {
   switch (table) {
-    case "persons": return `${row.name.given} ${row.name.surname} ${(row.alternateNames ?? []).map((n: any) => `${n.given} ${n.surname}`).join(" ")} ${(row.tags ?? []).join(" ")} ${row.fsId ?? ""}`;
+    case "persons": {
+      const person = row as Doc<"persons">;
+      return [
+        person.name.given, person.name.surname, person.name.nickname,
+        ...(person.alternateNames ?? []).flatMap(name => [name.given, name.surname]),
+        ...(person.spellingVariants ?? []).map(name => name.variant),
+        ...(person.tags ?? []), person.fsId,
+      ].filter(Boolean).join(" ");
+    }
     case "sources": return `${row.title} ${row.repository ?? ""} ${row.author ?? ""} ${row.type}`;
     case "stories": return `${row.title} ${(row.tags ?? []).join(" ")} ${row.type}`;
-    case "researchTasks": return `${row.title} ${row.description ?? ""} ${row.notes ?? ""}`;
-    case "researchLog": return `${row.summary} ${row.details ?? ""}`;
+    case "researchTasks": {
+      const task = row as Doc<"researchTasks">;
+      const suggestions = task.suggestedSources?.length ? ` ${task.suggestedSources.join(" ")}` : "";
+      return `${task.title} ${task.description ?? ""} ${task.notes ?? ""}${suggestions}`;
+    }
+    case "researchLog": {
+      const finding = row as Doc<"researchLog">;
+      return [finding.summary, finding.details, finding.negativeSearch?.searchedTarget, finding.negativeSearch?.queryUsed].filter(Boolean).join(" ");
+    }
     case "events": return `${row.type} ${row.customType ?? ""} ${row.description ?? ""} ${row.place?.original ?? ""} ${row.date?.original ?? ""}`;
     case "places": return `${row.name} ${row.fullName} ${row.type} ${(row.alternateNames ?? []).map((n: any) => n.name).join(" ")}`;
     case "topics": return `${row.name} ${row.kind} ${(row.alternateNames ?? []).join(" ")} ${row.description ?? ""}`;

@@ -915,3 +915,51 @@ test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 
   expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
   expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
 });
+
+test("source metadata collisions are explicit by import key or FamilySearch ID and keep old values", async () => {
+  const { t, send } = await setup();
+  const source = { importKey: "fs-rec:fixture", fsId: "synthetic-record", title: "Original source", notes: "Original notes" };
+  const first = await send({ importKey: "metadata-collision", batchIndex: 0, sources: [source] });
+  expect(first.results[0]).toMatchObject({ status: "created" });
+
+  const collision: TreeImportBatch = {
+    importKey: "metadata-collision", batchIndex: 1,
+    sources: [
+      { importKey: source.importKey, title: "Conflicting title" },
+      { fsId: source.fsId, title: source.title, notes: "Different notes" },
+    ],
+  };
+  // The two keys are separate inputs that resolve to the same existing source.
+  for (const [index, row] of collision.sources!.entries()) {
+    const input = { ...collision, batchIndex: index + 1, sources: [row] };
+    for (const result of [await send({ ...input, dryRun: true }), await send(input), await send(input)]) {
+      expect(result.results[0]).toMatchObject({ status: "failed", code: "SOURCE_METADATA_DIFFERS", recordId: first.results[0].recordId });
+    }
+  }
+  expect(await t.run(ctx => ctx.db.query("sources").collect())).toMatchObject([source]);
+  expect(await send({ ...collision, batchIndex: 3, sources: [{ importKey: source.importKey, title: source.title }] }))
+    .toMatchObject({ results: [{ status: "unchanged" }] });
+});
+
+test("tree import reports live storage pressure on preview, apply and replay", async () => {
+  const { t, send } = await setup();
+  const { emptyCounters } = await import("./lib/usageLimits/core");
+  await t.run(async ctx => {
+    await ctx.db.insert("usageLimitSettings", { key: "site", enforcement: "on", backfillCompletedAt: 1,
+      planStoredBytes: { free: 100 }, updatedAt: 1, updatedBy: "synthetic" });
+    await ctx.db.insert("usageCounters", { ...emptyCounters(Date.now()), ownerId: owner,
+      storedBytes: 75, ready: true, revision: 1, updatedAt: 1 });
+  });
+  const input = { importKey: "storage-warning", batchIndex: 0, people: [person(0)] };
+  expect(await send({ ...input, dryRun: true })).toMatchObject({
+    storageWarning: { level: "warning", percentUsed: 75, usedBytes: 75, limitBytes: 100, remainingBytes: 25, plan: "free" },
+  });
+  expect(await send(input)).toMatchObject({ storageWarning: { level: "warning" } });
+  await t.run(async ctx => {
+    const row = (await ctx.db.query("usageCounters").first())!;
+    await ctx.db.patch(row._id, { storedBytes: 89, reservedBytes: 1 });
+  });
+  expect(await send(input)).toMatchObject({
+    replayed: true, storageWarning: { level: "critical", percentUsed: 90, usedBytes: 90, limitBytes: 100, remainingBytes: 10, plan: "free" },
+  });
+});

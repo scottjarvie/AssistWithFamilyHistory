@@ -128,3 +128,46 @@ test("migration gates old-row search; indexed names, aliases and tags survive ed
  expect((await t.query(internal.mcpFamilyHistory.search, { principal, query: "Common", personIds: [id] })).results).toHaveLength(0);
  expect((await t.query(internal.mcpFamilyHistory.search, { principal, query: "Common", personIds: [] })).results).toHaveLength(0);
 });
+
+test("spelling variants and research text survive a completed legacy search index", async () => {
+  const t = convexTest(schema, modules);
+  const [personId, taskId, findingId] = await t.run(async ctx => {
+    const db = withSearchWrites(ctx).db;
+    const personId = await ctx.db.insert("persons", {
+      ...syntheticPerson("Canonical"),
+      alternateNames: [{ given: "Aliasgiven", surname: "Aliassurname", type: "married" }],
+      spellingVariants: [{ variant: "Variantname" }],
+      searchText: "Canonical Synthetic Aliasgiven Aliassurname",
+    });
+    const taskId = await db.insert("researchTasks", {
+      vaultOwnerId: principal.subject, type: "record_search", title: "Search task", description: "Taskdescription",
+      notes: "Tasknotes", suggestedSources: ["Parisharchive"], status: "todo", priority: "medium", aiSuggested: true, createdAt: 1, updatedAt: 1,
+    });
+    const findingId = await db.insert("researchLog", {
+      vaultOwnerId: principal.subject, entityType: "person", entityId: personId, activityType: "other",
+      status: "done", summary: "Finding summary", details: "Findingdetails", createdAt: 1, updatedAt: 1,
+      negativeSearch: { searchedTarget: "Archivecatalog", queryUsed: "Recordidentifier", resultKind: "not_found" },
+    });
+    await ctx.db.patch(taskId, { searchText: "Search task Taskdescription Tasknotes" });
+    await ctx.db.patch(findingId, { searchText: "Finding summary Findingdetails" });
+    for (const table of ["persons", "researchTasks", "researchLog"]) {
+      await ctx.db.insert("searchBuildState", { table, cursor: "finished", complete: true });
+    }
+    return [personId, taskId, findingId];
+  });
+
+  for (const table of ["persons", "researchTasks", "researchLog"] as const) {
+    while (!await t.mutation(internal.searchBackfill.step, { table })) { /* page through rebuild */ }
+  }
+  for (const [query, id] of [
+    ["Variantname", personId], ["Aliassurname", personId], ["Taskdescription", taskId], ["Tasknotes", taskId],
+    ["Parisharchive", taskId], ["Findingdetails", findingId], ["Archivecatalog", findingId], ["Recordidentifier", findingId],
+  ]) {
+    expect(await t.query(internal.mcpFamilyHistory.search, { principal, query }), query).toMatchObject({
+      results: [{ id }], nextCursor: null, totalCount: 1,
+    });
+  }
+  expect(await t.query(internal.mcpFamilyHistory.search, {
+    principal, query: "Variantname", personIds: [personId], kinds: ["person", "research_finding"],
+  })).toMatchObject({ results: [{ id: personId, kind: "person" }] });
+});

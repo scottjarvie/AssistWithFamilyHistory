@@ -819,18 +819,26 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   if (sourceInput.mode === "create") {
     const key = cleanKey(sourceInput.createKey, "source.createKey");
     const mapping = await mappedRecord(ctx, owner, "source", key);
-    if (mapping) sourceId = (await owned(ctx, "sources", mapping.recordId, owner, "Source"))._id;
-    else {
+    if (mapping) {
+      const row = await owned(ctx, "sources", mapping.recordId, owner, "Source");
+      if (sourceInput.title.trim() !== row.title.trim() ||
+          (sourceInput.notes !== undefined && cleanText(sourceInput.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes) !==
+            (row.notes?.replace(/\r\n/g, "\n").trim() || undefined))) {
+        machineError("SOURCE_METADATA_DIFFERS", "This source createKey already has a different title or notes.",
+          "Check the existing source. Omit the differing notes or use its sourceId and expectedUpdatedAt for an intentional correction.");
+      }
+      sourceId = row._id;
+    } else {
       sourceId = await ctx.db.insert("sources", {
         vaultOwnerId: owner,
         title: sourceInput.title,
         type: sourceInput.type,
-        repository: sourceInput.repository,
-        url: sourceInput.url,
+        repository: sourceInput.repository ?? undefined,
+        url: sourceInput.url ?? undefined,
         fsId: sourceInput.fsId,
         importKey: `mcp:${key}`,
-        author: sourceInput.author,
-        publicationDate: sourceInput.publicationDate,
+        author: sourceInput.author ?? undefined,
+        publicationDate: sourceInput.publicationDate ?? undefined,
         coverage: sourceInput.coverage,
         recordDate: sourceInput.recordDate,
         recordPlace: sourceInput.recordPlace,
@@ -855,6 +863,16 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     ]);
     if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes);
     if (patch.citationText !== undefined) patch.citationText = cleanText(patch.citationText, "source citationText", FAMILY_HISTORY_MCP_LIMITS.notes);
+    for (const key of ["repository", "url", "author", "publicationDate"]) {
+      if (patch[key] === null) patch[key] = undefined;
+    }
+    if ((sourceInput.title !== undefined && patch.title !== row.title) ||
+        (sourceInput.notes !== undefined && patch.notes !== row.notes)) {
+      await ctx.db.insert("sourceMetadataHistory", {
+        vaultOwnerId: owner, sourceId: row._id, title: row.title, notes: row.notes,
+        previousUpdatedAt: row.updatedAt, changedAt: now, operationId: provenance?.operationId,
+      });
+    }
     await ctx.db.patch(row._id, { ...patch, updatedAt: now });
     sourceId = row._id;
   }
@@ -883,12 +901,12 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
         sourceId,
         isEvidence: citationInput.isEvidence ?? true,
         importKey: `mcp:${key}`,
-        page: citationInput.page,
+        page: citationInput.page ?? undefined,
         confidence: citationInput.confidence,
         extractedText: cleanText(citationInput.extractedText, "citation extracted text", FAMILY_HISTORY_MCP_LIMITS.notes),
         editedText: cleanText(citationInput.editedText, "citation edited text", FAMILY_HISTORY_MCP_LIMITS.notes),
-        url: citationInput.url,
-        accessDate: citationInput.accessDate,
+        url: citationInput.url ?? undefined,
+        accessDate: citationInput.accessDate ?? undefined,
         notes: cleanText(citationInput.notes, "citation notes", FAMILY_HISTORY_MCP_LIMITS.notes),
         createdAt: now,
         updatedAt: now,
@@ -903,6 +921,9 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     const patch = pickDefined(citationInput, ["isEvidence", "page", "confidence", "extractedText", "editedText", "url", "accessDate", "notes"]);
     for (const key of ["extractedText", "editedText", "notes"]) {
       if (patch[key] !== undefined) patch[key] = cleanText(patch[key], `citation ${key}`, FAMILY_HISTORY_MCP_LIMITS.notes);
+    }
+    for (const key of ["page", "url", "accessDate"]) {
+      if (patch[key] === null) patch[key] = undefined;
     }
     await ctx.db.patch(row._id, { ...patch, updatedAt: now });
     citationId = row._id;
@@ -2226,6 +2247,8 @@ type BatchItemResult = {
   index: number;
   createKey?: string;
   id?: string;
+  sourceId?: string;
+  citationId?: string;
   status: "created" | "updated" | "skipped" | "failed";
   reason?: string;
   whatToDo?: string;
@@ -2285,7 +2308,7 @@ const BATCH_KEYS_NEEDED: Record<BatchItemKind, BatchKeyKind[]> = {
   connections: ["people", "places", "topics", "events", "sources", "stories"],
 };
 
-type BatchItemOutcome = {
+type BatchItemOutcome = Pick<BatchItemResult, "sourceId" | "citationId"> & {
   id: string;
   status: "created" | "updated" | "skipped";
   reason?: string;
@@ -2390,7 +2413,10 @@ async function saveOneBatchItem(
       const saved = await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance);
       const sourceKey = typeof item?.source?.createKey === "string" ? item.source.createKey : undefined;
       if (sourceKey) maps.sources.set(sourceKey, String(saved.sourceId));
-      return { id: String(saved.citationId), status: saved.sourceCreated || saved.citationCreated ? "created" : "updated" };
+      return {
+        id: saved.citationId, sourceId: saved.sourceId, citationId: saved.citationId,
+        status: saved.sourceCreated || saved.citationCreated ? "created" : "updated",
+      };
     }
     case "stories": {
       const resolved = { ...item };
@@ -2507,7 +2533,7 @@ export const saveRecords = internalMutation({
               `Atomic batch stopped at ${kind}[${index}]${createKey ? ` (${createKey})` : ""}: ${failed.reason}`,
               `Nothing in this call was saved. ${failed.whatToDo} Then resend the whole batch, or omit atomic to keep the rows that succeed.`);
           }
-          record(kind, { index, createKey, id: saved.id, status: saved.status, ...(saved.reason ? { reason: saved.reason, whatToDo: saved.whatToDo } : {}) });
+          record(kind, { index, createKey, ...saved });
         }
       }
     }
@@ -2534,13 +2560,8 @@ export const saveRecords = internalMutation({
           for (const [name, added] of Object.entries(outcome.keys)) {
             for (const [key, value] of added ?? []) keys[name as BatchKeyKind].set(key, value);
           }
-          record(kind, {
-            index,
-            createKey,
-            id: outcome.id,
-            status: outcome.status,
-            ...(outcome.reason ? { reason: outcome.reason, whatToDo: outcome.whatToDo } : {}),
-          });
+          const { keys: _keys, ...saved } = outcome;
+          record(kind, { index, createKey, ...saved });
         } catch (error) {
           record(kind, failureOf(error, index, createKey));
         }
