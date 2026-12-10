@@ -2506,17 +2506,36 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
     type ArchiveEntry = { name: string; href: string; needsLogin: boolean; needsBrowserJS: boolean; freeImages: boolean };
     const archives = (playbooks.archives as Array<{ entries: ArchiveEntry[] }>).flatMap(g => g.entries);
     expect(archives.find(a => a.name === "Utah Cemeteries & Burials Database (Utah SHPO)")).toMatchObject({
+      era: "19th century–present",
       href: "https://ushpo.utah.gov/cemetery/",
       needsLogin: false,
-      needsBrowserJS: false,
+      needsBrowserJS: true,
       freeImages: false,
     });
     const wholeTreeReply = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
     const wholeTree = wholeTreeReply.playbook as { id: string; text: string };
     expect(wholeTree.text).toContain("indexed_text");
     expect(wholeTree.text).toContain("15 of 16 visible");
+    expect(wholeTree.text).toContain("leaving burial undated when no burial date is recorded");
+    expect(wholeTree.text).not.toContain("1–3 days");
 
-    // 2. import_tree_batch accepts kind: "indexed_text" on sourceContents and links a headstone source with NO burial event yet.
+    // 2. import_tree_batch rejects whitespace-only indexed_text and accepts valid indexed_text + headstone source.
+    const blankImportRes = await client.callTool({
+      name: "family_history_import_tree_batch",
+      arguments: {
+        importKey: "gen3-blank-indexed-text",
+        batchIndex: 0,
+        sources: [
+          {
+            importKey: "blank-src",
+            title: "Blank Scottish Row",
+            sourceContents: [{ importKey: "blank-row", kind: "indexed_text", text: " \t\n ", madeBy: "indexer" }],
+          },
+        ],
+      },
+    });
+    expect(blankImportRes.isError).toBe(true);
+
     const imported = await call("family_history_import_tree_batch", {
       importKey: "gen3-milestone-check",
       batchIndex: 0,
@@ -2541,7 +2560,7 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
     const rejectedOnlyId = results.find(r => r.kind === "person" && r.fsId === "GEN3-REJ")!.personId!;
     const sourceId = results.find(r => r.kind === "source")!.recordId!;
 
-    // 3. family_history_add_source_content also accepts kind: "indexed_text".
+    // 3. family_history_add_source_content accepts valid indexed_text, rejects empty/whitespace-only payloads even when reusing contentKey, and stays idempotent for valid replays.
     const appended = await call("family_history_add_source_content", {
       operationId: "gen3-add-indexed-text",
       sourceId,
@@ -2550,6 +2569,57 @@ test("Gen 3 milestone fixes: Gap Radar headstone burial source detection, indexe
       ],
     });
     expect((appended.contentIds as string[]).length).toBe(1);
+    const savedContentId = (appended.contentIds as string[])[0];
+
+    const emptyReuseAdd = await client.callTool({
+      name: "family_history_add_source_content",
+      arguments: {
+        operationId: "gen3-add-indexed-text-empty-reuse",
+        sourceId,
+        contents: [
+          { contentKey: "scot-row-2", kind: "indexed_text", madeBy: { kind: "indexer" } },
+        ],
+      },
+    });
+    expect(emptyReuseAdd.isError).toBe(true);
+
+    const blankReuseAdd = await client.callTool({
+      name: "family_history_add_source_content",
+      arguments: {
+        operationId: "gen3-add-indexed-text-blank-reuse",
+        sourceId,
+        contents: [
+          { contentKey: "scot-row-2", kind: "indexed_text", text: " \t\n ", madeBy: { kind: "indexer" } },
+        ],
+      },
+    });
+    expect(blankReuseAdd.isError).toBe(true);
+
+    const validReuseAdd = await call("family_history_add_source_content", {
+      operationId: "gen3-add-indexed-text-valid-reuse",
+      sourceId,
+      contents: [
+        { contentKey: "scot-row-2", kind: "indexed_text", text: "1892 STRATHEARN, ISABELLA (Statutory registers Marriages)", madeBy: { kind: "indexer" } },
+      ],
+    });
+    expect(validReuseAdd.contentIds).toEqual([savedContentId]);
+
+    const sourceUpdatedAt = await t.run(async ctx => (await ctx.db.get(ctx.db.normalizeId("sources", sourceId)!))!.updatedAt);
+    const emptyReuseSave = await call("family_history_save_records", {
+      operationId: "gen3-save-records-empty-reuse",
+      summary: "Attempt reusing contentKey without text or fields",
+      evidence: [
+        {
+          source: { mode: "update", sourceId, expectedUpdatedAt: sourceUpdatedAt },
+          citation: { mode: "create", createKey: "gen3-empty-reuse-cit", confidence: "low" },
+          contents: [{ contentKey: "scot-row-2", kind: "indexed_text", madeBy: { kind: "indexer" } }],
+        },
+      ],
+    });
+    const evidenceResults = (emptyReuseSave.results as { evidence: Array<{ status: string; reason?: string }> }).evidence;
+    expect(evidenceResults).toEqual([
+      expect.objectContaining({ status: "failed", reason: expect.stringContaining("VALIDATION_ERROR") }),
+    ]);
 
     // 4. Gap Radar sees Jennie's active linked headstone source -> burial moves from gaps into awaitingReview!
     const jennieRadar = await call("family_history_get_gap_radar", { personId: jennieId });

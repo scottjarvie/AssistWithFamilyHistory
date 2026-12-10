@@ -1476,18 +1476,18 @@ async function appendSourceContents(
   const ids: string[] = [];
   for (const content of contents) {
     const contentKey = cleanKey(content.contentKey, "contentKey");
+    const text = cleanText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
+    const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
+    if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
+    if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
+      machineError("VALIDATION_ERROR", "An ai_reading must be marked as made by chosen_ai.", "Set madeBy.kind to chosen_ai, or use transcription or extract for the record's own words.");
+    }
     const mapping = await mappedRecord(ctx, owner, "source_content", contentKey);
     if (mapping) {
       const row = await owned(ctx, "sourceContents", mapping.recordId, owner, "Source content");
       if (row.sourceId !== sourceId) machineError("IDEMPOTENCY_CONFLICT", "contentKey was already used on another source.", "Choose a new contentKey for this source.");
       ids.push(String(row._id));
       continue;
-    }
-    const text = cleanText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
-    const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
-    if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
-    if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
-      machineError("VALIDATION_ERROR", "An ai_reading must be marked as made by chosen_ai.", "Set madeBy.kind to chosen_ai, or use transcription or extract for the record's own words.");
     }
     let supersedesId: Id<"sourceContents"> | undefined;
     if (content.supersedesId) {

@@ -108,7 +108,10 @@ const sourceContent = z.object({
   language: detail.optional(),
   location: detail.optional(),
   madeBy: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]).optional(),
-}).strict().refine(item => Boolean(item.text || item.fields), { message: "Supply verbatim text or indexed fields." });
+}).strict().refine(
+  item => (item.text === undefined || item.text.trim().length > 0) && Boolean(item.text?.trim() || item.fields?.length),
+  { message: "Supply non-blank verbatim text or indexed fields." },
+);
 const sourceFact = z.object({
   ...confidenceSchemaFields,
   importKey,

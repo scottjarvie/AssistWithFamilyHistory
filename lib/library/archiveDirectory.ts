@@ -78,11 +78,11 @@ export const ARCHIVE_DIRECTORY: readonly ArchiveDirectoryRegion[] = [
       },
       {
         name: "Utah Cemeteries & Burials Database (Utah SHPO)",
-        era: "1847–present",
+        era: "19th century–present",
         href: "https://ushpo.utah.gov/cemetery/",
-        focus: "Free statewide Utah cemetery and burial plot index (Utah SHPO / Division of State History, including Salt Lake City Cemetery plots). Note: burial dates often follow death by 1–3 days.",
+        focus: "Free statewide Utah cemetery and burial plot index (Utah SHPO / Division of State History, including Salt Lake City Cemetery plots). Basic name search loads in HTML; Advanced Search and cemetery filters require browser JS.",
         needsLogin: false,
-        needsBrowserJS: false,
+        needsBrowserJS: true,
         freeImages: false,
       },
       {
