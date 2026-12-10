@@ -2348,6 +2348,52 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_import_batch", ["importId", "batchIndex"]),
 
+  gedcomImports: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    importKey: v.string(),
+    state: v.union(v.literal("staging"), v.literal("importing"), v.literal("imported")),
+    totalParts: v.number(),
+    partHashes: v.optional(v.array(v.string())),
+    fileKey: v.optional(v.string()),
+    cleanupJobId: v.optional(v.id("_scheduled_functions")),
+    admittedLimits: v.optional(v.object({
+      enforcement: v.union(v.literal("off"), v.literal("warn"), v.literal("on")),
+      maxItems: v.number(),
+      maxBytes: v.number(),
+    })),
+    result: v.optional(v.object({
+      version: v.string(),
+      ignoredReferences: v.number(),
+      shortenedFields: v.number(),
+      added: v.object({ person: v.number(), relationship: v.number(), event: v.number(), source: v.number() }),
+      skipped: v.number(),
+      existing: v.number(),
+    })),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_key", ["vaultOwnerId", "importKey"])
+    .index("by_owner_grant_state", ["vaultOwnerId", "grantId", "state"]),
+
+  gedcomUploadParts: defineTable({
+    vaultOwnerId: v.string(),
+    grantId: v.id("mcpGrants"),
+    sessionId: v.id("gedcomImports"),
+    importKey: v.string(),
+    partIndex: v.number(),
+    totalParts: v.number(),
+    text: v.string(),
+    textHash: v.string(),
+    byteLength: v.number(),
+    updatedAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_session", ["sessionId"])
+    .index("by_session_part", ["sessionId", "partIndex"]),
+
   /**
    * MCP OPERATION RECEIPTS
    *

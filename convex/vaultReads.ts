@@ -1,4 +1,3 @@
-"use node";
 import {operationsArgs, readinessArgs} from "./personScores";
 import type {OperationsPage,ReadinessPage} from "./personScoreModel";
 
@@ -23,7 +22,6 @@ import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { decideTenantAccess, authorizeTenantAction, type TrustBoundaryShadowEntry } from "./access";
 import type * as vaultFunctions from "./vault";
-import { EvidenceB2Store, loadEvidenceB2Config } from "../lib/media/evidenceB2";
 
 type VaultInternalApi = FilterApi<
   ApiFromModules<{ vault: typeof vaultFunctions }>,
@@ -105,12 +103,14 @@ export const getOwnedMediaFile = action({
       vaultOwnerId: await authorizedOwner(ctx, "vault.getOwnedMediaFile", args.vaultOwnerId),
     });
     if (!file || !("b2" in file) || !file.b2) return file;
-    const config = loadEvidenceB2Config("private");
-    if (file.b2.bucketClass !== "private" || file.b2.bucketName !== config.bucket) {
-      throw new Error("Evidence manifest does not match the configured private bucket.");
-    }
+    const url = await ctx.runAction(internal.mediaEvidenceStorage.signOwnedPrivateB2Object, {
+      bucketClass: file.b2.bucketClass,
+      bucketName: file.b2.bucketName,
+      objectKey: file.b2.objectKey,
+      versionId: file.b2.versionId,
+    });
     return {
-      url: await new EvidenceB2Store(config).signGet(file.b2.objectKey, file.b2.versionId),
+      url,
       mimeType: file.mimeType,
       title: file.title,
       sizeBytes: file.sizeBytes,

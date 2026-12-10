@@ -28,11 +28,12 @@ export const importPlace = (original?: string) => original ? { original } : unde
 export const importVital = (vital?: { date?: string; place?: string }) =>
   vital ? { date: importDate(vital.date), place: importPlace(vital.place) } : undefined;
 
-export function harvestProvenance(write: HarvestWriter, now: number, model?: string): ProofProvenance {
+export function harvestProvenance(write: HarvestWriter, now: number, model?: string, whyLeading?: string): ProofProvenance {
   return {
     actorKind: write.grant ? "ai" : "human",
     model,
     clientName: write.grant?.label,
+    ...(whyLeading ? { whyLeading } : {}),
     recordedAt: now,
   };
 }

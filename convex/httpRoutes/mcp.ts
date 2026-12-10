@@ -1,5 +1,5 @@
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
-import { treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
+import { gedcomImportInputSchema, treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
 import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS } from "../../lib/mcp/accessCopy";
@@ -298,6 +298,9 @@ const personFields = {
   death: z.object({ date: dateValue.optional(), place: placeRef.optional(), description: z.string().max(1_000).optional() }).strict().optional(),
   researchStatus: z.enum(["not_started", "basic", "in_progress", "thorough", "complete"]).optional(),
   researchPriority: z.number().int().min(1).max(10).optional(),
+  proofLevel: z.enum(["harvested", "audited"]).optional(),
+  proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
+  spellingVariants: z.array(z.object({ variant: z.string().trim().min(1).max(160), note: z.string().trim().max(500).optional() }).strict()).max(30).optional(),
   notes: optionalNotes,
   tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
 };
@@ -982,12 +985,23 @@ export function createFamilyHistoryServer(
     principal,
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
     queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
+    wholeWorkspace: grant?.boundary.kind !== "selected_people",
   })));
 
   registerTool("family_history_get_gap_radar", {
     inputSchema: z.object({ personId: id.optional(), limit: z.number().int().min(1).max(GAP_RADAR_LIMIT).optional() }).strict(),
     annotations: readOnly,
   }, input => read(GAP_RADAR_TOOL, () => actionCtx.runQuery(mcp.getGapRadar, {
+    principal, grantId, ...input,
+  }), { touchGrant: false }));
+
+  registerTool("family_history_get_playbooks", {
+    inputSchema: z.object({
+      playbookId: z.string().trim().min(1).max(80).optional(),
+      includeArchives: z.boolean().optional(),
+    }).strict(),
+    annotations: readOnly,
+  }, input => read("family_history_get_playbooks", () => actionCtx.runQuery(mcp.getPlaybooks, {
     principal, grantId, ...input,
   }), { touchGrant: false }));
 
@@ -1126,6 +1140,7 @@ export function createFamilyHistoryServer(
     inputSchema: z.object({
       operationId,
       personId: id,
+      additionalPersonIds: z.array(id).max(30).optional(),
       sourceId: id.optional(),
       title: z.string().trim().min(1).max(200),
       description: z.string().trim().max(2_000).optional(),
@@ -1139,11 +1154,20 @@ export function createFamilyHistoryServer(
       inferredHistoricalEventDate: z.string().datetime().optional(),
     }).strict(),
     annotations: writeSafe,
-  }, (input: any) => writeAction(
-    "family_history_begin_evidence_upload",
-    mediaEvidence.beginMcpEvidenceUpload,
-    input,
-  ));
+  }, (input: any) => {
+    const decision = decideToolAccess({
+      toolName: "family_history_begin_evidence_upload",
+      resolution,
+      now: Date.now(),
+      input,
+    });
+    if (!decision.allowed) return Promise.resolve(refusalResult(decision));
+    return writeAction(
+      "family_history_begin_evidence_upload",
+      mediaEvidence.beginMcpEvidenceUpload,
+      input,
+    );
+  });
 
   registerTool("family_history_finish_evidence_upload", {
     inputSchema: z.object({
@@ -1222,6 +1246,13 @@ export function createFamilyHistoryServer(
     annotations: readOnly,
   }, ({ importKey }) => read("family_history_get_tree_import", () =>
     actionCtx.runQuery(internal.treeImport.getImport, { principal, grantId, importKey })));
+
+  registerTool("family_history_import_gedcom", {
+    inputSchema: gedcomImportInputSchema,
+    annotations: writeSafe,
+  }, (input) => read("family_history_import_gedcom", () =>
+    actionCtx.runAction(internal.treeImport.importGedcom, { principal, grantId, input }),
+  { touchGrant: true, retry: "Retry with the same importKey, partIndex, totalParts and text." }));
 
   registerTool("family_history_add_source_content", {
     inputSchema: z.object({
