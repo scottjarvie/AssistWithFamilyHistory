@@ -482,6 +482,13 @@ async function reconcileBindings(ctx: MutationCtx, userId: string, snapshot: { h
   }
 }
 
+/** An explicit account grant: the pass is that account's for good, so its provisional binding is dropped (a renewal record stays). */
+async function settleProvisionalBindings(ctx: MutationCtx, passId: string) {
+  for (const binding of await ctx.db.query("proPassEmailBindings").withIndex("by_passId", (q) => q.eq("passId", passId)).collect()) {
+    if (binding.kind !== "renew") await ctx.db.delete(binding._id);
+  }
+}
+
 /** An admin revoke: nothing a binding replaced on this account may come back later. */
 async function settleBindingsOnRevoke(ctx: MutationCtx, account: string | null) {
   if (!account) return;
@@ -582,9 +589,7 @@ export const grantFriendProPass = mutationGeneric({
     lastWriteBefore.delete(ctx);
     if (userId) {
       // Explicit: this pass is the account's for good, and so is every live invitation for this email.
-      for (const binding of await ctx.db.query("proPassEmailBindings").withIndex("by_passId", (q) => q.eq("passId", result.pass.id)).collect()) {
-        if (binding.kind !== "renew") await ctx.db.delete(binding._id);
-      }
+      await settleProvisionalBindings(ctx, result.pass.id);
       if (email) {
         for (const passId of await attachEmailInvitations(ctx, userId, email, now)) {
           await auditPass(ctx, { at: now, actor, passId, action: "bind" });
