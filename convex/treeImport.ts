@@ -1,4 +1,5 @@
 import { assessRelationship, linkRelationshipEvidence, recordEvidenceDecision, activeCitation } from "./lib/evidenceDecisions";
+import { normalizeCaptureCoverage, sameCaptureCoverage } from "../lib/vault/captureCompleteness";
 import { confidenceDetails } from "../lib/vault/confidence";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -276,6 +277,12 @@ async function processRows(
           if (write) patch.proofProvenance = harvestProvenance(write, now, input.model, input.proofAuditNote);
         }
       }
+      if (!gedcomKey && input.captureCoverage !== undefined) {
+        const normalizedCoverage = normalizeCaptureCoverage(input.captureCoverage, now);
+        if (normalizedCoverage && !sameCaptureCoverage(row.captureCoverage, normalizedCoverage)) {
+          patch.captureCoverage = normalizedCoverage;
+        }
+      }
       const code = nameDiffers && !nameCanChange && !gedcomKey ? "PERSON_NAME_DIFFERS" : undefined;
       const recordRef = write ? { recordId: String(row._id) } : {};
       if (!Object.keys(patch).length) return code ? { status: "kept", code, ...recordRef } : { status: "unchanged", ...recordRef };
@@ -310,6 +317,9 @@ async function processRows(
     }
 
     const suggestions = [...candidates.values()].slice(0, 3);
+    const captureCoverage = !gedcomKey && input.captureCoverage
+      ? normalizeCaptureCoverage(input.captureCoverage, now)
+      : undefined;
     const id = write && await write.ctx.db.insert("persons", {
       vaultOwnerId: owner, name,
       ...(gedcomKey ? { gedcomImportKey: `${gedcomKey}:${fsId}` } : { fsId, treeImportNameHash: await hashMcpInput(name) }),
@@ -318,6 +328,7 @@ async function processRows(
       deceasedEvidenceNote: input.deceasedEvidenceNote,
       birth: resolvedVital.birth, death: resolvedVital.death,
       alternateNames: input.alternateNames, spellingVariants: input.spellingVariants,
+      ...(captureCoverage ? { captureCoverage } : {}),
       notes: input.notes, tags: input.tags, researchStatus: input.researchStatus ?? "basic",
       proofLevel: input.proofLevel ?? "harvested", proofProvenance: harvestProvenance(write, now, input.model, input.proofAuditNote),
       creationProvenance: write.provenance, createdAt: now, updatedAt: now,

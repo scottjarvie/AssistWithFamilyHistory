@@ -2,6 +2,14 @@ import { PLACE_REFERENCE_TOOL, PLACE_REFERENCE_INPUT_MAX, parsePlaceReferenceInp
 import { PlaceReferenceAccountDeleted, resolvePlaceReference } from "../placeReference";
 import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
 import { confidenceDetails } from "../../lib/vault/confidence";
+import {
+  CAPTURE_COVERAGE_MAX_COUNT,
+  CAPTURE_COVERAGE_MAX_NOTE,
+  redactCaptureCoverageNote,
+  SOURCE_ORIGINAL_AVAILABILITIES,
+  type CaptureCoverage,
+} from "../../lib/vault/captureCompleteness";
+import { QUEUE_LIMITS } from "../../lib/queue/contract";
 import { NEGATIVE_SEARCH_RESULTS } from "../../lib/vault/proofLadder";
 import { gedcomImportInputSchema, treeImportBatchSchema, treeImportStatusSchema } from "../../lib/mcp/treeImport";
 import { compactInputSchema, outlineInputSchema } from "../../lib/mcp/compactInputSchema";
@@ -305,6 +313,20 @@ const personFields = {
   proofLevel: z.enum(["harvested", "audited"]).optional(),
   proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
   spellingVariants: z.array(z.object({ variant: z.string().trim().min(1).max(160), note: z.string().trim().max(500).optional() }).strict()).max(30).optional(),
+  captureCoverage: z.object({
+    expectedSources: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    capturedSources: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    expectedMemories: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    capturedMemories: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    deferredMediaCount: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    knownGapCount: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
+    note: z.string().trim().min(1).max(CAPTURE_COVERAGE_MAX_NOTE).optional(),
+  }).strict().refine(
+    value => value.expectedSources !== undefined || value.capturedSources !== undefined ||
+      value.expectedMemories !== undefined || value.capturedMemories !== undefined ||
+      value.deferredMediaCount !== undefined || value.knownGapCount !== undefined || Boolean(value.note),
+    { message: "Supply at least one expected/captured/deferred/known-gap count or a note." },
+  ).optional(),
   notes: optionalNotes,
   tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
 };
@@ -354,6 +376,7 @@ const sourceFields = {
   language: z.string().max(80).optional(),
   citationText: z.string().max(FAMILY_HISTORY_MCP_LIMITS.notes).optional(),
   imageUrl: z.string().url().max(2_000).optional(),
+  originalAvailability: z.enum(SOURCE_ORIGINAL_AVAILABILITIES).optional(),
   externalIds: z.array(z.object({ system: z.string().min(1).max(80), id: z.string().min(1).max(200), url: z.string().url().max(2_000).optional() }).strict()).max(20).optional(),
   title: z.string().trim().min(1).max(500).optional(), type: sourceType.optional(), repository: z.string().max(500).nullable().optional(),
   url: z.string().url().max(2_000).nullable().optional(), author: z.string().max(500).nullable().optional(), publicationDate: z.string().max(160).nullable().optional(),
@@ -408,7 +431,7 @@ const claimExtras = {
 const claimSave = z.object({
   factKey: createKey,
   personId: id,
-  factType: z.enum(["name", "sex", "birth", "death", "marriage", "census_residence", "residence", "occupation", "other"]),
+  factType: z.enum(["name", "sex", "birth", "death", "burial", "marriage", "census_residence", "residence", "occupation", "other"]),
   label: z.string().min(1).max(300),
   value: z.string().min(1).max(2_000),
   date: z.string().max(160).optional(),
@@ -467,18 +490,31 @@ const storySave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), storyId: id, expectedUpdatedAt: z.number(), ...storyFields }).strict(),
 ]);
 
+function isLivingOrUnknown(person: { living?: boolean; livingStatusUnknown?: boolean }) {
+  return person.living !== false || person.livingStatusUnknown === true;
+}
+
+function scrubLivingPersonNotes<T extends { living?: boolean; livingStatusUnknown?: boolean; notes?: string; captureCoverage?: CaptureCoverage }>(person: T): T {
+  if (!isLivingOrUnknown(person)) return person;
+  return {
+    ...person,
+    notes: undefined,
+    captureCoverage: redactCaptureCoverageNote(person.captureCoverage),
+  };
+}
+
 function compactPersonWorkspace(
   workspace: FunctionReturnType<typeof internal.vault.getPersonWorkspace>,
   personIds?: readonly string[],
 ) {
   if (!workspace) return null;
   const cap = FAMILY_HISTORY_MCP_LIMITS.contextRows;
-  const living = workspace.person.living !== false;
+  const living = isLivingOrUnknown(workspace.person);
   const relationships = personIds ? workspace.relationships.filter(relationship =>
     relationship && personIds.includes(relationship.relatedPerson._id),
   ) : workspace.relationships;
   const deceasedRelationships = new Set(relationships.flatMap(relationship =>
-    relationship?.relatedPerson.living === false && relationship.relatedPerson.archivedAt === undefined ? [relationship._id] : [],
+    relationship && !isLivingOrUnknown(relationship.relatedPerson) && relationship.relatedPerson.archivedAt === undefined ? [relationship._id] : [],
   ));
   const checks = workspace.researchChecks.map(check => ({
     checkKey: check.checkKey,
@@ -490,8 +526,8 @@ function compactPersonWorkspace(
     summary: RESEARCH_CHECK_DEFINITIONS.find(definition => definition.key === check.checkKey)?.label,
   }));
   return {
-    person: living ? { ...workspace.person, notes: undefined } : workspace.person,
-    relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: relationship.relatedPerson.living !== false ? { ...relationship.relatedPerson, notes: undefined } : relationship.relatedPerson })),
+    person: scrubLivingPersonNotes(workspace.person),
+    relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: scrubLivingPersonNotes(relationship.relatedPerson) })),
     events: (workspace.events ?? []).slice(0, cap),
     sources: (workspace.sources ?? []).slice(0, cap),
     citations: (workspace.citations ?? []).slice(0, cap),
@@ -1376,7 +1412,7 @@ export function createFamilyHistoryServer(
   };
 
   registerTool("family_history_add_queue", {
-    inputSchema:z.object({operationId,directive:z.string().min(1).max(4000),addedBy:z.enum(["ai_on_request","ai_suggestion"]).optional().describe("Required: ai_on_request for requested work, ai_suggestion for your ideas."),reason:z.string().max(4000).optional(),options:z.array(z.string().min(1).max(1000)).max(26).optional(),evidence:z.array(z.string().max(1000)).max(20).optional(),fromRecord:z.object({kind:z.enum(["person","relationship","place","event","source","citation","media","context_item","research_task","research_check","story","import_run","provisional_relative"]),refId:id}).optional()}).strict(),annotations:writeSafe,
+    inputSchema:z.object({operationId,directive:z.string().min(1).max(4000),addedBy:z.enum(["ai_on_request","ai_suggestion"]).optional().describe("Required: ai_on_request for requested work, ai_suggestion for your ideas."),reason:z.string().max(4000).optional(),options:z.array(z.string().min(1).max(1000)).max(26).optional(),evidence:z.array(z.string().max(1000)).max(20).optional(),fromRecord:z.object({kind:z.enum(["person","relationship","place","event","source","citation","media","context_item","research_task","research_check","story","import_run","provisional_relative"]),refId:id}).optional(),nextRetryAt:z.number().int().positive().optional().describe("Optional future epoch-ms cooldown for rate-limited ai_on_request retries (for example WikiTree HTTP 429)."),maxRetries:z.number().int().min(1).max(QUEUE_LIMITS.maxRetries).optional()}).strict(),annotations:writeSafe,
   },async(input:any)=>{
     const decision=decideToolAccess({toolName:"family_history_add_queue",resolution,now:Date.now(),input});if(!decision.allowed)return refusalResult(decision);
     if(!input.addedBy)return refusalResult({allowed:false,code:"VALIDATION_ERROR",message:"AI adds require addedBy: ai_on_request or ai_suggestion",recovery:"Choose ai_on_request for requested work; ai_suggestion for your own idea."});
@@ -1394,7 +1430,7 @@ export function createFamilyHistoryServer(
     }));
   });
   const getQueueUnion = z.discriminatedUnion("action", [
-    z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
+    z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), readyOnly: z.boolean().optional().describe("When true, skip retry_scheduled items whose nextRetryAt cooldown has not elapsed yet."), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
     z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
   ]);
   registerTool("family_history_get_queue", {
@@ -1416,6 +1452,7 @@ export function createFamilyHistoryServer(
           suggestions: input.suggestions,
           suggestionPersonIds,
           archived: input.archived,
+          readyOnly: input.readyOnly,
           // A connection narrowed to named Queue items lists only those.
           queueItemIds: grant?.boundary?.queueItemIds?.length ? grant.boundary.queueItemIds : undefined,
           paginationOpts: { numItems: limit, cursor: input.cursor ?? null },

@@ -59,17 +59,69 @@ export async function recordEvidenceDecision(
 
 const normalize = (input?: string) => input?.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ") ?? "";
 const different = (a?: string, b?: string) => Boolean(a && b && normalize(a) !== normalize(b));
+const isBurialClaim = (claim: Pick<Claim, "factType" | "label">) =>
+  claim.factType === "burial" || (claim.factType === "other" && /^(burial|interment)$/i.test(claim.label.trim()));
 
 function sameFacet(a: Claim, b: Claim) {
+  if (isBurialClaim(a) && isBurialClaim(b)) return true;
   if (a.factType !== b.factType) return false;
   if (a.factType === "other") return normalize(a.label) === normalize(b.label);
   if (["census_residence", "residence", "occupation"].includes(a.factType)) return !different(a.date, b.date);
   return true;
 }
 
+const DATE_TOKEN = /^(?:\d{1,4}(?:st|nd|rd|th)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|abt|about|circa|ca|c|bef|before|aft|after|est|cal|bet|between|and|to|or|from|in|of|the)$/i;
+const looksLikeDate = (text?: string) => {
+  if (!text) return false;
+  const tokens = text.trim().split(/[\s,./\-–—]+/).filter(Boolean);
+  if (tokens.length === 0 || !tokens.every((token) => DATE_TOKEN.test(token))) return false;
+  return tokens.some((token) =>
+    /^\d{3,4}$/.test(token) ||
+    /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i.test(token),
+  );
+};
+const burialDateForCompare = (claim: Claim) => {
+  if (claim.date) return claim.date;
+  const hasDate = /date|year/i.test(claim.label);
+  const hasPlace = /place|cemetery|location/i.test(claim.label);
+  if (hasDate && !hasPlace) return claim.value;
+  if (!hasDate && !hasPlace && looksLikeDate(claim.value)) return claim.value;
+  return undefined;
+};
+const burialPlaceForCompare = (claim: Claim) => {
+  if (claim.place) return claim.place;
+  const hasDate = /date|year/i.test(claim.label);
+  const hasPlace = /place|cemetery|location/i.test(claim.label);
+  if (hasPlace && !hasDate) return claim.value;
+  if (!hasDate && !hasPlace && !looksLikeDate(claim.value)) return claim.value;
+  return undefined;
+};
+
+function conflictingBurialClaims(a: Claim, b: Claim) {
+  const aDate = burialDateForCompare(a);
+  const bDate = burialDateForCompare(b);
+  const aPlace = burialPlaceForCompare(a);
+  const bPlace = burialPlaceForCompare(b);
+  if (different(aDate, bDate) || different(aPlace, bPlace)) return true;
+  const aUnclassified = !aDate && !aPlace;
+  const bUnclassified = !bDate && !bPlace;
+  if (aUnclassified && bUnclassified) {
+    return different(a.value, b.value);
+  }
+  if (aUnclassified || bUnclassified) {
+    const combined = normalize((aUnclassified ? a : b).value);
+    const otherDate = aUnclassified ? bDate : aDate;
+    const otherPlace = aUnclassified ? bPlace : aPlace;
+    if (otherDate && !combined.includes(normalize(otherDate))) return true;
+    if (otherPlace && !combined.includes(normalize(otherPlace))) return true;
+  }
+  return false;
+}
+
 function conflictingClaims(a: Claim, b: Claim) {
   if (!sameFacet(a, b)) return false;
   if (different(a.date, b.date) || different(a.place, b.place)) return true;
+  if (isBurialClaim(a) && isBurialClaim(b)) return conflictingBurialClaims(a, b);
   const sameLabel = normalize(a.label) === normalize(b.label);
   const bothUnstructured = !a.date && !a.place && !b.date && !b.place;
   return (sameLabel || bothUnstructured) && different(a.value, b.value);
@@ -81,11 +133,20 @@ export async function assessClaim(
   actor?: DecisionActor,
 ) {
   if (claim.status !== "candidate" && claim.status !== "conflict") return;
-  const [person, citation, siblings] = await Promise.all([
+  const burialClaim = isBurialClaim(claim);
+  const [person, citation, primarySiblings, legacyBurialSiblings] = await Promise.all([
     ctx.db.get(claim.personId), activeCitation(ctx, owner, claim.citationId),
     ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
       q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType)).take(scanLimit + 1),
+    burialClaim
+      ? ctx.db.query("sourceFacts").withIndex("by_owner_person_fact_type", q =>
+          q.eq("vaultOwnerId", owner).eq("personId", claim.personId).eq("factType", claim.factType === "burial" ? "other" : "burial")).take(scanLimit + 1)
+      : Promise.resolve([]),
   ]);
+  const siblingsOverflow = primarySiblings.length > scanLimit || legacyBurialSiblings.length > scanLimit;
+  const siblings = burialClaim
+    ? [...primarySiblings, ...legacyBurialSiblings.filter(row => isBurialClaim(row))]
+    : primarySiblings;
   const priorHumanDecision = siblings.some(row => row._id !== claim._id &&
     (row.status === "rejected" || row.status === "candidate" && row.humanEditedAt !== undefined) &&
     sameFacet(row, claim) && normalize(row.value) === normalize(claim.value) && !conflictingClaims(row, claim));
@@ -108,7 +169,7 @@ export async function assessClaim(
     conflict: competitors.length > 0 || claim.status === "conflict" || Boolean(claim.conflictReason) || Boolean(profileConflict),
     livingOrUnknown: !isKnownDeceased(person, owner),
     privacyRisk: claim.factType === "other" && !/^(burial|interment)$/i.test(claim.label.trim()),
-    humanOverride: claim.humanEditedAt !== undefined || priorHumanDecision || siblings.length > scanLimit,
+    humanOverride: claim.humanEditedAt !== undefined || priorHumanDecision || siblingsOverflow,
   });
   if (verdict.accepted) await ctx.db.patch(claim._id, { status: "ai_accepted" });
   else if (verdict.reason === "conflict" && claim.status !== "conflict") await ctx.db.patch(claim._id, { status: "conflict" });

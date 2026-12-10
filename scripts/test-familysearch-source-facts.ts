@@ -5,6 +5,7 @@ import {
   findSourceFactConflicts,
   type SourceBackedFact,
 } from "@/lib/familysearch/sourceFacts";
+import { inferEventType } from "@/lib/familysearch/importer";
 import type { CapturePackage, CaptureSource } from "@/lib/familysearch/capture";
 
 function source(
@@ -101,10 +102,12 @@ describe("FamilySearch source-backed fact extraction", () => {
     assert.ok(first.every((entry) => entry.sourceKey === input.sourceKey && entry.sourceTitle === input.title));
   });
 
-  test("recognizes marriage, death, census, residence, and occupation evidence", () => {
+  test("recognizes marriage, death, burial, census, residence, and occupation evidence", () => {
     const cases = [
       { title: "Marriage Register", label: "Marriage Date", value: "1910", expected: "marriage" },
-      { title: "Burial Register", label: "Burial Date", value: "1950", expected: "death" },
+      { title: "Death Certificate", label: "Death Date", value: "17 Mar 1899", expected: "death" },
+      { title: "Burial Register", label: "Burial Date", value: "20 Mar 1899", expected: "burial" },
+      { title: "Utah Cemeteries and Burials", label: "Event Date", value: "20 Mar 1899", expected: "burial" },
       { title: "1920 United States Census", label: "Age", value: "32", expected: "census_residence" },
       { title: "Place Index", label: "Residence", value: "Dunedin", expected: "residence" },
       { title: "Employment Record", label: "Occupation", value: "Carpenter", expected: "occupation" },
@@ -117,6 +120,104 @@ describe("FamilySearch source-backed fact extraction", () => {
       ));
       assert.equal(result?.factType, entry.expected, `${entry.title} / ${entry.label}`);
     }
+  });
+
+  test("treats burial-database dates as burial facts and keeps death vs burial dates and places separate", () => {
+    const certificate = source(
+      [
+        { label: "Burial Date", value: "2 January 1900" },
+        { label: "Burial Place", value: "Oak Cemetery" },
+        { label: "Death Date", value: "31 December 1899" },
+        { label: "Death Place", value: "Mercy Hospital" },
+      ],
+      { title: "Utah Death and Burial Certificate" },
+    );
+    const extracted = extractFactsFromSource(certificate);
+    const deathDate = extracted.find((entry) => entry.label === "Death Date");
+    const deathPlace = extracted.find((entry) => entry.label === "Death Place");
+    const burialDate = extracted.find((entry) => entry.label === "Burial Date");
+    const burialPlace = extracted.find((entry) => entry.label === "Burial Place");
+
+    assert.equal(deathDate?.factType, "death");
+    assert.equal(deathDate?.date, "31 December 1899");
+    assert.equal(deathDate?.place, "Mercy Hospital");
+    assert.equal(deathPlace?.factType, "death");
+    assert.equal(deathPlace?.date, "31 December 1899");
+    assert.equal(deathPlace?.place, "Mercy Hospital");
+    assert.equal(burialDate?.factType, "burial");
+    assert.equal(burialDate?.date, "2 January 1900");
+    assert.equal(burialDate?.place, "Oak Cemetery");
+    assert.equal(burialPlace?.factType, "burial");
+    assert.equal(burialPlace?.date, "2 January 1900");
+    assert.equal(burialPlace?.place, "Oak Cemetery");
+
+    const conflicts = findSourceFactConflicts(capture({ deathDate: "31 December 1899" }), extracted);
+    assert.equal(conflicts.length, 0);
+
+    // Generic burial Event Date / Event Place on a cemetery record must not overwrite labeled Death Date / Death Place context.
+    const mixedCemetery = source(
+      [
+        { label: "Event Date", value: "2 Jan 1900" },
+        { label: "Event Place", value: "Oak Cemetery" },
+        { label: "Death Date", value: "1 Jan 1900" },
+        { label: "Death Place", value: "Hill Hospital" },
+      ],
+      { title: "Cemetery Register" },
+    );
+    const mixedFacts = extractFactsFromSource(mixedCemetery);
+    const mixedDeathDate = mixedFacts.find((entry) => entry.label === "Death Date");
+    const mixedDeathPlace = mixedFacts.find((entry) => entry.label === "Death Place");
+    const mixedEventDate = mixedFacts.find((entry) => entry.label === "Event Date");
+    assert.equal(mixedDeathDate?.factType, "death");
+    assert.equal(mixedDeathDate?.date, "1 Jan 1900");
+    assert.equal(mixedDeathDate?.place, "Hill Hospital");
+    assert.equal(mixedDeathPlace?.factType, "death");
+    assert.equal(mixedDeathPlace?.date, "1 Jan 1900");
+    assert.equal(mixedDeathPlace?.place, "Hill Hospital");
+    assert.equal(mixedEventDate?.factType, "burial");
+    assert.equal(mixedEventDate?.date, "2 Jan 1900");
+    assert.equal(mixedEventDate?.place, "Oak Cemetery");
+
+    // inferEventType keeps Birth Registers as birth even when a secondary Death Date is present, while death-only Cemetery Registers infer death.
+    assert.equal(
+      inferEventType(source([{ label: "Birth Date", value: "4 Mar 1888" }, { label: "Death Date", value: "1 Jan 1950" }], { title: "Birth Register" }))?.type,
+      "birth",
+    );
+    assert.equal(
+      inferEventType(source([{ label: "Death Date", value: "1 Jan 1900" }], { title: "Cemetery Register" }))?.type,
+      "death",
+    );
+    assert.equal(
+      inferEventType(mixedCemetery)?.type,
+      "burial",
+    );
+
+    // Neutral-title records (e.g. Civil Registration Index) keep generic Event Place on vital facts,
+    // without leaking a death place onto a burial fact when death fields are also present.
+    const civilIndex = source(
+      [
+        { label: "Death Date", value: "1 Jan 1900" },
+        { label: "Event Place", value: "Hill Hospital" },
+      ],
+      { title: "Civil Registration Index" },
+    );
+    const civilDeath = extractFactsFromSource(civilIndex).find((entry) => entry.label === "Death Date");
+    assert.equal(civilDeath?.factType, "death");
+    assert.equal(civilDeath?.date, "1 Jan 1900");
+    assert.equal(civilDeath?.place, "Hill Hospital");
+
+    const civilWithBurial = source(
+      [
+        { label: "Death Date", value: "1 Jan 1900" },
+        { label: "Death Place", value: "Hill Hospital" },
+        { label: "Event Place", value: "Hill Hospital" },
+        { label: "Burial Date", value: "2 Jan 1900" },
+      ],
+      { title: "Civil Registration Index" },
+    );
+    const civilBurialFacts = extractFactsFromSource(civilWithBurial);
+    assert.equal(civilBurialFacts.find((entry) => entry.label === "Death Date")?.place, "Hill Hospital");
+    assert.equal(civilBurialFacts.find((entry) => entry.label === "Burial Date")?.place, undefined);
   });
 
   test("uses field dates and places first, then inherits the source event context", () => {

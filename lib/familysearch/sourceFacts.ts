@@ -5,6 +5,7 @@ export type SourceFactType =
   | "sex"
   | "birth"
   | "death"
+  | "burial"
   | "marriage"
   | "census_residence"
   | "residence"
@@ -38,21 +39,27 @@ export function extractSourceBackedFacts(capture: CapturePackage): SourceBackedF
 }
 
 export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[] {
-  const eventDate = firstFieldValue(source, [
-    /event date/i,
-    /^date$/i,
-    /birth date/i,
-    /death date/i,
-    /marriage date/i,
-  ]);
-  const eventPlace = firstFieldValue(source, [
-    /event place/i,
-    /^place$/i,
-    /birth place/i,
-    /death place/i,
-    /marriage place/i,
-    /residence/i,
-  ]);
+  const genericDateField = source.indexed.fields.find((field) => /^event date$|^date$/i.test(field.label));
+  const genericPlaceField = source.indexed.fields.find((field) => /^event place$|^place$/i.test(field.label));
+  const genericDate = genericDateField?.value.trim() || undefined;
+  const genericPlace = genericPlaceField?.value.trim() || undefined;
+  const genericDateType = genericDateField ? classifyFactField(genericDateField, source) : null;
+  const genericPlaceType = genericPlaceField ? classifyFactField(genericPlaceField, source) : null;
+  const typedDate: Partial<Record<SourceFactType, string>> = {
+    birth: firstFieldValue(source, [/birth date/i]),
+    death: firstFieldValue(source, [/death date/i]),
+    burial: firstFieldValue(source, [/burial date|interment date/i]),
+    marriage: firstFieldValue(source, [/marriage date/i]),
+  };
+  const typedPlace: Partial<Record<SourceFactType, string>> = {
+    birth: firstFieldValue(source, [/birth place/i]),
+    death: firstFieldValue(source, [/death place/i]),
+    burial: firstFieldValue(source, [/burial place|cemetery/i]),
+    marriage: firstFieldValue(source, [/marriage place/i]),
+    residence: firstFieldValue(source, [/residence/i]),
+  };
+  const fallbackDate = genericDate ?? typedDate.birth ?? typedDate.death ?? typedDate.burial ?? typedDate.marriage;
+  const fallbackPlace = genericPlace ?? typedPlace.birth ?? typedPlace.death ?? typedPlace.burial ?? typedPlace.marriage ?? typedPlace.residence;
 
   return source.indexed.fields
     .map((field, index) => {
@@ -67,14 +74,22 @@ export function extractFactsFromSource(source: CaptureSource): SourceBackedFact[
         factType,
         label: field.label,
         value,
-        date: pickFieldDate(field, eventDate, source.date),
-        place: pickFieldPlace(field, eventPlace),
+        date: pickFieldDate(field, factType, typedDate, typedPlace, genericDate, genericDateType, fallbackDate, source.date),
+        place: pickFieldPlace(field, factType, typedDate, typedPlace, genericPlace, genericPlaceType, fallbackPlace),
         sourceKey: source.sourceKey,
         sourceTitle: source.title,
         confidence: inferFactConfidence(source, field),
       } satisfies SourceBackedFact;
     })
     .filter(Boolean) as SourceBackedFact[];
+}
+
+function isDateComparableFact(fact: SourceBackedFact, kind: "birth" | "death"): boolean {
+  if (/place|location|cemetery|hospital|parish|county|city|state|country/i.test(fact.label)) {
+    return false;
+  }
+  const normalizedLabel = fact.label.trim().toLowerCase();
+  return normalizedLabel === kind || /date|year/i.test(fact.label) || /\b\d{4}\b/.test(fact.value);
 }
 
 export function findSourceFactConflicts(
@@ -99,7 +114,12 @@ export function findSourceFactConflicts(
       continue;
     }
 
-    if (fact.factType === "birth" && canonicalBirth && !sameYearOrText(fact.value, capture.person.birthDate)) {
+    if (
+      fact.factType === "birth" &&
+      canonicalBirth &&
+      isDateComparableFact(fact, "birth") &&
+      !sameYearOrText(fact.value, capture.person.birthDate)
+    ) {
       conflicts.push({
         factKey: fact.factKey,
         factType: fact.factType,
@@ -110,7 +130,12 @@ export function findSourceFactConflicts(
       continue;
     }
 
-    if (fact.factType === "death" && canonicalDeath && !sameYearOrText(fact.value, capture.person.deathDate)) {
+    if (
+      fact.factType === "death" &&
+      canonicalDeath &&
+      isDateComparableFact(fact, "death") &&
+      !sameYearOrText(fact.value, capture.person.deathDate)
+    ) {
       conflicts.push({
         factKey: fact.factKey,
         factType: fact.factType,
@@ -132,9 +157,18 @@ function classifyFactField(field: IndexedField, source: CaptureSource): SourceFa
 
   if (/^(name|principal|deceased|bride|groom)$/i.test(field.label)) return "name";
   if (/sex|gender/i.test(label)) return "sex";
-  if (/birth/i.test(combined) && /date|place|birth/i.test(label)) return "birth";
-  if (/death|burial/i.test(combined) && /date|place|death|burial/i.test(label)) return "death";
-  if (/marriage/i.test(combined) && /date|place|marriage|spouse|bride|groom/i.test(label)) {
+  if (/burial|interment|cemetery/i.test(label)) return "burial";
+  if (/death/i.test(label)) return "death";
+  if (/birth/i.test(label)) return "birth";
+  if (/marriage/i.test(label)) return "marriage";
+  if (/burial|interment|cemetery/i.test(eventType) && /date|place/i.test(label)) return "burial";
+  if (/death/i.test(eventType) && /date|place/i.test(label)) return "death";
+  if (/birth/i.test(eventType) && /date|place/i.test(label)) return "birth";
+  if (/marriage/i.test(eventType) && /date|place|spouse|bride|groom/i.test(label)) return "marriage";
+  if (/burial|interment|cemetery/i.test(title) && !/death/i.test(title) && /date|place/i.test(label)) return "burial";
+  if (/birth/i.test(title) && /date|place/i.test(label)) return "birth";
+  if (/death/i.test(title) && /date|place/i.test(label)) return "death";
+  if (/marriage/i.test(title) && /date|place|spouse|bride|groom/i.test(label)) {
     return "marriage";
   }
   if (/census/i.test(combined) && /place|residence|location|date|age|occupation/i.test(label)) {
@@ -149,14 +183,55 @@ function firstFieldValue(source: CaptureSource, patterns: RegExp[]) {
   return source.indexed.fields.find((field) => patterns.some((pattern) => pattern.test(field.label)))?.value.trim();
 }
 
-function pickFieldDate(field: IndexedField, eventDate?: string, sourceDate?: string) {
-  if (/date/i.test(field.label)) return field.value.trim();
-  return eventDate || sourceDate;
+function isDistinctVitalType(genericType: SourceFactType | null, factType: SourceFactType) {
+  return (
+    genericType !== null &&
+    genericType !== factType &&
+    (genericType === "birth" || genericType === "death" || genericType === "burial" || genericType === "marriage")
+  );
 }
 
-function pickFieldPlace(field: IndexedField, eventPlace?: string) {
-  if (/place|location|residence/i.test(field.label)) return field.value.trim();
-  return eventPlace;
+function pickFieldDate(
+  field: IndexedField,
+  factType: SourceFactType,
+  typedDate: Partial<Record<SourceFactType, string>>,
+  typedPlace: Partial<Record<SourceFactType, string>>,
+  genericDate: string | undefined,
+  genericDateType: SourceFactType | null,
+  fallbackDate?: string,
+  sourceDate?: string,
+) {
+  if (/date/i.test(field.label)) return field.value.trim();
+  if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
+    if (genericDate && genericDateType === factType) return genericDate;
+    if (typedDate[factType]) return typedDate[factType];
+    if (factType === "burial" && (typedDate.death || typedPlace.death || genericDateType === "death")) return undefined;
+    if (factType === "death" && (typedDate.burial || typedPlace.burial || genericDateType === "burial")) return undefined;
+    if (genericDate && !isDistinctVitalType(genericDateType, factType)) return genericDate;
+    return sourceDate;
+  }
+  return fallbackDate || sourceDate;
+}
+
+function pickFieldPlace(
+  field: IndexedField,
+  factType: SourceFactType,
+  typedDate: Partial<Record<SourceFactType, string>>,
+  typedPlace: Partial<Record<SourceFactType, string>>,
+  genericPlace: string | undefined,
+  genericPlaceType: SourceFactType | null,
+  fallbackPlace?: string,
+) {
+  if (/place|location|residence|cemetery/i.test(field.label)) return field.value.trim();
+  if (factType === "birth" || factType === "death" || factType === "burial" || factType === "marriage") {
+    if (genericPlace && genericPlaceType === factType) return genericPlace;
+    if (typedPlace[factType]) return typedPlace[factType];
+    if (factType === "burial" && (typedDate.death || typedPlace.death || genericPlaceType === "death")) return undefined;
+    if (factType === "death" && (typedDate.burial || typedPlace.burial || genericPlaceType === "burial")) return undefined;
+    if (genericPlace && !isDistinctVitalType(genericPlaceType, factType)) return genericPlace;
+    return undefined;
+  }
+  return fallbackPlace;
 }
 
 function inferFactConfidence(source: CaptureSource, field: IndexedField) {

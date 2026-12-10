@@ -227,6 +227,11 @@ describe.each(["shadow", "enforce"])("vault evidence writes in %s mode", (mode) 
     expect(await snapshot("sourceFacts")).toEqual(before);
     expect(await owner.mutation(writes.upsertSourceFact, edited)).toEqual({ sourceFactId, created: false });
     expect(await read(sourceFactId)).toMatchObject(edited);
+    // Replaying an import candidate/conflict over a human-accepted claim preserves the owner's decision.
+    expect(await owner.mutation(writes.upsertSourceFact, {
+      ...args, factType: "burial", value: "Unreviewed replay", status: "candidate",
+    })).toEqual({ sourceFactId, created: false });
+    expect(await read(sourceFactId)).toMatchObject(edited);
     await counts("sourceFacts");
   });
 

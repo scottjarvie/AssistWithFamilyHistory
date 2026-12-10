@@ -1,4 +1,5 @@
 import { assessClaim } from "./evidenceDecisions";
+import type { SourceOriginalAvailability } from "../../lib/vault/captureCompleteness";
 import { confidenceBand, confidenceDetails } from "../../lib/vault/confidence";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../searchServer";
@@ -76,9 +77,20 @@ export type PreviewEventState = {
   canEnrich: boolean;
 };
 
+export type PreviewSourceState = {
+  fsId?: string;
+  importKey?: string;
+  originalAvailability?: SourceOriginalAvailability;
+  citations?: string[];
+  links?: string[];
+  contents?: string[];
+  facts?: string[];
+};
+
 export type EvidencePreviewCarry = {
   events: [string, PreviewEventState][];
   previewRoles: string[];
+  sources?: [string, PreviewSourceState][];
 };
 
 async function placeSummaryForPreview(place?: ResolvedPlace): Promise<{ placeState: "none" | "linked" | "unlinked"; unlinkedPlaceHash?: string }> {
@@ -117,6 +129,7 @@ export function treeEvidenceWriter(
 ) {
   const events = new Map<string, PreviewEventState>(initialPreview?.events ?? []);
   const previewRoles = new Set<string>(initialPreview?.previewRoles ?? []);
+  const previewSources = new Map<string, PreviewSourceState>(initialPreview?.sources ?? []);
   const now = Date.now();
 
   const dbEvent = (key: string) => ctx.db.query("events").withIndex("by_owner_import_key",
@@ -199,10 +212,23 @@ export function treeEvidenceWriter(
     ]);
     if (byFs.length > 1 || byKey.length > 1) return failed("AMBIGUOUS_SOURCE_KEY");
     if (byFs[0] && byKey[0] && byFs[0]._id !== byKey[0]._id) return failed("SOURCE_KEY_CONFLICT");
-    const existing = byFs[0] ?? byKey[0];
+    let existing = byFs[0] ?? byKey[0];
+    if (!existing && !write) {
+      const matchedId = [...previewSources.entries()].find(([, state]) =>
+        (input.fsId && state.fsId === input.fsId) || (input.importKey && state.importKey === input.importKey),
+      )?.[0];
+      if (matchedId) {
+        const doc = await ctx.db.get(matchedId as Id<"sources">);
+        if (doc && doc.vaultOwnerId === owner) existing = doc;
+      }
+    }
     if (existing?.archivedAt !== undefined) return failed("ARCHIVED_SOURCE");
-    if ((existing?.fsId && input.fsId && existing.fsId !== input.fsId) ||
-        (existing?.importKey && input.importKey && existing.importKey !== input.importKey)) return failed("SOURCE_KEY_CONFLICT");
+    const existingPreview = existing ? previewSources.get(String(existing._id)) : undefined;
+    const effectiveFsId = existingPreview?.fsId ?? existing?.fsId;
+    const effectiveImportKey = existingPreview?.importKey ?? existing?.importKey;
+    const effectiveAvailability = existingPreview?.originalAvailability ?? existing?.originalAvailability;
+    if ((effectiveFsId && input.fsId && effectiveFsId !== input.fsId) ||
+        (effectiveImportKey && input.importKey && effectiveImportKey !== input.importKey)) return failed("SOURCE_KEY_CONFLICT");
     const normalize = (text?: string) => (text ?? "").replace(/\r\n/g, "\n").trim();
     if (existing && (
       normalize(input.title) !== normalize(existing.title) ||
@@ -237,15 +263,20 @@ export function treeEvidenceWriter(
       const previous = await ctx.db.query("citations").withIndex("by_import_key", q => q.eq("importKey", hash)).unique();
       return previous?.vaultOwnerId === owner && previous.sourceId === sourceId ? previous : null;
     }
+    const previewCitationSet = new Set(existingPreview?.citations ?? []);
     const knownCitations = new Map<string, Id<"citations">>();
     const suppliedCitationKeys = new Set(citations.map(row => row.importKey));
     for (const key of new Set(facts.map(row => row.citationImportKey))) {
       if (suppliedCitationKeys.has(key)) continue;
+      if (!write && previewCitationSet.has(key)) continue;
       const known = existing && await loadCitation(existing._id, key);
       if (!known) return failed("UNRESOLVED_CITATION");
       knownCitations.set(key, known._id);
     }
-    const newIdentity = existing && ((!existing.fsId && input.fsId) || (!existing.importKey && input.importKey));
+    const newIdentity = existing && ((!effectiveFsId && input.fsId) || (!effectiveImportKey && input.importKey));
+    const availabilityChanged = Boolean(
+      existing && input.originalAvailability !== undefined && input.originalAvailability !== effectiveAvailability,
+    );
     async function linked(citationId: Id<"citations">, targetType: "person" | "event", targetId: string, field?: string) {
       return ctx.db.query("citationLinks").withIndex("by_citation_and_target",
         q => q.eq("citationId", citationId).eq("targetType", targetType).eq("targetId", targetId))
@@ -258,22 +289,61 @@ export function treeEvidenceWriter(
 
     if (!write) {
       if (!existing) return { status: "created" };
-      if (newIdentity) return { status: "updated" };
+      const previewCitations = new Set(existingPreview?.citations ?? []);
+      const previewLinks = new Set(existingPreview?.links ?? []);
+      const previewContents = new Set(existingPreview?.contents ?? []);
+      const previewFacts = new Set(existingPreview?.facts ?? []);
+      let changed = Boolean(newIdentity || availabilityChanged);
+
       for (const row of citations) {
-        const prior = await loadCitation(existing._id, row.importKey);
-        if (!prior) return { status: "updated" };
+        const alreadyInPreview = previewCitations.has(row.importKey);
+        const prior = alreadyInPreview ? null : await loadCitation(existing._id, row.importKey);
+        if (!alreadyInPreview && !prior) {
+          previewCitations.add(row.importKey);
+          changed = true;
+        }
         const personId = row.personFsId ? people.get(row.personFsId)?.id : undefined;
         const eventId = row.eventImportKey ? eventTargets.get(row.eventImportKey) : undefined;
-        if (row.personFsId && (!personId || !await linked(prior._id, "person", personId, row.field))) return { status: "updated" };
-        if (row.eventImportKey && (!eventId || !await linked(prior._id, "event", eventId, row.field))) return { status: "updated" };
+        const targets: Array<readonly ["person" | "event", string | undefined, string | undefined]> = [
+          ["person", personId, row.personFsId ? (personId ?? `fs:${row.personFsId}`) : undefined],
+          ["event", eventId, row.eventImportKey ? (eventId ?? `ev:${row.eventImportKey}`) : undefined],
+        ];
+        for (const [targetType, targetId, targetKey] of targets) {
+          if (!targetKey) continue;
+          const linkKey = `${row.importKey}\0${targetType}\0${targetKey}\0${row.field ?? ""}`;
+          if (previewLinks.has(linkKey)) continue;
+          if (!prior || !targetId || !await linked(prior._id, targetType, targetId, row.field)) {
+            previewLinks.add(linkKey);
+            changed = true;
+          }
+        }
       }
       for (const row of contents) {
-        if (!await loadContent(existing._id, await childKey(existing._id, "content", row.importKey))) return { status: "updated" };
+        if (previewContents.has(row.importKey)) continue;
+        if (!await loadContent(existing._id, await childKey(existing._id, "content", row.importKey))) {
+          previewContents.add(row.importKey);
+          changed = true;
+        }
       }
       for (const row of facts) {
-        if (!await loadFact(await childKey(existing._id, "fact", row.importKey))) return { status: "updated" };
+        if (previewFacts.has(row.importKey)) continue;
+        if (!await loadFact(await childKey(existing._id, "fact", row.importKey))) {
+          previewFacts.add(row.importKey);
+          changed = true;
+        }
       }
-      return { status: "unchanged" };
+      if (changed) {
+        previewSources.set(String(existing._id), {
+          fsId: effectiveFsId ?? input.fsId,
+          importKey: effectiveImportKey ?? input.importKey,
+          originalAvailability: input.originalAvailability ?? effectiveAvailability,
+          ...(previewCitations.size > 0 ? { citations: [...previewCitations] } : {}),
+          ...(previewLinks.size > 0 ? { links: [...previewLinks] } : {}),
+          ...(previewContents.size > 0 ? { contents: [...previewContents] } : {}),
+          ...(previewFacts.size > 0 ? { facts: [...previewFacts] } : {}),
+        });
+      }
+      return { status: changed ? "updated" : "unchanged" };
     }
 
     const db = write.ctx.db;
@@ -282,13 +352,19 @@ export function treeEvidenceWriter(
       vaultOwnerId: owner, title: input.title, type: input.type ?? "other", fsId: input.fsId,
       importKey: input.importKey, repository: input.repository, author: input.author, url: input.url,
       publicationDate: input.publicationDate, recordDate: input.recordDate, recordPlace: importPlace(input.recordPlace),
-      citationText: input.citationText, notes: input.notes, proofLevel: "harvested",
+      citationText: input.citationText, notes: input.notes,
+      ...(input.originalAvailability ? { originalAvailability: input.originalAvailability } : {}),
+      proofLevel: "harvested",
       proofProvenance: harvestProvenance(write, now),
       creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
       createdAt: now, updatedAt: now,
     });
-    if (existing && newIdentity) {
-      await db.patch(sourceId, { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey, updatedAt: now });
+    if (existing && (newIdentity || availabilityChanged)) {
+      await db.patch(sourceId, {
+        ...(newIdentity ? { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey } : {}),
+        ...(availabilityChanged ? { originalAvailability: input.originalAvailability } : {}),
+        updatedAt: now,
+      });
       changed = true;
     }
     for (const row of citations) {
@@ -347,6 +423,7 @@ export function treeEvidenceWriter(
     snapshotPreview: (): EvidencePreviewCarry => ({
       events: [...events.entries()],
       previewRoles: [...previewRoles],
+      ...(previewSources.size > 0 ? { sources: [...previewSources.entries()] } : {}),
     }),
   };
 }
