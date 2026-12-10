@@ -433,7 +433,6 @@ export function VisualizationLaunchBar({
               <SafeLink
                 key={item.id}
                 href={item.href}
-                title={item.tooltip}
                 aria-label={`${item.label}: ${item.tooltip}`}
                 className="group/launch relative inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border bg-background/80 px-3 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
               >
