@@ -621,6 +621,37 @@ describe("buildAtlasHeatmap", () => {
     assert.equal(ed2Map.totalEvents, 1, "later date-compatible birth event supplies endYear despite earlier conflict");
     const ed3Mar = buildAtlasHeatmap(edgeSnap, { personIds: ["ed3"], layer: "marriage" });
     assert.equal(ed3Mar.totalEvents, 2, "hierarchical Springfield (Illinois) must not absorb unqualified text-only Springfield");
+
+    // When both catalogued place (with parentId) and text-only fact carry "Springfield, Illinois, United States",
+    // resolveHierarchyLabel deduplicates overlapping parent segments so the marriage counts once.
+    const dupParentSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [person("dp1", "Alex", "Parent"), person("dp2", "Sam", "Parent")],
+        places: [
+          { id: "pl-il-p", name: "Illinois", fullName: "Illinois, United States", type: "state", latitude: null, longitude: null, parentId: null },
+          { id: "pl-sp-full", name: "Springfield", fullName: "Springfield, Illinois, United States", type: "city", latitude: 39.78, longitude: -89.65, parentId: "pl-il-p" },
+        ],
+        relationships: [
+          {
+            id: "r-dp",
+            type: "Couple",
+            person1: "dp1",
+            person2: "dp2",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            facts: [{ type: "Marriage", year: 1912, date: "1912", placeId: null, placeName: "Springfield, Illinois, United States" }],
+          },
+        ],
+        events: [
+          { id: "em-dp", type: "marriage", label: "Marriage", year: 1912, date: "1912", endYear: null, placeId: "pl-sp-full", placeName: "Springfield, Illinois, United States", description: null },
+        ],
+        personEvents: [{ personId: "dp1", eventId: "em-dp", role: "primary" }],
+      },
+      {},
+      1,
+    );
+    assert.equal(buildAtlasHeatmap(dupParentSnap, { personIds: ["dp1"], layer: "marriage" }).totalEvents, 1);
   });
 
   test("respects era window, excludes living people when requested, and never leaks private fields", () => {

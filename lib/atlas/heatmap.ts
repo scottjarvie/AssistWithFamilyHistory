@@ -633,10 +633,13 @@ function resolveHierarchyLabel(index: AtlasIndex, placeId: string | null, fallba
     .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
-  // Deduplicate adjacent identical segments (e.g. if fullName already ends with parent's name).
+  // Deduplicate any segment already present in a child's fullName (e.g. "Springfield, Illinois, United States" + parent "Illinois, United States").
+  const seen = new Set<string>();
   const deduped: string[] = [];
   for (const part of parts) {
-    if (deduped.length === 0 || deduped[deduped.length - 1].toLowerCase() !== part.toLowerCase()) {
+    const key = part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
       deduped.push(part);
     }
   }
