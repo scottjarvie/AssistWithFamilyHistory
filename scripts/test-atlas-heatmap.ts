@@ -568,6 +568,59 @@ describe("buildAtlasHeatmap", () => {
     const onlyGaState = buildAtlasHeatmap(georgiasSnap, { layer: "birth", regionFilter: "united states::georgia" });
     assert.equal(onlyGaState.totalEvents, 1);
     assert.equal(onlyGaState.ungeocoded[0].name, "Atlanta, Georgia");
+
+    // Broad profile place "Georgia" never inherits Atlanta coordinates, conflicting earlier event
+    // never hides a later date-compatible birth event, and hierarchical catalogued "Springfield"
+    // under Illinois does not absorb an unqualified text-only "Springfield" marriage.
+    const edgeSnap = assembleAtlasSnapshot(
+      {
+        ...emptySlices(),
+        persons: [
+          person("ed1", "Broad", "Georgia", { birthYear: 1900, birthPlaceName: "Georgia" }),
+          person("ed2", "TwoBirths", "Compatible", { birthYear: 1900, birthPlaceName: "Logan, Utah" }),
+          person("ed3", "Hier", "Springfield"),
+          person("ed4", "Spouse", "Springfield"),
+        ],
+        places: [
+          { id: "pl-atl", name: "Atlanta", fullName: "Atlanta, Georgia, United States", type: "city", latitude: 33.75, longitude: -84.39, parentId: null },
+          { id: "pl-log", name: "Logan", fullName: "Logan, Cache, Utah", type: "city", latitude: 41.73, longitude: -111.83, parentId: null },
+          { id: "pl-il", name: "Illinois", fullName: "Illinois, United States", type: "state", latitude: null, longitude: null, parentId: null },
+          { id: "pl-sp-hier", name: "Springfield", fullName: "Springfield", type: "city", latitude: 39.78, longitude: -89.65, parentId: "pl-il" },
+        ],
+        relationships: [
+          {
+            id: "r-sp-text",
+            type: "Couple",
+            person1: "ed3",
+            person2: "ed4",
+            childRelationType: null,
+            reviewStatus: "accepted",
+            facts: [{ type: "Marriage", year: 1910, date: "1910", placeId: null, placeName: "Springfield" }],
+          },
+        ],
+        events: [
+          { id: "eb-atl", type: "birth", label: "Birth", year: 1900, date: "1900", endYear: null, placeId: "pl-atl", placeName: "Atlanta, Georgia, United States", description: null },
+          // Earlier conflicting 1898 birth must NOT block compatible 1900-1910 birth event!
+          { id: "eb-conf", type: "birth", label: "Birth", year: 1898, date: "1898", endYear: null, placeId: "pl-log", placeName: "Logan, Cache, Utah", description: null },
+          { id: "eb-compat", type: "birth", label: "Birth", year: 1900, date: "1900-1910", endYear: 1910, placeId: "pl-log", placeName: "Logan, Cache, Utah", description: null },
+          { id: "em-hier", type: "marriage", label: "Marriage", year: 1910, date: "1910", endYear: null, placeId: "pl-sp-hier", placeName: "Springfield", description: null },
+        ],
+        personEvents: [
+          { personId: "ed1", eventId: "eb-atl", role: "primary" },
+          { personId: "ed2", eventId: "eb-conf", role: "primary" },
+          { personId: "ed2", eventId: "eb-compat", role: "primary" },
+          { personId: "ed3", eventId: "em-hier", role: "primary" },
+        ],
+      },
+      {},
+      1,
+    );
+    const ed1Map = buildAtlasHeatmap(edgeSnap, { personIds: ["ed1"], layer: "birth" });
+    assert.equal(ed1Map.hotspots.length, 0, "broad profile 'Georgia' must not inherit Atlanta coordinates");
+    const ed2Map = buildAtlasHeatmap(edgeSnap, { personIds: ["ed2"], layer: "birth", fromYear: 1905, toYear: 1910 });
+    assert.equal(ed2Map.totalEvents, 1, "later date-compatible birth event supplies endYear despite earlier conflict");
+    const ed3Mar = buildAtlasHeatmap(edgeSnap, { personIds: ["ed3"], layer: "marriage" });
+    assert.equal(ed3Mar.totalEvents, 2, "hierarchical Springfield (Illinois) must not absorb unqualified text-only Springfield");
   });
 
   test("respects era window, excludes living people when requested, and never leaks private fields", () => {

@@ -627,10 +627,29 @@ function normalizePlaceKey(text: string): string {
     .trim();
 }
 
+function resolveHierarchyLabel(index: AtlasIndex, placeId: string | null, fallbackName: string | null): string {
+  const raw = resolveFullPlaceText(index, placeId, fallbackName);
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  // Deduplicate adjacent identical segments (e.g. if fullName already ends with parent's name).
+  const deduped: string[] = [];
+  for (const part of parts) {
+    if (deduped.length === 0 || deduped[deduped.length - 1].toLowerCase() !== part.toLowerCase()) {
+      deduped.push(part);
+    }
+  }
+  return deduped.join(", ");
+}
+
 function placeTokenSubsequenceMatch(a: string, b: string): boolean {
   const ta = a.split(",").map((s) => s.trim()).filter(Boolean);
   const tb = b.split(",").map((s) => s.trim()).filter(Boolean);
-  if (!ta.length || !tb.length) return false;
+  if (ta.length < 2 || tb.length < 2) return false;
+  // Require the most-specific (first) locality token to match so a broad country/state
+  // like "Georgia" never matches a specific city like "Atlanta, Georgia, United States".
+  if (ta[0] !== tb[0]) return false;
   const [shorter, longer] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   let idx = 0;
   for (const tok of longer) {
@@ -648,13 +667,16 @@ function vitalPlaceMatches(
   eventPlaceName: string | null,
 ): boolean {
   if (profilePlaceId && eventPlaceId) return profilePlaceId === eventPlaceId;
-  const profileLabel = placeLabel(index, profilePlaceId, profilePlaceName);
-  const evLabel = placeLabel(index, eventPlaceId, eventPlaceName);
-  if (!profileLabel || !evLabel) return false;
-  const normProfile = normalizePlaceKey(profileLabel);
-  const normEv = normalizePlaceKey(evLabel);
+  const profileFull = resolveHierarchyLabel(index, profilePlaceId, profilePlaceName);
+  const evFull = resolveHierarchyLabel(index, eventPlaceId, eventPlaceName);
+  if (!profileFull || !evFull) return false;
+  const normProfile = normalizePlaceKey(profileFull);
+  const normEv = normalizePlaceKey(evFull);
   if (normProfile === normEv) return true;
-  return placeTokenSubsequenceMatch(normProfile, normEv);
+  if (!placeTokenSubsequenceMatch(normProfile, normEv)) return false;
+  const pReg = parsePlaceRegion(profileFull);
+  const eReg = parsePlaceRegion(evFull);
+  return pReg.country.toLowerCase() === eReg.country.toLowerCase() && pReg.region.toLowerCase() === eReg.region.toLowerCase();
 }
 
 function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
@@ -707,10 +729,14 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
   const hasPersonBirthPlace = Boolean(person.birthPlaceId || person.birthPlaceName);
   const hasPersonDeathPlace = Boolean(person.deathPlaceId || person.deathPlaceName);
 
+  const isDateCompatible = (profileYear: number | null, eventYear: number | null) =>
+    profileYear === null || eventYear === null || profileYear === eventYear;
+
   const matchingBirthEvent = hasPersonBirthPlace
     ? primaryEvents.find(
         (ev) =>
           ev.type === "birth" &&
+          isDateCompatible(person.birthYear, ev.year) &&
           vitalPlaceMatches(index, person.birthPlaceId, person.birthPlaceName, ev.placeId, ev.placeName),
       )
     : undefined;
@@ -718,20 +744,15 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
     ? primaryEvents.find(
         (ev) =>
           ev.type === "death" &&
+          isDateCompatible(person.deathYear, ev.year) &&
           vitalPlaceMatches(index, person.deathPlaceId, person.deathPlaceName, ev.placeId, ev.placeName),
       )
     : undefined;
 
   if (hasPersonBirthPlace) {
-    const datesCompatible =
-      !matchingBirthEvent ||
-      person.birthYear === null ||
-      matchingBirthEvent.year === null ||
-      person.birthYear === matchingBirthEvent.year;
-    const resolvedBirthPlaceId =
-      person.birthPlaceId ?? (datesCompatible ? (matchingBirthEvent?.placeId ?? null) : null);
+    const resolvedBirthPlaceId = person.birthPlaceId ?? matchingBirthEvent?.placeId ?? null;
     const resolvedBirthYear = person.birthYear ?? matchingBirthEvent?.year ?? null;
-    const resolvedBirthEndYear = datesCompatible ? (matchingBirthEvent?.endYear ?? null) : null;
+    const resolvedBirthEndYear = matchingBirthEvent?.endYear ?? null;
     const s = makeStop(
       "birth",
       "Birth",
@@ -750,15 +771,11 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
 
   const marriageNamesFor = (placeId: string | null, label: string): Set<string> => {
     const names = new Set<string>();
-    const normLabel = normalizePlaceKey(label);
-    if (normLabel) names.add(normLabel);
-    if (placeId) {
-      const place = index.places.get(placeId);
-      if (place?.fullName) {
-        const normFull = normalizePlaceKey(place.fullName);
-        if (normFull) names.add(normFull);
-      }
-    }
+    // Always key on the resolved place hierarchy so a catalogued "Springfield" under "Illinois"
+    // never collides with an unqualified text-only "Springfield".
+    const resolved = resolveHierarchyLabel(index, placeId, label);
+    const normResolved = normalizePlaceKey(resolved);
+    if (normResolved) names.add(normResolved);
     return names;
   };
 
@@ -826,15 +843,9 @@ function collectPersonStops(index: AtlasIndex, person: AtlasPerson): RawStop[] {
   }
 
   if (hasPersonDeathPlace) {
-    const datesCompatible =
-      !matchingDeathEvent ||
-      person.deathYear === null ||
-      matchingDeathEvent.year === null ||
-      person.deathYear === matchingDeathEvent.year;
-    const resolvedDeathPlaceId =
-      person.deathPlaceId ?? (datesCompatible ? (matchingDeathEvent?.placeId ?? null) : null);
+    const resolvedDeathPlaceId = person.deathPlaceId ?? matchingDeathEvent?.placeId ?? null;
     const resolvedDeathYear = person.deathYear ?? matchingDeathEvent?.year ?? null;
-    const resolvedDeathEndYear = datesCompatible ? (matchingDeathEvent?.endYear ?? null) : null;
+    const resolvedDeathEndYear = matchingDeathEvent?.endYear ?? null;
     const s = makeStop(
       "death",
       "Death",
