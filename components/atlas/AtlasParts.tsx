@@ -97,8 +97,8 @@ export function Segmented<T extends string | number>({
               onChange(options[next].value);
               buttonRefs.current[next]?.focus();
             }}
-            className={`min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-              active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+              active ? "bg-card text-foreground shadow-sm ring-1 ring-edge" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
           >
             {option.label}
@@ -374,7 +374,7 @@ function RelativeButtons({ relatives, onSelect, label }: { relatives: DossierRel
               type="button"
               onClick={() => onSelect(person.id)}
               className={`flex min-h-9 w-full items-baseline gap-2 rounded-md border px-2 py-1 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11 ${
-                role.needsReview ? "border-dashed border-annotation/70" : "border-border-subtle bg-card"
+                role.needsReview ? "border-dashed border-annotation/70" : "border-edge bg-card"
               }`}
             >
               <span className={`shrink-0 font-medium ${role.needsReview ? "text-annotation" : "text-muted-foreground"}`}>{role.label}</span>
@@ -474,7 +474,7 @@ export function PersonDossier({
             <Crosshair className="size-4" aria-hidden="true" /> Recentre here
           </button>
         )}
-        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-border-subtle px-3 text-sm font-medium text-primary hover:bg-muted md:min-h-9 pointer-coarse:min-h-11">
+        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-edge px-3 text-sm font-medium text-primary hover:bg-muted md:min-h-9 pointer-coarse:min-h-11">
           Open person <span aria-hidden="true" className="ml-1">→</span>
         </SafeLink>
       </div>
@@ -499,7 +499,7 @@ export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: st
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <SafeLink href="/app/people/new" className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Add a person</SafeLink>
-            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
+            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-edge px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
           </div>
         </div>
         <ArchiveIllustration className="mx-auto h-32 w-auto text-muted-foreground" />

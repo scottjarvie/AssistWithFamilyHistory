@@ -91,7 +91,7 @@ export function StoryEditorForm({
             id="story-type"
             value={type}
             onChange={(event) => setType(event.target.value)}
-            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-border bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
+            className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:text-sm text-foreground"
           >
             {STORY_TYPES.map((option) => (
               <option key={option} value={option}>

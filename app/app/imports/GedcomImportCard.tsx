@@ -53,11 +53,11 @@ export function GedcomImportCard({ step }: { step?: number } = {}) {
         <label className="grid min-w-0 flex-1 basis-56 gap-1.5 text-sm font-semibold text-ink">
           GEDCOM file
           <input type="file" name="gedcom" accept=".ged" required disabled={busy}
-            className="min-h-11 w-full max-w-full rounded-md border border-border bg-surface-1 p-1.5 text-sm font-normal text-ink file:mr-3 file:min-h-8 file:rounded file:border-0 file:bg-surface-2 file:px-3 file:font-medium file:text-ink disabled:opacity-60"
+            className="min-h-11 w-full max-w-full rounded-md border border-edge bg-surface-1 p-1.5 text-sm font-normal text-ink file:mr-3 file:min-h-8 file:rounded file:border-0 file:bg-surface-2 file:px-3 file:font-medium file:text-ink disabled:opacity-60"
             aria-describedby="gedcom-file-help" />
           <span id="gedcom-file-help" className="font-normal text-pencil">Up to 3 MiB. Reusing the same file avoids duplicates.</span>
         </label>
-        <Button type="submit" disabled={busy} className="min-h-11 pointer-fine:min-h-9">{busy ? "Importing…" : "Import GEDCOM"}</Button>
+        <Button type="submit" disabled={busy} className="min-h-11">{busy ? "Importing…" : "Import GEDCOM"}</Button>
       </form>
       {error && <p role="alert" className="mt-3 border-l-2 border-destructive pl-3 text-sm text-destructive">{error}</p>}
       {result && (
@@ -68,7 +68,7 @@ export function GedcomImportCard({ step }: { step?: number } = {}) {
           {result.ignoredReferences > 0 && <p className="figure text-pencil">{result.ignoredReferences} references could not be resolved within the file.</p>}
           {result.shortenedFields > 0 && <p className="figure text-pencil">{result.shortenedFields} long fields or name lists were shortened to fit the vault.</p>}
           <p className="pt-1">
-            <SafeLink href="/app/atlas?proposed=1" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 pointer-fine:min-h-8">
+            <SafeLink href="/app/atlas?proposed=1" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
               Explore imported tree in Visual Atlas (showing proposed links) →
             </SafeLink>
           </p>

@@ -50,7 +50,7 @@ const VAULT_CONTENTS = [
   },
 ];
 
-const laneLink = "inline-flex min-h-11 items-center gap-2 text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary pointer-fine:min-h-8";
+const laneLink = "inline-flex min-h-11 items-center gap-2 text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
 
 /** One intake path on the archival strip: step figure, origin glyph, display title, then its controls. */
 function IntakeLane({ step, origin, id, title, description, children }: { step: number; origin: ProvenanceOrigin; id: string; title: string; description: string; children: ReactNode }) {
@@ -228,7 +228,7 @@ export default function ImportsPage() {
       if (outcome.status === "accepted_unverifiable") {
         const recovery = getAcceptedCaptureImportMergeRecovery();
         const message =
-          "The server accepted the import, but its response could not be verified. Check Recent Imports before trying again.";
+          "The server accepted the import, but its response could not be verified. Check Recent imports before trying again.";
         setPreviewPayload(recovery.previewPayload);
         setPreviewResult(recovery.previewResult);
         if (recovery.refreshRecentImports) await loadRecentImports();
@@ -296,11 +296,11 @@ export default function ImportsPage() {
           <IntakeLane step={1} origin="familysearch" id="intake-capture" title="FamilySearch extension capture"
             description="The reviewed browser flow. Capture a FamilySearch person or source page with the extension, then paste the package here to check it before anything merges.">
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => setDialogOpen(true)} className="min-h-11 pointer-fine:min-h-9">
+              <Button onClick={() => setDialogOpen(true)} className="min-h-11">
                 <FileUp className="h-4 w-4" />
-                Import Capture Package
+                Import capture package
               </Button>
-              <Button asChild variant="outline" className="min-h-11 pointer-fine:min-h-9">
+              <Button asChild variant="outline" className="min-h-11">
                 <Link href="/extension">Get the extension</Link>
               </Button>
             </div>
@@ -309,7 +309,7 @@ export default function ImportsPage() {
             <GedcomImportCard step={2} />
           </div>
           <IntakeLane step={3} origin="manual" id="intake-manual" title="Start by hand or hand off to your AI"
-            description="Enter a first person yourself, or let your connected AI save what it finds. AI additions stay pencilled in until you review them.">
+            description="Enter a first person yourself, or let your connected AI save what it finds. AI changes that need your judgement (living people, conflicts or unverified claims) stay pencilled in until you review them. Clear, source-backed facts about deceased ancestors can be recorded straight away, with full provenance and Undo.">
             <ul className="space-y-1 text-sm">
               <li>
                 <Link href="/app/people/new" className={laneLink}>
@@ -333,7 +333,7 @@ export default function ImportsPage() {
 
       <section aria-labelledby="recent-imports-heading" className="mt-10">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="recent-imports-heading" className="font-display text-2xl font-semibold text-ink">Recent Imports</h2>
+          <h2 id="recent-imports-heading" className="font-display text-2xl font-semibold text-ink">Recent imports</h2>
           <p className="text-sm text-pencil">The latest captures already merged into the research vault.</p>
         </div>
         {recentImports.length === 0 ? (
@@ -353,7 +353,7 @@ export default function ImportsPage() {
                       <div className="min-w-0">
                         <Link
                           href={`/app/people/${run.personRouteId || run.personFsId}`}
-                          className="font-semibold text-ink underline-offset-4 hover:text-primary hover:underline"
+                          className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:text-primary hover:underline"
                         >
                           {run.personName}
                         </Link>
@@ -379,7 +379,7 @@ export default function ImportsPage() {
                           <p className="mt-1 leading-6 text-pencil">{diagnostics.description}</p>
                         </div>
                       </div>
-                      <Button asChild size="sm" variant="outline" className="min-h-11 shrink-0 pointer-fine:min-h-8">
+                      <Button asChild size="sm" variant="outline" className="min-h-11 shrink-0">
                         <Link href={diagnostics.href}>{diagnostics.linkLabel}</Link>
                       </Button>
                     </div>
@@ -403,7 +403,7 @@ export default function ImportsPage() {
 
       {lastImportWarnings.length > 0 ? (
         <section aria-labelledby="latest-warnings-heading" className="mt-10 border-l-2 border-annotation pl-4">
-          <h2 id="latest-warnings-heading" className="font-display text-xl font-semibold text-annotation">Latest Import Warnings</h2>
+          <h2 id="latest-warnings-heading" className="font-display text-xl font-semibold text-annotation">Latest import warnings</h2>
           <p className="mt-1 text-sm text-pencil">
             These items were imported, but they still need a researcher review.
           </p>
@@ -417,8 +417,8 @@ export default function ImportsPage() {
                 </p>
               </div>
             </div>
-            <Button asChild size="sm" variant="outline" className="min-h-11 pointer-fine:min-h-8">
-              <Link href="/app/operations?sortBy=newestImport">Open Operations</Link>
+            <Button asChild size="sm" variant="outline" className="min-h-11">
+              <Link href="/app/operations?sortBy=newestImport">Open operations</Link>
             </Button>
           </div>
           <ul className="divide-y divide-border-subtle text-sm text-annotation">
@@ -459,7 +459,7 @@ export default function ImportsPage() {
               className="max-h-[42vh] min-h-[220px] resize-y overflow-y-auto font-mono text-sm"
             />
             {importError ? (
-              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div className="rounded-xl border border-destructive/50 bg-destructive-surface px-4 py-3 text-sm text-destructive">
                 {importError}
               </div>
             ) : null}
@@ -512,27 +512,27 @@ export default function ImportsPage() {
                     variant="outline"
                     size="sm"
                     onClick={copyReviewReport}
-                    className="mt-3 bg-card/70"
+                    className="mt-3 min-h-11 bg-card/70"
                   >
-                    Copy Validation Report
+                    Copy validation report
                   </Button>
                 ) : null}
               </div>
             ) : null}
           </div>
           <div className="flex flex-wrap gap-3 border-t border-border-subtle bg-card px-6 py-4">
-            <Button onClick={handlePreview} disabled={importing} className="min-h-11 pointer-fine:min-h-9">
-              {importing ? "Checking..." : "Review Package"}
+            <Button onClick={handlePreview} disabled={importing} className="min-h-11">
+              {importing ? "Checking..." : "Review package"}
             </Button>
             <Button
               onClick={handleImport}
               disabled={importing || !previewDiagnostics?.canMerge}
               variant="outline"
-              className="min-h-11 pointer-fine:min-h-9"
+              className="min-h-11"
             >
-              {importing ? "Merging..." : "Merge into Vault"}
+              {importing ? "Merging..." : "Merge into vault"}
             </Button>
-            <Button asChild variant="outline" className="min-h-11 pointer-fine:min-h-9">
+            <Button asChild variant="outline" className="min-h-11">
               <Link href="/app/people">
                 Go to People Explorer
                 <ArrowRight className="ml-2 h-4 w-4" />
@@ -576,5 +576,5 @@ function diagnosticsRuleClasses(tone: CaptureImportTone) {
 function diagnosticsClasses(tone: CaptureImportTone) {
   if (tone === "ready") return "border-evidence/30 bg-evidence-surface text-evidence";
   if (tone === "warning") return "border-annotation/30 bg-annotation-surface text-annotation";
-  return "border-destructive/30 bg-destructive/10 text-destructive";
+  return "border-destructive/50 bg-destructive-surface text-destructive";
 }

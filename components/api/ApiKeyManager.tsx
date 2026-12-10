@@ -222,7 +222,7 @@ export function ApiKeyManager({
                   onClick={() => setPreset(p.key)}
                   className={cn(
                     "rounded-xl border p-4 text-left transition-colors",
-                    preset === p.key ? "border-primary bg-primary/5" : "border-border hover:border-primary/50",
+                    preset === p.key ? "border-primary bg-primary/5" : "border-edge hover:border-primary/50",
                   )}
                 >
                   <div className="flex items-center justify-between">

@@ -60,7 +60,7 @@ export function ChartExportControls({
     <div
       role="group"
       aria-label={`Export ${chartLabel}`}
-      className="inline-flex items-center gap-0.5 rounded-lg border border-border-subtle bg-card p-0.5 print:hidden"
+      className="inline-flex items-center gap-1 rounded-lg border border-edge bg-card p-0.5 print:hidden"
     >
       <IconTip label={privacyLabel}>
         <button
@@ -90,8 +90,8 @@ export function ChartExportControls({
           : "SVG exports and printouts currently include living people. Press to redact them."}
       </span>
       <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border-subtle" />
-      <IconAction icon={<Download />} label="Download SVG" shortLabel="SVG" onClick={onDownloadSvg} />
-      <IconAction icon={<Printer />} label="Print" onClick={onPrint} />
+      <IconAction icon={<Download />} label="Download SVG" shortLabel="SVG" onClick={onDownloadSvg} className="border border-edge bg-card" />
+      <IconAction icon={<Printer />} label="Print" onClick={onPrint} className="border border-edge bg-card" />
     </div>
   );
 }

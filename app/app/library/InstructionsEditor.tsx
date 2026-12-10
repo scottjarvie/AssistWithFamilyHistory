@@ -60,7 +60,7 @@ export function InstructionsEditor({ saved }: { saved: (VaultInstructionFields &
           </label>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={pending} className="min-h-11 pointer-fine:min-h-9">{pending ? "Saving…" : "Save instructions"}</Button>
+          <Button type="submit" disabled={pending} className="min-h-11">{pending ? "Saving…" : "Save instructions"}</Button>
           {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p>
             : <p role="status" className="text-sm text-evidence">{state.message}</p>}
         </div>

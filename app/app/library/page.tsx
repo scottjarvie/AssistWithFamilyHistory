@@ -30,6 +30,9 @@ export const dynamic = "force-dynamic";
 const textLink = "text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
 const summaryRow = "flex min-h-11 cursor-pointer list-none items-start gap-3 py-3 text-ink transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
 
+/** Every archive in the directory, summed across regions, so the shelf badge matches the links shown. */
+const ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY.reduce((total, group) => total + group.entries.length, 0);
+
 const STATUS_LABELS: Record<string, string> = {
   todo: "To do",
   in_progress: "In progress",
@@ -66,7 +69,7 @@ export default async function LibraryPage() {
     { href: "#research", label: "Research", count: shelves.research.length },
     { href: "#prompts", label: "Playbooks", count: prompts.length },
     { href: "#skills", label: "Skills", count: GENEALOGY_SKILLS.length },
-    { href: "#archives", label: "Archive directory", count: ARCHIVE_DIRECTORY.length },
+    { href: "#archives", label: "Archive directory", count: ARCHIVE_ENTRY_COUNT },
     { href: "#resources", label: "Resources", count: shelves.resources.length },
   ];
 
@@ -174,7 +177,7 @@ export default async function LibraryPage() {
                 <ul className="divide-y divide-border-subtle text-sm">
                   {group.entries.map(entry => (
                     <li key={entry.href} className="space-y-1 py-3">
-                      <SafeAnchor href={entry.href} className={`font-semibold ${textLink}`}>{entry.name}</SafeAnchor>
+                      <SafeAnchor href={entry.href} className={`inline-flex min-h-11 items-center font-semibold ${textLink}`}>{entry.name}</SafeAnchor>
                       <p className="text-xs text-pencil">
                         {entry.era} · {entry.needsLogin ? "Login required" : "No login"}
                         {entry.needsBrowserJS ? " · Browser JS" : " · Plain HTTP"}

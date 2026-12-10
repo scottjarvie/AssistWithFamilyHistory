@@ -130,7 +130,7 @@ export function ProviderSettings({ storage }: { storage?: ReactNode } = {}) {
         <p className="mt-2 text-pencil">
           Browser preferences, legacy provider controls, and the ways your data leaves the vault
         </p>
-        <nav aria-label="Preference sections" className="mt-3 flex flex-wrap gap-x-1 text-sm">{[...(storage?[["#storage","Storage"]]:[]),["#provider-key","Provider key"],["#ai-model","AI model"],["#privacy","Privacy"],["#admin-mode","Admin Mode"],["#your-data","Your data"]].map(([href,label])=><a key={href} href={href} className="inline-flex min-h-11 items-center px-2 text-primary underline decoration-primary/40 underline-offset-4 first:pl-0 hover:decoration-primary pointer-fine:min-h-8">{label}</a>)}</nav>
+        <nav aria-label="Preference sections" className="mt-3 flex flex-wrap gap-x-1 text-sm">{[...(storage?[["#storage","Storage"]]:[]),["#provider-key","Provider key"],["#ai-model","AI model"],["#privacy","Privacy"],["#admin-mode","Admin Mode"],["#your-data","Your data"]].map(([href,label])=><a key={href} href={href} className="inline-flex min-h-11 items-center px-2 text-primary underline decoration-primary/40 underline-offset-4 first:pl-0 hover:decoration-primary">{label}</a>)}</nav>
       </header>
 
       {storage}
@@ -219,7 +219,7 @@ export function ProviderSettings({ storage }: { storage?: ReactNode } = {}) {
                 className={`min-h-11 min-w-0 rounded-md border px-4 py-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
                   selected
                     ? "border-primary bg-primary/5"
-                    : "border-border-subtle bg-surface-1 hover:border-pencil-stroke"
+                    : "border-edge bg-surface-1 hover:border-primary"
                 }`}
               >
                 <span className="flex items-center justify-between gap-2">

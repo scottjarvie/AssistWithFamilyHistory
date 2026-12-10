@@ -98,7 +98,7 @@ test("GEDCOM lane keeps its file contract, privacy notice and accessible states"
   }
 });
 
-test("Imports reads as a 3-way intake strip above the Recent Imports ledger", () => {
+test("Imports reads as a 3-way intake strip above the Recent imports ledger", () => {
   const source = readFileSync("app/app/imports/page.tsx", "utf8");
   const capture = source.indexOf('title="FamilySearch extension capture"');
   const gedcom = source.indexOf("<GedcomImportCard step={2} />");
@@ -106,13 +106,53 @@ test("Imports reads as a 3-way intake strip above the Recent Imports ledger", ()
   const ledger = source.indexOf('id="recent-imports-heading"');
   assert.ok(capture > 0 && gedcom > capture && manual > gedcom && ledger > manual, "Lanes must read capture, GEDCOM, manual/AI, then the ledger");
   for (const href of ['"/app/people/new"', '"/ai"', '"/extension"', '"/app/library#prompts"']) assert.ok(source.includes(href), `Missing intake path ${href}`);
-  for (const copy of ["Browser capture stays user-mediated.", "Nothing is imported automatically", "No capture packages imported yet.", "Merged cleanly", "Review needed", "Latest Import Warnings", "Open Operations", "Copy Validation Report", "Merge into Vault", "Review Package", "Import Capture Package"]) {
+  for (const copy of ["Browser capture stays user-mediated.", "Nothing is imported automatically", "No capture packages imported yet.", "Merged cleanly", "Review needed", "Latest import warnings", "Open operations", "Copy validation report", "Merge into vault", "Review package", "Import capture package", "Recent imports"]) {
     assert.ok(source.includes(copy), `Imports lost "${copy}"`);
   }
   for (const field of ["run.counts.sources", "run.counts.memories", "run.counts.warnings", "run.importedAt", "run.mergeStatus", "run.pageTypes", "run.warnings.slice(0, 2)", "diagnostics.linkLabel"]) {
     assert.ok(source.includes(field), `Recent Imports lost ${field}`);
   }
   assert.doesNotMatch(source, /rounded-\[2rem\]|rounded-2xl border/, "Imports must not return to nested heavy boxes");
+  assert.doesNotMatch(source, /Import Capture Package|Recent Imports|Latest Import Warnings|Open Operations|Merge into Vault|Review Package/, "Imports actions and headings are sentence case");
+  assert.doesNotMatch(source, /bg-destructive\/(?:5|10|15|20)\b/, "Destructive text sits on the destructive surface");
+  assert.ok(source.includes("bg-destructive-surface text-destructive"));
+});
+
+test("Imports is honest about which AI changes wait for review", () => {
+  const source = readFileSync("app/app/imports/page.tsx", "utf8");
+  assert.doesNotMatch(source, /AI additions stay pencilled in until you review them/, "Supported claims on deceased people can be ai_accepted, so not every AI addition waits");
+  for (const copy of ["AI changes that need your judgement (living people, conflicts or unverified claims) stay pencilled in until you review them.", "source-backed facts about deceased ancestors can be recorded straight away, with full provenance and Undo."]) {
+    assert.ok(source.includes(copy), `Imports lost honest review copy "${copy}"`);
+  }
+});
+
+test("44 px targets never shrink on fine pointers and controls carry the 3:1 edge", () => {
+  for (const file of FILES) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /pointer-fine:min-h-(?:[0-9]|10)\b|md:pointer-fine:min-h/, `${file} shrinks a touch target below 44 px`);
+  }
+  const imports = readFileSync("app/app/imports/page.tsx", "utf8");
+  assert.match(imports, /<Link\s+href=\{`\/app\/people\/\$\{run\.personRouteId \|\| run\.personFsId\}`\}\s+className="inline-flex min-h-11 items-center /, "Recent imports person links are 44 px tall");
+  const library = readFileSync("app/app/library/page.tsx", "utf8");
+  assert.match(library, /<SafeAnchor href=\{entry\.href\} className=\{`inline-flex min-h-11 items-center /, "Archive links are 44 px tall");
+  assert.doesNotMatch(library, /IconTip/, "Library help uses the viewport-clamped HelpToggle");
+  assert.doesNotMatch(imports, /IconTip/, "Imports help uses the viewport-clamped HelpToggle");
+  assert.match(library, /<HelpToggle label="How to read the archive directory"/);
+  assert.match(imports, /<HelpToggle label="What belongs in the vault"/);
+
+  const gedcom = decode(html(<GedcomImportCard />));
+  assertAttrs(tag(gedcom, "input", 'name="gedcom"'), "border-edge", "min-h-11");
+  assert.doesNotMatch(tag(gedcom, "input", 'name="gedcom"'), /border-border\b/);
+  assertAttrs(tag(gedcom, "button", 'type="submit"'), "min-h-11");
+  assert.doesNotMatch(tag(gedcom, "button", 'type="submit"'), /pointer-fine:min-h/);
+  assert.doesNotMatch(tag(decode(html(<CopyPrompt text="x" />)), "button", 'type="button"'), /pointer-fine:min-h/);
+
+  const provider = decode(html(<ProviderSettings />));
+  const models = provider.match(/<button[^>]*data-model=[^>]*>/g) ?? [];
+  assert.equal(models.length, AVAILABLE_MODELS.length);
+  for (const button of models.filter(button => button.includes('aria-pressed="false"'))) {
+    assert.match(button, /\bborder-edge\b/, "Unselected model buttons reach 3:1 with the control edge");
+    assert.doesNotMatch(button, /border-border(?:-subtle)?\b/);
+  }
 });
 
 test("CopyPrompt shows the whole prompt, a 44 px copy button and a live status", () => {
@@ -160,6 +200,8 @@ test("Library shelves are inline tabs that each land on a hairline section", () 
   for (const id of tabs.filter(id => id !== "instructions")) assert.match(source, new RegExp(`<Shelf id="${id}"`), `Tab #${id} has no shelf`);
   assert.match(source, /aria-label="Shelves" className="[^"]*border-b border-border-subtle/);
   assert.match(source, /className="-mb-px inline-flex min-h-11/);
+  assert.match(source, /count: ARCHIVE_ENTRY_COUNT \}/, "The archive badge counts entries, not regions");
+  assert.match(source, /ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY\.reduce\(\(total, group\) => total \+ group\.entries\.length, 0\)/);
   for (const fragment of ["<CopyPrompt text={prompt.text} />", "<CopyPrompt text={skill.text} />", "availableLibraryPrompts()", "GENEALOGY_SKILLS.map", "ARCHIVE_DIRECTORY.map", "shelves.researchMore", "shelves.resourcesMore", "BCG ethics and standards", "/app/archive", "HelpToggle", "SectionGlyph"]) {
     assert.ok(source.includes(fragment), `Library lost ${fragment}`);
   }
@@ -209,6 +251,37 @@ test("StorageLedger prints tabular figures and never NaN or undefined", async ()
   assertCleanMarkup(decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "Counting", usedBytes: Number.NaN }} />)), "StorageLedger malformed");
 
   assert.ok(decode(html(<StorageLedger storage={null} failed />)).includes("Storage is temporarily unavailable."));
+
+  // Unknown usage: no determinate meter, no fake 0 %, an honest counting track.
+  for (const usedBytes of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+    const unknown = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "Counting…", usedBytes, capBytes: 5_000_000_000, remainingBytes: 5_000_000_000 }} />));
+    assertCleanMarkup(unknown, `StorageLedger usedBytes ${usedBytes}`);
+    assert.ok(!unknown.includes("<meter"), `usedBytes ${usedBytes} must not draw a determinate meter`);
+    assert.ok(!/\d+%/.test(unknown), `usedBytes ${usedBytes} must not claim a percentage`);
+    assert.match(unknown, /role="status" data-storage-state="counting"/);
+    assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes, capBytes: 5 }).state, "counting");
+  }
+  assert.match(counting, /role="status" data-storage-state="counting"/);
+  assert.doesNotMatch(counting, /\d+%/);
+
+  // No allowance: never a fake max=1 meter.
+  for (const capBytes of [0, -10, Number.NaN, undefined]) {
+    const none = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "No allowance", usedBytes: 1_000, capBytes }} />));
+    assertCleanMarkup(none, `StorageLedger capBytes ${capBytes}`);
+    assert.ok(!none.includes("<meter") && !none.includes('max="1"'), `capBytes ${capBytes} must not draw a meter`);
+    assert.ok(!/\d+%/.test(none), `capBytes ${capBytes} must not claim a percentage`);
+    assert.match(none, /data-storage-state="no-allowance"[^>]*>No storage allowance is configured/);
+  }
+  assert.ok(decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "", usedBytes: 1, capBytes: 0 }} />)).includes(">None</dd>"));
+
+  // A full allowance is still a truthful, determinate 100 % meter.
+  const full = decode(html(<StorageLedger storage={{ ready: true, plan: "free", line: "5 GB of 5 GB used", usedBytes: 5_000_000_000, capBytes: 5_000_000_000, remainingBytes: 0 }} />));
+  assertCleanMarkup(full, "StorageLedger full");
+  assert.match(full, /<meter[^>]*min="0"[^>]*max="5000000000"[^>]*value="5000000000"/);
+  assert.match(full, />100%<\/span> used/);
+  const over = storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 6, capBytes: 5 });
+  assert.equal(over.percent, 100);
+  assert.equal(over.state, "measured");
   assert.equal(html(<StorageLedger storage={null} />), "");
 });
 
