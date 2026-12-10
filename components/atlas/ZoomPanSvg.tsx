@@ -364,7 +364,9 @@ export function ZoomPanSvg({
         onPointerMove={onPointerMove}
         onPointerUp={(event) => endPointer(event, false)}
         onPointerCancel={(event) => endPointer(event, true)}
-        onLostPointerCapture={(event) => endPointer(event, true)}
+        onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget) endPointer(event, true);
+        }}
       >
         {children(zoom)}
       </svg>
