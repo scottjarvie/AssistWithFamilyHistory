@@ -42,6 +42,8 @@ Traditional genealogy websites were designed around *one tree, one box, and one 
 
 **Outside-world rule *(Live)*:** The site never acts in the outside world. It does not contact relatives, archives, churches, or record providers, buy, publish elsewhere, crawl in the background, or act on FamilySearch. It never stores FamilySearch, Ancestry, archive, browser, or AI passwords, cookies, or sessions, and inherits none of the AI's outside access. Only what is deliberately saved through its own tools or routes becomes Family History data.
 
+**Public place references:** The Places lookup and its connected AI tool send only the public place name or U.S. address expressly submitted for lookup to Wikidata or the U.S. Census Geocoder. Results stay in the lookup response. Check leads against period records before updating a saved Place.
+
 ---
 
 ## Trust Rules, The 4-Rung Proof Ladder & Evidence Analysis

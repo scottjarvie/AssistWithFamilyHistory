@@ -16,6 +16,7 @@
       "family_history_archive_records_batch",
       "family_history_get_brief",
       "family_history_get_gap_radar",
+      "family_history_lookup_historical_place",
       "family_history_get_playbooks",
       "family_history_search",
       "family_history_get_context",
