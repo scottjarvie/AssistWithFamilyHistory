@@ -572,13 +572,15 @@ function flattenActionUnion(
     }
   }
   shape.action = z.enum(actions as [string, ...string[]]);
-  return z.object(shape).strict().superRefine((value, ctx) => {
-    const exact = schema.safeParse(value);
-    if (exact.success) return;
-    for (const issue of exact.error.issues) {
-      ctx.addIssue({ code: "custom", message: issue.message, path: issue.path as PropertyKey[] });
-    }
-  });
+  return z.object(shape).strict()
+    .describe("Flat object view for client discovery; call family_history_describe_tools for exact per-action required fields and limits.")
+    .superRefine((value, ctx) => {
+      const exact = schema.safeParse(value);
+      if (exact.success) return;
+      for (const issue of exact.error.issues) {
+        ctx.addIssue({ code: "custom", message: issue.message, path: issue.path as PropertyKey[] });
+      }
+    });
 }
 
 /* ------------------------------------------------------------ batch schemas */
@@ -799,12 +801,12 @@ export function createFamilyHistoryServer(
   /** The transport dispatches old names to these canonical registrations. */
   const registerTool = (
     canonicalName: string,
-    config: { inputSchema: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
+    config: { inputSchema: z.ZodType; describeSchema?: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
     handler: (input: any) => Promise<any>,
   ) => {
     const tool = findTool(canonicalName);
     if (!tool || !permittedNames.has(tool.name)) return;
-    registeredSchemas.set(tool.name, { schema: config.inputSchema, annotations: config.annotations });
+    registeredSchemas.set(tool.name, { schema: config.describeSchema ?? config.inputSchema, annotations: config.annotations });
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
@@ -1025,6 +1027,7 @@ export function createFamilyHistoryServer(
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
     queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
     wholeWorkspace: grant?.boundary.kind !== "selected_people",
+    canWriteResearch: permittedNames.has("family_history_import_gedcom") || permittedNames.has("family_history_import_tree_batch"),
   })));
 
   registerTool("family_history_get_gap_radar", {
@@ -1365,6 +1368,7 @@ export function createFamilyHistoryServer(
     inputSchema: flattenActionUnion(getQueueUnion, {
       overrides: { limit: z.number().int().min(1).max(100).optional().describe("Page size (1-50 for list, default 25; 1-100 for detail, default 50).") },
     }),
+    describeSchema: getQueueUnion,
     annotations: readOnly,
   }, async (input: any) => {
     const decision = decideToolAccess({ toolName: "family_history_get_queue", resolution, now: Date.now(), input });
@@ -1441,6 +1445,7 @@ export function createFamilyHistoryServer(
     inputSchema: flattenActionUnion(updateQueueUnion, {
       requiredKeys: ["operationId", "queueItemId", "expectedVersion"],
     }),
+    describeSchema: updateQueueUnion,
     annotations: writeSafe,
   }, async (input: any) => {
     const decision = decideToolAccess({ toolName: "family_history_update_queue", resolution, now: Date.now(), input });

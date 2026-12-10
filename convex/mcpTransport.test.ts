@@ -2050,12 +2050,21 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   });
   expect(briefWithHomePid.structuredContent.onboarding.askPerson).toHaveLength(1);
 
-  // Add the home person as living -> brief resolves vaultPersonId & leaves emptyVault, while Gap Radar hints living-only.
+  // Add 9 older archived rows with KWCJ-RN4 plus one active person saved with lowercase kwcj-rn4:
+  // homePerson lookup must skip archived duplicates and resolve the active profile case-insensitively.
+  await t.run(async ctx => {
+    for (let i = 0; i < 9; i++) {
+      await ctx.db.insert("persons", {
+        vaultOwnerId: SUBJECT, fsId: "KWCJ-RN4", name: { given: `Archived ${i}`, surname: "Reed" },
+        sex: "unknown", living: false, researchStatus: "basic", archivedAt: 100 + i, createdAt: 100 + i, updatedAt: 100 + i,
+      });
+    }
+  });
   const createdHome = await call("family_history_save_person", {
     operationId: "home-person-create",
     mode: "create",
     createKey: "home-person-create",
-    fsId: "KWCJ-RN4",
+    fsId: "kwcj-rn4",
     name: { given: "Morgan", surname: "Reed" },
     sex: "unknown",
     living: true,
@@ -2071,11 +2080,38 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   });
   expect(briefPopulated.structuredContent.onboarding).toBeUndefined();
 
+  // Restricted internal brief must not leak homePersonFsId inside vaultInstructions.
+  const restrictedBrief = await t.query(internal.mcpFamilyHistory.getBrief, {
+    principal: { subject: SUBJECT, issuer: ISSUER, clientId: CLIENT_ID, scopes: [] },
+    wholeWorkspace: false,
+    suggestionPersonIds: [],
+  });
+  expect(restrictedBrief.homePerson).toBeNull();
+  expect(restrictedBrief.vaultInstructions?.homePersonFsId).toBeUndefined();
+
+  // Read-only grant on an empty vault never recommends write tools in get_brief or get_gap_radar.
+  const tReadOnly = convexTest(schema, modules);
+  await seedGrant(tReadOnly, { vaultOwnerId: SUBJECT, clientId: "ro-onboard", issuer: ISSUER, scopes: ["family_history:context:read"] });
+  const roToken = await accessToken("ro-onboard");
+  const roCall = async (name: string, args: Record<string, unknown>) =>
+    (await (await tReadOnly.fetch("/mcp", modernRequest("tools/call", roToken, { name, arguments: args }, name))).json()).result;
+  const roBrief = await roCall("family_history_get_brief", {});
+  expect(roBrief.structuredContent).toMatchObject({
+    emptyVault: true,
+    nextRecommendedTool: "family_history_connection",
+    onboarding: { canImport: false },
+  });
+  expect(roBrief.structuredContent.onboarding.familySearchNote).not.toContain("family_history_import_gedcom");
+  const roRadar = await roCall("family_history_get_gap_radar", {});
+  expect(roRadar.structuredContent).toMatchObject({ emptyVault: true, nextRecommendedTool: "family_history_connection" });
+  expect(roRadar.structuredContent.hint).not.toContain("family_history_import_gedcom");
+
   const livingOnlyRadar = await call("family_history_get_gap_radar", {});
   expect(livingOnlyRadar.structuredContent.emptyVault).toBeUndefined();
   expect(livingOnlyRadar.structuredContent.hint).toContain("living");
 
-  // 4. Queue tools expose top-level type: "object" with action enums in tools/list and enforce strict branch rules.
+  // 4. Queue tools expose top-level type: "object" with action enums in tools/list,
+  // while family_history_describe_tools exposes exact per-action branch schemas.
   const listed = await (await t.fetch("/mcp", modernRequest("tools/list", token))).json();
   const tools = listed.result.tools as Array<{ name: string; inputSchema: Record<string, unknown> }>;
   const getQueueTool = tools.find(tool => tool.name === "family_history_get_queue")!;
@@ -2090,6 +2126,12 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
     required: expect.arrayContaining(["action", "operationId", "queueItemId", "expectedVersion"]),
     properties: { action: { enum: expect.arrayContaining(["archive", "restore", "claim", "checkpoint", "request_user_action", "complete", "fail"]) } },
   });
+  const describedQueue = await call("family_history_describe_tools", { names: ["family_history_get_queue", "family_history_update_queue"] });
+  expect(describedQueue.isError).not.toBe(true);
+  const describedGetQueue = describedQueue.structuredContent.tools[0].inputSchema;
+  const describedUpdateQueue = describedQueue.structuredContent.tools[1].inputSchema;
+  expect(Array.isArray(describedGetQueue.oneOf)).toBe(true);
+  expect(Array.isArray(describedUpdateQueue.oneOf)).toBe(true);
 
   // Valid list without explicit limit succeeds using default 25; list with limit > 50 or foreign queueItemId fails; empty {} fails.
   const queueOk = await call("family_history_get_queue", { action: "list" });
@@ -2100,8 +2142,11 @@ test("empty-vault onboarding, homePerson PID resolution, truthful familySearchAc
   expect(queueBadLimit.isError).toBe(true);
   const queueWrongField = await call("family_history_get_queue", { action: "list", queueItemId: homeId });
   expect(queueWrongField.isError).toBe(true);
-  // Playbook text spells out browser requirement and RootsMagic/Ancestral Quest GEDCOM fallback.
+  // Playbook text spells out browser requirement, RootsMagic fallback, all descendants, and closing report.
   const playbook = await call("family_history_get_playbooks", { playbookId: "import-whole-tree" });
   expect(playbook.structuredContent.playbook.text).toContain("familySearchAccess");
   expect(playbook.structuredContent.playbook.text).toContain("RootsMagic");
+  expect(playbook.structuredContent.playbook.text).toContain("all descendant branches");
+  expect(playbook.structuredContent.playbook.text).toContain("Report the four-generation coverage");
+  expect(playbook.structuredContent.playbook.tools).toContain("family_history_get_playbooks");
 });
