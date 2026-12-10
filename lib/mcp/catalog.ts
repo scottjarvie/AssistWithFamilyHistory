@@ -380,7 +380,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     wholeWorkspaceOnly: true,
     writes: true,
     title: "Import tree batch",
-    description: "Save up to 500 rows combined in the active private tree, including people, relationships, events, sources, citations, original text and candidate claims. Send people before linked records. Unknown living status stays private; declaring deceased requires explicit death evidence. Relationships and possible matches are proposals. Start at batchIndex 0 with a stable importKey. Keep each payload until acknowledged; retry the identical batch after interruption. The cursor records where to continue after this batch. dryRun previews the rows without saving or advancing.",
+    description: "Save up to 500 rows combined in the active private tree, including people (returning fsId and personId/recordId), relationships, events, sources, citations, original text and candidate claims. Send people before linked records. Birth, death, and events accept an optional placeId or auto-link exact existing vault place names. Unknown living status stays private; declaring deceased requires explicit death evidence. Relationships and possible matches are proposals. For relatives without a FamilySearch PID (e.g. named only in obituaries), use family_history_save_records with createKey instead. Start at batchIndex 0 with a stable importKey; retry identical payloads after interruption.",
     implementedBy: "convex/treeImport.importBatch",
   },
   {

@@ -9,15 +9,18 @@ export const GEDCOM_MCP_MAX_PART_BYTES = 200_000;
 export const GEDCOM_MCP_MAX_PARTS = 16;
 
 const importKey = z.string().trim().min(1).max(100);
-const personFsId = z.string().trim().min(1).max(32).regex(/^[a-z0-9-]+$/i).toUpperCase();
+const personFsId = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9-]+$/).toUpperCase()
+  .describe("FamilySearch PID (letters, digits, hyphens; normalized to uppercase).");
+const placeIdRef = z.string().trim().min(1).max(120)
+  .describe("Optional existing vault place ID to link directly.");
 const namePart = z.string().trim().max(100);
 const name = z.object({ given: namePart, surname: namePart }).strict();
 const note = z.string().trim().min(1).max(4_000);
 const detail = z.string().trim().min(1).max(500);
 const modelHint = z.string().trim().min(1).max(100);
 const harvestProofLevel = z.enum([PROOF_LEVELS[0], PROOF_LEVELS[1]]);
-const vital = z.object({ date: detail.optional(), place: detail.optional() }).strict()
-  .refine(value => Boolean(value.date || value.place), { message: "Give a date or place." });
+const vital = z.object({ date: detail.optional(), place: detail.optional(), placeId: placeIdRef.optional() }).strict()
+  .refine(value => Boolean(value.date || value.place || value.placeId), { message: "Give a date, place, or placeId." });
 
 export const treePersonSchema = z.object({
   fsId: personFsId,
@@ -62,7 +65,7 @@ export const treePersonSchema = z.object({
 });
 
 export const treeRelationshipSchema = z.object({
-  fsId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/i),
+  fsId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
   type: z.enum(["Couple", "ParentChild"]),
   person1FsId: personFsId,
   person2FsId: personFsId,
@@ -78,6 +81,7 @@ export const treeEventSchema = z.object({
   customType: detail.optional(),
   date: detail.optional(),
   place: detail.optional(),
+  placeId: placeIdRef.optional(),
   description: note.optional(),
   notes: note.optional(),
 }).strict();

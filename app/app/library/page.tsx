@@ -147,7 +147,11 @@ export default async function LibraryPage() {
                 {group.entries.map(entry => (
                   <li key={entry.href} className="space-y-1 py-3">
                     <SafeAnchor href={entry.href} className="font-medium text-primary underline">{entry.name}</SafeAnchor>
-                    <p className="font-medium text-stone-600">{entry.era}</p>
+                    <p className="font-medium text-stone-600">
+                      {entry.era} · {entry.needsLogin ? "Login required" : "No login"}
+                      {entry.needsBrowserJS ? " · Browser JS" : " · Plain HTTP"}
+                      {entry.freeImages ? " · Free images" : ""}
+                    </p>
                     <p className="text-stone-700">{entry.focus}</p>
                   </li>
                 ))}

@@ -2826,7 +2826,7 @@ async function personGapRadar(
   if (subject.living) {
     return {
       subject: { ...subject, redacted: true as const }, proofLevel: null, provenance: null,
-      facets: unverifiedFacets(), gaps: [], conflicts: [], spellingVariants: [], activeDeadEnds: [],
+      facets: unverifiedFacets(), gaps: [], awaitingReview: [], conflicts: [], spellingVariants: [], activeDeadEnds: [],
     };
   }
 
@@ -2896,7 +2896,8 @@ async function personGapRadar(
       model: selected ? undefined : provenance.model,
     } : null,
     facets,
-    gaps: GAP_FACETS.filter(facet => facets[facet] === "missing" || facets[facet] === "unverified"),
+    gaps: GAP_FACETS.filter(facet => facets[facet] === "missing"),
+    awaitingReview: GAP_FACETS.filter(facet => facets[facet] === "unverified"),
     conflicts: GAP_FACETS.filter(facet => facets[facet] === "contested"),
     spellingVariants: overview ? [] : (person.spellingVariants ?? []).slice(0, limit).map(row => ({ variant: row.variant })),
     // Omit unreviewed free-text notes, targets, and search queries from Gap Radar so
@@ -2940,10 +2941,14 @@ export const getGapRadar = internalQuery({
       .sort((a, b) => (b.researchPriority ?? 0) - (a.researchPriority ?? 0) || b._creationTime - a._creationTime || String(a._id).localeCompare(String(b._id)));
     const radars = await Promise.all(candidates.slice(0, RADAR_CANDIDATE_SCAN).map(person =>
       personGapRadar(ctx, owner, person, size, selected, true)));
-    const priorities = radars.flatMap((result, index) => result.gaps.length || result.conflicts.length ? [{
+    const priorities = radars.flatMap((result, index) => result.gaps.length || result.conflicts.length || result.awaitingReview.length ? [{
       rank: candidates[index].researchPriority ?? 0, id: result.subject.id, name: "name" in result.subject ? result.subject.name : "",
-      proofLevel: result.proofLevel, gaps: result.gaps, conflicts: result.conflicts,
-    }] : []).sort((a, b) => b.rank - a.rank || b.conflicts.length - a.conflicts.length || b.gaps.length - a.gaps.length);
+      proofLevel: result.proofLevel, gaps: result.gaps, awaitingReview: result.awaitingReview, conflicts: result.conflicts,
+    }] : []).sort((a, b) =>
+      b.rank - a.rank
+      || b.conflicts.length - a.conflicts.length
+      || b.gaps.length - a.gaps.length
+      || b.awaitingReview.length - a.awaitingReview.length);
     const canWriteResearch = grant ? effectiveScopes(grant).includes("family_history:research:write") : false;
     const emptyVault = !selected && candidates.length === 0
       ? (await ctx.db.query("persons").withIndex("by_owner_living_priority", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).take(1)).length === 0
@@ -2965,7 +2970,7 @@ export const getGapRadar = internalQuery({
         : {};
     return packGapRadar({
       subject: { kind: selected ? "selected_people" : "vault" },
-      priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, conflicts }) => ({ id, name, proofLevel, gaps, conflicts })),
+      priorities: priorities.slice(0, size).map(({ id, name, proofLevel, gaps, awaitingReview, conflicts }) => ({ id, name, proofLevel, gaps, awaitingReview, conflicts })),
       ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
       ...emptyHint,
     });

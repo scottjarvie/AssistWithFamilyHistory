@@ -50,8 +50,9 @@ test("previews a mixed batch with no writes and retains separate same-name ident
     history: await ctx.db.query("agentActivity").collect(),
   }))).toEqual({ people: [], links: [], suggestions: [], receipts: [], history: [] });
   const result = await send(input);
-  expect(result.results).toEqual(preview.results);
+  expect(result.results.map(({ recordId: _r, personId: _p, ...rest }) => rest)).toEqual(preview.results);
   expect(result.results.map(row => row.status)).toEqual(["created", "created", "created", "failed", "created", "failed", "failed"]);
+  expect(result.results[0]).toMatchObject({ kind: "person", fsId: person(0).fsId, personId: expect.any(String), recordId: expect.any(String) });
   expect(result.results[1].suggestions).toBe(1);
   const { people, links, suggestions } = await t.run(async ctx => ({
     people: await ctx.db.query("persons").collect(),
@@ -586,4 +587,51 @@ test("enforces 3 MiB combined GEDCOM cap, bounded active staging per grant, and 
   expect(warnResult).toMatchObject({ status: "imported", added: { person: 1 } });
   const warnEvents = await t.run(ctx => ctx.db.query("usageLimitEvents").collect());
   expect(warnEvents.some(e => e.mode === "warn" && e.source === "gedcom_import" && e.limit === "mcpBatchMaxBytes")).toBe(true);
+});
+
+test("import_tree_batch validates explicit placeId (rejects foreign/archived) and guards placeholder placeId enrichment", async () => {
+  const { t, send } = await setup();
+  const [ownedPlace, archivedPlace, foreignPlace, secondPlace] = await t.run(async ctx => [
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "Boston", fullName: "Boston, Suffolk, Massachusetts", type: "city", createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "Archived", fullName: "Archived Town", type: "city", archivedAt: 2, createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: "other-owner", name: "Foreign", fullName: "Foreign Town", type: "city", createdAt: 1, updatedAt: 1 }),
+    await ctx.db.insert("places", { vaultOwnerId: owner, name: "London", fullName: "London, England", type: "city", createdAt: 1, updatedAt: 1 }),
+  ]);
+
+  const batch0 = await send({
+    importKey: "place-guards",
+    batchIndex: 0,
+    people: [
+      { ...person(1), birth: { date: "1880", place: "Boston, Suffolk, Massachusetts" } },
+      { ...person(2), birth: { date: "1882", placeId: String(foreignPlace) } },
+      { ...person(3), death: { date: "1940", placeId: String(archivedPlace) } },
+      { ...person(4), birth: { date: "1885", place: "Unmatched Hamlet" } },
+    ],
+    events: [
+      { importKey: "ev-good", personFsId: person(1).fsId, type: "residence", placeId: String(ownedPlace) },
+      { importKey: "ev-bad", personFsId: person(1).fsId, type: "residence", placeId: String(foreignPlace) },
+    ],
+  });
+  expect(batch0.results.map(r => [r.kind, r.status, r.code])).toEqual([
+    ["person", "created", undefined],
+    ["person", "failed", "UNRESOLVED_PLACE"],
+    ["person", "failed", "UNRESOLVED_PLACE"],
+    ["person", "created", undefined],
+    ["event", "created", undefined],
+    ["event", "failed", "UNRESOLVED_PLACE"],
+  ]);
+  const p1 = await t.run(ctx => ctx.db.get(batch0.results[0].personId as Id<"persons">));
+  expect(p1?.birth?.place).toEqual({ original: "Boston, Suffolk, Massachusetts", placeId: ownedPlace });
+
+  // Trying to enrich Unmatched Hamlet with a different place text + London placeId must NOT bind London to Unmatched Hamlet.
+  const batch1 = await send({
+    importKey: "place-guards",
+    batchIndex: 1,
+    people: [
+      { ...person(4), birth: { place: "London, England", placeId: String(secondPlace) } },
+    ],
+  });
+  expect(batch1.results[0].status).toBe("unchanged");
+  const p4 = await t.run(ctx => ctx.db.get(batch0.results[3].personId as Id<"persons">));
+  expect(p4?.birth?.place).toEqual({ original: "Unmatched Hamlet" });
 });

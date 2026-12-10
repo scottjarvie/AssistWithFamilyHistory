@@ -39,6 +39,7 @@ type PersonRadar = {
   provenance: { actorKind: "human" | "ai"; model?: string; clientName?: string; recordedAt: number } | null;
   facets: Facets;
   gaps: GapFacet[];
+  awaitingReview?: GapFacet[];
   conflicts: GapFacet[];
   spellingVariants: { variant: string }[];
   activeDeadEnds: DeadEnd[];
@@ -46,7 +47,7 @@ type PersonRadar = {
 };
 type VaultRadar = {
   subject: { kind: "vault" | "selected_people" };
-  priorities: { id: string; name: string; proofLevel: ProofLevel | null; gaps: GapFacet[]; conflicts: GapFacet[] }[];
+  priorities: { id: string; name: string; proofLevel: ProofLevel | null; gaps: GapFacet[]; awaitingReview?: GapFacet[]; conflicts: GapFacet[] }[];
   candidatesCapped?: true;
   emptyVault?: true;
   hint?: string;
@@ -68,7 +69,7 @@ export function packGapRadar(radar: RadarBody) {
     const out = {
       schema: GAP_RADAR_SCHEMA, ...radar, priorities: radar.priorities.map(row => ({
         id: radarText(row.id, 110), name: radarText(row.name, 144), proofLevel: row.proofLevel,
-        gaps: boundedFacets(row.gaps), conflicts: boundedFacets(row.conflicts),
+        gaps: boundedFacets(row.gaps), awaitingReview: boundedFacets(row.awaitingReview ?? []), conflicts: boundedFacets(row.conflicts),
       })),
       ...(radar.hint !== undefined ? { hint: radarText(radar.hint, 280) } : {}),
       ...(radar.nextRecommendedTool !== undefined ? { nextRecommendedTool: radarText(radar.nextRecommendedTool, 64) } : {}),
@@ -85,6 +86,7 @@ export function packGapRadar(radar: RadarBody) {
   const out = {
     schema: GAP_RADAR_SCHEMA, ...radar,
     gaps: boundedFacets(radar.gaps),
+    awaitingReview: boundedFacets(radar.awaitingReview ?? []),
     conflicts: boundedFacets(radar.conflicts),
     subject: { ...radar.subject, id: radarText(radar.subject.id, 110), name: clipped(radar.subject.name) },
     provenance: radar.provenance ? {

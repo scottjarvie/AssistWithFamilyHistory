@@ -13,6 +13,11 @@ export type HarvestWriter = {
   provenance: NonNullable<Doc<"persons">["creationProvenance"]>;
 };
 type PersonLookup = (key: string) => Promise<{ id?: Id<"persons"> } | null>;
+export type ResolvedPlace = { original: string; placeId?: Id<"places"> };
+export type PlaceResolver = (
+  placeText?: string,
+  placeIdRaw?: string,
+) => Promise<{ place?: ResolvedPlace; error?: "UNRESOLVED_PLACE" }>;
 const failed = (code: string): HarvestOutcome => ({ status: "failed", code });
 
 export function importDate(original?: string) {
@@ -24,9 +29,10 @@ export function importDate(original?: string) {
   return { original, ...(year ? { year: Number(year) } : {}), ...(approximate ? { approximate: true } : {}) };
 }
 
-export const importPlace = (original?: string) => original ? { original } : undefined;
-export const importVital = (vital?: { date?: string; place?: string }) =>
-  vital ? { date: importDate(vital.date), place: importPlace(vital.place) } : undefined;
+export const importPlace = (original?: string, placeId?: Id<"places">): ResolvedPlace | undefined =>
+  original ? { original, ...(placeId ? { placeId } : {}) } : undefined;
+export const importVital = (vital?: { date?: string; place?: string }, resolvedPlace?: ResolvedPlace) =>
+  vital ? { date: importDate(vital.date), place: resolvedPlace ?? importPlace(vital.place) } : undefined;
 
 export function harvestProvenance(write: HarvestWriter, now: number, model?: string, whyLeading?: string): ProofProvenance {
   return {
@@ -38,7 +44,13 @@ export function harvestProvenance(write: HarvestWriter, now: number, model?: str
   };
 }
 
-export function treeEvidenceWriter(ctx: QueryCtx, owner: string, findPerson: PersonLookup, write?: HarvestWriter) {
+export function treeEvidenceWriter(
+  ctx: QueryCtx,
+  owner: string,
+  findPerson: PersonLookup,
+  write?: HarvestWriter,
+  resolvePlace?: PlaceResolver,
+) {
   const events = new Map<string, { id?: Id<"events">; type: HarvestEvent["type"] }>();
   const previewRoles = new Set<string>();
   const now = Date.now();
@@ -49,6 +61,12 @@ export function treeEvidenceWriter(ctx: QueryCtx, owner: string, findPerson: Per
   async function saveEvent(input: HarvestEvent): Promise<HarvestOutcome> {
     const person = await findPerson(input.personFsId);
     if (!person) return failed("UNRESOLVED_PERSON");
+    const placeResolution = resolvePlace
+      ? await resolvePlace(input.place, input.placeId)
+      : input.placeId
+        ? { error: "UNRESOLVED_PLACE" as const }
+        : { place: importPlace(input.place) };
+    if (placeResolution.error) return failed(placeResolution.error);
     const found = await dbEvent(input.importKey);
     if (found.length > 1) return failed("AMBIGUOUS_EVENT_KEY");
     const stored = found[0];
@@ -64,7 +82,7 @@ export function treeEvidenceWriter(ctx: QueryCtx, owner: string, findPerson: Per
     if (linked) return { status: "unchanged", ...(write && id ? { recordId: id } : {}) };
     const eventId = id ?? (write && await write.ctx.db.insert("events", {
       vaultOwnerId: owner, importKey: input.importKey, type: input.type,
-      customType: input.customType, date: importDate(input.date), place: importPlace(input.place),
+      customType: input.customType, date: importDate(input.date), place: placeResolution.place,
       description: input.description, notes: input.notes, proofLevel: "harvested",
       proofProvenance: harvestProvenance(write, now), createdAt: now, updatedAt: now,
     }));

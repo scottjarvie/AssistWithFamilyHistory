@@ -132,6 +132,9 @@ function relayOrigin(): string {
   return url.origin;
 }
 
+const UPLOAD_STORAGE_NOTE =
+  "storage.usedBytes counts retained originals, cleaned viewing copies (tiny/medium/large for images), and active in-flight upload holds (so usedBytes can fluctuate while parallel uploads are in flight).";
+
 export const beginMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -215,6 +218,7 @@ export const beginMcpEvidenceUpload = internalAction({
       return {
         status: "pending_upload" as const,
         storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
+        storageNote: UPLOAD_STORAGE_NOTE,
         uploadRef: planned.uploadRef,
         upload: {
           method: "PUT" as const,
@@ -238,7 +242,8 @@ export const beginMcpEvidenceUpload = internalAction({
     }
     return {
       status: "pending_upload" as const,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
+      storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
+      storageNote: UPLOAD_STORAGE_NOTE,
       uploadRef: planned.uploadRef,
       upload: {
         method: "PUT" as const,
@@ -478,7 +483,9 @@ export const finishMcpEvidenceUpload = internalAction({
         mediaId: String(session.mediaId),
         uploadRef: session.ref,
         replayed: true,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),        privacy: "private" as const,
+        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:args.principal.subject.trim()}),
+        storageNote: UPLOAD_STORAGE_NOTE,
+        privacy: "private" as const,
         reviewStatus: "unreviewed" as const,
         rightsStatus: "unknown" as const,
         aiUseAllowed: false,
@@ -535,7 +542,8 @@ export const finishMcpEvidenceUpload = internalAction({
           mediaId: String(committed.mediaId),
           uploadRef: session.ref,
           replayed: committed.replayed,
-        storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:session.vaultOwnerId}),
+          storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:session.vaultOwnerId}),
+          storageNote: UPLOAD_STORAGE_NOTE,
           privacy: "private" as const,
           reviewStatus: "unreviewed" as const,
           rightsStatus: "unknown" as const,
@@ -582,6 +590,7 @@ export const finishMcpEvidenceUpload = internalAction({
         uploadRef: session.ref,
         replayed: committed.replayed,
         storage:await ctx.runQuery(internalApi.usageLimits.storageInternal,{ownerId:session.vaultOwnerId}),
+        storageNote: UPLOAD_STORAGE_NOTE,
         privacy: "private" as const,
         reviewStatus: "unreviewed" as const,
         rightsStatus: "unknown" as const,
