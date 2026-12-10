@@ -88,13 +88,18 @@ function formatEventRef(ev: { label: string; year: number | null; endYear: numbe
 
 function hierarchicalPlaceLabel(places: Map<string, { id: string; name: string; fullName: string; parentId: string | null }>, place: { id: string; name: string; fullName: string; parentId: string | null }): string {
   const parts: string[] = [];
+  const seenTokens = new Set<string>();
   const seen = new Set<string>();
   let current: { id: string; name: string; fullName: string; parentId: string | null } | undefined = place;
   while (current && !seen.has(current.id)) {
     seen.add(current.id);
     const label = (current.fullName || current.name).trim();
-    if (label && !parts.some((existing) => existing.toLowerCase().includes(label.toLowerCase()))) {
-      parts.push(label);
+    for (const token of label.split(",").map((segment) => segment.trim()).filter(Boolean)) {
+      const normalized = token.toLowerCase();
+      if (!seenTokens.has(normalized)) {
+        seenTokens.add(normalized);
+        parts.push(token);
+      }
     }
     current = current.parentId ? places.get(current.parentId) : undefined;
   }

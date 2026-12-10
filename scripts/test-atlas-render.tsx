@@ -441,6 +441,7 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
         { id: "boston", name: "Boston", fullName: "Boston, Massachusetts, United States", type: "city", latitude: 42.36, longitude: -71.06, parentId: null },
         { id: "eng", name: "England", fullName: "England", type: "country", latitude: null, longitude: null, parentId: null },
         { id: "yorkshire", name: "Yorkshire", fullName: "Yorkshire", type: "county", latitude: null, longitude: null, parentId: "eng" },
+        { id: "new-england", name: "New England", fullName: "New England", type: "region", latitude: null, longitude: null, parentId: "eng" },
       ],
     },
     {},
@@ -449,12 +450,17 @@ test("VisualAtlas deep-links initialPlaceId (including parent places) into Place
   const yorkshireMap = renderToStaticMarkup(
     <VisualAtlas snapshot={hierarchySnap} initialView="map" initialPersonId="p1" initialHeatmapMode initialPlaceId="yorkshire" />,
   );
+  const newEnglandMap = renderToStaticMarkup(
+    <VisualAtlas snapshot={hierarchySnap} initialView="map" initialPersonId="p1" initialHeatmapMode initialPlaceId="new-england" />,
+  );
   const bostonOnlyMap = renderToStaticMarkup(
     <VisualAtlas snapshot={hierarchySnap} initialView="map" initialPersonId="p1" initialHeatmapMode />,
   );
   const yorkshireBox = yorkshireMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
+  const newEnglandBox = newEnglandMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
   const bostonOnlyBox = bostonOnlyMap.match(/<svg[^>]*role="group"[^>]*viewBox="([^"]+)"/)?.[1];
   assert.ok(yorkshireBox && bostonOnlyBox && yorkshireBox !== bostonOnlyBox, "Yorkshire with England parent resolves parent hierarchy bounds instead of Boston");
+  assert.equal(newEnglandBox, yorkshireBox, "New England with England parent keeps whole-token parent England instead of dropping it as a substring");
 
   const missingMapPlace = renderToStaticMarkup(
     <VisualAtlas snapshot={fixture()} initialView="map" initialPersonId="ada" initialHeatmapMode initialPlaceId="missing-place-id" />,
