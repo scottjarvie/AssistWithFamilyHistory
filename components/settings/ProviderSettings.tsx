@@ -231,7 +231,7 @@ export function ProviderSettings() {
                   className={`p-4 rounded-lg border text-left transition-colors ${
                     settings.selectedModel === model.id
                       ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/50"
+                      : "border-edge hover:border-primary/50"
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">

@@ -76,14 +76,14 @@ export function StoryReviewAssignmentForm({
         value={reviewer}
         onChange={(event) => setReviewer(event.target.value)}
         placeholder="Assign reviewer"
-        className="h-11 w-full border border-border bg-card px-3 text-base text-foreground outline-none focus:border-ring md:pointer-fine:h-9 md:pointer-fine:text-sm"
+        className="h-11 w-full border border-edge bg-card px-3 text-base text-foreground outline-none focus:border-ring md:pointer-fine:h-9 md:pointer-fine:text-sm"
       />
       <textarea
         value={note}
         onChange={(event) => setNote(event.target.value)}
         aria-label="Assignment note"
         placeholder="Optional assignment note"
-        className="min-h-20 w-full resize-y border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-ring"
+        className="min-h-20 w-full resize-y border border-edge bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-ring"
       />
       <label className="flex items-start gap-2 border border-border bg-muted px-3 py-3 text-sm text-foreground">
         <input
@@ -109,7 +109,7 @@ export function StoryReviewAssignmentForm({
             value={secondReviewerName}
             onChange={(event) => setSecondReviewerName(event.target.value)}
             placeholder="Assign second reviewer"
-            className="h-11 w-full border border-border bg-card px-3 text-base text-foreground outline-none focus:border-ring md:pointer-fine:h-9 md:pointer-fine:text-sm"
+            className="h-11 w-full border border-edge bg-card px-3 text-base text-foreground outline-none focus:border-ring md:pointer-fine:h-9 md:pointer-fine:text-sm"
           />
           <label className="flex min-h-11 items-center gap-2 text-sm text-foreground md:pointer-fine:min-h-0">
             <input

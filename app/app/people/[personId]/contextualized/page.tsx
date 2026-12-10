@@ -115,7 +115,7 @@ export default function ContextualizedPage({ params }: PageProps) {
               </Button>
             )}
             <Button asChild variant="outline">
-              <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
+              <Link href={`/app/people/${personId}`}>Back to person workspace</Link>
             </Button>
           </CardContent>
         </Card>
@@ -127,7 +127,7 @@ export default function ContextualizedPage({ params }: PageProps) {
     <div className="p-4 sm:p-8">
       <Link
         href={`/app/people/${personId}`}
-        className="mb-4 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+        className="mb-2 inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to {personName}
