@@ -12,6 +12,9 @@ import type { AtlasPerson, AtlasSnapshot } from "@/lib/atlas/types";
 
 export type AnniversaryPerson = { id: string; name: string };
 
+/** Calendar date in the viewer's local calendar (1-based month and day). */
+export type CalendarDay = { year: number; month: number; day: number };
+
 export type Anniversary = {
   key: string;
   /** Plain event kind for display, e.g. "Birth", "Marriage", "Burial". */
@@ -89,10 +92,23 @@ function titleCase(value: string): string {
   return clean ? clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase() : "Event";
 }
 
-/** Nearest anniversary of month/day to the reference day, across the year boundary. */
-function nearestAnniversary(month: number, day: number, reference: Date): { offsetDays: number; anniversaryYear: number } {
-  const refYear = reference.getUTCFullYear();
-  const refDay = Date.UTC(refYear, reference.getUTCMonth(), reference.getUTCDate());
+function resolveCalendarDay(reference: Date | CalendarDay): CalendarDay | null {
+  if (reference instanceof Date) {
+    if (Number.isNaN(reference.getTime())) return null;
+    return {
+      year: reference.getFullYear(),
+      month: reference.getMonth() + 1,
+      day: reference.getDate(),
+    };
+  }
+  if (!validDay(reference.year, reference.month, reference.day)) return null;
+  return reference;
+}
+
+/** Nearest anniversary of month/day to the reference calendar day, across the year boundary. */
+function nearestAnniversary(month: number, day: number, reference: CalendarDay): { offsetDays: number; anniversaryYear: number } {
+  const refYear = reference.year;
+  const refDay = Date.UTC(refYear, reference.month - 1, reference.day);
   let best = { offsetDays: Number.POSITIVE_INFINITY, anniversaryYear: refYear };
   for (const year of [refYear - 1, refYear, refYear + 1]) {
     // A 29 February anniversary falls on 28 February in common years.
@@ -108,9 +124,18 @@ type Candidate = { key: string; kind: string; date: string | null; people: Atlas
 /**
  * Find anniversaries on the reference day; if none, within ±3 days. Never
  * invents anything: an empty vault or one without exact dates returns "none".
+ *
+ * When a `Date` is passed, it is read in the caller's local calendar so "today"
+ * follows the viewer's timezone rather than UTC midnight. Multi-participant
+ * events fail closed when `persons`, `personEvents`, or `connections` are capped
+ * so a trimmed living or unknown-status witness can never leak a shared date.
  */
-export function findOnThisDayAnniversaries(snapshot: AtlasSnapshot | null | undefined, referenceDate: Date): OnThisDayResult {
-  if (!snapshot || Number.isNaN(referenceDate.getTime())) return { mode: "none", items: [] };
+export function findOnThisDayAnniversaries(
+  snapshot: AtlasSnapshot | null | undefined,
+  referenceDate: Date | CalendarDay,
+): OnThisDayResult {
+  const refDay = resolveCalendarDay(referenceDate);
+  if (!snapshot || !refDay) return { mode: "none", items: [] };
   const people = new Map(snapshot.people.map((person) => [person.id, person]));
   const places = new Map(snapshot.places.map((place) => [place.id, place]));
   const placeName = (id: string | null, fallback: string | null) => (id ? places.get(id)?.fullName : null) ?? fallback ?? null;
@@ -118,15 +143,93 @@ export function findOnThisDayAnniversaries(snapshot: AtlasSnapshot | null | unde
 
   for (const person of snapshot.people) {
     if (!isConfirmedDeceased(person)) continue;
-    candidates.push({ key: `birth:${person.id}`, kind: "Birth", date: person.birthDate, people: [person], place: placeName(person.birthPlaceId, person.birthPlaceName) });
-    candidates.push({ key: `death:${person.id}`, kind: "Death", date: person.deathDate, people: [person], place: placeName(person.deathPlaceId, person.deathPlaceName) });
+    if (!person.birthDateImprecise) {
+      candidates.push({ key: `birth:${person.id}`, kind: "Birth", date: person.birthDate, people: [person], place: placeName(person.birthPlaceId, person.birthPlaceName) });
+    }
+    if (!person.deathDateImprecise) {
+      candidates.push({ key: `death:${person.id}`, kind: "Death", date: person.deathDate, people: [person], place: placeName(person.deathPlaceId, person.deathPlaceName) });
+    }
+  }
+
+  // Collect every person linked to an event or relationship via connections too (e.g. `participated_in`).
+  const eventConnectionPeople = new Map<string, string[]>();
+  const relationshipConnectionPeople = new Map<string, string[]>();
+  for (const connection of snapshot.connections ?? []) {
+    if (connection.fromKind === "person" && connection.toKind === "event") {
+      const list = eventConnectionPeople.get(connection.toId);
+      if (list) list.push(connection.fromId);
+      else eventConnectionPeople.set(connection.toId, [connection.fromId]);
+    } else if (connection.fromKind === "event" && connection.toKind === "person") {
+      const list = eventConnectionPeople.get(connection.fromId);
+      if (list) list.push(connection.toId);
+      else eventConnectionPeople.set(connection.fromId, [connection.toId]);
+    } else if (connection.fromKind === "person" && connection.toKind === "relationship") {
+      const list = relationshipConnectionPeople.get(connection.toId);
+      if (list) list.push(connection.fromId);
+      else relationshipConnectionPeople.set(connection.toId, [connection.fromId]);
+    } else if (connection.fromKind === "relationship" && connection.toKind === "person") {
+      const list = relationshipConnectionPeople.get(connection.fromId);
+      if (list) list.push(connection.toId);
+      else relationshipConnectionPeople.set(connection.fromId, [connection.toId]);
+    }
+  }
+
+  // Fail closed on shared events when any participant/connection slice is capped so a
+  // dropped living or unknown-status witness can never expose a shared event's date.
+  const eventPrivacyGraphCapped = Boolean(
+    snapshot.limits?.persons?.capped ||
+      snapshot.limits?.personEvents?.capped ||
+      snapshot.limits?.connections?.capped,
+  );
+  const linked = new Map<string, string[]>();
+  for (const row of snapshot.personEvents) {
+    const list = linked.get(row.eventId);
+    if (list) list.push(row.personId);
+    else linked.set(row.eventId, [row.personId]);
+  }
+  const privacyBlockedEventKeys = new Set<string>();
+  for (const event of snapshot.events) {
+    const participantIds = [...new Set(linked.get(event.id) ?? [])];
+    const connectedIds = [...new Set(eventConnectionPeople.get(event.id) ?? [])];
+    const allIds = [...new Set([...participantIds, ...connectedIds])];
+    if (!allIds.length) continue;
+    const allPeople = allIds.map((id) => people.get(id));
+    if (!allPeople.every(isConfirmedDeceased)) {
+      const exact = parseExactDate(event.date);
+      if (exact) {
+        for (const id of allIds) {
+          privacyBlockedEventKeys.add(`${id}|${exact.year}-${exact.month}-${exact.day}`);
+        }
+      }
+      continue;
+    }
+    if (eventPrivacyGraphCapped || event.dateImprecise || event.endYear !== null) continue;
+    const displayPeople = (participantIds.length ? participantIds : connectedIds).map((id) => people.get(id)!);
+    candidates.push({
+      key: `event:${event.id}`,
+      kind: titleCase(event.label || event.type),
+      date: event.date,
+      people: displayPeople,
+      place: placeName(event.placeId, event.placeName),
+    });
   }
 
   for (const relationship of snapshot.relationships) {
     if (relationship.type !== "Couple" || relationship.reviewStatus === "proposed") continue;
     const pair = [people.get(relationship.person1), people.get(relationship.person2)];
     if (!pair.every(isConfirmedDeceased)) continue;
+    const connectedRelPeople = (relationshipConnectionPeople.get(relationship.id) ?? []).map((id) => people.get(id));
+    if (!connectedRelPeople.every(isConfirmedDeceased)) continue;
     relationship.facts.forEach((fact, index) => {
+      if (fact.dateImprecise) return;
+      const exact = parseExactDate(fact.date);
+      if (
+        exact &&
+        (privacyBlockedEventKeys.has(`${relationship.person1}|${exact.year}-${exact.month}-${exact.day}`) ||
+          privacyBlockedEventKeys.has(`${relationship.person2}|${exact.year}-${exact.month}-${exact.day}`))
+      ) {
+        return;
+      }
       candidates.push({
         key: `rel:${relationship.id}:${index}`,
         kind: titleCase(fact.type || "Marriage"),
@@ -134,27 +237,6 @@ export function findOnThisDayAnniversaries(snapshot: AtlasSnapshot | null | unde
         people: pair as AtlasPerson[],
         place: placeName(fact.placeId, fact.placeName),
       });
-    });
-  }
-
-  const linked = new Map<string, string[]>();
-  for (const row of snapshot.personEvents) {
-    const list = linked.get(row.eventId);
-    if (list) list.push(row.personId);
-    else linked.set(row.eventId, [row.personId]);
-  }
-  for (const event of snapshot.events) {
-    const ids = [...new Set(linked.get(event.id) ?? [])];
-    // An event must belong to recorded people, and every one of them must be confirmed deceased.
-    if (!ids.length) continue;
-    const eventPeople = ids.map((id) => people.get(id));
-    if (!eventPeople.every(isConfirmedDeceased)) continue;
-    candidates.push({
-      key: `event:${event.id}`,
-      kind: titleCase(event.label || event.type),
-      date: event.date,
-      people: eventPeople as AtlasPerson[],
-      place: placeName(event.placeId, event.placeName),
     });
   }
 
@@ -166,7 +248,7 @@ export function findOnThisDayAnniversaries(snapshot: AtlasSnapshot | null | unde
     const dedupe = `${candidate.kind.toLowerCase()}|${exact.year}-${exact.month}-${exact.day}|${candidate.people.map((p) => p.id).sort().join(",")}`;
     if (seen.has(dedupe)) continue;
     seen.add(dedupe);
-    const { offsetDays, anniversaryYear } = nearestAnniversary(exact.month, exact.day, referenceDate);
+    const { offsetDays, anniversaryYear } = nearestAnniversary(exact.month, exact.day, refDay);
     if (Math.abs(offsetDays) > ON_THIS_DAY_WINDOW_DAYS) continue;
     const yearsAgo = anniversaryYear - exact.year;
     if (yearsAgo < 1) continue;

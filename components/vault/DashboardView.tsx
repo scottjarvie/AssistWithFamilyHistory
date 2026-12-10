@@ -10,7 +10,7 @@ import { SectionGlyph, type SectionGlyphKind } from "@/components/design/Section
 import { UtcDate } from "@/components/design/UtcDate";
 import type { api } from "@/convex/_generated/api";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
-import { findOnThisDayAnniversaries } from "@/lib/vault/onThisDay";
+import type { CalendarDay } from "@/lib/vault/onThisDay";
 import { DashboardFanHero } from "./DashboardFanHero";
 import { OnThisDayCard } from "./OnThisDayCard";
 
@@ -119,12 +119,11 @@ export function DashboardView({
   showFirstAiSetup?: boolean;
   /** The vault's Atlas snapshot, or null when it could not be read. */
   snapshot?: AtlasSnapshot | null;
-  referenceDate?: Date;
+  referenceDate?: Date | CalendarDay;
 }) {
   const isEmptyWorkspace = summary.firstStartEligible;
   const priorities = summary.operationsHighlights;
   const ledger = dashboardLedger(summary, snapshot);
-  const anniversaries = findOnThisDayAnniversaries(snapshot, referenceDate ?? new Date());
 
   return <div className="min-w-0 p-4 sm:p-8">
     {isEmptyWorkspace ? <EmptyWorkspace showFirstAiSetup={showFirstAiSetup} /> : <>
@@ -165,7 +164,7 @@ export function DashboardView({
       />
 
       <div className="mt-8">
-        <OnThisDayCard result={anniversaries} available={Boolean(snapshot)} />
+        <OnThisDayCard snapshot={snapshot} referenceDate={referenceDate} available={Boolean(snapshot)} />
       </div>
 
       <div className="mt-8 grid gap-x-10 gap-y-8 lg:grid-cols-3">

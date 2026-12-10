@@ -28,7 +28,17 @@ import type {
 } from "./types";
 import { ATLAS_CAPS, ATLAS_MAX_ARRAY_LENGTH, ATLAS_MAX_SNAPSHOT_BYTES, ATLAS_PROOF_LEVELS } from "./types";
 
-type DateLike = { original?: string; year?: number } | undefined;
+type DateLike =
+  | {
+      original?: string;
+      formal?: string;
+      year?: number;
+      month?: number;
+      day?: number;
+      approximate?: boolean;
+      range?: boolean;
+    }
+  | undefined;
 type PlaceRefLike = { original?: string; placeId?: string } | undefined;
 type FactLike = { date?: DateLike; place?: PlaceRefLike } | undefined;
 
@@ -84,6 +94,29 @@ function resolveDateYear(date: DateLike): number | null {
   return yearFromText(date.original);
 }
 
+/** True when structured metadata marks a date as approximate or a range. */
+function isImpreciseDate(date: DateLike): boolean {
+  if (!date) return false;
+  if (date.approximate === true || date.range === true) return true;
+  if (typeof date.formal === "string") {
+    const formal = date.formal.trim();
+    if (formal.startsWith("A") || formal.includes("/")) return true;
+  }
+  return false;
+}
+
+/** True when an endDate carries any recorded date value, even without a parseable year. */
+function hasRecordedDate(date: DateLike): boolean {
+  if (!date) return false;
+  return (
+    resolveDateYear(date) !== null ||
+    Boolean(clip(date.original, 60)) ||
+    Boolean(clip(date.formal, 60)) ||
+    date.month !== undefined ||
+    date.day !== undefined
+  );
+}
+
 const PROOF_LEVEL_SET = new Set<string>(ATLAS_PROOF_LEVELS);
 
 /** Read only an exact recorded Proof Ladder rung; unrecognized or padded strings return null. */
@@ -130,10 +163,12 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
     livingStatusUnknown: person.livingStatusUnknown === true,
     birthYear,
     birthDate: clip(person.birth?.date?.original, 60),
+    ...(isImpreciseDate(person.birth?.date) ? { birthDateImprecise: true as const } : {}),
     birthPlaceName: clip(person.birth?.place?.original, 160),
     birthPlaceId: person.birth?.place?.placeId ? String(person.birth.place.placeId) : null,
     deathYear,
     deathDate: clip(person.death?.date?.original, 60),
+    ...(isImpreciseDate(person.death?.date) ? { deathDateImprecise: true as const } : {}),
     deathPlaceName: clip(person.death?.place?.original, 160),
     deathPlaceId: person.death?.place?.placeId ? String(person.death.place.placeId) : null,
     researchStatus: person.researchStatus,
@@ -170,6 +205,7 @@ export function projectRelationship(row: RelationshipInput): AtlasRelationship |
       type: clip(fact.type, 40) ?? "Fact",
       year: resolveDateYear(fact.date),
       date: clip(fact.date?.original, 60),
+      ...(isImpreciseDate(fact.date) ? { dateImprecise: true as const } : {}),
       placeId: fact.place?.placeId ? String(fact.place.placeId) : null,
       placeName: clip(fact.place?.original, 160),
     })),
@@ -206,6 +242,7 @@ export function projectEvent(row: EventInput): AtlasEvent | null {
     label: eventTypeLabel(row.type, row.customType),
     year: resolveDateYear(row.date),
     date: clip(row.date?.original, 60),
+    ...(isImpreciseDate(row.date) || hasRecordedDate(row.endDate) ? { dateImprecise: true as const } : {}),
     endYear: resolveDateYear(row.endDate),
     placeId: row.place?.placeId ? String(row.place.placeId) : null,
     placeName: clip(row.place?.original, 160),

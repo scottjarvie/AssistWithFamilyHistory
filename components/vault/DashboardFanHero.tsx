@@ -70,9 +70,9 @@ function Fallback({ message }: { message: string }) {
   return (
     <figure className="min-w-0">
       <PedigreeSketch title="Archival pedigree sketch" className="mx-auto max-w-[360px] text-muted-foreground" />
-      <figcaption className="mt-2 text-center text-sm leading-6 text-muted-foreground">
-        {message}{" "}
-        <Link href="/app/atlas?view=fan" className="whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline">
+      <figcaption className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-center text-sm leading-6 text-muted-foreground">
+        <span>{message}</span>
+        <Link href="/app/atlas?view=fan" className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary underline-offset-4 hover:underline pointer-fine:min-h-0">
           Open Visual Atlas <span aria-hidden="true">→</span>
         </Link>
       </figcaption>

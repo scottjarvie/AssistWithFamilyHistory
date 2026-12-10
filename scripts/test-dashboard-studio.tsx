@@ -11,7 +11,13 @@ import { DashboardView, dashboardLedger, type DashboardSummary } from "../compon
 import { DashboardFanHero, lineageHue, resolveDashboardFan } from "../components/vault/DashboardFanHero";
 import { OnThisDayCard } from "../components/vault/OnThisDayCard";
 import { PrivateFamilyStart, PrivateFirstStartIntro } from "../components/vault/PrivateFamilyStart";
-import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
+import {
+  assembleAtlasSnapshot,
+  emptyAtlasSnapshot,
+  projectEvent,
+  projectPersonBase,
+  projectRelationship,
+} from "../lib/atlas/snapshot";
 import type { AtlasEvent, AtlasSnapshot } from "../lib/atlas/types";
 import { findOnThisDayAnniversaries, parseExactDate } from "../lib/vault/onThisDay";
 import { emptySlices, fixture, person } from "./lib/atlasFixture";
@@ -231,4 +237,103 @@ test("the private first start keeps every field, consent notice and action, with
   }
   assert.equal(count(form, /type="radio"/), 7);
   assert.doesNotMatch(`${intro}${form}`, /#[0-9a-f]{6}|rgba\(|stone-\d|rose-\d|cormorant/i);
+});
+
+test("Wave 3B audit regressions: capped/connection privacy, approximate & ranged dates, local calendar day, and 44px links", () => {
+  // 1a. Uncapped snapshot: event with deceased primary + living/unknown `participated_in` connection must be skipped.
+  const connSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 }),
+        person("uma", "Uma", "Unknown-Status", { livingStatusUnknown: true }),
+      ],
+      events: [event("ev-conn", "marriage", "10 Dec 1875")],
+      personEvents: [{ personId: "abel", eventId: "ev-conn", role: "primary" }],
+      connections: [
+        { id: "c1", fromKind: "person", fromId: "uma", toKind: "event", toId: "ev-conn", relation: "participated_in", state: "accepted" },
+      ],
+    },
+    {},
+    1,
+  );
+  const connResult = findOnThisDayAnniversaries(connSnap, { year: 2026, month: 12, day: 10 });
+  assert.deepEqual(connResult.items.map((item) => item.kind), ["Birth"]);
+
+  // 1b. Capped persons/personEvents/connections must fail closed on shared events so dropped witnesses cannot leak.
+  const cappedSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [person("abel", "Abel", "Marsh", { birthDate: "10 Dec 1850", birthYear: 1850 })],
+      events: [event("ev-mar", "marriage", "10 Dec 1875")],
+      personEvents: [{ personId: "abel", eventId: "ev-mar", role: "primary" }],
+    },
+    { persons: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const cappedResult = findOnThisDayAnniversaries(cappedSnap, { year: 2026, month: 12, day: 10 });
+  assert.deepEqual(cappedResult.items.map((item) => item.kind), ["Birth"]);
+
+  // 2. Structured approximate / range / endDate qualifiers survive Atlas projection and exclude anniversaries.
+  const approxPerson = projectPersonBase({
+    _id: "p-approx",
+    name: { given: "Cora", surname: "Fenn" },
+    sex: "female",
+    living: false,
+    birth: { date: { original: "10 Dec 1850", year: 1850, approximate: true } },
+    death: { date: { original: "10 Dec 1920", year: 1920, formal: "A+1920-12-10" } },
+    researchStatus: "basic",
+  });
+  const exactPartner = projectPersonBase({
+    _id: "p-exact",
+    name: { given: "Abel", surname: "Marsh" },
+    sex: "male",
+    living: false,
+    birth: { date: { original: "10 Dec 1848", year: 1848 } },
+    researchStatus: "basic",
+  });
+  const approxRel = projectRelationship({
+    _id: "r-approx",
+    type: "Couple",
+    person1: "p-approx",
+    person2: "p-exact",
+    reviewStatus: "accepted",
+    facts: [{ type: "Marriage", date: { original: "10 Dec 1875", year: 1875, approximate: true } }],
+  });
+  const rangedEvent = projectEvent({
+    _id: "e-range",
+    type: "residence",
+    date: { original: "10 Dec 1880", year: 1880, range: true },
+    endDate: { original: "15 Dec 1885", year: 1885 },
+  });
+  assert.ok(approxRel && rangedEvent);
+  const qualifierSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [approxPerson, exactPartner],
+      relationships: [approxRel],
+      events: [rangedEvent],
+      personEvents: [{ personId: "p-exact", eventId: "e-range", role: "primary" }],
+    },
+    {},
+    1,
+  );
+  const qualifierResult = findOnThisDayAnniversaries(qualifierSnap, { year: 2026, month: 12, day: 10 });
+  assert.deepEqual(
+    qualifierResult.items.map((item) => `${item.kind}:${item.year}:${item.people[0]?.id}`),
+    ["Birth:1848:p-exact"],
+  );
+
+  // 3. CalendarDay evaluates local dates cleanly and SSR without referenceDate defers to browser local date.
+  const jan1 = findOnThisDayAnniversaries(anniversaryVault(), { year: 2027, month: 1, day: 1 });
+  assert.equal(jan1.mode, "week");
+  assert.equal(jan1.items[0]?.offsetDays, 1);
+  const ssrDefer = html(<OnThisDayCard snapshot={anniversaryVault()} available />);
+  assert.match(ssrDefer, /Checking recorded anniversaries for your local date/);
+
+  // 4. Mobile 44px touch targets on fallback fan link and inline anniversary person links.
+  const fallbackHtml = html(<DashboardFanHero snapshot={null} />);
+  assert.match(fallbackHtml, /min-h-11[^>]*>Open Visual Atlas/);
+  const cardHtml = html(<OnThisDayCard result={findOnThisDayAnniversaries(anniversaryVault(), { year: 2026, month: 12, day: 10 })} />);
+  assert.match(cardHtml, /min-h-11[^>]*>Abel Marsh/);
 });
