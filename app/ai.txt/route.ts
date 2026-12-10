@@ -27,7 +27,7 @@ export function GET() {
     "2. Search before creating and follow nextCursor. Use family_history_get_contexts for IDs and current updatedAt. Reuse createKey for the same record and operationId for a retry.",
     "3. Keep originals and interpretations separate. Record conflicts and use confidenceScore (1–10) with a short confidenceBasis. Automatic acceptance can be undone in the Queue.",
     "4. Use family_history_save_records for per-item results (atomic: true for one fast all-or-nothing transaction) and family_history_save_complete_result for an atomic pass. Batch Queue updates and archives with their _batch tools.",
-    "5. Use family_history_get_evidence for approved evidence or eligible cleaned uploads. Reference-only media can return BYTES_NOT_AVAILABLE. An eligible exact original uses a short-lived link.",
+    "5. Use family_history_get_evidence for approved evidence or eligible cleaned uploads. Uploaded media can deliver real bytes. Reference-only media can return BYTES_NOT_AVAILABLE. An eligible exact original uses a short-lived link.",
     "6. Queue work requested by the person uses ai_on_request. Your suggestions use ai_suggestion and a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
     "7. Check uploadFileCaps in the brief. Automatic read-back covers only eligible cleaned images from this connection’s own uploads.",
     "",
