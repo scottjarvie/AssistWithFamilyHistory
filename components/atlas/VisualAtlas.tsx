@@ -1,12 +1,33 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { FlaskConical } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Clock,
+  FileSearch,
+  FileText,
+  FlaskConical,
+  GitBranch,
+  GitFork,
+  History,
+  Map as MapIcon,
+  PieChart,
+  SearchCheck,
+  Users,
+} from "lucide-react";
 import { defaultFocusPersonId, indexAtlas, personName, resolveInitialPerson } from "@/lib/atlas/graph";
 import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
-import { LAB_ATLAS_VIEWS, PRIMARY_ATLAS_VIEWS, ATLAS_VIEWS, isHeatmapViewAlias, parseAtlasView, sanitizeAtlasPlaceParam, type AtlasViewId } from "./atlasViews";
+import {
+  LAB_ATLAS_VIEWS,
+  PRIMARY_ATLAS_VIEWS,
+  ATLAS_VIEWS,
+  isHeatmapViewAlias,
+  parseAtlasView,
+  sanitizeAtlasPlaceParam,
+  sanitizeAtlasSourceParam,
+  type AtlasViewId,
+} from "./atlasViews";
 import { PedigreeView } from "./PedigreeView";
 import { FanChartView } from "./FanChartView";
 import { DescendancyView } from "./DescendancyView";
@@ -33,6 +54,19 @@ function renderView(view: AtlasViewId, props: AtlasViewProps): ReactNode {
   }
 }
 
+const VIEW_ICONS: Record<AtlasViewId, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
+  pedigree: GitFork,
+  fan: PieChart,
+  descendancy: GitBranch,
+  family: FileText,
+  timeline: Clock,
+  map: MapIcon,
+  xray: FileSearch,
+  fanclub: Users,
+  detective: SearchCheck,
+  place: History,
+};
+
 const TABLE_LABELS: Record<AtlasTable, string> = {
   persons: "people",
   relationships: "relationships",
@@ -49,13 +83,14 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
 
 export { resolveInitialPerson };
 
-/** Single route-state URL writer so SSR, map controls, tab switches, and popstate never diverge. */
+/** Single route-state URL writer so SSR, map/place/source controls, tab switches, and popstate never diverge. */
 function writeUrl(state: {
   view: AtlasViewId;
   personId: string;
   includeProposed: boolean;
   layer: HeatmapLayer;
   placeId: string | null;
+  sourceId: string | null;
   heatmapMode: boolean;
 }) {
   const params = new URLSearchParams(window.location.search);
@@ -67,13 +102,24 @@ function writeUrl(state: {
   if (state.view === "map") {
     if (state.layer !== "all") params.set("layer", state.layer);
     else params.delete("layer");
+  } else {
+    params.delete("layer");
+  }
+
+  if (state.view === "map" || state.view === "place") {
     const safePlace = sanitizeAtlasPlaceParam(state.placeId);
     if (safePlace) params.set("place", safePlace);
     else params.delete("place");
   } else {
-    // Always clear map-specific query params (including legacy text place values) when switching away from the map.
-    params.delete("layer");
     params.delete("place");
+  }
+
+  if (state.view === "xray") {
+    const safeSource = sanitizeAtlasSourceParam(state.sourceId);
+    if (safeSource) params.set("source", safeSource);
+    else params.delete("source");
+  } else {
+    params.delete("source");
   }
   window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
 }
@@ -102,6 +148,7 @@ export function VisualAtlas({
   initialView,
   initialPersonId,
   initialPlaceId = null,
+  initialSourceId = null,
   initialLayer = "all",
   initialHeatmapMode = false,
   initialIncludeProposed = false,
@@ -110,12 +157,14 @@ export function VisualAtlas({
   initialView: AtlasViewId;
   initialPersonId: string | null;
   initialPlaceId?: string | null;
+  initialSourceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
   initialIncludeProposed?: boolean;
 }) {
   const initialSafePlaceId = sanitizeAtlasPlaceParam(initialPlaceId);
-  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
+  const initialSafeSourceId = sanitizeAtlasSourceParam(initialSourceId);
+  const propKey = `${initialView}|${initialPersonId ?? ""}|${initialSafePlaceId ?? ""}|${initialSafeSourceId ?? ""}|${initialLayer}|${initialHeatmapMode ? "1" : "0"}|${initialIncludeProposed ? "1" : "0"}|${snapshot.generatedAt}`;
   const defaultFocus = resolveInitialPerson(snapshot, initialPersonId, initialIncludeProposed);
   const defaultLabOpen = LAB_ATLAS_VIEWS.some((row) => row.id === initialView);
   const [nav, setNav] = useState(() => ({
@@ -124,6 +173,7 @@ export function VisualAtlas({
     focusId: defaultFocus,
     selectedId: defaultFocus,
     placeId: initialSafePlaceId,
+    sourceId: initialSafeSourceId,
     layer: initialLayer,
     heatmapMode: initialHeatmapMode,
     labOpen: defaultLabOpen,
@@ -139,17 +189,18 @@ export function VisualAtlas({
           focusId: defaultFocus,
           selectedId: defaultFocus,
           placeId: initialSafePlaceId,
+          sourceId: initialSafeSourceId,
           layer: initialLayer,
           heatmapMode: initialHeatmapMode,
           labOpen: defaultLabOpen,
           includeProposed: initialIncludeProposed,
           explicitPerson: Boolean(initialPersonId),
         };
-  const { view, focusId, selectedId, placeId, layer, heatmapMode, labOpen, includeProposed } = current;
+  const { view, focusId, selectedId, placeId, sourceId, layer, heatmapMode, labOpen, includeProposed } = current;
   const index = indexAtlas(snapshot, includeProposed);
   const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
 
-  // Keep view, focus, and map lens synchronized with browser back/forward navigation.
+  // Keep view, focus, and deep-link lenses synchronized with browser back/forward navigation.
   useEffect(() => {
     const onPopState = () => {
       const params = new URLSearchParams(window.location.search);
@@ -163,7 +214,8 @@ export function VisualAtlas({
         view: nextView,
         focusId: resolved,
         selectedId: resolved,
-        placeId: nextView === "map" ? sanitizeAtlasPlaceParam(params.get("place")) : null,
+        placeId: nextView === "map" || nextView === "place" ? sanitizeAtlasPlaceParam(params.get("place")) : null,
+        sourceId: nextView === "xray" ? sanitizeAtlasSourceParam(params.get("source")) : null,
         layer: nextView === "map" ? parseHeatmapLayer(params.get("layer")) : "all",
         heatmapMode: nextView === "map" && isHeatmapViewAlias(rawView),
         labOpen: prev.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === nextView),
@@ -200,19 +252,23 @@ export function VisualAtlas({
         includeProposed: nextProposed,
         layer: nextState.layer,
         placeId: nextState.placeId,
+        sourceId: nextState.sourceId,
         heatmapMode: nextState.heatmapMode,
       });
     }
   };
   const chooseView = (next: AtlasViewId) => {
-    // Clicking Migration Map tab explicitly exits heatmap-only alias mode; leaving the map clears stale map params.
+    // Clicking Migration Map tab explicitly exits heatmap-only alias mode; leaving a view clears its unrelated deep links.
     const leavingMap = next !== "map";
+    const keepsPlace = next === "map" || next === "place";
+    const keepsSource = next === "xray";
     const nextState = {
       ...current,
       propKey,
       view: next,
       layer: leavingMap ? ("all" as HeatmapLayer) : current.layer,
-      placeId: leavingMap ? null : current.placeId,
+      placeId: keepsPlace ? current.placeId : null,
+      sourceId: keepsSource ? current.sourceId : null,
       heatmapMode: false,
       labOpen: current.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === next),
     };
@@ -224,6 +280,7 @@ export function VisualAtlas({
         includeProposed: nextState.includeProposed,
         layer: nextState.layer,
         placeId: nextState.placeId,
+        sourceId: nextState.sourceId,
         heatmapMode: nextState.heatmapMode,
       });
     }
@@ -247,7 +304,40 @@ export function VisualAtlas({
         includeProposed: current.includeProposed,
         layer: nextLayer,
         placeId: nextPlaceId,
+        sourceId: null,
         heatmapMode: nextHeatmapMode,
+      });
+    }
+  };
+  const updatePlaceRoute = (nextPlace: string | null) => {
+    const safePlace = sanitizeAtlasPlaceParam(nextPlace);
+    const nextState = { ...current, propKey, placeId: safePlace };
+    setNav(nextState);
+    if (current.focusId && (current.view === "place" || current.view === "map")) {
+      writeUrl({
+        view: current.view,
+        personId: current.focusId,
+        includeProposed: current.includeProposed,
+        layer: current.layer,
+        placeId: safePlace,
+        sourceId: null,
+        heatmapMode: current.heatmapMode,
+      });
+    }
+  };
+  const updateSourceRoute = (nextSource: string | null) => {
+    const safeSource = sanitizeAtlasSourceParam(nextSource);
+    const nextState = { ...current, propKey, sourceId: safeSource };
+    setNav(nextState);
+    if (current.focusId && current.view === "xray") {
+      writeUrl({
+        view: "xray",
+        personId: current.focusId,
+        includeProposed: current.includeProposed,
+        layer: "all",
+        placeId: null,
+        sourceId: safeSource,
+        heatmapMode: false,
       });
     }
   };
@@ -260,6 +350,7 @@ export function VisualAtlas({
       includeProposed: nextState.includeProposed,
       layer: nextState.layer,
       placeId: nextState.placeId,
+      sourceId: nextState.sourceId,
       heatmapMode: nextState.heatmapMode,
     });
   };
@@ -375,9 +466,10 @@ export function VisualAtlas({
       </div>
 
       <nav aria-label="Atlas views" className="grid gap-2 print:hidden">
-        <div role="tablist" aria-label="Primary views" className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-muted/60 p-1">
+        <div role="tablist" aria-label="Primary views" className="flex snap-x snap-mandatory gap-1 overflow-x-auto scroll-smooth rounded-lg border border-border bg-muted/60 p-1">
           {PRIMARY_ATLAS_VIEWS.map((row, idx) => {
             const active = row.id === view;
+            const Icon = VIEW_ICONS[row.id];
             return (
               <button
                 key={row.id}
@@ -391,11 +483,12 @@ export function VisualAtlas({
                 title={row.summary}
                 onClick={() => chooseView(row.id)}
                 onKeyDown={(event) => handleTabListKeyDown(event, PRIMARY_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
-                className={`min-h-11 shrink-0 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-2 whitespace-nowrap rounded-md px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:px-4 ${
                   active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
                 }`}
               >
-                {row.label}
+                <Icon className="size-4 shrink-0" aria-hidden={true} />
+                <span>{row.label}</span>
               </button>
             );
           })}
@@ -415,6 +508,7 @@ export function VisualAtlas({
             <div id="atlas-lab-views" role="tablist" aria-label="Explorer Lab views" className="flex flex-wrap gap-2">
               {LAB_ATLAS_VIEWS.map((row, idx) => {
                 const active = row.id === view;
+                const Icon = VIEW_ICONS[row.id];
                 return (
                   <button
                     key={row.id}
@@ -428,11 +522,12 @@ export function VisualAtlas({
                     title={row.summary}
                     onClick={() => chooseView(row.id)}
                     onKeyDown={(event) => handleTabListKeyDown(event, LAB_ATLAS_VIEWS, idx, chooseView, tabRefs.current)}
-                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm focus-visible:outline-2 focus-visible:outline-primary ${
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-primary sm:px-4 ${
                       active ? "border-annotation bg-annotation-surface text-foreground" : "border-border bg-card text-foreground hover:bg-muted"
                     }`}
                   >
-                    {row.label}
+                    <Icon className="size-3.5 shrink-0" aria-hidden={true} />
+                    <span>{row.label}</span>
                     <span className="rounded-sm border border-accent/60 px-1 font-mono text-[10px] text-annotation">Lab</span>
                   </button>
                 );
@@ -460,9 +555,12 @@ export function VisualAtlas({
             selectedId,
             includeProposed,
             initialPlaceId: placeId,
+            initialSourceId: sourceId,
             initialLayer: layer,
             initialHeatmapMode: heatmapMode,
             onMapRouteChange: updateMapRoute,
+            onPlaceChange: updatePlaceRoute,
+            onSourceChange: updateSourceRoute,
             onSelect: setSelectedId,
             onFocus: focus,
           })}

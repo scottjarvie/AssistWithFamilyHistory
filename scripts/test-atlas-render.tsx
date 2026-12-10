@@ -8,6 +8,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
+import { VisualizationLaunchBar, getVisualizationLaunchItems } from "../components/atlas/VisualizationLaunchBar";
 import {
   ATLAS_VIEWS,
   LAB_ATLAS_VIEWS,
@@ -16,7 +17,16 @@ import {
   atlasMapHref,
   isHeatmapViewAlias,
   parseAtlasView,
+  sanitizeAtlasPlaceParam,
+  sanitizeAtlasSourceParam,
 } from "../components/atlas/atlasViews";
+import { lensSwatch } from "../components/atlas/palette";
+import {
+  buildFanChartExportSvg,
+  buildPedigreeExportSvg,
+  chartExportFilename,
+} from "../lib/atlas/chartExport";
+import { buildFanChartArcs, buildPedigreeTree, layoutPedigree } from "../lib/atlas/family";
 import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
 import { emptySlices, fixture, person } from "./lib/atlasFixture";
 
@@ -262,4 +272,161 @@ test("Geographic Heat Map renders real country/US state vector layers, event lay
   );
   assert.match(statusMarkup, /Living status unknown/);
   assert.match(statusMarkup, />Proposed</);
+});
+
+test("atlasHref supports place, source, layer and proposed deep links while rejecting private text keys", () => {
+  assert.equal(atlasHref("place", null, { placeId: "boston" }), "/app/atlas?view=place&place=boston");
+  assert.equal(atlasHref("xray", "ada", { sourceId: "s2" }), "/app/atlas?view=xray&person=ada&source=s2");
+  assert.equal(
+    atlasHref("heatmap", "ada", { placeId: "boston", layer: "birth", includeProposed: true }),
+    "/app/atlas?view=heatmap&person=ada&place=boston&layer=birth&proposed=1",
+  );
+  assert.equal(atlasHref("place", null, { placeId: "text:private street, utah" }), "/app/atlas?view=place");
+  assert.equal(atlasHref("xray", "ada", { sourceId: "bad source id" }), "/app/atlas?view=xray&person=ada");
+  assert.equal(atlasHref("pedigree", "ada", { placeId: "boston", sourceId: "s1", layer: "birth" }), "/app/atlas?view=pedigree&person=ada");
+  assert.equal(sanitizeAtlasPlaceParam("text:123 main st"), null);
+  assert.equal(sanitizeAtlasSourceParam("s2"), "s2");
+  assert.equal(sanitizeAtlasSourceParam("has space"), null);
+});
+
+test("VisualizationLaunchBar builds context-aware one-tap Atlas launchers across every workspace surface", () => {
+  const personItems = getVisualizationLaunchItems({
+    context: "person",
+    personId: "ada",
+    personName: "Ada Reed",
+    includeProposed: true,
+  });
+  assert.deepEqual(
+    personItems.map((item) => item.id),
+    ["pedigree", "fan", "descendancy", "family", "timeline", "map", "heatmap", "fanclub"],
+  );
+  assert.equal(personItems[0].href, "/app/atlas?view=pedigree&person=ada&proposed=1");
+  assert.equal(personItems[1].href, "/app/atlas?view=fan&person=ada&proposed=1");
+  assert.equal(personItems[6].href, "/app/atlas?view=heatmap&person=ada&proposed=1");
+
+  const placeItems = getVisualizationLaunchItems({ context: "place", placeId: "boston", placeName: "Boston" });
+  assert.equal(placeItems.find((item) => item.id === "map")?.href, "/app/atlas?view=map&place=boston");
+  assert.equal(placeItems.find((item) => item.id === "heatmap")?.href, "/app/atlas?view=heatmap&place=boston");
+  assert.equal(placeItems.find((item) => item.id === "origins")?.href, "/app/atlas?view=heatmap&place=boston&layer=birth");
+  assert.equal(placeItems.find((item) => item.id === "place")?.href, "/app/atlas?view=place&place=boston");
+
+  const sourceItems = getVisualizationLaunchItems({ context: "source", personId: "ada", sourceId: "s2" });
+  assert.equal(sourceItems[0].href, "/app/atlas?view=xray&person=ada&source=s2");
+  assert.equal(sourceItems[1].href, "/app/atlas?view=detective&person=ada");
+
+  const dashboardMarkup = renderToStaticMarkup(<VisualizationLaunchBar context="dashboard" />);
+  assert.match(dashboardMarkup, /href="\/app\/atlas\?view=pedigree"/);
+  assert.match(dashboardMarkup, /href="\/app\/atlas\?view=fan"/);
+  assert.match(dashboardMarkup, /href="\/app\/atlas\?view=map"/);
+  assert.match(dashboardMarkup, /href="\/app\/atlas\?view=heatmap"/);
+  assert.match(dashboardMarkup, /href="\/app\/atlas\?view=timeline"/);
+  assert.doesNotMatch(dashboardMarkup, /undefined|NaN/);
+
+  const compactMarkup = renderToStaticMarkup(
+    <VisualizationLaunchBar context="person" variant="compact" personId="ada" personName="Ada Reed" />,
+  );
+  assert.match(compactMarkup, /href="\/app\/atlas\?view=pedigree&amp;person=ada"/);
+  assert.match(compactMarkup, /href="\/app\/atlas\?view=fanclub&amp;person=ada"/);
+  assert.match(compactMarkup, />Lab</);
+});
+
+test("VisualAtlas deep-links initialPlaceId into Place Time-Machine and initialSourceId into Evidence X-Ray", () => {
+  const placeMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="place" initialPersonId="ada" initialPlaceId="leeds" />,
+  );
+  assert.match(placeMarkup, /<option value="leeds" selected=""/);
+  assert.match(placeMarkup, /href="\/app\/places\/leeds"/);
+
+  const xrayMarkup = renderToStaticMarkup(
+    <VisualAtlas snapshot={fixture()} initialView="xray" initialPersonId="ada" initialSourceId="s2" />,
+  );
+  assert.match(xrayMarkup, /<h3[^>]*>Invented parish register<\/h3>/);
+});
+
+test("Pedigree and Fan Chart SVG export and print redact living people by default and resolve all theme tokens", () => {
+  const snap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("living-focus", "Secret", "Livington", {
+          living: true,
+          birthYear: 1991,
+          birthPlaceName: "Hidden Town, Atlantis",
+          fsId: "LIVE-999",
+        }),
+        person("unknown-parent", "Mystery", "Unknowns", {
+          sex: "female",
+          living: true,
+          livingStatusUnknown: true,
+          birthYear: 1962,
+          birthPlaceName: "Private Valley, Wakanda",
+        }),
+        person("deceased-parent", "Arthur & Sons", "Elder", {
+          sex: "male",
+          living: false,
+          birthYear: 1930,
+          deathYear: 2005,
+          birthPlaceName: "Leeds, England",
+        }),
+      ],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "deceased-parent", person2: "living-focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2", type: "ParentChild", person1: "unknown-parent", person2: "living-focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+    },
+    {},
+    1,
+  );
+
+  const tree = buildPedigreeTree(snap, "living-focus", 3);
+  const layout = layoutPedigree(tree, { nodeWidth: 200, nodeHeight: 60 });
+  const redactedPedigree = buildPedigreeExportSvg(tree, layout, { redactLiving: true });
+  assert.match(redactedPedigree, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(redactedPedigree, />Living</);
+  assert.match(redactedPedigree, /Arthur &amp; Sons Elder/);
+  assert.doesNotMatch(redactedPedigree, /Secret|Livington|1991|LIVE-999|Mystery|Unknowns|1962/);
+  assert.doesNotMatch(redactedPedigree, /var\(--/, "exported SVG must resolve all CSS variables");
+
+  const privatePedigree = buildPedigreeExportSvg(tree, layout, { redactLiving: false });
+  assert.match(privatePedigree, /Secret Livington/);
+  assert.match(privatePedigree, /Mystery Unknowns/);
+
+  const fan = buildFanChartArcs(snap, "living-focus", 3, { lens: "birthRegion", span: 180 });
+  const legendIndex = new Map(fan.legend.map((entry, idx) => [entry.key, idx]));
+  const redactedFan = buildFanChartExportSvg(fan, {
+    redactLiving: true,
+    lens: "birthRegion",
+    lensLabel: "Birth region",
+    legendIndex,
+    lensSwatch,
+  });
+  assert.match(redactedFan, />Living</);
+  assert.match(redactedFan, /Living \(private\)/);
+  assert.match(redactedFan, /England/);
+  assert.doesNotMatch(redactedFan, /Secret|Livington|1991|Atlantis|Mystery|Unknowns|1962|Wakanda/);
+  assert.doesNotMatch(redactedFan, /var\(--/, "exported Fan Chart SVG must resolve all CSS variables");
+
+  const focusPerson = snap.people.find((p) => p.id === "living-focus");
+  const deceasedPerson = snap.people.find((p) => p.id === "deceased-parent");
+  assert.equal(chartExportFilename("pedigree", focusPerson, true), "ancestor-pedigree.svg");
+  assert.equal(chartExportFilename("fan", focusPerson, true), "ancestor-fan-chart.svg");
+  assert.equal(chartExportFilename("pedigree", deceasedPerson, true), "arthur-sons-elder-pedigree.svg");
+  assert.equal(chartExportFilename("fan", focusPerson, false), "secret-livington-fan-chart.svg");
+
+  // Print-isolated markup rendered in PedigreeView and FanChartView redacts living people by default.
+  const pedigreeMarkup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="pedigree" initialPersonId="living-focus" />);
+  assert.match(pedigreeMarkup, /Download SVG/);
+  assert.match(pedigreeMarkup, /Living hidden in export/);
+  const printPedigree = pedigreeMarkup.match(/<div class="atlas-print-chart[\s\S]*?<\/svg><\/div>/)?.[0] ?? "";
+  assert.ok(printPedigree.length > 0, "Pedigree print chart container is rendered");
+  assert.match(printPedigree, />Living</);
+  assert.doesNotMatch(printPedigree, /Secret|Livington|1991|Mystery|Unknowns|1962/);
+
+  const fanMarkup = renderToStaticMarkup(<VisualAtlas snapshot={snap} initialView="fan" initialPersonId="living-focus" />);
+  assert.match(fanMarkup, /Download SVG/);
+  assert.match(fanMarkup, /Living hidden in export/);
+  const printFan = fanMarkup.match(/<div class="atlas-print-chart[\s\S]*?<\/div><\/section>/)?.[0] ?? "";
+  assert.ok(printFan.length > 0, "Fan Chart print chart container is rendered");
+  assert.match(printFan, />Living</);
+  assert.doesNotMatch(printFan, /Secret|Livington|1991|Mystery|Unknowns|1962/);
 });

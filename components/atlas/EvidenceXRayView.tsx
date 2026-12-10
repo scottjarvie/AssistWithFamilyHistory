@@ -20,10 +20,12 @@ function StatusBadge({ status }: { status: AtlasClaim["status"] }) {
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>;
 }
 
-export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewProps) {
-  const [sourceId, setSourceId] = useState<string | null>(null);
+export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null, onSourceChange, onSelect }: AtlasViewProps) {
+  const baseKey = initialSourceId ?? "";
+  const [sourceChoice, setSourceChoice] = useState<{ base: string; value: string } | null>(null);
   const [filter, setFilter] = useState("");
-  const xray = useMemo(() => buildEvidenceXRay(snapshot, sourceId), [snapshot, sourceId]);
+  const activeSourceId = sourceChoice?.base === baseKey ? sourceChoice.value : initialSourceId ?? null;
+  const xray = useMemo(() => buildEvidenceXRay(snapshot, activeSourceId), [snapshot, activeSourceId]);
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     return (needle ? xray.sources.filter((row) => row.source.title.toLowerCase().includes(needle)) : xray.sources).slice(0, 200);
@@ -67,7 +69,15 @@ export function EvidenceXRayView({ snapshot, selectedId, onSelect }: AtlasViewPr
               const active = row.source.id === selected?.source.id;
               return (
                 <li key={row.source.id}>
-                  <button type="button" aria-current={active ? "true" : undefined} onClick={() => setSourceId(row.source.id)} className={`grid min-h-11 w-full gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-secondary" : "hover:bg-muted"}`}>
+                  <button
+                    type="button"
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => {
+                      setSourceChoice({ base: baseKey, value: row.source.id });
+                      onSourceChange?.(row.source.id);
+                    }}
+                    className={`grid min-h-11 w-full gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-secondary" : "hover:bg-muted"}`}
+                  >
                     <span className="line-clamp-2 text-sm font-medium text-foreground">{row.source.title}</span>
                     <span className="font-mono text-[11px] text-muted-foreground">
                       {row.source.type.replaceAll("_", " ")} · {row.personCount} people · {row.claimCount} claims{row.conflictCount ? ` · ${row.conflictCount} conflict` : ""}

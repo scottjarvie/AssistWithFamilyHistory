@@ -12,22 +12,24 @@ const WIDTHS = [
   { value: 5, label: "50 years" },
 ];
 
-export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }: AtlasViewProps) {
+export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPlaceId = null, onPlaceChange, onSelect }: AtlasViewProps) {
   const options = useMemo(() => placeOptions(snapshot), [snapshot]);
   const index = indexAtlas(snapshot);
   const { preferred, focusBirthYear } = useMemo(() => {
     const person = snapshot.people.find((row) => row.id === focusId);
+    const requested = initialPlaceId && options.some((row) => row.placeId === initialPlaceId) ? initialPlaceId : null;
     const birthPlaceKey =
       person?.birthPlaceId && options.some((row) => row.placeId === person.birthPlaceId)
         ? person.birthPlaceId
         : person?.birthPlaceName
           ? options.find((row) => row.placeId === `text:${person.birthPlaceName!.trim().toLowerCase()}`)?.placeId ?? null
           : null;
-    return { preferred: birthPlaceKey ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
-  }, [snapshot, focusId, options]);
-  const [placeChoice, setPlaceChoice] = useState<string | null>(null);
+    return { preferred: requested ?? birthPlaceKey ?? options[0]?.placeId ?? null, focusBirthYear: person?.birthYear ?? null };
+  }, [snapshot, focusId, initialPlaceId, options]);
+  const baseKey = initialPlaceId ?? "";
+  const [placeChoice, setPlaceChoice] = useState<{ base: string; value: string } | null>(null);
   const [filter, setFilter] = useState("");
-  const placeId = placeChoice ?? preferred;
+  const placeId = (placeChoice?.base === baseKey ? placeChoice.value : null) ?? preferred;
   const option = options.find((row) => row.placeId === placeId);
   const defaultDecade = Math.floor((focusBirthYear ?? option?.firstYear ?? 1900) / 10) * 10;
   const [decadeChoice, setDecadeChoice] = useState<{ placeId: string | null; decade: number } | null>(null);
@@ -60,7 +62,11 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, onSelect }
           <select
             aria-label="Choose a place"
             value={placeId ?? ""}
-            onChange={(event) => setPlaceChoice(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setPlaceChoice({ base: baseKey, value: next });
+              onPlaceChange?.(next);
+            }}
             className="min-h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           >
             {placeId && !filtered.some((row) => row.placeId === placeId) && option && <option value={option.placeId}>{option.name}</option>}

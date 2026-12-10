@@ -1,4 +1,5 @@
 import { FirstAiSetupCard } from "@/components/ai/FirstAiSetupCard";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import type { FunctionReturnType } from "convex/server";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +48,13 @@ export function DashboardView({ summary, showFirstAiSetup = false }: { summary: 
         </div>
       </header>
 
-      <div className="research-desk mt-8 grid gap-6 lg:grid-cols-3">
+      <VisualizationLaunchBar
+        context="dashboard"
+        description="Jump straight into your pedigree, fan chart, geographic heat maps, or timeline."
+        className="mt-5"
+      />
+
+      <div className="research-desk mt-6 grid gap-6 lg:grid-cols-3">
         <FolioTray id="recent-people-title" title="Recently touched" count={summary.counts.people} countLabel="people" summary="Pick up where you left off. People and the evidence around them." href="/app/people" linkLabel="All people" className="lg:col-span-2">
           {summary.recentPeople.length ? <ul className="divide-y divide-border">
             {summary.recentPeople.map((person) => <li key={String(person._id)}>

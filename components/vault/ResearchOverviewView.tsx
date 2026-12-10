@@ -1,5 +1,6 @@
 "use client";
 import { ActivityLedger } from "@/components/activity/ActivityLedger";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { CollectionPage } from "@/components/collections/CollectionPage";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { UtcDate } from "@/components/design/UtcDate";
@@ -23,6 +24,7 @@ export function ResearchOverviewView({tasks,log,query="",status:requestedStatus=
  const visible=tasks.filter(r=>(!status||r.status===status)&&matchesQuery(r));
  return <CollectionPage title="Research" eyebrow="Research ledger" description="Follow saved research steps and findings, including imports, context gathering and narrative work.">
   <p className="mb-4 font-mono text-sm">{taskTotals.active??0} saved tasks · {logTotals?.active??log.length} research log entries</p>
+  <VisualizationLaunchBar context="research" className="mb-5" />
   {needle&&<p className="mb-3 text-sm text-muted-foreground">Search facet counts describe matching rows loaded so far, within the selected status. Vault totals above remain exact.</p>}
   <h2 className="mb-1 text-2xl font-semibold">Tasks and follow-up</h2><p className="mb-4 text-sm text-muted-foreground">Actionable follow-up work attached to people in the vault. All recorded task states stay available.</p>
   <CollectionWorkspace rows={visible} columns={columns} preferenceKey={preferenceKey} filters={{q:query,status}} noun="tasks" identityLabel="Task" loadMoreHref={null} onLoadMore={onLoadTasks} groups={[{key:"priority",label:"Priority",value:r=>r.priority,order:(a,b)=>["high","medium","low"].indexOf(a)-["high","medium","low"].indexOf(b)},{key:"status",label:"Status",value:r=>r.status.replace(/_/g," ")}]} rowKey={r=>r.id} rowTitle={r=>r.title} rowHref={()=>null} renderIdentity={r=><span className="block font-semibold">{r.title}</span>} renderDetail={r=><><p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{r.description}</p>{r.suggested&&<p className="mt-1 text-xs text-annotation">Added by your AI</p>}</>}

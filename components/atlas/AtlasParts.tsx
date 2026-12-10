@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { Crosshair, Search, UserRound } from "lucide-react";
+import { Crosshair, Search, UserRound, X } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
 import { PROOF_STATE_LABELS } from "@/lib/atlas/family";
@@ -32,9 +32,12 @@ export type AtlasViewProps = {
   selectedId: string | null;
   includeProposed?: boolean;
   initialPlaceId?: string | null;
+  initialSourceId?: string | null;
   initialLayer?: HeatmapLayer;
   initialHeatmapMode?: boolean;
   onMapRouteChange?: (patch: AtlasMapRoutePatch) => void;
+  onPlaceChange?: (placeId: string | null) => void;
+  onSourceChange?: (sourceId: string | null) => void;
   onSelect: (personId: string) => void;
   onFocus: (personId: string) => void;
 };
@@ -125,8 +128,8 @@ export function FocusPersonPicker({
   const clampedActive = results.length ? Math.min(active, results.length - 1) : 0;
   const activeOptionId = open && query.trim() && results[clampedActive] ? `${listId}-opt-${clampedActive}` : undefined;
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <div className="relative min-w-[min(100%,16rem)] flex-1">
+    <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="relative min-w-0 flex-1 sm:min-w-[min(100%,16rem)]">
         <label htmlFor={`${listId}-input`} className="sr-only">Find a person by name or FamilySearch ID</label>
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
@@ -158,8 +161,23 @@ export function FocusPersonPicker({
               choose(results[clampedActive]);
             } else if (event.key === "Escape") setOpen(false);
           }}
-          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          className="min-h-11 w-full rounded-lg border border-input bg-card pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
         />
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear person search"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setQuery("");
+              setOpen(false);
+              setActive(0);
+            }}
+            className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        )}
         {open && query.trim() && (
           <ul id={listId} role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-lg">
             {results.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No one in the loaded vault matches “{query.trim()}”.</li>}
@@ -181,11 +199,11 @@ export function FocusPersonPicker({
         )}
       </div>
       {focus && (
-        <p className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-          <Crosshair className="size-4 text-primary" aria-hidden="true" />
-          <span className="text-muted-foreground">Focus</span>
-          <span className="font-medium text-foreground">{personName(focus)}</span>
-          <span className="font-mono text-[11px] text-muted-foreground">{lifespanLabel(focus)}</span>
+        <p className="flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+          <Crosshair className="size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className="shrink-0 text-muted-foreground">Focus</span>
+          <span className="min-w-0 truncate font-medium text-foreground">{personName(focus)}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{lifespanLabel(focus)}</span>
         </p>
       )}
     </div>

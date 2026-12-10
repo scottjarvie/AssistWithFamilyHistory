@@ -1,4 +1,6 @@
 import { ConfidenceBadge } from "./ConfidenceBadge";
+import { atlasHref } from "@/components/atlas/atlasViews";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { SafeLink, SafeAnchor } from "@/components/layout/SafeLink";
 import {RecordArrow as ArrowRight,RecordComplete as CheckCircle2,RecordWarning as CircleAlert,RecordMinus as CircleMinus,RecordFiles as Files} from "@/components/design/RecordGlyph";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +30,10 @@ function latestUpdate(rows: readonly ({updatedAt?:number|string;createdAt?:numbe
 /** Server-rendered dossier and preserved evidence/review sections. */
 export function PersonWorkspaceView({workspace,personId,documents=[],documentsError=null,documentsOwner,readonlyPreview=false}:{workspace:PersonWorkspace|PersonOverview;personId:string;documents?:DocumentRecord[];documentsError?:string|null;documentsOwner?:string;readonlyPreview?:boolean}) {
   const routeId = workspace.person.routeId || personId;
+  const atlasPersonId = String(workspace.person._id);
+  const includeProposedAtlas =
+    workspace.relationships.some((row) => row?.reviewStatus === "proposed") &&
+    !workspace.relationships.some((row) => row?.reviewStatus === "accepted" || row?.reviewStatus === "ai_accepted");
   const documentTab = "documentTab" in workspace ? workspace.documentTab : { count: documents.length, updatedAt: latestUpdate(documents) };
   const previewStories = "stories" in workspace ? workspace.stories : [];
   const storyTab = "storyTab" in workspace ? workspace.storyTab : { ids: previewStories.map(story => story._id), updatedAt: latestUpdate(previewStories) };
@@ -86,6 +92,14 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
 </>;
   const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate([...workspace.sources.map(row=>row.source),...sourceFacts]),content:<div className="">
           <div className="grid gap-4">
+            {workspace.sources.length > 0 && (
+              <VisualizationLaunchBar
+                context="source"
+                personId={atlasPersonId}
+                sourceId={String(workspace.sources[0].source._id)}
+                includeProposed={includeProposedAtlas}
+              />
+            )}
             {sourceFacts.length > 0 ? (
               <Card className="border-border bg-muted/60">
                 <CardHeader>
@@ -140,14 +154,21 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                         <CardTitle role="heading" aria-level={2}>{entry.source.title}</CardTitle>
                         <CardDescription>{entry.source.type.replace(/_/g, " ")} · {entry.citations.length} citation record(s)</CardDescription>
                       </div>
-                      {entry.source.url ? (
-                        <Button asChild variant="outline" size="sm">
-                          <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer">
-                            Open Source
-                            <ArrowRight className="ml-2 h-4 w-4" />
-                          </SafeAnchor>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button asChild variant="outline" size="sm" className="min-h-11">
+                          <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })}>
+                            Evidence X-Ray
+                          </SafeLink>
                         </Button>
-                      ) : null}
+                        {entry.source.url ? (
+                          <Button asChild variant="outline" size="sm" className="min-h-11">
+                            <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer">
+                              Open Source
+                              <ArrowRight className="ml-2 h-4 w-4" />
+                            </SafeAnchor>
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm text-muted-foreground">
@@ -361,7 +382,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"sources",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} evidence={Object.fromEntries(["birth","death"].map(kind=>{const candidates=sourceFacts.filter(fact=>fact.factType.includes(kind));return [kind,{count:candidates.length,conflict:candidates.some(fact=>fact.status==="conflict"),target:candidates[0]?`record-source-facts-${candidates[0].factType}`:"record-section-sources"}];}))} connections={workspace.relationships.flatMap(row=>row?[{id:String(row._id),name:row.relatedName,label:row.reviewStatus==="proposed"?"Proposed relationship":row.reviewStatus==="rejected"?"Rejected relationship":row.type==="Couple"?"Partner":"Parent/child",href:`/app/people/${row.relatedPerson.fsId||String(row.relatedPerson._id)}`}]:[])} routeId={routeId}/>} sections={sections} overview={<div className="space-y-6">{priorities}{importNotice}<EvidenceStream entries={stream}/><div className="space-y-5">
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"sources",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} evidence={Object.fromEntries(["birth","death"].map(kind=>{const candidates=sourceFacts.filter(fact=>fact.factType.includes(kind));return [kind,{count:candidates.length,conflict:candidates.some(fact=>fact.status==="conflict"),target:candidates[0]?`record-source-facts-${candidates[0].factType}`:"record-section-sources"}];}))} connections={workspace.relationships.flatMap(row=>row?[{id:String(row._id),name:row.relatedName,label:row.reviewStatus==="proposed"?"Proposed relationship":row.reviewStatus==="rejected"?"Rejected relationship":row.type==="Couple"?"Partner":"Parent/child",href:`/app/people/${row.relatedPerson.fsId||String(row.relatedPerson._id)}`}]:[])} routeId={routeId}/>} sections={sections} overview={<div className="space-y-6">{priorities}{importNotice}<EvidenceStream entries={stream}/><div className="space-y-5">
           {/* What's next leads; readiness and actions follow; the detailed numbers come last. */}
 
 
