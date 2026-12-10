@@ -610,4 +610,91 @@ test("Wave 2F audit regressions: shared/witness citation redaction, proposed mar
   assert.match(cappedHtml, /Partial snapshot:/);
   assert.match(cappedHtml, /No spouse or children appear in this partial snapshot/);
   assert.doesNotMatch(cappedHtml, /No spouse or children are recorded\./);
+
+  // Round 2 regressions:
+  // (a) Capped relationships snapshot withholds couple citation while redactLiving=true (fail-closed privacy).
+  const cappedCitSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("cc-a", "Ada", "Cap", { sex: "female", birthYear: 1890, deathYear: 1960 }),
+        person("cc-b", "Ben", "Cap", { sex: "male", birthYear: 1888, deathYear: 1955 }),
+      ],
+      relationships: [
+        { id: "cc-r1", type: "Couple", person1: "cc-a", person2: "cc-b", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+      sources: [
+        { id: "cc-s1", title: "Capped Shared Citation Secret", type: "vital_record", repository: null, recordDate: null, recordYear: null, startYear: null, endYear: null, recordPlaceId: null },
+      ],
+      citations: [
+        { id: "cc-c1", sourceId: "cc-s1", page: "p. 9", confidence: "high", isEvidence: true, conflictsWith: [] },
+      ],
+      citationLinks: [
+        { citationId: "cc-c1", targetType: "relationship", targetId: "cc-r1" },
+      ],
+    },
+    { relationships: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const cappedCitSheet = renderToStaticMarkup(<FamilySheetPage snapshot={cappedCitSnap} focusId="cc-a" />);
+  assert.doesNotMatch(cappedCitSheet, /Capped Shared Citation Secret/, "capped snapshot withholds citation under redactLiving=true");
+  // Card with 1 spouse + 0 loaded children on capped snapshot shows Partial snapshot notice and never claims complete empty children.
+  const cappedCitCard = renderToStaticMarkup(
+    <FamilyGroupSheetView snapshot={cappedCitSnap} focusId="cc-a" selectedId="cc-a" onSelect={noop} onFocus={noop} />,
+  );
+  assert.match(cappedCitCard, /Partial snapshot:/);
+  assert.match(cappedCitCard, /No children appear for this couple in this partial snapshot/);
+  assert.doesNotMatch(cappedCitCard, /No children recorded for this couple\./);
+
+  // (b) Shared engagement event without embedded fact renders Partner + Engaged; explicit Unmarried fact never renders Married;
+  //     undated divorce in 2nd union renders Divorced (never Marriage 2); witness-tainted marriage event date is withheld under Union facts.
+  const round2UnionSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("r2-focus", "Eli", "Reed", { sex: "male", birthYear: 1895, deathYear: 1970 }),
+        person("r2-eng-ev", "May", "Firth", { sex: "female", birthYear: 1897, deathYear: 1975 }),
+        person("r2-unm", "Bea", "Wren", { sex: "female", birthYear: 1898, deathYear: 1972 }),
+        person("r2-div", "Flo", "Moss", { sex: "female", birthYear: 1896, deathYear: 1968 }),
+        person("r2-wit", "Sam", "Witness", { sex: "male", living: false, livingStatusUnknown: true, birthYear: 1935 }),
+        person("r2-sib", "Bo", "Reed", { sex: "male", birthYear: 1899, deathYear: 1971 }),
+        person("r2-kid", "Li", "Reed", { sex: "female", birthYear: 1925, deathYear: 2000 }),
+        person("r2-mom", "Ann", "Reed", { sex: "female", birthYear: 1870, deathYear: 1945 }),
+      ],
+      relationships: [
+        { id: "r2-p1", type: "ParentChild", person1: "r2-mom", person2: "r2-focus", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2-p2", type: "ParentChild", person1: "r2-mom", person2: "r2-sib", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2-c-eng", type: "Couple", person1: "r2-focus", person2: "r2-eng-ev", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2-c-unm", type: "Couple", person1: "r2-focus", person2: "r2-unm", childRelationType: null, reviewStatus: "accepted", facts: [{ type: "Unmarried", year: null, date: null, placeId: null, placeName: null }] },
+        { id: "r2-c-div", type: "Couple", person1: "r2-focus", person2: "r2-div", childRelationType: null, reviewStatus: "accepted", facts: [{ type: "Divorce", year: null, date: null, placeId: null, placeName: null }] },
+        { id: "r2-k1", type: "ParentChild", person1: "r2-focus", person2: "r2-kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+      ],
+      events: [
+        { id: "r2-ev-eng", type: "engagement", label: "Engagement", year: 1919, date: "May 1919", endYear: null, placeId: null, placeName: "York", description: null },
+        { id: "r2-ev-marr-wit", type: "marriage", label: "Marriage", year: 1924, date: "7 Jul 1924", endYear: null, placeId: null, placeName: "Hull", description: null },
+      ],
+      personEvents: [
+        { personId: "r2-focus", eventId: "r2-ev-eng", role: "primary" },
+        { personId: "r2-eng-ev", eventId: "r2-ev-eng", role: "primary" },
+        { personId: "r2-focus", eventId: "r2-ev-marr-wit", role: "primary" },
+        { personId: "r2-div", eventId: "r2-ev-marr-wit", role: "primary" },
+        { personId: "r2-wit", eventId: "r2-ev-marr-wit", role: "witness" },
+      ],
+    },
+    {},
+    1,
+  );
+  const r2Sheet = renderToStaticMarkup(<FamilySheetPage snapshot={round2UnionSnap} focusId="r2-focus" />);
+  assert.match(r2Sheet, />Partnership \d+<[\s\S]*?May Firth/, "shared engagement event without marriage fact renders as Partnership");
+  assert.match(r2Sheet, />Engaged<\/dt><dd[^>]*>May 1919 · York/);
+  assert.match(r2Sheet, />Unmarried<\/dt>/, "explicit Unmarried fact renders as Unmarried, not Married");
+  assert.doesNotMatch(r2Sheet, /7 Jul 1924/, "witness-tainted marriage event date is withheld under Union facts while redactLiving=true");
+
+  const r2Card = renderToStaticMarkup(
+    <FamilyGroupSheetView snapshot={round2UnionSnap} focusId="r2-focus" selectedId="r2-focus" onSelect={noop} onFocus={noop} />,
+  );
+  assert.match(r2Card, /Divorced/, "undated divorce in multi-union card renders Divorced instead of falling back to Marriage N");
+  assert.doesNotMatch(r2Card, /Marriage \d+/, "multi-union card with real union facts does not fall back to generic Marriage N");
+  assert.match(r2Card, /min-h-11 min-w-11[^"]*"[^>]*><span>Li Reed</, "short child link has min-w-11 min-h-11 touch target");
+  assert.match(r2Card, /min-h-11 min-w-11[^"]*"[^>]*>Bo Reed<\/button>/, "short sibling button has min-w-11 min-h-11 touch target");
 });

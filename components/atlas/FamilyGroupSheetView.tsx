@@ -147,7 +147,7 @@ function FamilyMemberCard({
         <div className="mt-2 pt-1.5 border-t border-border-subtle/70">
           <SafeLink
             href={personSourcesHref(person.id)}
-            className="inline-flex min-h-11 items-center gap-1 font-mono text-[11px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
+            className="inline-flex min-h-11 min-w-11 items-center gap-1 font-mono text-[11px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:min-w-0"
           >
             <span>{plural(person.sourceCount, "source")}</span>
             <span aria-hidden="true">→</span>
@@ -216,7 +216,7 @@ function ChildRowCard({
           <div className="mt-0.5 flex items-baseline gap-1.5">
             <SafeLink
               href={personHref(person.id)}
-              className="pointer-events-auto relative z-10 inline-flex min-h-11 items-center gap-1 py-1 font-display text-base font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:py-0"
+              className="pointer-events-auto relative z-10 inline-flex min-h-11 min-w-11 items-center gap-1 py-1 font-display text-base font-semibold leading-snug text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0"
             >
               <span>{name}</span>
               <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -232,7 +232,7 @@ function ChildRowCard({
           {person.sourceCount > 0 && (
             <SafeLink
               href={personSourcesHref(person.id)}
-              className="inline-flex min-h-11 items-center font-mono text-[10px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
+              className="inline-flex min-h-11 min-w-11 items-center justify-end font-mono text-[10px] text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:min-w-0"
             >
               {person.sourceCount} src
             </SafeLink>
@@ -306,6 +306,9 @@ export function FamilyGroupSheetView({
   const pendingChildren = sheet.proposedRelatives.children.filter((p) => !establishedChildIds.has(p.id));
   const hasPendingProposed =
     !includeProposed && (pendingParents.length > 0 || pendingSpouses.length > 0 || pendingChildren.length > 0);
+  const cappedTables = (Object.entries(snapshot.limits) as [string, { capped: boolean }][])
+    .filter(([, state]) => state.capped)
+    .map(([table]) => table);
   const partialRelationships = snapshot.limits.relationships.capped || snapshot.limits.persons.capped;
 
   return (
@@ -342,6 +345,15 @@ export function FamilyGroupSheetView({
 
       {/* Archival 3-tier Visual Family Card */}
       <article className="rounded-lg border border-border-subtle bg-card p-4 shadow-xs sm:p-6">
+        {cappedTables.length > 0 && (
+          <p
+            role="status"
+            className="mb-4 rounded-md border border-dashed border-annotation/70 bg-annotation-surface/50 px-3 py-2 text-xs text-foreground"
+          >
+            <strong className="font-semibold">Partial snapshot:</strong> loaded records hit the Atlas limit for{" "}
+            <span className="font-mono">{cappedTables.join(", ")}</span>, so some relatives, events or citations may not appear here.
+          </p>
+        )}
         {/* Tier 1: Parents */}
         <section aria-label="Parents">
           <p className="mb-2 text-xs font-medium text-muted-foreground">Parents</p>
@@ -397,7 +409,7 @@ export function FamilyGroupSheetView({
             const family = spouseFamilies[0]!;
             const spouse = family.spouse!;
             const spouseRel = spouseRelByPersonId.get(spouse.person.id);
-            const spouseRole = resolveSpouseRole(spouseRel, spouse.person, family.spouseProposed);
+            const spouseRole = resolveSpouseRole(spouseRel, spouse.person, family.spouseProposed, index, focus.id);
             const facts = coupleFactsFor(index, spouseRel, focus.id, spouse.person.id, family.marriage);
             const marriageFact = facts.find((f) => f.kind === "marriage") ?? null;
             const divorceFact = facts.find((f) => f.kind === "divorce") ?? null;
@@ -471,7 +483,7 @@ export function FamilyGroupSheetView({
                 {spouseFamilies.map((family, idx) => {
                   const spouse = family.spouse!;
                   const spouseRel = spouseRelByPersonId.get(spouse.person.id);
-                  const spouseRole = resolveSpouseRole(spouseRel, spouse.person, family.spouseProposed);
+                  const spouseRole = resolveSpouseRole(spouseRel, spouse.person, family.spouseProposed, index, focus.id);
                   const facts = coupleFactsFor(index, spouseRel, focus.id, spouse.person.id, family.marriage);
                   const marriageFact = facts.find((f) => f.kind === "marriage") ?? null;
                   const divorceFact = facts.find((f) => f.kind === "divorce") ?? null;
@@ -479,7 +491,7 @@ export function FamilyGroupSheetView({
                   const marriageParts = [
                     marriageFact ? `m. ${[marriageFact.date, marriageFact.place].filter(Boolean).join(" · ") || "date unrecorded"}` : null,
                     !marriageFact && otherFact ? [otherFact.label, otherFact.date, otherFact.place].filter(Boolean).join(" · ") : null,
-                    divorceFact?.date ? `div. ${divorceFact.date}` : null,
+                    divorceFact ? (divorceFact.date ? `div. ${divorceFact.date}` : divorceFact.label) : null,
                   ].filter(Boolean);
                   return (
                     <div key={spouse.person.id} className="grid gap-1">
@@ -517,7 +529,7 @@ export function FamilyGroupSheetView({
                       type="button"
                       onClick={() => onSelect(sibling.id)}
                       onDoubleClick={() => onFocus(sibling.id)}
-                      className="inline-flex min-h-11 items-center text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0"
+                      className="inline-flex min-h-11 min-w-11 items-center text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-0 pointer-fine:min-w-0"
                     >
                       {personName(sibling)}
                     </button>{" "}
@@ -579,7 +591,9 @@ export function FamilyGroupSheetView({
               ? partialRelationships
                 ? "No spouse or children appear in this partial snapshot."
                 : "No spouse or children recorded."
-              : "No children recorded for this couple."}
+              : partialRelationships
+                ? "No children appear for this couple in this partial snapshot."
+                : "No children recorded for this couple."}
           </p>
         )}
 
