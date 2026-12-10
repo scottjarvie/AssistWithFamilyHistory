@@ -491,7 +491,7 @@ export function VisualAtlas({
     }`;
 
   return (
-    <div className="grid gap-3 px-4 pb-6 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+    <div className="grid gap-2 px-4 pb-6 pt-2 sm:gap-3 sm:px-6 sm:pt-5 lg:px-8">
       <header className="grid gap-2 print:hidden lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4">
         {/* Row 1: title and quiet controls on one line. */}
         <div data-atlas-chrome-row="title" className="flex min-h-11 items-center justify-between gap-2 lg:col-span-2 md:min-h-9">
@@ -509,7 +509,7 @@ export function VisualAtlas({
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary md:min-h-8 pointer-coarse:min-h-11 ${
                   includeProposed
                     ? "border-dashed border-annotation bg-annotation-surface text-annotation"
-                    : "border-border-subtle bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                    : "border-edge bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 {includeProposed && <span aria-hidden="true">✎</span>}
@@ -574,7 +574,7 @@ export function VisualAtlas({
               aria-controls="atlas-lab-views"
               onClick={toggleLab}
               className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-md border border-dashed px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${
-                labActive ? "border-annotation bg-annotation-surface text-annotation" : "border-accent/60 text-annotation hover:bg-annotation-surface"
+                labActive ? "border-annotation bg-annotation-surface text-annotation" : "border-edge text-annotation hover:bg-annotation-surface"
               }`}
             >
               <FlaskConical className="size-4 shrink-0" aria-hidden="true" />

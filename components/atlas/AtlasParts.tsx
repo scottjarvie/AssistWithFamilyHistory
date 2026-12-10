@@ -97,8 +97,8 @@ export function Segmented<T extends string | number>({
               onChange(options[next].value);
               buttonRefs.current[next]?.focus();
             }}
-            className={`min-h-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
-              active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+              active ? "bg-card text-foreground shadow-sm ring-1 ring-edge" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
           >
             {option.label}
@@ -130,10 +130,21 @@ export function FocusPersonPicker({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const chipRef = useRef<HTMLButtonElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const returnFocus = useRef(false);
   const listId = useId();
   const results = useMemo(() => searchPeople(snapshot, query, 10), [snapshot, query]);
   const focus = indexAtlas(snapshot).people.get(focusId);
+
+  const clearBlurTimer = () => {
+    if (blurTimerRef.current !== null) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearBlurTimer(), []);
 
   useEffect(() => {
     if (editing) inputRef.current?.focus();
@@ -144,11 +155,27 @@ export function FocusPersonPicker({
   }, [editing]);
 
   const collapse = (restoreFocus: boolean) => {
+    clearBlurTimer();
     returnFocus.current = restoreFocus;
     setQuery("");
     setActive(0);
     setEditing(false);
   };
+
+  useEffect(() => {
+    if (!editing) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node | null)) {
+        clearBlurTimer();
+        returnFocus.current = false;
+        setQuery("");
+        setActive(0);
+        setEditing(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [editing]);
   const choose = (person: AtlasPerson) => {
     onFocus(person.id);
     collapse(true);
@@ -164,7 +191,7 @@ export function FocusPersonPicker({
         type="button"
         data-focus-chip=""
         onClick={() => setEditing(true)}
-        className={`group inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-full border border-border-subtle bg-card px-3 text-left text-sm transition-colors hover:border-border hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${className}`}
+        className={`group inline-flex min-h-11 max-w-full min-w-0 justify-self-start items-center gap-2 rounded-full border border-border-subtle bg-card px-3 text-left text-sm transition-colors hover:border-border hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${className}`}
       >
         <Crosshair className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span className="sr-only">Focus: </span>
@@ -182,7 +209,23 @@ export function FocusPersonPicker({
   }
 
   return (
-    <div className={`relative min-w-0 ${className}`}>
+    <div
+      ref={wrapperRef}
+      className={`relative min-w-0 ${className}`}
+      onFocus={clearBlurTimer}
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && event.currentTarget.contains(next)) return;
+        clearBlurTimer();
+        blurTimerRef.current = setTimeout(() => collapse(false), 120);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          collapse(true);
+        }
+      }}
+    >
       <label htmlFor={`${listId}-input`} className="sr-only">Find a person by name or FamilySearch ID</label>
       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <input
@@ -200,11 +243,6 @@ export function FocusPersonPicker({
           setQuery(event.target.value);
           setActive(0);
         }}
-        onBlur={(event) => {
-          const next = event.relatedTarget as Node | null;
-          if (next && event.currentTarget.parentElement?.contains(next)) return;
-          setTimeout(() => collapse(false), 120);
-        }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -215,9 +253,6 @@ export function FocusPersonPicker({
           } else if (event.key === "Enter" && results[clampedActive]) {
             event.preventDefault();
             choose(results[clampedActive]);
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            collapse(true);
           }
         }}
         className="min-h-11 w-full rounded-full border border-input bg-card pl-9 pr-11 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11"
@@ -259,18 +294,20 @@ type DossierRelative = { person: AtlasPerson; role: RelationshipRole };
 /** True human roles (Father, Wife, Son…) for everyone linked to `personId`, established and proposed. */
 function dossierRelatives(snapshot: AtlasSnapshot, personId: string): Record<"parent" | "partner" | "child", DossierRelative[]> {
   const index = indexAtlas(snapshot);
+  const relById = new Map(snapshot.relationships.map((rel) => [rel.id, rel]));
   const groups: Record<"parent" | "partner" | "child", DossierRelative[]> = { parent: [], partner: [], child: [] };
   const seen = new Set<string>();
-  const add = (group: keyof typeof groups, person: AtlasPerson, kind: "ParentChild" | "Couple", position: "parent" | "child" | null, fallbackStatus: string | null) => {
+  const add = (
+    group: keyof typeof groups,
+    person: AtlasPerson,
+    kind: "ParentChild" | "Couple",
+    position: "parent" | "child" | null,
+    row: AtlasSnapshot["relationships"][number] | null,
+    fallbackStatus: string | null,
+  ) => {
     const key = `${group}:${person.id}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const row = snapshot.relationships.find((rel) =>
-      kind === "Couple"
-        ? rel.type === "Couple" && ((rel.person1 === personId && rel.person2 === person.id) || (rel.person2 === personId && rel.person1 === person.id))
-        : rel.type === "ParentChild" &&
-          (position === "parent" ? rel.person1 === person.id && rel.person2 === personId : rel.person1 === personId && rel.person2 === person.id),
-    );
     const role = relationshipRole({
       kind,
       relatedSex: person.sex,
@@ -281,13 +318,47 @@ function dossierRelatives(snapshot: AtlasSnapshot, personId: string): Record<"pa
     groups[group].push({ person, role });
   };
   const { father, mother, others } = orderedParents(index, personId);
-  for (const parent of [father, mother, ...others]) if (parent) add("parent", parent, "ParentChild", "parent", null);
-  for (const { person } of spousesOf(index, personId)) add("partner", person, "Couple", null, null);
-  for (const child of childrenOf(index, personId)) add("child", child, "ParentChild", "child", null);
+  for (const parent of [father, mother, ...others]) {
+    if (!parent) continue;
+    const row = relById.get(index.parentChildRelationship.get(`${parent.id}>${personId}`) ?? "") ?? null;
+    add("parent", parent, "ParentChild", "parent", row, null);
+  }
+  for (const { person, link } of spousesOf(index, personId)) {
+    const row = relById.get(link.relationshipId) ?? null;
+    add("partner", person, "Couple", null, row, null);
+  }
+  for (const child of childrenOf(index, personId)) {
+    const row = relById.get(index.parentChildRelationship.get(`${personId}>${child.id}`) ?? "") ?? null;
+    add("child", child, "ParentChild", "child", row, null);
+  }
   const proposed = proposedRelativesOf(index, personId);
-  for (const parent of proposed.parents) add("parent", parent, "ParentChild", "parent", "proposed");
-  for (const spouse of proposed.spouses) add("partner", spouse, "Couple", null, "proposed");
-  for (const child of proposed.children) add("child", child, "ParentChild", "child", "proposed");
+  const proposedSpouseById = new Map((index.proposedSpouses.get(personId) ?? []).map((link) => [link.spouseId, link.relationshipId]));
+  for (const parent of proposed.parents) {
+    const row =
+      snapshot.relationships.find(
+        (rel) => rel.reviewStatus === "proposed" && rel.type === "ParentChild" && rel.person1 === parent.id && rel.person2 === personId,
+      ) ?? null;
+    add("parent", parent, "ParentChild", "parent", row, "proposed");
+  }
+  for (const spouse of proposed.spouses) {
+    const row =
+      relById.get(proposedSpouseById.get(spouse.id) ?? "") ??
+      snapshot.relationships.find(
+        (rel) =>
+          rel.reviewStatus === "proposed" &&
+          rel.type === "Couple" &&
+          ((rel.person1 === personId && rel.person2 === spouse.id) || (rel.person2 === personId && rel.person1 === spouse.id)),
+      ) ??
+      null;
+    add("partner", spouse, "Couple", null, row, "proposed");
+  }
+  for (const child of proposed.children) {
+    const row =
+      snapshot.relationships.find(
+        (rel) => rel.reviewStatus === "proposed" && rel.type === "ParentChild" && rel.person1 === personId && rel.person2 === child.id,
+      ) ?? null;
+    add("child", child, "ParentChild", "child", row, "proposed");
+  }
   return groups;
 }
 
@@ -303,7 +374,7 @@ function RelativeButtons({ relatives, onSelect, label }: { relatives: DossierRel
               type="button"
               onClick={() => onSelect(person.id)}
               className={`flex min-h-9 w-full items-baseline gap-2 rounded-md border px-2 py-1 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11 ${
-                role.needsReview ? "border-dashed border-annotation/70" : "border-border-subtle bg-card"
+                role.needsReview ? "border-dashed border-annotation/70" : "border-edge bg-card"
               }`}
             >
               <span className={`shrink-0 font-medium ${role.needsReview ? "text-annotation" : "text-muted-foreground"}`}>{role.label}</span>
@@ -403,7 +474,7 @@ export function PersonDossier({
             <Crosshair className="size-4" aria-hidden="true" /> Recentre here
           </button>
         )}
-        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-border-subtle px-3 text-sm font-medium text-primary hover:bg-muted md:min-h-9 pointer-coarse:min-h-11">
+        <SafeLink href={personHref(person.id)} className="inline-flex min-h-11 items-center rounded-md border border-edge px-3 text-sm font-medium text-primary hover:bg-muted md:min-h-9 pointer-coarse:min-h-11">
           Open person <span aria-hidden="true" className="ml-1">→</span>
         </SafeLink>
       </div>
@@ -428,7 +499,7 @@ export function AtlasEmptyState({ title = "Visual Atlas", notice }: { title?: st
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <SafeLink href="/app/people/new" className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Add a person</SafeLink>
-            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-border px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
+            <SafeLink href="/app/imports" className="inline-flex min-h-11 items-center rounded-md border border-edge px-4 text-sm font-medium text-primary hover:bg-muted">Import your FamilySearch tree</SafeLink>
           </div>
         </div>
         <ArchiveIllustration className="mx-auto h-32 w-auto text-muted-foreground" />

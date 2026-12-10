@@ -174,7 +174,7 @@ export default function RawDocumentPage({ params }: PageProps) {
               <Link href={`/app/people/${personId}/story-writer`}>Open Story Writer</Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href={`/app/people/${personId}`}>Back to Person Workspace</Link>
+              <Link href={`/app/people/${personId}`}>Back to person workspace</Link>
             </Button>
           </CardContent>
         </Card>
@@ -189,7 +189,7 @@ export default function RawDocumentPage({ params }: PageProps) {
         <div>
           <Link 
             href={`/app/people/${personId}`}
-            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground mb-2"
+            className="inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to {personName}

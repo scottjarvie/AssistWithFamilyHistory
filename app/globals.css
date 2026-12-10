@@ -8,11 +8,14 @@
  * Design tokens — one ladder, edited here only.
  *
  *   --surface-0..3   page paper → card → inset → selected
- *   --border-subtle / --border-default / --border-strong
+ *   --border-subtle / --border-default / --border-strong   hairlines (decorative)
+ *   --edge           boundary of a control (input, outline button, unselected
+ *                    chip): at least 3:1 on every surface it sits on
  *   --text-strong / --text-muted
- *   --accent-heritage  botanical heritage green: actions, links, focus
- *   --accent-brass     brass: one quiet highlight (active marker, selection rule)
- *   --tone-*           evidence (supported), annotation (needs review), danger
+ *   --accent-archive   archive teal, the one domain accent: actions, links, focus
+ *   --accent-gold      gold, used as a mark only (active marker, selection rule);
+ *                      --accent-gold-ink is the same gold where it must read as text
+ *   --tone-*           evidence green (supported), annotation rust (needs review), danger
  *   --rail-*           the ink navigation rail, both themes
  *   --ink / --pencil / --red-pencil / --hearsay
  *                      trust grammar: sourced facts are inked, unsourced are
@@ -35,8 +38,10 @@
   --color-surface-3: var(--surface-3);
   --color-border-subtle: var(--border-subtle);
   --color-border-strong: var(--border-strong);
-  --color-heritage: var(--accent-heritage);
-  --color-brass: var(--accent-brass);
+  --color-edge: var(--edge);
+  --color-archive: var(--accent-archive);
+  --color-gold: var(--accent-gold);
+  --color-gold-ink: var(--accent-gold-ink);
   --color-rail: var(--rail);
   --color-rail-raised: var(--rail-raised);
   --color-rail-border: var(--rail-border);
@@ -113,22 +118,37 @@
   --border-subtle: #e6dfd0;
   --border-default: #d7cfbf;
   --border-strong: #b8ab92;
+  --edge: #857b68;
   --text-strong: #1d212a;
   --text-muted: #5b6159;
-  --accent-heritage: #2d5545;
-  --accent-heritage-ink: #f7f3e8;
-  --accent-brass: #b4772f;
+  --accent-archive: #234d5e;
+  --accent-archive-ink: #f7f3e8;
+  --accent-gold: #c57d39;
+  --accent-gold-ink: #935c24;
   --tone-evidence: #2f6048;
   --tone-evidence-surface: #e5eee6;
   --tone-annotation: #91502e;
   --tone-annotation-surface: #f4e8dc;
   --tone-danger: #b3432a;
   --tone-danger-surface: #f8e6e0;
-  --rail: #1e2320;
-  --rail-raised: #2b322d;
+  --rail: #1b2229;
+  --rail-raised: #28323b;
   --rail-border: #ffffff17;
   --rail-foreground: #f2ede2;
-  --rail-muted: #b9bfb4;
+  --rail-muted: #b6bec3;
+
+  /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper and surface-2). */
+  --ink: #1c2633;
+  --pencil: #575b54;
+  --pencil-stroke: #74766f;
+  --red-pencil: #a8322a;
+  --red-pencil-surface: #f8e3dd;
+  --hearsay: #6e5476;
+  /* Lineage hues: heritage green, brass ochre, slate blue, terracotta. */
+  --line-pat-pat: #2f6b4f;
+  --line-pat-mat: #7c5210;
+  --line-mat-pat: #3d5f88;
+  --line-mat-mat: #963c38;
 
   /* Ink & Pencil trust grammar (text tokens >= 4.5:1, strokes >= 3:1 on paper and surface-2). */
   --ink: #1c2633;
@@ -150,13 +170,13 @@
   --card-foreground: var(--text-strong);
   --popover: var(--surface-1);
   --popover-foreground: var(--text-strong);
-  --primary: var(--accent-heritage);
-  --primary-foreground: var(--accent-heritage-ink);
+  --primary: var(--accent-archive);
+  --primary-foreground: var(--accent-archive-ink);
   --secondary: var(--surface-3);
   --secondary-foreground: var(--text-strong);
   --muted: var(--surface-2);
   --muted-foreground: #5b6159;
-  --accent: var(--accent-brass);
+  --accent: var(--accent-gold);
   --accent-foreground: var(--text-strong);
   --destructive: var(--tone-danger);
   --destructive-surface: var(--tone-danger-surface);
@@ -165,21 +185,21 @@
   --evidence: var(--tone-evidence);
   --evidence-surface: var(--tone-evidence-surface);
   --border: var(--border-default);
-  --input: var(--border-default);
-  --ring: var(--accent-heritage);
-  --chart-1: #2d5545;
+  --input: var(--edge);
+  --ring: var(--accent-archive);
+  --chart-1: #234d5e;
   --chart-2: #9f5a2d;
   --chart-3: #4a6a5b;
-  --chart-4: #b4772f;
+  --chart-4: #c57d39;
   --chart-5: #7a3535;
   --sidebar: var(--rail);
   --sidebar-foreground: var(--rail-foreground);
-  --sidebar-primary: var(--accent-heritage);
-  --sidebar-primary-foreground: var(--accent-heritage-ink);
+  --sidebar-primary: var(--accent-archive);
+  --sidebar-primary-foreground: var(--accent-archive-ink);
   --sidebar-accent: var(--rail-raised);
   --sidebar-accent-foreground: var(--rail-foreground);
   --sidebar-border: var(--rail-border);
-  --sidebar-ring: var(--accent-brass);
+  --sidebar-ring: var(--accent-gold);
 
   /* Brand mark colours (logo, social images); not for UI chrome. */
   --brand-ink: #1d212a;
@@ -202,11 +222,13 @@
   --border-subtle: #ffffff12;
   --border-default: #ffffff1c;
   --border-strong: #ffffff33;
+  --edge: #737c88;
   --text-strong: #f5f0e6;
   --text-muted: #bec7cc;
-  --accent-heritage: #9cc4a8;
-  --accent-heritage-ink: #10151a;
-  --accent-brass: #d99a5f;
+  --accent-archive: #7ba5b8;
+  --accent-archive-ink: #10151a;
+  --accent-gold: #d99a5f;
+  --accent-gold-ink: #d99a5f;
   --tone-evidence: #a3c6aa;
   --tone-evidence-surface: #1f3229;
   --tone-annotation: #e2aa7c;
@@ -236,14 +258,14 @@
   --card-foreground: var(--text-strong);
   --popover: var(--surface-1);
   --popover-foreground: var(--text-strong);
-  --primary: var(--accent-heritage);
-  --primary-foreground: var(--accent-heritage-ink);
+  --primary: var(--accent-archive);
+  --primary-foreground: var(--accent-archive-ink);
   --secondary: var(--surface-3);
   --secondary-foreground: var(--text-strong);
   --muted: var(--surface-2);
   --muted-foreground: #bec7cc;
-  --accent: var(--accent-brass);
-  --accent-foreground: var(--accent-heritage-ink);
+  --accent: var(--accent-gold);
+  --accent-foreground: var(--accent-archive-ink);
   --destructive: var(--tone-danger);
   --destructive-surface: var(--tone-danger-surface);
   --annotation: var(--tone-annotation);
@@ -251,21 +273,21 @@
   --evidence: var(--tone-evidence);
   --evidence-surface: var(--tone-evidence-surface);
   --border: var(--border-default);
-  --input: #ffffff26;
-  --ring: var(--accent-heritage);
-  --chart-1: #9cc4a8;
+  --input: var(--edge);
+  --ring: var(--accent-archive);
+  --chart-1: #7ba5b8;
   --chart-2: #d99a5f;
   --chart-3: #8ba98d;
   --chart-4: #c87765;
   --chart-5: #b5c6d9;
   --sidebar: var(--rail);
   --sidebar-foreground: var(--rail-foreground);
-  --sidebar-primary: var(--accent-heritage);
-  --sidebar-primary-foreground: var(--accent-heritage-ink);
+  --sidebar-primary: var(--accent-archive);
+  --sidebar-primary-foreground: var(--accent-archive-ink);
   --sidebar-accent: var(--rail-raised);
   --sidebar-accent-foreground: var(--rail-foreground);
   --sidebar-border: var(--rail-border);
-  --sidebar-ring: var(--accent-brass);
+  --sidebar-ring: var(--accent-gold);
 
   --brand-ink: #f5f0e6;
   --brand-parchment: #12161d;
@@ -297,6 +319,12 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* A field with a bare `border` still gets the 3:1 control edge, not a hairline. */
+  input,
+  select,
+  textarea {
+    border-color: var(--edge);
   }
   body {
     @apply bg-background text-foreground;
@@ -366,7 +394,6 @@
 
 @layer components {
   .collection-table th, .collection-table td { padding: .65rem .5rem; }
-  .collection-table.is-compact th, .collection-table.is-compact td { padding: .4rem .6rem; }
   .collection-table thead th { font-size: .75rem; line-height: 1.5; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 }
 /* Table becomes a labelled record on phones; every chosen column stays visible. */
@@ -397,7 +424,8 @@
 /* Disclosure rows: the browser triangle is replaced by a quiet chevron that
    sits right after the summary text and turns when the row is open. */
 @layer components {
-  summary.disclosure { list-style: none; cursor: pointer; }
+  /* A disclosure row is a 44px target; its label stays centred in that height. */
+  summary.disclosure { list-style: none; cursor: pointer; min-height: 2.75rem; align-content: center; }
   summary.disclosure::-webkit-details-marker { display: none; }
   summary.disclosure::after {
     content: "";
