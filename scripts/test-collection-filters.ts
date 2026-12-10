@@ -31,7 +31,7 @@ test("every facet link in CollectionFilters routes through the typed-search guar
   const facetLinks = source.match(/<SafeLink[^\n]*?href=\{href\(\{ \[[^\n]*/g) ?? [];
   assert.ok(facetLinks.length >= 4, "expected facet links");
   for (const link of facetLinks) assert.match(link, /onClick=\{keepTyped\(/);
-  assert.doesNotMatch(source, /muted-foreground\/\d+/, "inactive Clear all must keep full muted contrast");
+  assert.doesNotMatch(source, /muted-foreground\/\d+/, "inactive filter copy must keep full muted contrast");
 });
 
 test("collection page headers render no kicker above the headline", () => {
@@ -40,10 +40,9 @@ test("collection page headers render no kicker above the headline", () => {
   assert.doesNotMatch(page, /uppercase|tracking-\[/);
 });
 
-test("Clear all stays rendered with no facet pickers (PlaceCollectionView)", () => {
+test("Clear all is available for a search even on a collection without facets", () => {
   const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.doesNotMatch(source, /\(pickers\.length > 0 \|\| anyActive\) &&/, "the Clear all row must not depend on pickers");
-  assert.match(source, /\n {4}<div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">/);
+  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all<\/SafeLink>\}/);
   const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
@@ -57,7 +56,7 @@ const luminance = (hex: string) => {
 };
 const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 
-test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark", () => {
+test("muted text reaches 4.5:1 on the app background in Light and Dark", () => {
   const css = readFileSync("app/globals.css", "utf8");
   const light = tokens(css.match(/:root[^{]*\{([^}]*)\}/)![1]);
   const dark = tokens(css.match(/\r?\n\.dark\s*\{([^}]*)\}/)![1]);
@@ -75,8 +74,6 @@ test("disabled Clear all reaches 4.5:1 on the app background in Light and Dark",
   // Horizontal overflow stays inside the workspace (clip keeps sticky headers working).
   assert.match(shell, /<main className="min-h-screen min-w-0 overflow-x-clip [^"]*md:ml-64">/);
   assert.doesNotMatch(shell, /min-h-screen bg-stone-/);
-  const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.match(filters, /aria-disabled="true" className="[^"]*\btext-muted-foreground"[^>]*>Clear all/);
 });
 
 // ---- Theme contrast, computed from app/globals.css -------------------------------------------
@@ -191,8 +188,9 @@ test("inputs, outline buttons and filter chips draw the control edge, never the 
   }
   const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
   assert.doesNotMatch(filters, /border-border bg-card|border-foreground\/\d+|border-primary\/\d+/);
-  assert.equal([...filters.matchAll(/"border-edge bg-card text-muted-foreground hover:text-foreground"/g)].length, 3, "unselected chips");
-  assert.match(readFileSync("components/collections/CollectionWorkspace.tsx", "utf8"), /const control = "[^"]*\bborder-edge\b/);
+  assert.match(filters, /const idle = "border-edge bg-card text-muted-foreground hover:text-foreground"/, "unselected chips use control edge");
+  assert.equal([...filters.matchAll(/\? selected : idle\}/g)].length, 3, "all three unselected chip paths apply idle");
+  assert.match(readFileSync("components/collections/CollectionWorkspace.tsx", "utf8"), /const control = [`"][^`"]*\bborder-edge\b/);
 });
 
 test("fills carry their own foreground role, and errors sit on the destructive surface", () => {
@@ -224,8 +222,9 @@ test("44px targets: tab triggers, the filter remove link and Atlas coverage acti
   assert.ok(list.split(" ").includes("h-auto") && list.split(" ").includes("flex-wrap"), "the padded list grows around its triggers");
   assert.doesNotMatch(list, /(?<![\w-])h-9\b|overflow-hidden/);
   const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.match(filters, /const pill = "inline-flex min-h-11 [^"]*\bshrink-0\b/);
-  assert.match(filters, /aria-label=\{`Remove \$\{facet\.label\} \$\{facet\.kind === "order" \? "ordering" : "filter"\}`\} className=\{`\$\{pill\} min-w-11 justify-center /);
+  assert.match(filters, /const touchHeight = "min-h-11\b/);
+  assert.match(filters, /const pill = `inline-flex \$\{touchHeight\} [^`"]*\bshrink-0\b/);
+  assert.match(filters, /aria-label=\{`Remove \$\{facet\.label\} \$\{facet\.kind === "order" \? "ordering" : "filter"\}`\} className=\{`\$\{pill\} \$\{selected\} min-w-11 justify-center /);
   assert.doesNotMatch(readFileSync("components/atlas/CoverageView.tsx", "utf8"), /(?<![\w:-])(?:min-h|min-w)-(?:8|9|10)\b|\bsize-7 shrink-0 items-center/);
 });
 
@@ -308,7 +307,10 @@ test("one density: no density toggle, and legacy saved views still open", async 
 
 test("one purposeful count per collection: the loaded-row count appears once", () => {
   const workspace = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
-  assert.equal([...workspace.matchAll(/loaded \{noun\}/g)].filter(m => workspace.slice(m.index! - 80, m.index!).includes("rows.length")).length, 1);
+  assert.equal([...workspace.matchAll(/const count = <p aria-live="polite"/g)].length, 1);
+  assert.equal([...workspace.matchAll(/\{count\}/g)].length, 2, "count renders in exactly one branch of heading ? ... : ...");
+  assert.match(workspace, /heading \? <>[\s\S]*\{count\}[\s\S]*<\/> : <div className="mb-3">\{count\}<\/div>/);
+  assert.match(workspace, /loaded \? "loaded " : ""/);
   const operations = readFileSync("components/operations/OperationsView.tsx", "utf8");
   assert.doesNotMatch(operations, /rows\.length\} loaded|"Loaded rows"/);
   assert.match(operations, /summaryScope==="vault"\?\[\["Vault rows",summary\.visibleRows\]/, "the whole-vault total is a separate figure and stays");
