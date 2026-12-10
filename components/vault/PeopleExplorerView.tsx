@@ -2,7 +2,7 @@
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
-import { UtcDate } from "@/components/design/UtcDate";
+import { TrustMark, UtcDate } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
@@ -29,27 +29,49 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
 }) {
   const status = researchStates.some(([value]) => value === requestedStatus) ? requestedStatus : "";
   const filtered = Boolean(query?.trim() || status);
-  const action = firstStartEligible ? <Button asChild className="min-h-11"><Link href="/app/people/new">Add someone you know</Link></Button> : <Button asChild className="min-h-11"><Link href="/app/imports">Import a FamilySearch capture</Link></Button>;
+  const loadingMore = Boolean(loadMoreHref || onLoadMore || searching);
+  const countsByState = new Map<string, number>();
+  for (const person of people) {
+    const state = person.researchStatus;
+    countsByState.set(state, (countsByState.get(state) ?? 0) + 1);
+  }
+  const stateOptions = researchStates.map(([value, label]) => ({
+    value,
+    label,
+    // The server only returns the selected state once that facet is active.
+    count: !searching && (!status || status === value) ? countsByState.get(value) ?? 0 : undefined,
+  }));
+  const action = <Button asChild className="h-auto min-h-11 max-w-full whitespace-normal md:pointer-fine:min-h-9">
+    {firstStartEligible ? <Link href="/app/people/new">Add someone you know</Link> : <Link href="/app/imports">Import a FamilySearch capture</Link>}
+  </Button>;
+
   return <div className="min-w-0 p-4 sm:p-8">
-    <header className="mb-5 flex flex-wrap items-end justify-between gap-3"><div>
-      <h1 className="text-4xl font-semibold sm:text-5xl">People</h1>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Each ancestor is a research workspace with sources, places, memories, documents, and AI context packs.</p>
-    </div>{action}</header>
-    {!firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />}
     <CollectionWorkspace
+      heading={{
+        title: "People",
+        description: "Open a person’s research for their sources, places, memories, documents, and AI context packs.",
+        action,
+        after: !firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />,
+      }}
+      countScope={{ singular: "person", matching: filtered, loaded: loadingMore, busy: searching }}
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
       groups={[
         { key: "living", label: "Living status", value: livingStatus },
         { key: "state", label: "Research state", value: (p) => p.researchStatus.replace(/_/g, " ") },
       ]}
       rowKey={(p) => String(p._id)} rowTitle={(p) => p.displayName} rowHref={(p) => `/app/people/${p.routeId}`}
-      renderIdentity={(p) => <><span className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]">{p.displayName}</span><span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span></>}
-      renderDetail={(p) => p.creationProvenance?.evidenceStatus === "unsourced" ? <p className="mt-1 text-sm text-annotation">Starting statement · needs a source</p> : null}
-      searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Name, FamilySearch ID, or years" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:researchStates.map(([value,label])=>({value,label}))}]}/>}
+      renderIdentity={(p) => <><span className="block font-display text-lg font-bold leading-tight [overflow-wrap:anywhere]">{p.displayName}</span><span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span></>}
+      renderDetail={p => p.creationProvenance?.evidenceStatus === "unsourced" ? (
+        <p className="mt-1 flex items-start gap-1 text-xs leading-5 text-muted-foreground">
+          <TrustMark status="unsourced" tip={false} className="mt-0.5 shrink-0" />
+          <span>Starting statement needs a source</span>
+        </p>
+      ) : null}
+      searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Name, FamilySearch ID, or years" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:stateOptions}]}/>}
       emptyState={searching ? null : filtered ? (
         <div className="flex flex-wrap items-center gap-x-4 rounded-lg border border-dashed border-border bg-card px-4 py-2">
           <p className="text-sm text-muted-foreground">No people match this view.</p>
-          <Button asChild variant="link" className="min-h-11 px-0"><Link href="/app/people">Reset filters</Link></Button>
+          <Button asChild variant="link" className="min-h-11 px-0 md:pointer-fine:min-h-9"><Link href="/app/people">Reset filters</Link></Button>
         </div>
       ) : firstStartEligible ? (
         <section className="rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">

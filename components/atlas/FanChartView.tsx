@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { HelpToggle, TrustGlyph } from "@/components/design";
 import {
   LIVING_REDACTED_SWATCH,
   buildFanChartExportSvg,
@@ -18,7 +19,9 @@ import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import { sectorLabel, sectorPath } from "@/lib/atlas/geometry";
 import { Segmented, type AtlasViewProps } from "./AtlasParts";
 import { CHART_PRINT_CSS, ChartExportControls } from "./ChartExportControls";
-import { lensSwatch } from "./palette";
+import { LINEAGE_BRANCHES, hasConflict, lensSwatch, lineageOf, lineageSwatch, treeTrust, trustStroke, type Swatch } from "./palette";
+import { fitAspectRatio, treeLegend } from "./PedigreeView";
+import { ZoomPanSvg } from "./ZoomPanSvg";
 
 const GENERATION_OPTIONS = [3, 4, 5, 6].map((value) => ({ value, label: String(value) }));
 const SPAN_OPTIONS = [
@@ -33,6 +36,31 @@ function arcLabel(arc: FanArc): string {
   if (arc.generation <= 1) return clip(personName(person), 18);
   if (arc.generation <= 3) return clip(`${person.given.charAt(0)}. ${person.surname}`.trim(), 12);
   return clip(person.surname || person.given, 9);
+}
+
+/** On screen, the Generations lens tints each wedge by its grandparental line. */
+function screenSwatch(arc: FanArc, lens: FanLens, legendIndex: Map<string, number>): Swatch {
+  if (lens === "generation" && arc.person) {
+    const lineage = lineageSwatch(arc.ahnentafel, arc.generation);
+    if (lineage) return lineage;
+  }
+  return lensSwatch(arc.lens.key, legendIndex.get(arc.lens.key) ?? 0);
+}
+
+function arcTitle(arc: FanArc): string {
+  const person = arc.person;
+  if (!person) return "";
+  const trust = treeTrust(person, arc.edgeProposed);
+  return [
+    `${personName(person)}, ${lifespanLabel(person)}`,
+    arc.lens.label,
+    lineageOf(arc.ahnentafel)?.label ?? null,
+    trust === "pencil" && !arc.edgeProposed ? "not sourced yet" : null,
+    arc.edgeProposed ? "proposed relationship" : null,
+    hasConflict(person) ? "competing claims" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function FanChartView({ snapshot, focusId, selectedId, includeProposed = false, onSelect, onFocus }: AtlasViewProps) {
@@ -50,6 +78,9 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
   const cy = radius + margin;
   const width = radius * 2 + margin * 2;
   const height = span === 180 ? radius + margin * 2 + 8 : width;
+  // A little floor under the half fan keeps the zoom badge off the outermost wedges.
+  const stageBox = { x: 0, y: 0, width, height: span === 180 ? height + 20 : height };
+  const aspectRatio = fitAspectRatio(stageBox.width, stageBox.height);
   const inspected = fan.arcs.find((arc) => arc.ahnentafel === hovered) ?? fan.arcs.find((arc) => arc.person?.id === selectedId) ?? fan.arcs[0];
   const lensLabel = FAN_LENSES.find((row) => row.id === lens)?.label ?? "Generations";
   const focusPerson = snapshot.people.find((row) => row.id === focusId);
@@ -61,6 +92,23 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
     [fan, redactLiving, lens],
   );
   const printLegendIndex = useMemo(() => new Map(printLegend.map((entry, i) => [entry.key, i])), [printLegend]);
+  /** Generations lens: focus and parents keep the generation key; everyone beyond is grouped by lineage. */
+  const screenLegend = useMemo(() => {
+    const rows = fan.legend.map((entry, i) => ({ key: entry.key, label: entry.label, count: entry.count, swatch: lensSwatch(entry.key, i) }));
+    if (lens !== "generation") return rows;
+    const lineageCounts = new Map<string, number>();
+    for (const arc of fan.arcs) {
+      const line = arc.person ? lineageOf(arc.ahnentafel) : null;
+      if (line) lineageCounts.set(line.key, (lineageCounts.get(line.key) ?? 0) + 1);
+    }
+    const lines = LINEAGE_BRANCHES.filter((line) => lineageCounts.has(line.key)).map((line) => ({
+      key: `line-${line.key}`,
+      label: line.label,
+      count: lineageCounts.get(line.key) ?? 0,
+      swatch: { fill: line.cssVar, opacity: 0.5 } as Swatch,
+    }));
+    return [...rows.filter((row) => row.key === "gen-0" || row.key === "gen-1"), ...lines, ...rows.filter((row) => row.key === "empty")];
+  }, [fan, lens]);
 
   const buildCurrentSvg = () =>
     buildFanChartExportSvg(fan, {
@@ -81,16 +129,13 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
   };
 
   return (
-    <section aria-labelledby="fan-heading" className="grid gap-3">
+    <section aria-labelledby="fan-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <style>{CHART_PRINT_CSS}</style>
-      <header className="flex flex-wrap items-end justify-between gap-3 print:hidden">
-        <div>
-          <h2 id="fan-heading" className="font-display text-2xl font-semibold text-foreground">Fan Chart</h2>
-          <p className="text-sm text-muted-foreground">Paternal line on the left, maternal on the right. Hover to inspect, click to open the dossier, double-click to recentre.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
-          <Segmented label="Shape" value={span} options={SPAN_OPTIONS} onChange={setSpan} />
+      <h2 id="fan-heading" className="sr-only">Fan Chart</h2>
+      <div data-tree-controls="fan" className="flex flex-wrap items-center gap-2 print:hidden">
+        <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
+        <Segmented label="Shape" value={span} options={SPAN_OPTIONS} onChange={setSpan} />
+        <div className="ml-auto flex items-center gap-2">
           <ChartExportControls
             chartLabel="Fan Chart"
             redactLiving={redactLiving}
@@ -99,9 +144,13 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
             onDownloadSvg={handleDownloadSvg}
             onPrint={handlePrint}
           />
+          <HelpToggle label="How to read the fan chart" title="Reading the fan chart" legend={treeLegend({ lineage: lens === "generation" })}>
+            <p>Father&apos;s side on the left, mother&apos;s on the right; each ring is one generation further back.</p>
+            <p>Hover or focus to inspect, click to open the dossier, double-click or Shift+Enter to recentre.</p>
+          </HelpToggle>
         </div>
-      </header>
-      <div role="radiogroup" aria-label="Colour lens" className="flex flex-wrap gap-2 print:hidden">
+      </div>
+      <div role="radiogroup" aria-label="Colour lens" data-fan-lens-strip="" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] print:hidden">
         {FAN_LENSES.map((option, idx) => (
           <button
             key={option.id}
@@ -122,85 +171,107 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
               setLens(FAN_LENSES[next].id);
               lensRefs.current[next]?.focus();
             }}
-            className={`min-h-11 rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary ${
-              lens === option.id ? "border-primary bg-primary text-primary-foreground" : "border-edge bg-card text-foreground hover:bg-muted"
+            className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11 ${
+              lens === option.id ? "border-primary bg-primary text-primary-foreground" : "border-border-subtle bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
             {option.label}
           </button>
         ))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px] print:hidden">
-        <div className="rounded-lg border border-border bg-card p-2">
-          <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`Fan chart coloured by ${FAN_LENSES.find((row) => row.id === lens)?.label}`} className="mx-auto block h-auto w-full max-w-[900px]">
-            {fan.arcs.map((arc) => {
-              const swatch = lensSwatch(arc.lens.key, legendIndex.get(arc.lens.key) ?? 0);
-              const path = sectorPath(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
-              const active = arc.person && (arc.person.id === selectedId || arc.ahnentafel === hovered);
-              const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
-              const fontSize = arc.generation <= 1 ? 13 : arc.generation <= 3 ? 10.5 : 8.5;
-              const showLabel = arc.person && (arc.generation <= 1 || label.arcLength > fontSize * 1.3);
-              const text = arcLabel(arc);
-              return (
-                <g
-                  key={arc.ahnentafel}
-                  role={arc.person ? "button" : undefined}
-                  tabIndex={arc.person ? 0 : undefined}
-                  aria-label={arc.person ? `${personName(arc.person)}, ${lifespanLabel(arc.person)}, ${arc.lens.label}${arc.edgeProposed ? ", proposed relationship" : ""}` : undefined}
-                  aria-hidden={arc.person ? undefined : true}
-                  className={arc.person ? "cursor-pointer outline-none [&:focus-visible>path]:stroke-[3px]" : undefined}
-                  onPointerEnter={() => setHovered(arc.ahnentafel)}
-                  onPointerLeave={() => setHovered((value) => (value === arc.ahnentafel ? null : value))}
-                  onFocus={() => setHovered(arc.ahnentafel)}
-                  onClick={() => arc.person && onSelect(arc.person.id)}
-                  onDoubleClick={() => arc.person && onFocus(arc.person.id)}
-                  onKeyDown={(event) => {
-                    if (arc.person && (event.key === "Enter" || event.key === " ")) {
-                      event.preventDefault();
-                      if (event.shiftKey) onFocus(arc.person.id);
-                      else onSelect(arc.person.id);
-                    }
-                  }}
-                >
-                  <path d={path} fill="var(--card)" stroke="none" />
-                  <path
-                    d={path}
-                    fill={swatch.fill}
-                    fillOpacity={swatch.opacity}
-                    stroke={active ? "var(--foreground)" : arc.edgeProposed ? "var(--annotation)" : "var(--border)"}
-                    strokeWidth={active ? 2 : arc.edgeProposed ? 1.5 : 1}
-                    strokeDasharray={swatch.dashed || arc.edgeProposed ? "3 3" : undefined}
-                  />
-                  {showLabel && (
-                    arc.generation === 0 ? (
-                      <text x={cx} y={span === 180 ? cy - 40 : cy - 12} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
-                        <tspan x={cx}>{clip(arc.person!.given || "Unnamed", 14)}</tspan>
-                        <tspan x={cx} dy={16}>{clip(arc.person!.surname, 14)}</tspan>
-                        <tspan x={cx} dy={15} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
-                      </text>
-                    ) : arc.generation === 1 ? (
-                      <text x={label.x} y={label.y} textAnchor="middle" fontSize={fontSize} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
-                        <tspan x={label.x}>{text}</tspan>
-                        <tspan x={label.x} dy={14} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
-                      </text>
-                    ) : (
-                      <text
-                        transform={`translate(${label.x} ${label.y}) rotate(${label.rotation})`}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fontSize={fontSize}
-                        fill="var(--foreground)"
-                        className="pointer-events-none font-sans"
-                      >
-                        {text}
-                      </text>
-                    )
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-        </div>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_240px] print:hidden">
+        <ZoomPanSvg
+          key={`${focusId}:${generations}:${span}:${includeProposed ? 1 : 0}`}
+          initialViewBox={stageBox}
+          aspectRatio={aspectRatio}
+          label={`Fan chart of ${personName(focusPerson)} coloured by ${lensLabel}`}
+        >
+          {() => (
+            <g>
+              {fan.arcs.map((arc) => {
+                const swatch = screenSwatch(arc, lens, legendIndex);
+                const path = sectorPath(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
+                const active = arc.person && (arc.person.id === selectedId || arc.ahnentafel === hovered);
+                const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
+                const fontSize = arc.generation <= 1 ? 13 : arc.generation <= 3 ? 10.5 : 8.5;
+                const showLabel = arc.person && (arc.generation <= 1 || label.arcLength > fontSize * 1.3);
+                const text = arcLabel(arc);
+                const trust = treeTrust(arc.person, arc.edgeProposed);
+                const outline = trustStroke(trust);
+                const conflict = hasConflict(arc.person);
+                const markSize = arc.generation <= 2 ? 14 : 10;
+                const markAt = conflict ? sectorLabel(cx, cy, Math.max(arc.innerRadius, arc.outerRadius - markSize - 4), arc.outerRadius - 2, arc.startAngle, arc.endAngle) : null;
+                const title = arcTitle(arc);
+                return (
+                  <g
+                    key={arc.ahnentafel}
+                    role={arc.person ? "button" : undefined}
+                    tabIndex={arc.person ? 0 : undefined}
+                    aria-label={arc.person ? title : undefined}
+                    aria-hidden={arc.person ? undefined : true}
+                    data-trust={arc.person ? trust : undefined}
+                    className={arc.person ? "cursor-pointer outline-none [&:focus-visible>path]:stroke-[3px]" : undefined}
+                    onPointerEnter={() => setHovered(arc.ahnentafel)}
+                    onPointerLeave={() => setHovered((value) => (value === arc.ahnentafel ? null : value))}
+                    onFocus={() => setHovered(arc.ahnentafel)}
+                    onClick={() => arc.person && onSelect(arc.person.id)}
+                    onDoubleClick={() => arc.person && onFocus(arc.person.id)}
+                    onKeyDown={(event) => {
+                      if (arc.person && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        if (event.shiftKey) onFocus(arc.person.id);
+                        else onSelect(arc.person.id);
+                      }
+                    }}
+                  >
+                    {arc.person && <title>{title}</title>}
+                    <path d={path} fill="var(--card)" stroke="none" />
+                    <path
+                      d={path}
+                      fill={swatch.fill}
+                      fillOpacity={swatch.opacity}
+                      stroke={active ? "var(--foreground)" : arc.person ? outline.stroke : "var(--pencil-stroke)"}
+                      strokeOpacity={active ? 1 : arc.person ? (trust === "ink" ? 0.6 : 1) : 0.5}
+                      strokeWidth={active ? 2 : trust === "ink" ? 0.85 : 1}
+                      strokeDasharray={swatch.dashed || trust === "pencil" ? "3 3" : undefined}
+                    />
+                    {showLabel && (
+                      arc.generation === 0 ? (
+                        <text x={cx} y={span === 180 ? cy - 40 : cy - 12} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
+                          <tspan x={cx}>{clip(arc.person!.given || "Unnamed", 14)}</tspan>
+                          <tspan x={cx} dy={16}>{clip(arc.person!.surname, 14)}</tspan>
+                          <tspan x={cx} dy={15} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
+                        </text>
+                      ) : arc.generation === 1 ? (
+                        <text x={label.x} y={label.y} textAnchor="middle" fontSize={fontSize} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
+                          <tspan x={label.x}>{text}</tspan>
+                          <tspan x={label.x} dy={14} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
+                        </text>
+                      ) : (
+                        <text
+                          transform={`translate(${label.x} ${label.y}) rotate(${label.rotation})`}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={fontSize}
+                          fill="var(--foreground)"
+                          className="pointer-events-none font-sans"
+                        >
+                          {text}
+                        </text>
+                      )
+                    )}
+                    {markAt && (
+                      <g transform={`translate(${markAt.x - markSize / 2} ${markAt.y - markSize / 2}) scale(${markSize / 16})`} data-conflict-mark="" className="pointer-events-none">
+                        <circle cx={8} cy={8} r={8} fill="var(--card)" opacity={0.85} />
+                        <TrustGlyph status="conflict" />
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          )}
+        </ZoomPanSvg>
         <div className="grid content-start gap-3">
           <div className="folio-tray p-3" aria-live="polite">
             <p className="font-mono text-[11px] text-muted-foreground">Inspector</p>
@@ -209,8 +280,16 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
                 <p className="font-display text-xl font-semibold text-foreground">{personName(inspected.person)}</p>
                 <p className="font-mono text-xs text-muted-foreground">{lifespanLabel(inspected.person)} · generation {inspected.generation + 1}</p>
                 <p className="mt-2 text-sm text-foreground">{inspected.lens.label}</p>
-                {inspected.edgeProposed && <p className="mt-1 font-mono text-[11px] text-annotation">Proposed relationship (pending review)</p>}
-                <p className="text-xs text-muted-foreground">{PROOF_STATE_LABELS[inspected.person.proofState]} · {inspected.person.sourceCount} sources</p>
+                {inspected.edgeProposed && (
+                  <p className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-pencil">
+                    <TrustGlyph status="unsourced" className="size-3.5" />
+                    Proposed relationship, pending review
+                  </p>
+                )}
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  {hasConflict(inspected.person) && <TrustGlyph status="conflict" className="size-3.5" />}
+                  {PROOF_STATE_LABELS[inspected.person.proofState]} · {inspected.person.sourceCount} sources
+                </p>
                 {inspected.person.birthPlaceName && <p className="mt-1 text-xs text-muted-foreground">Born {inspected.person.birthPlaceName}</p>}
               </div>
             ) : (
@@ -218,15 +297,15 @@ export function FanChartView({ snapshot, focusId, selectedId, includeProposed = 
             )}
           </div>
           <div className="folio-tray p-3">
-            <p className="font-mono text-[11px] text-muted-foreground">Legend · {FAN_LENSES.find((row) => row.id === lens)?.label}</p>
+            <p className="font-mono text-[11px] text-muted-foreground">Legend · {lensLabel}</p>
             <ul className="mt-2 grid gap-1.5">
-              {fan.legend.map((entry, i) => {
-                const swatch = lensSwatch(entry.key, i);
+              {screenLegend.map((entry) => {
+                const swatch = entry.swatch;
                 return (
                   <li key={entry.key} className="flex items-center gap-2 text-sm">
                     <svg width="18" height="14" aria-hidden="true" className="shrink-0">
                       <rect x="0.5" y="0.5" width="17" height="13" rx="3" fill="var(--card)" stroke="var(--border)" />
-                      <rect x="0.5" y="0.5" width="17" height="13" rx="3" fill={swatch.fill} fillOpacity={swatch.opacity} stroke="var(--border)" strokeDasharray={swatch.dashed ? "3 2" : undefined} />
+                      <rect x="0.5" y="0.5" width="17" height="13" rx="3" fill={swatch.fill} fillOpacity={swatch.opacity} stroke={swatch.dashed ? "var(--pencil-stroke)" : "var(--border)"} strokeDasharray={swatch.dashed ? "3 2" : undefined} />
                     </svg>
                     <span className="min-w-0 flex-1 truncate text-foreground">{entry.label}</span>
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">{entry.count}</span>

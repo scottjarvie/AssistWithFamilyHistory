@@ -40,10 +40,12 @@ export type AtlasPerson = {
   livingStatusUnknown: boolean;
   birthYear: number | null;
   birthDate: string | null;
+  birthDateImprecise?: true;
   birthPlaceName: string | null;
   birthPlaceId: string | null;
   deathYear: number | null;
   deathDate: string | null;
+  deathDateImprecise?: true;
   deathPlaceName: string | null;
   deathPlaceId: string | null;
   researchStatus: string;
@@ -59,6 +61,7 @@ export type AtlasRelationshipFact = {
   type: string;
   year: number | null;
   date: string | null;
+  dateImprecise?: true;
   placeId: string | null;
   placeName: string | null;
 };
@@ -74,6 +77,7 @@ export type AtlasRelationship = {
   person2: string;
   childRelationType: string | null;
   reviewStatus: "proposed" | "accepted" | "ai_accepted" | null;
+  hasOmittedParticipant?: true;
   facts: AtlasRelationshipFact[];
 };
 
@@ -83,6 +87,8 @@ export type AtlasEvent = {
   label: string;
   year: number | null;
   date: string | null;
+  dateImprecise?: true;
+  hasOmittedParticipant?: true;
   endYear: number | null;
   placeId: string | null;
   placeName: string | null;

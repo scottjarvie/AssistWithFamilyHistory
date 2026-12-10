@@ -28,7 +28,17 @@ import type {
 } from "./types";
 import { ATLAS_CAPS, ATLAS_MAX_ARRAY_LENGTH, ATLAS_MAX_SNAPSHOT_BYTES, ATLAS_PROOF_LEVELS } from "./types";
 
-type DateLike = { original?: string; year?: number } | undefined;
+type DateLike =
+  | {
+      original?: string;
+      formal?: string;
+      year?: number;
+      month?: number;
+      day?: number;
+      approximate?: boolean;
+      range?: boolean;
+    }
+  | undefined;
 type PlaceRefLike = { original?: string; placeId?: string } | undefined;
 type FactLike = { date?: DateLike; place?: PlaceRefLike } | undefined;
 
@@ -84,6 +94,29 @@ function resolveDateYear(date: DateLike): number | null {
   return yearFromText(date.original);
 }
 
+/** True when structured metadata marks a date as approximate or a range. */
+function isImpreciseDate(date: DateLike): boolean {
+  if (!date) return false;
+  if (date.approximate === true || date.range === true) return true;
+  if (typeof date.formal === "string") {
+    const formal = date.formal.trim();
+    if (formal.startsWith("A") || formal.includes("/")) return true;
+  }
+  return false;
+}
+
+/** True when an endDate carries any recorded date value, even without a parseable year. */
+function hasRecordedDate(date: DateLike): boolean {
+  if (!date) return false;
+  return (
+    resolveDateYear(date) !== null ||
+    Boolean(clip(date.original, 60)) ||
+    Boolean(clip(date.formal, 60)) ||
+    date.month !== undefined ||
+    date.day !== undefined
+  );
+}
+
 const PROOF_LEVEL_SET = new Set<string>(ATLAS_PROOF_LEVELS);
 
 /** Read only an exact recorded Proof Ladder rung; unrecognized or padded strings return null. */
@@ -130,10 +163,12 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
     livingStatusUnknown: person.livingStatusUnknown === true,
     birthYear,
     birthDate: clip(person.birth?.date?.original, 60),
+    ...(isImpreciseDate(person.birth?.date) ? { birthDateImprecise: true as const } : {}),
     birthPlaceName: clip(person.birth?.place?.original, 160),
     birthPlaceId: person.birth?.place?.placeId ? String(person.birth.place.placeId) : null,
     deathYear,
     deathDate: clip(person.death?.date?.original, 60),
+    ...(isImpreciseDate(person.death?.date) ? { deathDateImprecise: true as const } : {}),
     deathPlaceName: clip(person.death?.place?.original, 160),
     deathPlaceId: person.death?.place?.placeId ? String(person.death.place.placeId) : null,
     researchStatus: person.researchStatus,
@@ -170,6 +205,7 @@ export function projectRelationship(row: RelationshipInput): AtlasRelationship |
       type: clip(fact.type, 40) ?? "Fact",
       year: resolveDateYear(fact.date),
       date: clip(fact.date?.original, 60),
+      ...(isImpreciseDate(fact.date) ? { dateImprecise: true as const } : {}),
       placeId: fact.place?.placeId ? String(fact.place.placeId) : null,
       placeName: clip(fact.place?.original, 160),
     })),
@@ -206,6 +242,7 @@ export function projectEvent(row: EventInput): AtlasEvent | null {
     label: eventTypeLabel(row.type, row.customType),
     year: resolveDateYear(row.date),
     date: clip(row.date?.original, 60),
+    ...(isImpreciseDate(row.date) || hasRecordedDate(row.endDate) ? { dateImprecise: true as const } : {}),
     endYear: resolveDateYear(row.endDate),
     placeId: row.place?.placeId ? String(row.place.placeId) : null,
     placeName: clip(row.place?.original, 160),
@@ -514,6 +551,8 @@ function assembleCore(
   generatedAt: number,
   knownConflicts: ReadonlySet<string> = new Set(),
   knownCandidateOnly: ReadonlySet<string> = new Set(),
+  preservedOmittedEvents: ReadonlySet<string> = new Set(),
+  preservedOmittedRelationships: ReadonlySet<string> = new Set(),
 ): AtlasSnapshot {
   const personIds = new Set(slices.persons.map((person) => person.id));
   const placeIds = new Set(slices.places.map((place) => place.id));
@@ -521,9 +560,27 @@ function assembleCore(
     ...place,
     parentId: place.parentId && placeIds.has(place.parentId) ? place.parentId : null,
   }));
+  const eventsWithOmittedPerson = new Set<string>(preservedOmittedEvents);
+  const relationshipsWithOmittedPerson = new Set<string>(preservedOmittedRelationships);
+  for (const row of slices.personEvents) {
+    if (!personIds.has(row.personId)) eventsWithOmittedPerson.add(row.eventId);
+  }
+  for (const row of slices.connections) {
+    if (row.fromKind === "person" && row.toKind === "event" && !personIds.has(row.fromId)) {
+      eventsWithOmittedPerson.add(row.toId);
+    } else if (row.fromKind === "event" && row.toKind === "person" && !personIds.has(row.toId)) {
+      eventsWithOmittedPerson.add(row.fromId);
+    } else if (row.fromKind === "person" && row.toKind === "relationship" && !personIds.has(row.fromId)) {
+      relationshipsWithOmittedPerson.add(row.toId);
+    } else if (row.fromKind === "relationship" && row.toKind === "person" && !personIds.has(row.toId)) {
+      relationshipsWithOmittedPerson.add(row.fromId);
+    }
+  }
+
   const events: AtlasEvent[] = slices.events.map((event) => ({
     ...event,
     placeId: event.placeId && placeIds.has(event.placeId) ? event.placeId : null,
+    ...(eventsWithOmittedPerson.has(event.id) ? { hasOmittedParticipant: true as const } : {}),
   }));
   const eventIds = new Set(events.map((event) => event.id));
   const sources: AtlasSource[] = slices.sources.map((source) => ({
@@ -535,6 +592,7 @@ function assembleCore(
     .filter((row) => personIds.has(row.person1) && personIds.has(row.person2) && row.person1 !== row.person2)
     .map((row) => ({
       ...row,
+      ...(relationshipsWithOmittedPerson.has(row.id) ? { hasOmittedParticipant: true as const } : {}),
       facts: row.facts.slice(0, 6).map((fact) => ({
         ...fact,
         placeId: fact.placeId && placeIds.has(fact.placeId) ? fact.placeId : null,
@@ -749,6 +807,12 @@ export function assembleAtlasSnapshot(
   const knownCandidateOnly = new Set<string>(
     [...preCandidates].filter((id) => !preAccepted.has(id)),
   );
+  const preservedOmittedEvents = new Set<string>(
+    preTrim.events.filter((event) => event.hasOmittedParticipant).map((event) => event.id),
+  );
+  const preservedOmittedRelationships = new Set<string>(
+    preTrim.relationships.filter((rel) => rel.hasOmittedParticipant).map((rel) => rel.id),
+  );
 
   // Enforce Convex's per-array element cap on every table (even for direct callers).
   let arrayCapped = false;
@@ -768,7 +832,9 @@ export function assembleAtlasSnapshot(
     }
   }
 
-  let snapshot = arrayCapped ? assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly) : preTrim;
+  let snapshot = arrayCapped
+    ? assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly, preservedOmittedEvents, preservedOmittedRelationships)
+    : preTrim;
   let size = atlasSnapshotByteSize(snapshot);
   if (size <= maxBytes) return snapshot;
 
@@ -805,7 +871,15 @@ export function assembleAtlasSnapshot(
         const mid = Math.floor((low + high) / 2);
         const candidateSlices = { ...working, [table]: rows.slice(0, mid) } as AtlasSlices;
         const candidateMeta = { ...meta, [table]: { ...meta[table], capped: true, byteTrimmed: true } };
-        const candidate = assembleCore(candidateSlices, candidateMeta, generatedAt, knownConflicts, knownCandidateOnly);
+        const candidate = assembleCore(
+          candidateSlices,
+          candidateMeta,
+          generatedAt,
+          knownConflicts,
+          knownCandidateOnly,
+          preservedOmittedEvents,
+          preservedOmittedRelationships,
+        );
         if (atlasSnapshotByteSize(candidate) <= maxBytes) {
           best = mid;
           low = mid + 1;
@@ -815,7 +889,15 @@ export function assembleAtlasSnapshot(
       }
       working[table] = rows.slice(0, best) as never;
     }
-    const trial = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
+    const trial = assembleCore(
+      working,
+      meta,
+      generatedAt,
+      knownConflicts,
+      knownCandidateOnly,
+      preservedOmittedEvents,
+      preservedOmittedRelationships,
+    );
     if (trial.limits[table].loaded < beforeVisible) {
       meta[table] = { ...meta[table], capped: true, byteTrimmed: true };
     }
@@ -824,7 +906,15 @@ export function assembleAtlasSnapshot(
         meta[dep] = { ...meta[dep], capped: true, byteTrimmed: true };
       }
     }
-    snapshot = assembleCore(working, meta, generatedAt, knownConflicts, knownCandidateOnly);
+    snapshot = assembleCore(
+      working,
+      meta,
+      generatedAt,
+      knownConflicts,
+      knownCandidateOnly,
+      preservedOmittedEvents,
+      preservedOmittedRelationships,
+    );
     size = atlasSnapshotByteSize(snapshot);
   }
   return snapshot;
