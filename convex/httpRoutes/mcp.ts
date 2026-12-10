@@ -573,7 +573,7 @@ function flattenActionUnion(
   }
   shape.action = z.enum(actions as [string, ...string[]]);
   return z.object(shape).strict()
-    .describe("Flat object view for client discovery; call family_history_describe_tools for exact per-action required fields and limits.")
+    .describe("Per-action required fields and limits are enforced server-side (inspect exact branch rules via describe_tools).")
     .superRefine((value, ctx) => {
       const exact = schema.safeParse(value);
       if (exact.success) return;
