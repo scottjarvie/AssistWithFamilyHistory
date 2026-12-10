@@ -14,6 +14,91 @@ export type HarvestWriter = {
 };
 type PersonLookup = (key: string) => Promise<{ id?: Id<"persons"> } | null>;
 export type ResolvedPlace = { original: string; placeId?: Id<"places"> };
+export type PlaceCandidate = { id: Id<"places">; name: string; fullName: string };
+export type ResolvedPlaceEntry = { key: string; place: PlaceCandidate | null };
+export type PlaceResolutionStepResult = {
+  skipPlaces: boolean;
+  indexed: { key: string; full: PlaceCandidate[]; short: PlaceCandidate[] }[];
+  hasLegacy: boolean;
+  fullHits: { key: string; place: PlaceCandidate }[];
+  nameHits: { key: string; place: PlaceCandidate }[];
+  isDone: boolean;
+  continueCursor: string | null;
+};
+export const PLACE_KEY_SLICE = 4;
+
+/** Collect distinct normalized lowercase text-only place keys from a batch payload. */
+export function collectBatchTextPlaceKeys(batchInput: {
+  people?: ReadonlyArray<{ birth?: { place?: string; placeId?: string }; death?: { place?: string; placeId?: string } }>;
+  events?: ReadonlyArray<{ place?: string; placeId?: string }>;
+  relationships?: ReadonlyArray<unknown>;
+  sources?: ReadonlyArray<unknown>;
+}): string[] {
+  const keys = new Set<string>();
+  const add = (place?: string, placeId?: string) => {
+    if (placeId?.trim()) return;
+    const key = place?.trim().toLowerCase();
+    if (key) keys.add(key);
+  };
+  for (const person of batchInput.people ?? []) {
+    add(person.birth?.place, person.birth?.placeId);
+    add(person.death?.place, person.death?.placeId);
+  }
+  for (const event of batchInput.events ?? []) {
+    add(event.place, event.placeId);
+  }
+  return [...keys];
+}
+
+/** Resolve text-only place keys in bounded slices (indexed + paginated legacy) using a caller-supplied step runner. */
+export async function resolvePlaceKeysPaginated(
+  keys: string[],
+  runStep: (args: { keys: string[]; checkLegacy?: boolean; legacyCursor?: string | null }) => Promise<PlaceResolutionStepResult>,
+): Promise<ResolvedPlaceEntry[]> {
+  if (keys.length === 0) return [];
+  const fullByKey = new Map<string, Map<string, PlaceCandidate>>();
+  const shortByKey = new Map<string, Map<string, PlaceCandidate>>();
+  const record = (store: Map<string, Map<string, PlaceCandidate>>, key: string, place: PlaceCandidate) => {
+    let bucket = store.get(key);
+    if (!bucket) {
+      bucket = new Map();
+      store.set(key, bucket);
+    }
+    if (bucket.size < 2) bucket.set(String(place.id), place);
+  };
+
+  let hasLegacy = false;
+  for (let i = 0; i < keys.length; i += PLACE_KEY_SLICE) {
+    const slice = keys.slice(i, i + PLACE_KEY_SLICE);
+    const step = await runStep({ keys: slice, ...(i === 0 ? { checkLegacy: true } : {}) });
+    if (step.skipPlaces) return [];
+    if (i === 0) hasLegacy = step.hasLegacy;
+    for (const item of step.indexed) {
+      for (const place of item.full) record(fullByKey, item.key, place);
+      for (const place of item.short) record(shortByKey, item.key, place);
+    }
+  }
+
+  if (hasLegacy) {
+    let cursor: string | null = null;
+    while (true) {
+      const page = await runStep({ keys, legacyCursor: cursor });
+      for (const hit of page.fullHits) record(fullByKey, hit.key, hit.place);
+      for (const hit of page.nameHits) record(shortByKey, hit.key, hit.place);
+      if (page.isDone || page.continueCursor === null) break;
+      cursor = page.continueCursor;
+    }
+  }
+
+  return keys.map(key => {
+    const full = fullByKey.get(key);
+    if (full && full.size === 1) return { key, place: [...full.values()][0] };
+    if (full && full.size > 1) return { key, place: null };
+    const short = shortByKey.get(key);
+    return { key, place: short && short.size === 1 ? [...short.values()][0] : null };
+  });
+}
+
 export type PlaceResolution = {
   place?: ResolvedPlace;
   matchedPlace?: { name: string; fullName: string };

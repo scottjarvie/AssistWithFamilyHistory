@@ -867,3 +867,150 @@ test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 
   expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
   expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
 });
+
+test("GEDCOM and direct chunks respect legacy places, 500 KB indexed place lookups stay under 16 MiB, and concurrently archived places are never linked", async () => {
+  const { t, identity, send, interruptAfterFirstChunk } = await setup();
+  const [legacyBoston, , indexedSpringfieldMO] = await t.run(async ctx => [
+    await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "Boston", fullName: "Boston, Massachusetts", type: "city", createdAt: 1, updatedAt: 1,
+    }),
+    await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "Springfield", fullName: "Springfield, Illinois", type: "city", createdAt: 1, updatedAt: 1,
+    }),
+    await ctx.db.insert("places", {
+      vaultOwnerId: owner, name: "springfield", fullName: "springfield, Missouri",
+      nameKey: "springfield", fullNameKey: "springfield, missouri", type: "city", createdAt: 1, updatedAt: 1,
+    }),
+  ]);
+  expect(indexedSpringfieldMO).toBeTruthy();
+
+  // 1a. Direct applyBatchChunk (without action pre-resolver) links legacy Boston and treats Springfield as ambiguous.
+  const directBatch = await interruptAfterFirstChunk({
+    importKey: "direct-legacy-check",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "DIR-1",
+        name: { given: "Direct", surname: "Chunk" },
+        living: false,
+        birth: { date: "1880", place: "Boston, Massachusetts" },
+        death: { date: "1940", place: "Springfield" },
+      },
+    ],
+  });
+  expect(directBatch.done).toBe(true);
+  const directPerson = await t.run(async ctx =>
+    ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", "DIR-1")).unique(),
+  );
+  expect(directPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
+  expect(directPerson?.death?.place).toEqual({ original: "Springfield" });
+
+  // 1b. Direct applyGedcomChunk and full MCP importGedcom both link legacy Boston and treat Springfield as ambiguous.
+  await t.mutation(internal.treeImport.applyGedcomChunk, {
+    vaultOwnerId: owner,
+    fileKey: "ged-direct-legacy",
+    input: {
+      people: [
+        {
+          fsId: "I1",
+          name: { given: "Direct", surname: "Gedcom" },
+          living: false,
+          birth: { date: "1882", place: "Boston, Massachusetts" },
+          death: { date: "1942", place: "Springfield" },
+        },
+      ],
+    },
+  });
+  const directGedPerson = await t.run(async ctx =>
+    ctx.db.query("persons").withIndex("by_owner_gedcom_key", q => q.eq("vaultOwnerId", owner).eq("gedcomImportKey", "ged-direct-legacy:I1")).unique(),
+  );
+  expect(directGedPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
+  expect(directGedPerson?.death?.place).toEqual({ original: "Springfield" });
+
+  const gedcomText = [
+    "0 HEAD", "1 GEDC", "2 VERS 5.5.1", "1 CHAR UTF-8",
+    "0 @I1@ INDI", "1 NAME Full /Gedcom/", "1 SEX M",
+    "1 BIRT", "2 DATE 1884", "2 PLAC Boston, Massachusetts",
+    "1 DEAT", "2 DATE 1944", "2 PLAC Springfield",
+    "0 TRLR",
+  ].join("\n");
+  const gedRes = await t.action(internal.treeImport.importGedcom, {
+    principal: identity.principal, grantId: identity.grantId, input: { importKey: "ged-action-legacy", text: gedcomText },
+  });
+  expect(gedRes).toMatchObject({ status: "imported" });
+  const actionGedPerson = await t.run(async ctx =>
+    (await ctx.db.query("persons").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).collect())
+      .find(p => p.name.given === "Full" && p.name.surname === "Gedcom"),
+  );
+  expect(actionGedPerson?.birth?.place).toEqual({ original: "Boston, Massachusetts", placeId: legacyBoston });
+  expect(actionGedPerson?.death?.place).toEqual({ original: "Springfield" });
+
+  // 2. 12 place keys each matching 1 exact fullNameKey + 2 short nameKey docs (36 x 500 KB = 18 MiB) succeed in dry run.
+  const halfMeg = "M".repeat(500_000);
+  for (let i = 0; i < 12; i++) {
+    const key = `megaplace-${i}`;
+    await t.run(async ctx => {
+      await ctx.db.insert("places", {
+        vaultOwnerId: owner, name: `Exact-${i}`, fullName: key,
+        nameKey: `exact-${i}`, fullNameKey: key, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("places", {
+        vaultOwnerId: owner, name: key, fullName: `${key}, North`,
+        nameKey: key, fullNameKey: `${key}, north`, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.insert("places", {
+        vaultOwnerId: owner, name: key, fullName: `${key}, South`,
+        nameKey: key, fullNameKey: `${key}, south`, description: halfMeg, type: "city", createdAt: 1, updatedAt: 1,
+      });
+    });
+  }
+  const megaPreview = await send({
+    importKey: "mega-place-dry-run",
+    batchIndex: 0,
+    dryRun: true,
+    people: Array.from({ length: 12 }, (_, i) => ({
+      fsId: `MEGA-${i}`,
+      name: { given: `Mega${i}`, surname: "DryRun" },
+      living: false,
+      birth: { date: "1890", place: `megaplace-${i}` },
+      death: { date: "1960" },
+    })),
+  });
+  expect(megaPreview.results).toHaveLength(12);
+  expect(megaPreview.results.every(r => r.status === "created")).toBe(true);
+
+  // 3. A place archived between action lookup and applyBatchChunk write is NEVER linked.
+  const transientPlace = await t.run(async ctx => ctx.db.insert("places", {
+    vaultOwnerId: owner, name: "Transient", fullName: "Transient, Valley",
+    nameKey: "transient", fullNameKey: "transient, valley", type: "city", createdAt: 1, updatedAt: 1,
+  }));
+  const preResolved = await t.query(internal.treeImport.resolveBatchPlacesStep, {
+    principal: identity.principal, grantId: identity.grantId, keys: ["transient, valley"],
+  });
+  expect(preResolved.indexed[0].full[0].id).toBe(transientPlace);
+  await t.run(async ctx => { await ctx.db.patch(transientPlace, { archivedAt: Date.now() }); });
+
+  const raceInput = {
+    importKey: "archive-race-check",
+    batchIndex: 0,
+    people: [
+      {
+        fsId: "RACE-1",
+        name: { given: "Race", surname: "Check" },
+        living: false,
+        birth: { date: "1895", place: "Transient, Valley" },
+        death: { date: "1955" },
+      },
+    ],
+  };
+  await t.mutation(internal.treeImport.applyBatchChunk, {
+    ...identity,
+    input: raceInput,
+    requestHash: await hashMcpInput(raceInput),
+    resolvedPlaces: [{ key: "transient, valley", place: preResolved.indexed[0].full[0] }],
+  });
+  const racePerson = await t.run(async ctx =>
+    ctx.db.query("persons").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", "RACE-1")).unique(),
+  );
+  expect(racePerson?.birth?.place).toEqual({ original: "Transient, Valley" });
+});

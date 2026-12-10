@@ -15,26 +15,30 @@ import {
   GEDCOM_MAX_BYTES, GedcomError, planGedcomImport, type GedcomImportResult,
 } from "../lib/import/gedcom";
 
-import { canAttachPlaceIdToExisting, harvestProvenance, importVital, treeEvidenceWriter, type EvidencePreviewCarry, type HarvestEvent, type HarvestSource, type HarvestWriter, type PlaceResolution, type PlaceResolver } from "./lib/treeHarvest";
+import {
+  canAttachPlaceIdToExisting,
+  collectBatchTextPlaceKeys,
+  harvestProvenance,
+  importVital,
+  resolvePlaceKeysPaginated,
+  treeEvidenceWriter,
+  type EvidencePreviewCarry,
+  type HarvestEvent,
+  type HarvestSource,
+  type HarvestWriter,
+  type PlaceCandidate,
+  type PlaceResolution,
+  type PlaceResolutionStepResult,
+  type PlaceResolver,
+  type ResolvedPlaceEntry,
+} from "./lib/treeHarvest";
 import { batchVerdict } from "./lib/usageLimits/core";
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
 const CHUNK_SIZE = 32;
-const PLACE_KEY_SLICE = 12;
-const LEGACY_PLACE_PAGE_SIZE = 24;
+const LEGACY_PLACE_PAGE_SIZE = 12;
 const LEGACY_PLACE_MAX_BYTES = 2_000_000;
-const PERSON_HYDRATE_SLICE = 12;
-type PlaceCandidate = { id: Id<"places">; name: string; fullName: string };
-type ResolvedPlaceEntry = { key: string; place: PlaceCandidate | null };
-type PlaceResolutionStepResult = {
-  skipPlaces: boolean;
-  indexed: { key: string; full: PlaceCandidate[]; short: PlaceCandidate[] }[];
-  hasLegacy: boolean;
-  fullHits: { key: string; place: PlaceCandidate }[];
-  nameHits: { key: string; place: PlaceCandidate }[];
-  isDone: boolean;
-  continueCursor: string | null;
-};
+const PERSON_HYDRATE_SLICE = 6;
 type PreviewCarry = {
   people: [string, PersonRef | null][];
   previewNames: [string, { ref: PersonRef; name: PersonInput["name"] }][];
@@ -176,6 +180,11 @@ async function processRows(
   const preResolved = options?.resolvedPlaces
     ? new Map<string, PlaceCandidate | null>(options.resolvedPlaces.map(entry => [entry.key, entry.place]))
     : null;
+  let legacyScanPromise: Promise<{
+    complete: boolean;
+    fullByKey: Map<string, Map<string, PlaceCandidate>>;
+    shortByKey: Map<string, Map<string, PlaceCandidate>>;
+  }> | null = null;
   const now = Date.now();
 
   function loadPlaceById(placeIdRaw: string): Promise<Doc<"places"> | null> {
@@ -190,31 +199,75 @@ async function processRows(
     return lookup;
   }
 
+  function loadBoundedLegacyPlaces() {
+    if (legacyScanPromise) return legacyScanPromise;
+    legacyScanPromise = (async () => {
+      const page = await ctx.db.query("places")
+        .withIndex("by_owner_active_fullNameKey", q =>
+          q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullNameKey", undefined),
+        )
+        .paginate({
+          numItems: LEGACY_PLACE_PAGE_SIZE,
+          maximumBytesRead: LEGACY_PLACE_MAX_BYTES,
+          cursor: null,
+        });
+      const fullByKey = new Map<string, Map<string, PlaceCandidate>>();
+      const shortByKey = new Map<string, Map<string, PlaceCandidate>>();
+      const add = (store: Map<string, Map<string, PlaceCandidate>>, key: string, place: PlaceCandidate) => {
+        if (!key) return;
+        let bucket = store.get(key);
+        if (!bucket) {
+          bucket = new Map();
+          store.set(key, bucket);
+        }
+        if (bucket.size < 2) bucket.set(String(place.id), place);
+      };
+      for (const doc of page.page) {
+        const candidate: PlaceCandidate = { id: doc._id, name: doc.name, fullName: doc.fullName };
+        add(fullByKey, doc.fullName.trim().toLowerCase(), candidate);
+        add(shortByKey, doc.name.trim().toLowerCase(), candidate);
+      }
+      return { complete: page.isDone, fullByKey, shortByKey };
+    })();
+    return legacyScanPromise;
+  }
+
   function findUniquePlaceByText(trimmed: string): Promise<PlaceCandidate | null> {
     const lower = trimmed.toLowerCase();
-    if (preResolved && preResolved.has(lower)) {
-      return Promise.resolve(preResolved.get(lower) ?? null);
-    }
     const existing = placeByText.get(lower);
     if (existing) return existing;
     const lookup = (async (): Promise<PlaceCandidate | null> => {
-      const fullMatches = await ctx.db.query("places")
-        .withIndex("by_owner_active_fullNameKey", q =>
-          q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullNameKey", lower),
-        )
-        .take(2);
-      if (fullMatches.length === 1) {
-        return { id: fullMatches[0]._id, name: fullMatches[0].name, fullName: fullMatches[0].fullName };
+      if (preResolved && preResolved.has(lower)) {
+        const candidate = preResolved.get(lower);
+        if (!candidate) return null;
+        // Re-verify live inside this transaction so a place archived after action lookup is never linked.
+        const live = await loadPlaceById(String(candidate.id));
+        return live ? { id: live._id, name: live.name, fullName: live.fullName } : null;
       }
-      if (fullMatches.length > 1) return null;
+      const [fullMatches, legacy] = await Promise.all([
+        ctx.db.query("places")
+          .withIndex("by_owner_active_fullNameKey", q =>
+            q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullNameKey", lower),
+          )
+          .take(2),
+        loadBoundedLegacyPlaces(),
+      ]);
+      const mergedFull = new Map<string, PlaceCandidate>();
+      for (const doc of fullMatches) mergedFull.set(String(doc._id), { id: doc._id, name: doc.name, fullName: doc.fullName });
+      for (const [id, candidate] of legacy.fullByKey.get(lower) ?? []) mergedFull.set(id, candidate);
+      if (mergedFull.size > 1) return null;
+      if (mergedFull.size === 1) return legacy.complete ? [...mergedFull.values()][0] : null;
+      if (!legacy.complete) return null;
+
       const shortMatches = await ctx.db.query("places")
         .withIndex("by_owner_active_nameKey", q =>
           q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("nameKey", lower),
         )
         .take(2);
-      return shortMatches.length === 1
-        ? { id: shortMatches[0]._id, name: shortMatches[0].name, fullName: shortMatches[0].fullName }
-        : null;
+      const mergedShort = new Map<string, PlaceCandidate>();
+      for (const doc of shortMatches) mergedShort.set(String(doc._id), { id: doc._id, name: doc.name, fullName: doc.fullName });
+      for (const [id, candidate] of legacy.shortByKey.get(lower) ?? []) mergedShort.set(id, candidate);
+      return mergedShort.size === 1 ? [...mergedShort.values()][0] : null;
     })();
     placeByText.set(lower, lookup);
     return lookup;
@@ -488,9 +541,16 @@ function chunkEnd(rows: Row[], start: number) {
   let end = start;
   while (end < rows.length) {
     const row = rows[end];
-    const weight = row.kind === "source"
-      ? 1 + (row.input.citations?.length ?? 0) + (row.input.sourceFacts?.length ?? 0) + (row.input.sourceContents?.length ?? 0)
-      : 1;
+    let weight = 1;
+    if (row.kind === "source") {
+      weight = 1 + (row.input.citations?.length ?? 0) + (row.input.sourceFacts?.length ?? 0) + (row.input.sourceContents?.length ?? 0);
+    } else if (row.kind === "person") {
+      const placeRefs = (row.input.birth?.place || row.input.birth?.placeId ? 1 : 0)
+        + (row.input.death?.place || row.input.death?.placeId ? 1 : 0);
+      weight = placeRefs > 0 ? placeRefs * 4 : 1;
+    } else if (row.kind === "event" && (row.input.place || row.input.placeId)) {
+      weight = 4;
+    }
     if (end > start && work + weight > CHUNK_SIZE) break;
     work += weight;
     end++;
@@ -511,17 +571,23 @@ export const getImport = internalQuery({
 
 export const resolveBatchPlacesStep = internalQuery({
   args: {
-    ...args,
+    vaultOwnerId: v.optional(v.string()),
+    principal: v.optional(args.principal),
+    grantId: v.optional(v.string()),
+    toolName: v.optional(v.string()),
     keys: v.array(v.string()),
     importKey: v.optional(v.string()),
     batchIndex: v.optional(v.number()),
     checkLegacy: v.optional(v.boolean()),
     legacyCursor: v.optional(v.union(v.string(), v.null())),
   },
-  handler: async (ctx, { principal, grantId, keys, importKey, batchIndex, checkLegacy, legacyCursor }): Promise<PlaceResolutionStepResult> => {
-    const owner = principal.subject;
-    const grant = await importGrant(ctx, principal, grantId, IMPORT_TREE_BATCH_TOOL);
-    if (importKey !== undefined && batchIndex !== undefined) {
+  handler: async (ctx, { vaultOwnerId, principal, grantId, toolName, keys, importKey, batchIndex, checkLegacy, legacyCursor }): Promise<PlaceResolutionStepResult> => {
+    const grant = principal
+      ? await importGrant(ctx, principal, grantId, toolName ?? IMPORT_TREE_BATCH_TOOL)
+      : undefined;
+    const owner = principal ? principal.subject : vaultOwnerId;
+    if (!owner) fail("VALIDATION_ERROR", "Missing vault owner for place lookup.", "Retry the import.");
+    if (grant && importKey !== undefined && batchIndex !== undefined) {
       const session = await loadSession(ctx, owner, grant._id, importKey);
       if (batchIndex < progress(session).nextBatchIndex) {
         return {
@@ -567,18 +633,19 @@ export const resolveBatchPlacesStep = internalQuery({
     }
 
     const indexed = await Promise.all(keys.map(async key => {
-      const [fullRows, shortRows] = await Promise.all([
-        ctx.db.query("places")
-          .withIndex("by_owner_active_fullNameKey", q =>
-            q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullNameKey", key),
-          )
-          .take(2),
-        ctx.db.query("places")
+      const fullRows = await ctx.db.query("places")
+        .withIndex("by_owner_active_fullNameKey", q =>
+          q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("fullNameKey", key),
+        )
+        .take(2);
+      // Skip the short-name index whenever fullNameKey matched (at most 2 docs read per key).
+      const shortRows = fullRows.length > 0
+        ? []
+        : await ctx.db.query("places")
           .withIndex("by_owner_active_nameKey", q =>
             q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("nameKey", key),
           )
-          .take(2),
-      ]);
+          .take(2);
       return {
         key,
         full: fullRows.map(doc => ({ id: doc._id, name: doc.name, fullName: doc.fullName })),
@@ -729,6 +796,21 @@ function collectTextPlaceKeys(rows: Row[]): string[] {
   return [...keys];
 }
 
+async function resolvePlaceKeysInAction(
+  ctx: ActionCtx,
+  auth: { principal: Principal & { scopes: string[] }; grantId?: string; toolName?: string } | { vaultOwnerId: string },
+  keys: string[],
+  replayCheck?: { importKey: string; batchIndex: number },
+): Promise<ResolvedPlaceEntry[]> {
+  return resolvePlaceKeysPaginated(keys, stepArgs =>
+    ctx.runQuery(internal.treeImport.resolveBatchPlacesStep, {
+      ...auth,
+      ...stepArgs,
+      ...(stepArgs.checkLegacy && replayCheck ? replayCheck : {}),
+    }),
+  );
+}
+
 async function resolveAllBatchPlaces(
   ctx: ActionCtx,
   principal: Principal & { scopes: string[] },
@@ -736,64 +818,27 @@ async function resolveAllBatchPlaces(
   rows: Row[],
   replayCheck?: { importKey: string; batchIndex: number },
 ): Promise<ResolvedPlaceEntry[]> {
-  const keys = collectTextPlaceKeys(rows);
-  if (keys.length === 0) return [];
+  return resolvePlaceKeysInAction(ctx, { principal, grantId }, collectTextPlaceKeys(rows), replayCheck);
+}
 
-  const fullByKey = new Map<string, Map<string, PlaceCandidate>>();
-  const shortByKey = new Map<string, Map<string, PlaceCandidate>>();
-  const record = (store: Map<string, Map<string, PlaceCandidate>>, key: string, place: PlaceCandidate) => {
-    let bucket = store.get(key);
-    if (!bucket) {
-      bucket = new Map();
-      store.set(key, bucket);
-    }
-    if (bucket.size < 2) bucket.set(String(place.id), place);
-  };
-
-  let hasLegacy = false;
-  for (let i = 0; i < keys.length; i += PLACE_KEY_SLICE) {
-    const slice = keys.slice(i, i + PLACE_KEY_SLICE);
-    const step: PlaceResolutionStepResult = await ctx.runQuery(internal.treeImport.resolveBatchPlacesStep, {
-      principal,
-      grantId,
-      keys: slice,
-      ...(i === 0 ? { checkLegacy: true, ...(replayCheck ?? {}) } : {}),
-    });
-    if (step.skipPlaces) return [];
-    if (i === 0) hasLegacy = step.hasLegacy;
-    for (const item of step.indexed) {
-      for (const place of item.full) record(fullByKey, item.key, place);
-      for (const place of item.short) record(shortByKey, item.key, place);
-    }
+async function resolveGedcomChunkPlaces(
+  ctx: ActionCtx,
+  auth: { principal: Principal & { scopes: string[] }; grantId?: string; toolName?: string } | { vaultOwnerId: string },
+  batchInput: {
+    people?: ReadonlyArray<{ birth?: { place?: string; placeId?: string }; death?: { place?: string; placeId?: string } }>;
+    events?: ReadonlyArray<{ place?: string; placeId?: string }>;
+    relationships?: ReadonlyArray<unknown>;
+    sources?: ReadonlyArray<unknown>;
+  },
+  cache: Map<string, PlaceCandidate | null>,
+): Promise<ResolvedPlaceEntry[]> {
+  const keys = collectBatchTextPlaceKeys(batchInput);
+  const missing = keys.filter(key => !cache.has(key));
+  if (missing.length > 0) {
+    const resolved = await resolvePlaceKeysInAction(ctx, auth, missing);
+    for (const entry of resolved) cache.set(entry.key, entry.place);
   }
-
-  if (hasLegacy) {
-    let cursor: string | null = null;
-    while (true) {
-      const page: PlaceResolutionStepResult = await ctx.runQuery(internal.treeImport.resolveBatchPlacesStep, {
-        principal,
-        grantId,
-        keys,
-        legacyCursor: cursor,
-      });
-      for (const hit of page.fullHits) record(fullByKey, hit.key, hit.place);
-      for (const hit of page.nameHits) record(shortByKey, hit.key, hit.place);
-      if (page.isDone || page.continueCursor === null) break;
-      cursor = page.continueCursor;
-    }
-  }
-
-  return keys.map(key => {
-    const full = fullByKey.get(key);
-    if (full && full.size === 1) {
-      return { key, place: [...full.values()][0] };
-    }
-    if (full && full.size > 1) {
-      return { key, place: null };
-    }
-    const short = shortByKey.get(key);
-    return { key, place: short && short.size === 1 ? [...short.values()][0] : null };
-  });
+  return keys.map(key => ({ key, place: cache.get(key) ?? null }));
 }
 
 export const importBatch = internalAction({
@@ -873,6 +918,7 @@ export const applyGedcomChunk = internalMutation({
     vaultOwnerId: v.string(),
     fileKey: v.string(),
     input: v.any(),
+    resolvedPlaces: v.optional(v.any()),
     mcp: v.optional(v.object({
       principal: args.principal,
       grantId: v.optional(v.string()),
@@ -880,7 +926,7 @@ export const applyGedcomChunk = internalMutation({
       importKey: v.string(),
     })),
   },
-  handler: async (ctx, { vaultOwnerId, fileKey, input, mcp }) => {
+  handler: async (ctx, { vaultOwnerId, fileKey, input, resolvedPlaces, mcp }) => {
     const grant = mcp ? await importGrant(ctx, mcp.principal, mcp.grantId, IMPORT_GEDCOM_TOOL) : undefined;
     const owner = mcp ? mcp.principal.subject : vaultOwnerId;
     const now = Date.now();
@@ -901,19 +947,28 @@ export const applyGedcomChunk = internalMutation({
       await assertWriteBatch(ctx, owner, "gedcom_import", itemCount, chunkBytes);
     }
     const rows = batchRows(parsed);
-    const chunk = await processRows(ctx, owner, rows, 0, rows.length, {
+    const chunk = await processRows(
       ctx,
-      grant,
-      provenance: mcp
-        ? {
-            actorKind: "chosen_ai", actorId: mcp.principal.clientId, method: "import", evidenceStatus: "unsourced",
-            operationId: `gedcom:${fileKey}`, recordedAt: now,
-          }
-        : {
-            actorKind: "user", actorId: owner, method: "import", evidenceStatus: "unsourced",
-            operationId: `gedcom:${fileKey}`, recordedAt: now,
-          },
-    }, fileKey);
+      owner,
+      rows,
+      0,
+      rows.length,
+      {
+        ctx,
+        grant,
+        provenance: mcp
+          ? {
+              actorKind: "chosen_ai", actorId: mcp.principal.clientId, method: "import", evidenceStatus: "unsourced",
+              operationId: `gedcom:${fileKey}`, recordedAt: now,
+            }
+          : {
+              actorKind: "user", actorId: owner, method: "import", evidenceStatus: "unsourced",
+              operationId: `gedcom:${fileKey}`, recordedAt: now,
+            },
+      },
+      fileKey,
+      { resolvedPlaces: resolvedPlaces as ResolvedPlaceEntry[] | undefined },
+    );
     return chunk.outcomes.map((result, index) => ({ kind: rows[index].kind, status: result.status }));
   },
 });
@@ -1286,11 +1341,19 @@ export const importGedcom = internalAction({
         skipped: 0,
         existing: 0,
       };
+      const gedcomPlaceCache = new Map<string, PlaceCandidate | null>();
       for (const batchInput of plan.batches(chunkOptions)) {
+        const resolvedPlaces = await resolveGedcomChunkPlaces(
+          ctx,
+          { principal, grantId, toolName: IMPORT_GEDCOM_TOOL },
+          batchInput,
+          gedcomPlaceCache,
+        );
         const outcomes = await ctx.runMutation(internal.treeImport.applyGedcomChunk, {
           vaultOwnerId: claimed.owner,
           fileKey,
           input: batchInput,
+          resolvedPlaces,
           mcp: { principal, grantId, sessionId: claimed.sessionId, importKey: parsed.importKey },
         });
         for (const outcome of outcomes) {
