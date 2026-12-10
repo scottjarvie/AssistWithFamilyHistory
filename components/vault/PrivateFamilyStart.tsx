@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Link2, LockKeyhole, PencilLine, Sparkles } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
+import { PedigreeSketch } from "@/components/design/PedigreeSketch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,8 +49,8 @@ function PersonFields({
 }) {
   const fieldPrefix = heading === "First person" ? "first" : "related";
   return (
-    <fieldset className="border border-border bg-card p-5 shadow-[0_12px_30px_rgba(70,55,35,0.06)] sm:p-6">
-      <legend className="px-2 font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground">
+    <fieldset className="border border-border bg-card p-5 sm:p-6">
+      <legend className="px-2 font-display text-2xl font-semibold text-foreground">
         {heading}
       </legend>
       <div className="mt-2 grid gap-5 sm:grid-cols-2">
@@ -112,9 +113,12 @@ export function PrivateFirstStartIntro() {
   return (
     <>
       <SafeLink href="/app" className="mb-6 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Back to workspace</SafeLink>
-      <header className="mb-8 max-w-4xl">
-        <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.95] text-foreground sm:text-6xl">Begin with two people who belong together.</h1>
-        <p className="mt-5 max-w-3xl text-base leading-8 text-muted-foreground sm:text-lg">One person and one known relationship are enough to make the workspace useful. You stay in control of what counts as evidence, what stays private, and whether your AI receives a handoff.</p>
+      <header className="mb-8 grid gap-6 border-b border-border pb-8 lg:grid-cols-[minmax(0,1fr)_minmax(240px,340px)] lg:items-center">
+        <div className="min-w-0 max-w-4xl">
+          <h1 className="font-display text-4xl font-semibold leading-[1.02] text-foreground sm:text-6xl">Begin with two people who belong together.</h1>
+          <p className="mt-5 max-w-3xl text-base leading-8 text-muted-foreground sm:text-lg">One person and one known relationship are enough to make the workspace useful. You stay in control of what counts as evidence, what stays private, and whether your AI receives a handoff.</p>
+        </div>
+        <PedigreeSketch className="mx-auto hidden max-w-[340px] text-muted-foreground sm:block" />
       </header>
     </>
   );
@@ -370,11 +374,11 @@ export function PrivateFamilyStart() {
 
   if (stage === "saved" && saved) {
     return (
-      <section className="border border-[#b8cbbf] dark:border-border bg-[#f7fbf8] dark:bg-card p-6 shadow-[0_24px_60px_rgba(35,77,94,0.12)] sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground">
+      <section className="border border-evidence/40 bg-evidence-surface p-6 sm:p-8">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Check className="h-6 w-6" aria-hidden="true" />
         </div>
-        <h2 ref={stageHeading} tabIndex={-1} className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground outline-none">
+        <h2 ref={stageHeading} tabIndex={-1} className="mt-5 font-display text-4xl font-semibold text-foreground outline-none">
           Your first family connection is saved.
         </h2>
         <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">
@@ -399,7 +403,7 @@ export function PrivateFamilyStart() {
           </div>
         ) : null}
         <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-          <Button asChild className="min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90">
+          <Button asChild className="min-h-11 bg-primary text-primary-foreground hover:bg-primary/90">
             <SafeLink href={saved.personPath}>Open {firstName}&apos;s workspace <ArrowRight className="ml-2 h-4 w-4" /></SafeLink>
           </Button>
           {createHandoff ? (
@@ -434,7 +438,7 @@ export function PrivateFamilyStart() {
             className="space-y-6"
           >
             <div>
-              <h2 ref={stageHeading} tabIndex={-1} className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground outline-none">
+              <h2 ref={stageHeading} tabIndex={-1} className="font-display text-4xl font-semibold text-foreground outline-none">
                 Who belongs in this first connection?
               </h2>
               <p className="mt-2 max-w-2xl leading-7 text-muted-foreground">Names and living status are enough. Dates, places, sources, and details can come later.</p>
@@ -443,7 +447,7 @@ export function PrivateFamilyStart() {
             <PersonFields heading="First person" person={startingPerson} onChange={setStartingPerson} />
 
             <fieldset className="border-y border-border py-6">
-              <legend className="px-2 font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground">Their known relationship</legend>
+              <legend className="px-2 font-display text-2xl font-semibold text-foreground">Their known relationship</legend>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
                 {([
                   ["parent", "Their parent"],
@@ -461,7 +465,7 @@ export function PrivateFamilyStart() {
             <PersonFields heading="Related person" person={relatedPerson} onChange={setRelatedPerson} />
 
             <fieldset className="border border-border bg-secondary p-5 sm:p-6">
-              <legend className="px-2 font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground">Would you like to leave this for your AI?</legend>
+              <legend className="px-2 font-display text-2xl font-semibold text-foreground">Would you like to leave this for your AI?</legend>
               <label className="mt-2 flex min-h-12 cursor-pointer items-start gap-3 text-sm leading-6 text-foreground">
                 <input type="checkbox" className="mt-1" checked={createHandoff} onChange={(event) => setCreateHandoff(event.target.checked)} />
                 <span><strong className="text-foreground">Create an optional Queue handoff.</strong> Leave this off to save only the family records. Your AI receives nothing unless you choose this.</span>
@@ -479,14 +483,14 @@ export function PrivateFamilyStart() {
               <Button asChild variant="ghost" className="min-h-11">
                 <SafeLink href="/app">Cancel</SafeLink>
               </Button>
-              <Button type="submit" disabled={!detailsComplete} className="min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90">
+              <Button type="submit" disabled={!detailsComplete} className="min-h-11 bg-primary text-primary-foreground hover:bg-primary/90">
                 Review this connection <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </div>
           </form>
         ) : (
-          <section className="border border-border bg-card p-6 shadow-[0_24px_60px_rgba(70,55,35,0.1)] sm:p-8">
-            <h2 ref={stageHeading} tabIndex={-1} className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground outline-none">Review before saving</h2>
+          <section className="border border-border bg-card p-6 sm:p-8">
+            <h2 ref={stageHeading} tabIndex={-1} className="font-display text-4xl font-semibold text-foreground outline-none">Review before saving</h2>
             <p className="mt-2 leading-7 text-muted-foreground">{reviewUncertainty === "none" ? REVIEW_FRESH : reviewUncertainty === "same" ? REVIEW_UNCONFIRMED : REVIEW_UNCONFIRMED_CHANGED}</p>
             {reviewUncertainty === "changed" ? (
               <SafeLink href="/app/people" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">
@@ -497,15 +501,15 @@ export function PrivateFamilyStart() {
             <div className="relative mt-8 grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
               <div className="border border-border bg-card p-5">
                 <p className="text-xs font-semibold text-muted-foreground">First person</p>
-                <p className="mt-2 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold text-foreground">{displayName(startingPerson)}</p>
+                <p className="mt-2 font-display text-3xl font-semibold text-foreground">{displayName(startingPerson)}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{startingPerson.living === "living" ? "Living" : "Deceased"}</p>
               </div>
-              <div className="flex h-11 items-center justify-center rounded-full bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground px-4 text-xs font-semibold">
+              <div className="flex h-11 items-center justify-center rounded-full bg-primary text-primary-foreground px-4 text-xs font-semibold">
                 <Link2 className="mr-2 h-4 w-4" /> {relationship}
               </div>
               <div className="border border-border bg-card p-5">
                 <p className="text-xs font-semibold text-muted-foreground">Related person</p>
-                <p className="mt-2 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold text-foreground">{displayName(relatedPerson)}</p>
+                <p className="mt-2 font-display text-3xl font-semibold text-foreground">{displayName(relatedPerson)}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{relatedPerson.living === "living" ? "Living" : "Deceased"}</p>
               </div>
             </div>
@@ -517,7 +521,7 @@ export function PrivateFamilyStart() {
               <p className="flex gap-3 sm:col-span-2"><Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-accent" /><span><strong>{createHandoff ? "Chosen handoff." : "No AI handoff."}</strong> {createHandoff ? "Your directive will wait in Your Queue after these records save." : "No family details will be sent to an AI. You can choose that later."}</span></p>
             </div>
 
-            {error ? <p role="alert" className="mt-5 border border-rose-300 dark:border-[#d86c56]/60 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:text-foreground">{error}</p> : null}
+            {error ? <p role="alert" className="mt-5 border border-destructive/40 bg-destructive-surface p-4 text-sm leading-6 text-foreground">{error}</p> : null}
 
             <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -526,7 +530,7 @@ export function PrivateFamilyStart() {
                   <ArrowLeft className="mr-2 h-4 w-4" /> Correct details
                 </Button>
               </div>
-              <Button type="button" disabled={isSaving} onClick={saveStart} className="min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90">
+              <Button type="button" disabled={isSaving} onClick={saveStart} className="min-h-11 bg-primary text-primary-foreground hover:bg-primary/90">
                 {isSaving ? "Saving privately…" : "Save this private connection"}
               </Button>
             </div>
@@ -534,10 +538,9 @@ export function PrivateFamilyStart() {
         )}
       </section>
 
-      <aside className="h-fit border-t-4 border-accent bg-[#1f2f35] p-6 text-stone-100 xl:sticky xl:top-24">
-        <p className="text-xs font-semibold text-[#d9cdb5]">The boundary</p>
-        <h2 className="mt-3 font-[family-name:var(--font-cormorant-garamond)] text-3xl font-semibold">Known is not yet proven.</h2>
-        <div className="mt-5 space-y-4 text-sm leading-6 text-stone-300">
+      <aside className="h-fit border-t-4 border-brass bg-rail p-6 text-rail-foreground xl:sticky xl:top-24">
+        <h2 className="font-display text-3xl font-semibold leading-tight">Known is not yet proven.</h2>
+        <div className="mt-5 space-y-4 text-sm leading-6 text-rail-muted">
           <p>You are recording what you currently understand about two people and their connection.</p>
           <p>A source, document, or memory can support it later. Until then, the workspace keeps the relationship marked as an unsourced starting statement.</p>
           <p>Living-person details deserve extra care. They stay private and are never inferred, shared, published, or handed to an AI by this form.</p>
