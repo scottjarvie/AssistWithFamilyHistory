@@ -240,11 +240,37 @@ export function coupleFactsFor(
       return !person || isPrivacyGatedPerson(person);
     });
   };
+  const sharedPrimaryEvents = spouseId
+    ? (index.eventsByPerson.get(focusId) ?? [])
+        .filter(
+          (link) =>
+            link.role === "primary" &&
+            (index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === spouseId && row.role === "primary"),
+        )
+        .map((link) => link.event)
+        .sort((a, b) => (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id))
+    : [];
+
+  const matchingSharedEventGated = (kind: CoupleFactDisplay["kind"], factType: string) => {
+    if (!redactLiving) return false;
+    if (participantsIncomplete) return true;
+    const normalizedType = factType.trim().toLowerCase();
+    return sharedPrimaryEvents.some((ev) => {
+      if (!eventHasGatedParticipant(ev.id)) return false;
+      const evType = ev.type.trim().toLowerCase();
+      if (kind === "marriage") return /^marriage$/i.test(evType);
+      if (kind === "divorce") return /divorc|annul|separat/i.test(evType);
+      if (/engag/i.test(normalizedType)) return /engag/i.test(evType);
+      return evType === normalizedType;
+    });
+  };
+
   const addFact = (fact: AtlasRelationshipFact) => {
     const isUnmarried = UNMARRIED_FACT_RE.test(fact.type);
     const isMarriage = !isUnmarried && /\bmarri\w*\b/i.test(fact.type);
     const isDivorce = /divorc|annul|separat/i.test(fact.type);
     const kind: CoupleFactDisplay["kind"] = isMarriage ? "marriage" : isDivorce ? "divorce" : "other";
+    if (matchingSharedEventGated(kind, fact.type)) return;
     const label = isMarriage
       ? "Married"
       : /annul/i.test(fact.type)
@@ -262,17 +288,6 @@ export function coupleFactsFor(
   const relFacts = rel?.facts ?? [];
   for (const fact of relFacts) addFact(fact);
 
-  const sharedPrimaryEvents = spouseId
-    ? (index.eventsByPerson.get(focusId) ?? [])
-        .filter(
-          (link) =>
-            link.role === "primary" &&
-            (index.peopleByEvent.get(link.event.id) ?? []).some((row) => row.personId === spouseId && row.role === "primary"),
-        )
-        .map((link) => link.event)
-        .sort((a, b) => (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id))
-    : [];
-
   if (!out.some((row) => row.kind === "marriage")) {
     const sharedMarriageEvents = sharedPrimaryEvents.filter((ev) => /^marriage$/i.test(ev.type.trim()));
     const visibleMarriage = sharedMarriageEvents.find((ev) => !eventHasGatedParticipant(ev.id));
@@ -283,7 +298,7 @@ export function coupleFactsFor(
         date: visibleMarriage.date ?? (visibleMarriage.year !== null ? String(visibleMarriage.year) : null),
         place: placeLabel(index, visibleMarriage.placeId, visibleMarriage.placeName),
       });
-    } else if (sharedMarriageEvents.length === 0 && relFacts.length === 0 && fallbackMarriage) {
+    } else if (sharedMarriageEvents.length === 0 && relFacts.length === 0 && fallbackMarriage && !(redactLiving && participantsIncomplete)) {
       const date = fallbackMarriage.date ?? (fallbackMarriage.year !== null ? String(fallbackMarriage.year) : null);
       out.push({ kind: "marriage", label: "Married", date, place: fallbackMarriage.place });
     }
@@ -727,7 +742,7 @@ export function FamilySheetPage({
   for (const family of sheet.families) {
     if (family.spouse) {
       const spouseRel = spouseRelByPersonId.get(family.spouse.person.id);
-      const spouseRole = resolveSpouseRole(spouseRel, family.spouse.person, family.spouseProposed).label;
+      const spouseRole = resolveSpouseRole(spouseRel, family.spouse.person, family.spouseProposed, index, focus.id).label;
       addDirectory(family.spouse.person, spouseRole);
     }
     for (const child of family.children) {

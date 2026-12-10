@@ -309,7 +309,14 @@ export function FamilyGroupSheetView({
   const cappedTables = (Object.entries(snapshot.limits) as [string, { capped: boolean }][])
     .filter(([, state]) => state.capped)
     .map(([table]) => table);
-  const partialRelationships = snapshot.limits.relationships.capped || snapshot.limits.persons.capped;
+  const partialSnapshot = snapshot.capped || cappedTables.length > 0;
+  const allSpouseFamiliesAreMarriages =
+    spouseFamilies.length === 0 ||
+    spouseFamilies.every((family) => {
+      const sp = family.spouse!;
+      const rel = spouseRelByPersonId.get(sp.person.id);
+      return resolveSpouseRole(rel, sp.person, family.spouseProposed, index, focus.id).label !== "Partner";
+    });
 
   return (
     <section aria-labelledby="family-heading" className="grid gap-3">
@@ -588,10 +595,10 @@ export function FamilyGroupSheetView({
         ) : (
           <p className="mt-4 text-center text-xs text-muted-foreground">
             {spouseFamilies.length === 0
-              ? partialRelationships
+              ? partialSnapshot
                 ? "No spouse or children appear in this partial snapshot."
                 : "No spouse or children recorded."
-              : partialRelationships
+              : partialSnapshot
                 ? "No children appear for this couple in this partial snapshot."
                 : "No children recorded for this couple."}
           </p>
@@ -675,7 +682,7 @@ export function FamilyGroupSheetView({
         {/* Quiet archival footer summary */}
         <footer className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-xs">
           <p className="font-mono tabular-nums text-muted-foreground">
-            {plural(sheet.parents.length, "parent")} · {plural(spouseFamilies.length, "marriage")} ·{" "}
+            {plural(sheet.parents.length, "parent")} · {plural(spouseFamilies.length, allSpouseFamiliesAreMarriages ? "marriage" : "union")} ·{" "}
             {plural(allChildrenCount, "child", "children")} · {plural(familyCitations.length, "family citation")}
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

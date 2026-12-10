@@ -697,4 +697,104 @@ test("Wave 2F audit regressions: shared/witness citation redaction, proposed mar
   assert.doesNotMatch(r2Card, /Marriage \d+/, "multi-union card with real union facts does not fall back to generic Marriage N");
   assert.match(r2Card, /min-h-11 min-w-11[^"]*"[^>]*><span>Li Reed</, "short child link has min-w-11 min-h-11 touch target");
   assert.match(r2Card, /min-h-11 min-w-11[^"]*"[^>]*>Bo Reed<\/button>/, "short sibling button has min-w-11 min-h-11 touch target");
+  assert.match(r2Card, /3 unions/, "card footer counts engagements and unmarried partnerships as unions, not marriages");
+  assert.doesNotMatch(r2Card, /3 marriages/);
+
+  // Round 3 regressions:
+  // (1) Embedded marriage relationship fact is ALSO withheld when a shared marriage event has a living/unknown witness
+  //     or when `personEvents` is capped.
+  const embeddedLeakSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("r3-a", "Arthur", "Dean", { sex: "male", birthYear: 1890, deathYear: 1965 }),
+        person("r3-b", "Clara", "Dean", { sex: "female", birthYear: 1892, deathYear: 1970 }),
+        person("r3-wit", "Sam", "Witness", { sex: "male", living: false, livingStatusUnknown: true, birthYear: 1930 }),
+      ],
+      relationships: [
+        {
+          id: "r3-rel",
+          type: "Couple",
+          person1: "r3-a",
+          person2: "r3-b",
+          childRelationType: null,
+          reviewStatus: "accepted",
+          facts: [{ type: "Marriage", year: 1924, date: "7 Jul 1924", placeId: null, placeName: "Secret Chapel, Hull" }],
+        },
+      ],
+      events: [
+        { id: "r3-ev", type: "marriage", label: "Marriage", year: 1924, date: "7 Jul 1924", endYear: null, placeId: null, placeName: "Secret Chapel, Hull", description: null },
+      ],
+      personEvents: [
+        { personId: "r3-a", eventId: "r3-ev", role: "primary" },
+        { personId: "r3-b", eventId: "r3-ev", role: "primary" },
+        { personId: "r3-wit", eventId: "r3-ev", role: "witness" },
+      ],
+    },
+    {},
+    1,
+  );
+  const embeddedLeakSheet = renderToStaticMarkup(<FamilySheetPage snapshot={embeddedLeakSnap} focusId="r3-a" />);
+  assert.doesNotMatch(embeddedLeakSheet, /Secret Chapel, Hull/, "embedded marriage fact withheld when shared marriage event has unknown-status witness");
+
+  const cappedEventsOnlySnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("r3-c1", "Arthur", "Cap", { sex: "male", birthYear: 1890, deathYear: 1965 }),
+        person("r3-c2", "Clara", "Cap", { sex: "female", birthYear: 1892, deathYear: 1970 }),
+      ],
+      relationships: [
+        {
+          id: "r3-crel",
+          type: "Couple",
+          person1: "r3-c1",
+          person2: "r3-c2",
+          childRelationType: null,
+          reviewStatus: "accepted",
+          facts: [{ type: "Marriage", year: 1920, date: "4 May 1920", placeId: null, placeName: "Capped Chapel" }],
+        },
+      ],
+    },
+    { events: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const eventsCapCard = renderToStaticMarkup(
+    <FamilyGroupSheetView snapshot={cappedEventsOnlySnap} focusId="r3-c1" selectedId="r3-c1" onSelect={noop} onFocus={noop} />,
+  );
+  assert.match(eventsCapCard, /Partial snapshot:/);
+  assert.match(eventsCapCard, /No children appear for this couple in this partial snapshot/);
+  assert.doesNotMatch(eventsCapCard, /No children recorded for this couple\./);
+
+  const cappedPersonEventsSnap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("r3-p1", "Arthur", "Cap", { sex: "male", birthYear: 1890, deathYear: 1965 }),
+        person("r3-p2", "Clara", "Cap", { sex: "female", birthYear: 1892, deathYear: 1970 }),
+      ],
+      relationships: [
+        {
+          id: "r3-prel",
+          type: "Couple",
+          person1: "r3-p1",
+          person2: "r3-p2",
+          childRelationType: null,
+          reviewStatus: "accepted",
+          facts: [{ type: "Marriage", year: 1920, date: "4 May 1920", placeId: null, placeName: "Capped Chapel" }],
+        },
+      ],
+    },
+    { personEvents: { capped: true, scanIncomplete: true } },
+    1,
+  );
+  const personEventsCapSheet = renderToStaticMarkup(<FamilySheetPage snapshot={cappedPersonEventsSnap} focusId="r3-p1" />);
+  assert.doesNotMatch(personEventsCapSheet, /Capped Chapel/, "embedded marriage fact withheld when personEvents is capped under redactLiving=true");
+
+  // (2) Source directory agrees with union panel: engagement-only May Firth is labeled Partner, never Wife.
+  const directoryStart = r2Sheet.indexOf("Individual life-record citations");
+  assert.ok(directoryStart > -1);
+  const directoryHtml = r2Sheet.slice(directoryStart);
+  assert.match(directoryHtml, />Partner:<\/span><span[^>]*>May Firth</);
+  assert.doesNotMatch(directoryHtml, />Wife:<\/span><span[^>]*>May Firth</);
 });
