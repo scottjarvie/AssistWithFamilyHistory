@@ -7,10 +7,6 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       ...AI_SETUP_ALIASES.map(source => ({ source, destination: AI_SETUP_PATH, permanent: true })),
-      // The family-wide admin entry. Both pages keep their own operator check
-      // (ADMIN_USER_IDS, plus the Convex admin check on every Pro pass call).
-      { source: "/admin", destination: "/app/api/admin", permanent: false },
-      { source: "/admin/pro-passes", destination: "/app/api/admin/pro-passes", permanent: false },
     ];
   },
   async headers() {
