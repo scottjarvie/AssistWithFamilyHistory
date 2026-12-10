@@ -975,3 +975,54 @@ test("tree import reports live storage pressure on preview, apply and replay", a
     replayed: true, storageWarning: { level: "critical", percentUsed: 90, usedBytes: 90, limitBytes: 100, remainingBytes: 10, plan: "free" },
   });
 });
+
+test("assesses living family edges against same-batch evidence and later competing edges", async () => {
+  const { t, send, interruptAfterFirstChunk, status } = await setup();
+  const input: TreeImportBatch = {
+    importKey: "sourced-family-fixture", batchIndex: 0,
+    people: Array.from({ length: 11 }, (_, index) => ({ ...person(index), living: true })),
+    relationships: [
+      parent(1),
+      { ...parent(3), childRelationType: "Step", confidenceScore: 6 },
+      { ...parent(5), childRelationType: "Adopted", confidenceScore: 9 },
+      { fsId: "couple-7", type: "Couple", person1FsId: person(6).fsId, person2FsId: person(7).fsId, confidenceScore: 7 },
+      { ...parent(10), fsId: "competing-8", person1FsId: person(8).fsId, parentSlot: "parent1" },
+      { ...parent(10), fsId: "competing-9", parentSlot: "parent1" },
+    ],
+    events: Array.from({ length: 32 }, (_, index) => ({
+      importKey: `event-${index}`, personFsId: person(0).fsId, type: "census",
+    })),
+    sources: [{
+      importKey: "household-register", type: "census", title: "Synthetic register",
+      citations: Array.from({ length: 11 }, (_, index) => ({
+        importKey: `row-${index}`, personFsId: person(index).fsId, confidenceScore: 9,
+      })),
+    }],
+  };
+  expect(await interruptAfterFirstChunk(input)).toMatchObject({ done: false });
+  expect((await status(input.importKey)).pendingRowsApplied).toBe(32);
+  expect(await t.run(ctx => ctx.db.query("sources").collect())).toEqual([]);
+  expect(await t.run(ctx => ctx.db.query("evidenceDecisions")
+    .filter(q => q.eq(q.field("kind"), "relationship")).collect())).toEqual([]);
+
+  const result = await send(input);
+  expect(result.results.every(row => row.status === "created")).toBe(true);
+  expect(await send(input)).toEqual({ ...result, replayed: true });
+  const { edges, events, open } = await t.run(async ctx => ({
+    edges: await ctx.db.query("relationships").collect(),
+    events: await ctx.db.query("evidenceDecisionEvents").collect(),
+    open: await ctx.db.query("evidenceDecisions").withIndex("by_owner_state", q =>
+      q.eq("vaultOwnerId", owner).eq("state", "open")).filter(q => q.eq(q.field("kind"), "relationship")).collect(),
+  }));
+  expect(edges.map(edge => [edge.familySearchId, edge.reviewStatus])).toEqual([
+    ["edge-1", "ai_accepted"], ["edge-3", "proposed"], ["edge-5", "proposed"], ["couple-7", "ai_accepted"],
+    ["competing-8", "proposed"], ["competing-9", "proposed"],
+  ]);
+  expect(edges[0].childRelationType).toBeUndefined();
+  expect(events).toHaveLength(2);
+  for (const event of events) expect(event).toMatchObject({
+    action: "auto_accepted", confidenceScore: 7, evidenceIds: expect.arrayContaining([expect.any(String)]),
+  });
+  expect(open.map(row => row.reason).sort()).toEqual(["conflict", "conflict", "low_confidence", "privacy"]);
+  expect(open.filter(row => row.reason === "conflict").map(row => row.competingIds)).toEqual([[edges[5]._id], [edges[4]._id]]);
+});
