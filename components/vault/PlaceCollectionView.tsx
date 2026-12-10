@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { CollectionPage } from "@/components/collections/CollectionPage";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { MapIllustration } from "@/components/design/MapIllustration";
@@ -12,6 +13,7 @@ const columns:CollectionColumn<PlaceCollectionRow>[] = [
 ];
 export function PlaceCollectionView({places,query="",preferenceKey,total,onLoadMore,action,mediaMode="explicit"}:{action?:ReactNode;mediaMode?:"explicit"|"mentions";total?:number;onLoadMore?:()=>void;places:PlaceCollectionRow[];query?:string;preferenceKey:string}) {
   return <CollectionPage title="Places" action={action} eyebrow="Place-centric context" description="Explore the locations that shaped migration, worship, residence, marriage, and memory.">
+    <VisualizationLaunchBar context="places" className="mb-4" />
     {total!==undefined&&<p className="mb-3 text-sm text-muted-foreground">{total} saved places · {places.length} loaded. {mediaMode==="explicit"?"Counts describe each whole place; media counts use accepted explicit Connections.":"Counts describe each whole place; media counts currently describe text mentions, not confirmed links."}</p>}
     <CollectionWorkspace rows={places} columns={columns} preferenceKey={preferenceKey} filters={{q:query}} noun="places" identityLabel="Place" primaryColumn="events" naturalOrderLabel="Stored order" naturalLabels={{forward:"Stored order",reverse:"Reverse stored order"}} loadMoreHref={null} onLoadMore={onLoadMore}
       groups={[{key:"kind",label:"Place kind",value:r=>r.kind}]} imageSlot={()=><MapIllustration/>} rowKey={r=>r.id} rowTitle={r=>r.name} rowHref={r=>`/app/places/${r.id}`} renderIdentity={r=><span className="block font-semibold [overflow-wrap:anywhere]">{r.name}</span>}

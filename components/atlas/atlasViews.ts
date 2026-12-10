@@ -57,19 +57,55 @@ export function parseAtlasView(value: string | string[] | undefined | null): Atl
   return ATLAS_VIEWS.some((view) => view.id === raw) ? (raw as AtlasViewId) : "pedigree";
 }
 
-/** Shareable workspace link for a view and focus person. */
-export function atlasHref(view: AtlasViewId, personId?: string | null): string {
-  const params = new URLSearchParams({ view });
-  if (personId) params.set("person", personId);
-  return `/app/atlas?${params.toString()}`;
-}
+export type AtlasLinkViewId = AtlasViewId | "heatmap";
 
-/** Only allow safe, catalogued place IDs in Atlas URLs (never private text `name:...` keys). */
+export type AtlasHrefOptions = {
+  placeId?: string | null;
+  sourceId?: string | null;
+  layer?: HeatmapLayer | null;
+  includeProposed?: boolean;
+};
+
+const SAFE_OPAQUE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Only allow safe, opaque catalogued place IDs in Atlas URLs (never private text or free-form strings). */
 export function sanitizeAtlasPlaceParam(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("name:") || trimmed.length > 64) return null;
+  if (!SAFE_OPAQUE_ID_RE.test(trimmed)) return null;
   return trimmed;
+}
+
+/** Only allow safe, opaque catalogued source IDs in Atlas URLs. */
+export function sanitizeAtlasSourceParam(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!SAFE_OPAQUE_ID_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Shareable workspace link for a view, optional focus person, and view-specific deep links. */
+export function atlasHref(
+  view: AtlasLinkViewId,
+  personId?: string | null,
+  options: AtlasHrefOptions = {},
+): string {
+  const params = new URLSearchParams({ view });
+  const safePerson = personId?.trim();
+  if (safePerson && SAFE_OPAQUE_ID_RE.test(safePerson)) params.set("person", safePerson);
+  if (view === "map" || view === "heatmap" || view === "place") {
+    const safePlace = sanitizeAtlasPlaceParam(options.placeId);
+    if (safePlace) params.set("place", safePlace);
+  }
+  if (view === "xray") {
+    const safeSource = sanitizeAtlasSourceParam(options.sourceId);
+    if (safeSource) params.set("source", safeSource);
+  }
+  if ((view === "map" || view === "heatmap") && options.layer && options.layer !== "all") {
+    params.set("layer", options.layer);
+  }
+  if (options.includeProposed) params.set("proposed", "1");
+  return `/app/atlas?${params.toString()}`;
 }
 
 /** Shareable deep link into the Migration & Heat Map view with optional place and event layer. */
@@ -80,11 +116,9 @@ export function atlasMapHref(options: {
   layer?: HeatmapLayer | null;
   includeProposed?: boolean;
 } = {}): string {
-  const params = new URLSearchParams({ view: options.view ?? "map" });
-  if (options.personId) params.set("person", options.personId);
-  const safePlace = sanitizeAtlasPlaceParam(options.placeId);
-  if (safePlace) params.set("place", safePlace);
-  if (options.layer && options.layer !== "all") params.set("layer", options.layer);
-  if (options.includeProposed) params.set("proposed", "1");
-  return `/app/atlas?${params.toString()}`;
+  return atlasHref(options.view ?? "map", options.personId, {
+    placeId: options.placeId,
+    layer: options.layer,
+    includeProposed: options.includeProposed,
+  });
 }

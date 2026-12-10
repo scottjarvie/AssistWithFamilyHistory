@@ -8,12 +8,14 @@ import { indexAtlas, immediateFamilyIds, personName } from "@/lib/atlas/graph";
 import {
   buildAtlasHeatmap,
   HEATMAP_LAYERS,
+  parsePlaceRegion,
   type HeatmapDensityBucket,
   type HeatmapLayer,
 } from "@/lib/atlas/heatmap";
 import {
   fitViewBoxToPoints,
   getWorldMapGeometry,
+  projectMercator,
   regionZoomViewBox,
   WORLD_LABEL_COUNTRIES,
   WORLD_MAP_HEIGHT,
@@ -82,6 +84,38 @@ function formatEventRef(ev: { label: string; year: number | null; endYear: numbe
     return `${ev.label} (${ev.year}–${ev.endYear})`;
   }
   return ev.year !== null ? `${ev.label} (${ev.year})` : ev.label;
+}
+
+function hierarchicalPlaceLabel(places: Map<string, { id: string; name: string; fullName: string; parentId: string | null }>, place: { id: string; name: string; fullName: string; parentId: string | null }): string {
+  const parts: string[] = [];
+  const seenTokens = new Set<string>();
+  const seen = new Set<string>();
+  let current: { id: string; name: string; fullName: string; parentId: string | null } | undefined = place;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    const label = (current.fullName || current.name).trim();
+    for (const token of label.split(",").map((segment) => segment.trim()).filter(Boolean)) {
+      const normalized = token.toLowerCase();
+      if (!seenTokens.has(normalized)) {
+        seenTokens.add(normalized);
+        parts.push(token);
+      }
+    }
+    current = current.parentId ? places.get(current.parentId) : undefined;
+  }
+  return parts.join(", ");
+}
+
+function descendantPlaceIds(placeChildren: Map<string, string[]>, rootId: string): Set<string> {
+  const result = new Set<string>([rootId]);
+  const queue = [...(placeChildren.get(rootId) ?? [])];
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (result.has(id)) continue;
+    result.add(id);
+    for (const child of placeChildren.get(id) ?? []) queue.push(child);
+  }
+  return result;
 }
 
 export function MigrationMapView({
@@ -185,10 +219,75 @@ export function MigrationMapView({
     return null;
   }, [heatmap.ungeocoded, activeHotspot, activeTextPlaceKey, activePlaceId]);
 
-  // Derive camera framing from data/region/preset — never from pin clicks, so activating a pin never remounts SVG or steals focus.
+  const activeCatalogPlace = useMemo(() => {
+    if (!activePlaceId || activeHotspot || activeUngeocoded) return null;
+    const place = index.places.get(activePlaceId);
+    if (!place) return null;
+    const subtree = descendantPlaceIds(index.placeChildren, place.id);
+    const childHotspots = heatmap.hotspots.filter((h) => h.placeId && subtree.has(h.placeId));
+    const childUngeocoded = heatmap.ungeocoded.filter((u) => u.placeId && subtree.has(u.placeId));
+    const totalEvents =
+      childHotspots.reduce((sum, h) => sum + h.count, 0) +
+      childUngeocoded.reduce((sum, u) => sum + u.count, 0);
+    return { place, childHotspots, childUngeocoded, totalEvents };
+  }, [activePlaceId, activeHotspot, activeUngeocoded, index.places, index.placeChildren, heatmap.hotspots, heatmap.ungeocoded]);
+
+  const missingRequestedPlace = Boolean(
+    activePlaceId && !activeHotspot && !activeUngeocoded && !activeCatalogPlace,
+  );
+
+  // Capture any deep-linked place from initial route load so camera frames it cleanly
+  // and stays completely independent of interactive pin clicks (never remounting SVG or stealing focus).
+  const [deepLinkPlace, setDeepLinkPlace] = useState<string | null>(() => initialPlaceId ?? null);
+
+  // Derive camera framing from data/region/preset — never from interactive pin clicks, so activating a pin never remounts SVG or steals focus.
   const { cameraBox, cameraKey } = useMemo(() => {
     if (customCamera) return { cameraBox: customCamera.box, cameraKey: customCamera.key };
     if (preset === "fit") {
+      if (deepLinkPlace && !regionFilter) {
+        const linkedPlace = index.places.get(deepLinkPlace);
+        if (linkedPlace) {
+          // Prefer the linked place's own saved coordinates even if the active layer has 0 events there.
+          if (linkedPlace.latitude !== null && linkedPlace.longitude !== null) {
+            const pt = projectMercator(linkedPlace.longitude, linkedPlace.latitude);
+            const box = fitViewBoxToPoints([pt], "world");
+            return {
+              cameraBox: box,
+              cameraKey: `fit-place:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
+            };
+          }
+          const subtree = descendantPlaceIds(index.placeChildren, linkedPlace.id);
+          const subtreeHotspots = heatmap.hotspots.filter((h) => h.placeId && subtree.has(h.placeId));
+          if (subtreeHotspots.length > 0) {
+            const box = fitViewBoxToPoints(subtreeHotspots, "world");
+            return {
+              cameraBox: box,
+              cameraKey: `fit-parent:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
+            };
+          }
+          const subtreeCoords = snapshot.places
+            .filter((p) => subtree.has(p.id) && p.latitude !== null && p.longitude !== null)
+            .map((p) => projectMercator(p.longitude!, p.latitude!));
+          if (subtreeCoords.length > 0) {
+            const box = fitViewBoxToPoints(subtreeCoords, "world");
+            return {
+              cameraBox: box,
+              cameraKey: `fit-parent-coords:${deepLinkPlace}:${box.x},${box.y},${box.width},${box.height}:${fitNonce}`,
+            };
+          }
+          const parsed = parsePlaceRegion(hierarchicalPlaceLabel(index.places, linkedPlace));
+          const regionBox = regionZoomViewBox(
+            parsed.mapUsState ?? parsed.region,
+            parsed.mapCountry ?? parsed.country,
+          );
+          if (regionBox) {
+            return {
+              cameraBox: regionBox,
+              cameraKey: `fit-parent-region:${deepLinkPlace}:${fitNonce}`,
+            };
+          }
+        }
+      }
       if (heatmap.hotspots.length > 0) {
         const box = fitViewBoxToPoints(heatmap.hotspots, "world");
         return {
@@ -204,7 +303,7 @@ export function MigrationMapView({
       return { cameraBox: worldPresetViewBox("world"), cameraKey: `fit:world:${fitNonce}` };
     }
     return { cameraBox: worldPresetViewBox(preset), cameraKey: `preset:${preset}:${fitNonce}` };
-  }, [customCamera, preset, heatmap.hotspots, heatmap.regions, fitNonce]);
+  }, [customCamera, preset, deepLinkPlace, regionFilter, index.places, index.placeChildren, snapshot.places, heatmap.hotspots, heatmap.regions, fitNonce]);
 
   const maxHotspotCount = heatmap.hotspots.reduce((m, h) => Math.max(m, h.count), 1);
   const summaryRows = breakdownMode === "regions" ? heatmap.regions : heatmap.countries;
@@ -227,12 +326,14 @@ export function MigrationMapView({
   };
 
   const handleSelectPreset = (next: WorldMapPreset) => {
+    setDeepLinkPlace(null);
     setPreset(next);
     setCustomCamera(null);
     setFitNonce((n) => n + 1);
   };
 
   const handleSelectRegion = (selection: RegionSelection) => {
+    setDeepLinkPlace(null);
     if (regionFilter && regionFilter.key === selection.key) {
       setRegionFilter(null);
       setCustomCamera(null);
@@ -251,6 +352,7 @@ export function MigrationMapView({
   };
 
   const clearRegionFilter = () => {
+    setDeepLinkPlace(null);
     setRegionFilter(null);
     setCustomCamera(null);
   };
@@ -1181,6 +1283,54 @@ export function MigrationMapView({
                   {activeUngeocoded.placeId ? "Add coordinates on place →" : "Manage places →"}
                 </SafeLink>
               </>
+            ) : activeCatalogPlace ? (
+              <>
+                <div className="mt-0.5 flex items-start justify-between gap-2">
+                  <p className="font-display text-xl font-semibold text-foreground">
+                    {activeCatalogPlace.place.fullName}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCatalogPlace(null)}
+                    aria-label="Clear selected place"
+                    className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {activeCatalogPlace.totalEvents > 0
+                    ? `${activeCatalogPlace.totalEvents} recorded ${activeCatalogPlace.totalEvents === 1 ? "event" : "events"} across places within this region`
+                    : `No ${activeLayerMeta.shortLabel.toLowerCase()} events recorded in this place for the current scope`}
+                </p>
+                {activeCatalogPlace.childHotspots.length > 0 && (
+                  <ul className="mt-2 grid max-h-48 gap-1 overflow-auto text-sm">
+                    {activeCatalogPlace.childHotspots.slice(0, 12).map((spot) => (
+                      <li key={spot.placeId} className="flex items-baseline justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCatalogPlace(spot.placeId)}
+                          className="min-w-0 truncate text-left text-primary hover:underline"
+                        >
+                          {spot.name}
+                        </button>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{spot.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <SafeLink
+                  href={`/app/places/${encodeURIComponent(activeCatalogPlace.place.id)}`}
+                  className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
+                >
+                  Open place →
+                </SafeLink>
+              </>
+            ) : missingRequestedPlace ? (
+              <p role="status" className="mt-1 text-sm text-annotation">
+                The linked place is not in this loaded Atlas snapshot
+                {snapshot.limits.places.capped ? " (places hit the Atlas snapshot cap)" : ""}.
+              </p>
             ) : regionFilter ? (
               <>
                 <div className="mt-0.5 flex items-start justify-between gap-2">
