@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { internalMutation, internalAction, internalQuery } from "./searchServer";
+// The backfill writes search fields directly to avoid refreshing unrelated vault projections.
+import { internalMutation, internalAction, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { SEARCH_TABLES, SEARCH_TEXT_REVISIONS, searchFields, type SearchTable } from "./searchWrites";
 

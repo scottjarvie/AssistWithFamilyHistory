@@ -269,7 +269,7 @@ export const planMcpEvidenceUpload = internalMutation({
     };
     if(normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx,owner,args.input.audioKind ?? "audio",args.input.sizeBytes);
     const kind = isRenderedEvidenceImage(args.input.contentType) ? "image" : "original";
-    const candidates = await ctx.db.query("media").withIndex("by_owner_original_hash", q =>
+    const candidates = ctx.db.query("media").withIndex("by_owner_original_hash", q =>
       q.eq("vaultOwnerId", owner).eq("b2Original.sha256", args.input.sha256)
         .eq("archivedAt", undefined).eq("mediaState", "ready"),
     ).filter(q => q.eq(q.field("b2Original.sizeBytes"), args.input.sizeBytes));

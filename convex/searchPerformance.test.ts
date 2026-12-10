@@ -153,12 +153,21 @@ test("spelling variants and research text survive a completed legacy search inde
     for (const table of ["persons", "researchTasks", "researchLog"]) {
       await ctx.db.insert("searchBuildState", { table, cursor: "finished", complete: true });
     }
+    await ctx.db.insert("searchBuildState", { table: "mediaPeople", cursor: "finished", complete: true });
     return [personId, taskId, findingId];
   });
 
+  const readProjections = () => t.run(async ({ db }) => ({
+    counters: await db.query("vaultCounterShards").collect(),
+    explorer: await db.query("peopleExplorerRows").collect(),
+    scores: await db.query("personScores").collect(),
+    jobs: await db.system.query("_scheduled_functions").collect(),
+  }));
+  const before = await readProjections();
   for (const table of ["persons", "researchTasks", "researchLog"] as const) {
     while (!await t.mutation(internal.searchBackfill.step, { table })) { /* page through rebuild */ }
   }
+  expect(await readProjections()).toEqual(before);
   for (const [query, id] of [
     ["Variantname", personId], ["Aliassurname", personId], ["Taskdescription", taskId], ["Tasknotes", taskId],
     ["Parisharchive", taskId], ["Findingdetails", findingId], ["Archivecatalog", findingId], ["Recordidentifier", findingId],
