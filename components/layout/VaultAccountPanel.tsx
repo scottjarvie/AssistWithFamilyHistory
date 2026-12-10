@@ -2,7 +2,7 @@
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { UserButton, useUser } from "@clerk/nextjs";
-import { HardDriveDownload, LogIn, ShieldCheck, UserRound, UserRoundPlus } from "lucide-react";
+import { HardDriveDownload, LogIn, ShieldCheck, ShieldHalf, UserRound, UserRoundPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,9 +14,24 @@ interface VaultAccountPanelProps {
   mode: VaultMode;
   vaultOwnerId: string;
   collapsed?: boolean;
+  /** True only when the server's Convex admin check said so; the Admin link is absent otherwise. */
+  isAdmin?: boolean;
 }
 
-function SignedInAccountBody({ collapsed = false }: { collapsed?: boolean }) {
+/** The way into the Admin Command Center. Rendered only for the admin, decided on the server. */
+export function AdminMenuLink({ className }: { className?: string }) {
+  return (
+    <Link
+      href="/admin"
+      className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-card-foreground hover:bg-muted", className)}
+    >
+      <ShieldHalf className="h-4 w-4" aria-hidden="true" />
+      Admin
+    </Link>
+  );
+}
+
+function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed?: boolean; isAdmin?: boolean }) {
   const { user, isLoaded } = useUser();
   const displayName =
     user?.fullName ||
@@ -58,6 +73,8 @@ function SignedInAccountBody({ collapsed = false }: { collapsed?: boolean }) {
         </div>
         <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
       </div>
+      {/* The account panel sits on the ink rail in both themes, so the link takes rail roles here. */}
+      {isAdmin ? <AdminMenuLink className="mt-2 -mx-1 text-rail-foreground hover:bg-rail-raised" /> : null}
     </div>
   );
 }
@@ -67,6 +84,7 @@ export function VaultAccountPanel({
   mode,
   vaultOwnerId,
   collapsed = false,
+  isAdmin = false,
 }: VaultAccountPanelProps) {
   if (!clerkEnabled) {
     return collapsed ? (
@@ -92,7 +110,7 @@ export function VaultAccountPanel({
   }
 
   if (mode === "user") {
-    return <SignedInAccountBody collapsed={collapsed} />;
+    return <SignedInAccountBody collapsed={collapsed} isAdmin={isAdmin} />;
   }
 
   if (collapsed) {
