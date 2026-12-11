@@ -5,6 +5,7 @@ import { siteDefaults } from "../media/siteDefaults";
 import { EVIDENCE_RELAY_BODY_BYTES } from "../media/evidenceStandard";
 import { AI_STORAGE_NOTE, formatBytes } from "../../convex/lib/usageLimits/core";
 import { sendFeedbackTool } from "../../convex/lib/feedbackKit/feedbackMcp";
+import { QUEUE2_PULSE_TOOL } from "../../convex/lib/queue2Kit/contract";
 /**
  * Family History MCP catalog.
  *
@@ -164,6 +165,9 @@ export type ConditionalScope = {
   /** Why the extra permission is needed, for the refusal message. */
   because: string;
 };
+
+/** The shared Queue 2.0 pulse keeps its kit name; it is read-only and whole-Queue only. */
+export const QUEUE_PULSE_TOOL_NAME = QUEUE2_PULSE_TOOL.name;
 
 export type CatalogTool = {
   /** Canonical, product-namespaced name. */
@@ -450,6 +454,16 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
   {name:"family_history_add_queue",alias:"add_queue",requiredScope:"family_history:queue:work",conditionalScopes:[{whenInputHas:"addedBy",whenInputEquals:"ai_suggestion",scope:"family_history:queue:suggest",because:"the AI is raising its own idea"}],writes:true,title:"Add to Queue",description:"Add work the person requested with addedBy ai_on_request, or your own idea with addedBy ai_suggestion and a reason. Missing addedBy is refused. Suggestions need Propose suggestions power and cannot be worked until the person accepts. Optional options, evidence and fromRecord preserve context.",implementedBy:"convex/queue.agentAddQueueItem",sunsetNote:ALIAS_SUNSET},
   {name:"family_history_withdraw_suggestion",alias:"withdraw_suggestion",requiredScope:"family_history:queue:work",writes:true,title:"Withdraw your own suggestion",description:"Withdraw only your own open suggestion before the person has acted. Never accept, dismiss or edit-accept.",implementedBy:"convex/queue.agentWithdrawSuggestion",sunsetNote:ALIAS_SUNSET},
   {
+    name: QUEUE2_PULSE_TOOL.name,
+    requiredScope: "family_history:queue:read",
+    wholeWorkspaceOnly: true,
+    writes: false,
+    title: "Read the active Queue watch",
+    // The shared kit's wording, identical on every Assist site.
+    description: QUEUE2_PULSE_TOOL.description,
+    implementedBy: "convex/queuePulse.readForMcp",
+  },
+  {
     name: "family_history_get_queue",
     alias: "get_queue",
     requiredScope: "family_history:queue:read",
@@ -537,7 +551,7 @@ export function assertFamilyHistoryCatalogContract(): void {
   }
 
   for (const tool of FAMILY_HISTORY_TOOLS) {
-    if (!tool.name.startsWith("family_history_") && tool.name !== sendFeedbackTool.name) {
+    if (!tool.name.startsWith("family_history_") && tool.name !== sendFeedbackTool.name && tool.name !== QUEUE2_PULSE_TOOL.name) {
       throw new Error(`Canonical tool must be Family History namespaced: ${tool.name}`);
     }
     if (tool.name !== "family_history_unpublish_story" && forbidden.test(tool.name)) {

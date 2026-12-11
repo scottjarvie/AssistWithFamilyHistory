@@ -1,0 +1,58 @@
+.fh-quick-capture {
+  --queue2-surface: var(--card);
+  --queue2-ink: var(--foreground);
+  --queue2-border: var(--border);
+  --queue2-action: var(--primary);
+  --queue2-action-ink: var(--primary-foreground);
+  --queue2-context: var(--muted);
+  display: contents;
+}
+
+.fh-quick-capture .queue2-trigger {
+  flex-shrink: 0;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.fh-quick-capture--phone .queue2-trigger {
+  --queue2-surface: var(--rail);
+  --queue2-ink: var(--rail-foreground);
+  --queue2-border: var(--rail-border);
+  padding-inline: .7rem;
+}
+
+.fh-quick-capture--phone .queue2-trigger:hover { background: var(--rail-raised); }
+
+.fh-quick-capture .queue2-dialog {
+  --queue2-surface: var(--card);
+  --queue2-ink: var(--foreground);
+  --queue2-border: var(--border);
+  text-align: start;
+}
+
+.fh-quick-capture .queue2-panel fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fh-quick-capture .queue2-panel legend { margin-block-end: .35rem; font-weight: 600; }
+
+.fh-quick-capture .queue2-choice {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-block-size: 44px;
+  padding: .35rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fh-quick-capture .queue2-choice input { inline-size: 1.1rem; block-size: 1.1rem; flex-shrink: 0; }
+
+.fh-quick-capture .queue2-panel a { color: var(--primary); text-decoration: underline; }

@@ -19,6 +19,7 @@
 
 import {
   FAMILY_HISTORY_TOOLS,
+  QUEUE_PULSE_TOOL_NAME,
   findTool,
   type CatalogTool,
   type FamilyHistoryScope,
@@ -410,6 +411,16 @@ export function allowsWorkspaceBrief(boundary: GrantBoundary): boolean {
 }
 
 /**
+ * Whether a record boundary keeps this tool out entirely, whatever its input.
+ * Calls and the connection description share it so they can never disagree.
+ */
+export function toolOutsideBoundary(tool: Pick<CatalogTool, "name" | "wholeWorkspaceOnly">, boundary: GrantBoundary): boolean {
+  if ((tool.name === "family_history_get_brief" || tool.wholeWorkspaceOnly) && !allowsWorkspaceBrief(boundary)) return true;
+  // The pulse totals every Queue item, so a connection narrowed to named items cannot watch them.
+  return tool.name === QUEUE_PULSE_TOOL_NAME && (boundary.queueItemIds?.length ?? 0) > 0;
+}
+
+/**
  * Decide one tool interaction. `input` is omitted for discovery and supplied
  * for a call, so the same predicate answers both questions.
  */
@@ -441,9 +452,7 @@ export function decideToolAccess(params: {
     recovery: `Only the person can restore this power at ${CONNECTION_SETTINGS_URL}.`,
   };
 
-  if ((tool.name === "family_history_get_brief" || tool.wholeWorkspaceOnly) && !allowsWorkspaceBrief(grant.boundary)) {
-    return refusal("OUTSIDE_GRANT_BOUNDARY");
-  }
+  if (toolOutsideBoundary(tool, grant.boundary)) return refusal("OUTSIDE_GRANT_BOUNDARY");
 
   if (input !== undefined) {
     const args = (input ?? {}) as Record<string, unknown>;

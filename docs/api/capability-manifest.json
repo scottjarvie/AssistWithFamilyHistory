@@ -40,6 +40,7 @@
       "family_history_save_complete_result",
       "family_history_add_queue",
       "family_history_withdraw_suggestion",
+      "queue_pulse",
       "family_history_get_queue",
       "family_history_update_queue",
       "family_history_update_queue_batch"
@@ -179,6 +180,28 @@
       "risk": "medium",
       "scopes": [],
       "notes": "Owner-scoped evidence decisions, append-only history, and version-checked human resolution."
+    },
+    {
+      "route": "/api/queue/pulse",
+      "methods": ["GET"],
+      "capability": "Read the compact Queue watch pulse",
+      "environment": "signed-in website",
+      "agentSupport": "not-supported",
+      "reviewLevel": "owner-scoped-read",
+      "risk": "low",
+      "scopes": [],
+      "notes": "Zero-write, private no-store, at most 93 bytes. Active un-impersonated sessions only; anything else is a compact 401. Connected AIs read the same pulse with queue_pulse."
+    },
+    {
+      "route": "/api/queue/watch",
+      "methods": ["GET", "POST", "DELETE"],
+      "capability": "Start, renew or stop a 15- or 30-minute Queue watch bound to one AI connection",
+      "environment": "signed-in website",
+      "agentSupport": "not-supported",
+      "reviewLevel": "website owner confirmation",
+      "risk": "low",
+      "scopes": [],
+      "notes": "Binds the watch to exactly one active, whole-Queue AI connection the person chose. Sign-out and any change to that connection stop it."
     },
     {
       "route": "/api/queue/[id]",

@@ -1,0 +1,125 @@
+/* assist-queue2-kit-css v1.0.0 sha256:a4f50e3646eac281228d81b494b9f9b4014b7ef999799f925dad1fdffda07ea0 */
+/* Synced from assistwithlife shared/queue2-kit/queue2-kit.css. Do not edit here; change it upstream and re-sync. */
+/* QUEUE2_CSS_VERSION = "1.0.0" */
+.queue2-dialog,
+.queue2-trigger {
+  --q2-surface: var(--queue2-surface, var(--surface, Canvas));
+  --q2-ink: var(--queue2-ink, var(--ink, CanvasText));
+  --q2-line: var(--queue2-border, var(--border, ButtonBorder));
+  --q2-action: var(--queue2-action, var(--accent, Highlight));
+  --q2-action-ink: var(--queue2-action-ink, var(--accent-ink, HighlightText));
+  --q2-context: var(--queue2-context, var(--q2-surface));
+  color: var(--q2-ink);
+  font: inherit;
+}
+
+.queue2-dialog {
+  box-sizing: border-box;
+  inline-size: min(35rem, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--q2-line);
+  border-radius: 1.25rem;
+  background: var(--q2-surface);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.queue2-dialog::backdrop {
+  background: var(--queue2-backdrop, color-mix(in srgb, var(--q2-ink) 45%, transparent));
+}
+
+.queue2-panel {
+  min-inline-size: 0;
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+
+.queue2-panel :is(h2, h3, p) { margin: 0; }
+.queue2-panel h2 { font-size: 1.35rem; }
+.queue2-panel h3 { font-size: 1rem; }
+
+.queue2-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.queue2-heading { justify-content: space-between; }
+.queue2-form, .queue2-watch { display: grid; min-inline-size: 0; gap: .6rem; }
+.queue2-watch { border-block-start: 1px solid var(--q2-line); padding-block-start: .85rem; }
+
+.queue2-trigger, .queue2-panel button {
+  box-sizing: border-box;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: .55rem .8rem;
+  border: 1px solid var(--q2-line);
+  border-radius: .65rem;
+  background: var(--q2-surface);
+  color: var(--q2-ink);
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.queue2-panel button:disabled { opacity: .62; cursor: default; }
+
+.queue2-panel .queue2-primary {
+  background: var(--q2-action);
+  border-color: var(--q2-action);
+  color: var(--q2-action-ink);
+}
+
+.queue2-panel textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: .65rem .75rem;
+  border: 1px solid var(--q2-line);
+  border-radius: .65rem;
+  background: var(--q2-surface);
+  color: var(--q2-ink);
+  font: inherit;
+  font-size: max(1em, 16px);
+  resize: vertical;
+}
+
+.queue2-dialog :focus-visible, .queue2-trigger:focus-visible {
+  outline: 2px solid var(--q2-action);
+  outline-offset: 2px;
+}
+
+.queue2-context {
+  min-inline-size: 0;
+  padding: .25rem .6rem;
+  border: 1px solid var(--q2-line);
+  border-radius: .6rem;
+  background: var(--q2-context);
+}
+
+.queue2-notice:empty { margin-block-start: -.6rem; }
+
+@media (max-width: 36rem) {
+  .queue2-dialog {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: calc(100dvh - max(1rem, env(safe-area-inset-top)));
+    margin: auto 0 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+
+  .queue2-panel {
+    padding-inline-start: max(1rem, env(safe-area-inset-left));
+    padding-inline-end: max(1rem, env(safe-area-inset-right));
+    padding-block-end: max(1rem, env(safe-area-inset-bottom));
+  }
+}

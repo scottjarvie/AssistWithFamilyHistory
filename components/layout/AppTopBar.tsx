@@ -16,20 +16,24 @@
  * renders so the layout doesn't jump, but the right slot is empty.
  */
 
-import { UserButton } from "@clerk/nextjs";
 import { AdminMenuLink } from "@/components/layout/VaultAccountPanel";
+import { ShellUserButton } from "@/components/layout/ShellUserButton";
+import { ShellQuickCapture } from "@/components/layout/queueCapture/ShellQuickCapture";
 
 interface AppTopBarProps {
   clerkEnabled: boolean;
   /** From the server's Convex admin check; the Admin link is absent for everyone else. */
   isAdmin?: boolean;
+  /** Signed-in people get one-tap Add to Queue. */
+  quickCapture?: boolean;
 }
 
-export function AppTopBar({ clerkEnabled, isAdmin = false }: AppTopBarProps) {
+export function AppTopBar({ clerkEnabled, isAdmin = false, quickCapture = false }: AppTopBarProps) {
   return (
     <div className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2 border-b border-border bg-card/95 px-6 backdrop-blur md:flex">
+      {quickCapture ? <ShellQuickCapture variant="desktop" /> : null}
       {clerkEnabled && isAdmin ? <AdminMenuLink /> : null}
-      {clerkEnabled ? <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} /> : null}
+      {clerkEnabled ? <ShellUserButton elements={{ userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} /> : null}
     </div>
   );
 }

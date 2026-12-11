@@ -21,6 +21,7 @@ import {
   type TenantAccessDecision,
 } from "./access";
 import { matchesVaultOwner } from "./vaultCore";
+import { applyQueuePulseTransition } from "./queuePulseProjection";
 import { assertGrantPermits } from "./mcpGrants";
 import { hashMcpInput } from "../lib/mcp/contract";
 import { queueScopesForGrant } from "../lib/mcp/authorize";
@@ -191,8 +192,11 @@ async function ensureCounters(ctx:MutationCtx,owner:string){
  const id=await ctx.db.insert("queueCounters",{vaultOwnerId:owner,openSuggestions:0,needsInput:0,totalRecords:0,waiting:0,working:0,answered:0,ready:!historic,updatedAt:Date.now()});
  return (await ctx.db.get(id))!;
 }
-async function updateCounters(ctx:MutationCtx,before:QueueItem|null,after:QueueItem|null){
+/** Every Queue write path lands here with its real before/after rows. The pulse
+ * projection folds in the same transaction; the legacy counter backfill opts out. */
+async function updateCounters(ctx:MutationCtx,before:QueueItem|null,after:QueueItem|null,options:{pulse?:boolean}={}){
  const owner=(after??before)!.vaultOwnerId,counter=await ensureCounters(ctx,owner);
+ if(options.pulse!==false)await applyQueuePulseTransition(ctx,owner,before,after);
  const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after);
  await ctx.db.patch(counter._id,{openSuggestions:counter.openSuggestions+next.suggestions-previous.suggestions,needsInput:counter.needsInput+next.input-previous.input,totalRecords:counter.totalRecords+next.total-previous.total,waiting:counter.waiting+next.waiting-previous.waiting,working:counter.working+next.working-previous.working,answered:counter.answered+next.answered-previous.answered,updatedAt:Date.now()});
  if(after&&!after.counterIncluded)await ctx.db.patch(after._id,{counterIncluded:true});
@@ -1644,7 +1648,7 @@ export const backfillQueueCounters = internalMutation({
   if(counter&&args.cursor!==(counter.backfillCursor??null))throw new Error("Resume counter backfill from its recorded cursor, or restart at null after completion");
   const page=await ctx.db.query("queueItems").withIndex("by_owner",q=>q.eq("vaultOwnerId",args.vaultOwnerId)).paginate({numItems:100,cursor:args.cursor});
   let suggestions=0,needsInput=0,changed=0;
-  for(const item of page.page){const value=contribution(item);suggestions+=value.suggestions;needsInput+=value.input;if(!item.counterIncluded){changed++;if(!args.dryRun)await updateCounters(ctx,null,item);}}
+  for(const item of page.page){const value=contribution(item);suggestions+=value.suggestions;needsInput+=value.input;if(!item.counterIncluded){changed++;if(!args.dryRun)await updateCounters(ctx,null,item,{pulse:false});}}
   const result={scanned:page.page.length,changed,suggestions,needsInput,isDone:page.isDone,continueCursor:page.continueCursor};
   if(counter)await ctx.db.patch(counter._id,{ready:page.isDone||counter.ready,backfillCursor:page.isDone?null:page.continueCursor,lastBackfillCursor:args.cursor,lastBackfillResult:result});
   return result;

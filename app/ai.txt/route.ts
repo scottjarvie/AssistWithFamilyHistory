@@ -32,6 +32,7 @@ export function GET() {
     "5. Uploaded media can deliver real bytes. Reference-only media can return BYTES_NOT_AVAILABLE. Eligible originals use short-lived links.",
     "6. Queue work requested by the person uses ai_on_request. Your suggestions use ai_suggestion and a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
     "7. Check uploadFileCaps.image and uploadFileCaps.original in the brief.",
+    "8. When the person starts Watch my queue and gives you its prompt, poll queue_pulse through this connection only. Each reply is at most 93 bytes. Stop on stopped, expired, unauthorized or lane_unavailable.",
     PLACE_REFERENCE_GUIDANCE,
     HARVEST_STORAGE_GUIDANCE,
     "",

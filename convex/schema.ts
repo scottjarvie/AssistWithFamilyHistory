@@ -1681,6 +1681,39 @@ export default defineSchema({
     lastBackfillCursor:v.optional(v.union(v.string(),v.null())),
     lastBackfillResult:v.optional(v.object({scanned:v.number(),changed:v.number(),suggestions:v.number(),needsInput:v.number(),isDone:v.boolean(),continueCursor:v.string()})),
   }).index("by_owner",["vaultOwnerId"]),
+  /**
+   * Queue 2.0 pulse projection and the one Queue watch lease per owner.
+   * Machinery, not records: never exported. `p` counts waiting requests without
+   * an input flag and `n` counts flagged requests, per the shared kit. Every
+   * Queue write folds its own transition in the same transaction; `ready: false`
+   * means the totals must be rebuilt before any pulse is served.
+   */
+  queuePulseCounters: defineTable({
+    vaultOwnerId: v.string(),
+    seq: v.number(),
+    p: v.number(),
+    n: v.number(),
+    changedAtSec: v.number(),
+    ready: v.boolean(),
+    backfill: v.optional(v.object({ seq: v.number(), cursor: v.string(), p: v.number(), n: v.number() })),
+    /** Set while one scheduled rebuild step is outstanding, so at most one is queued. */
+    backfillScheduledAt: v.optional(v.number()),
+    backfillSteps: v.optional(v.number()),
+    watch: v.optional(v.object({
+      status: v.union(v.literal("active"), v.literal("stopped")),
+      generation: v.number(),
+      opKey: v.string(),
+      handle: v.string(),
+      minutes: v.union(v.literal(15), v.literal(30)),
+      expiresAtMs: v.number(),
+    })),
+    /** The one AI connection this watch was started for, at the revision it had then. */
+    watchGrantId: v.optional(v.id("mcpGrants")),
+    watchClientId: v.optional(v.string()),
+    watchIssuer: v.optional(v.string()),
+    watchGrantRevision: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_owner", ["vaultOwnerId"]),
   evidenceDecisions: defineTable({
     vaultOwnerId: v.string(),
     kind: v.union(v.literal("claim"), v.literal("relationship"), v.literal("media"),
