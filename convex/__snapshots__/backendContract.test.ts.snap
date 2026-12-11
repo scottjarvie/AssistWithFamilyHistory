@@ -31,7 +31,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
     "mcpOperations 9dd6060db94c1b320f5713e0ed8dac29166f20e2688fccf4056d04689eec2a97",
     "mcpRecordKeys f1369ab9c875c85dedc55027f9ff119c2adbace5f930e75be4a19d111c77e028",
     "media 0eba82037d932108915aedaf01a1da52a32272d32e1d42fc92ea8dd89a7ae609",
-    "mediaDeduplicationReceipts eba5e7a57c4c78e2d978d46a0f1c58cc1a4124879bdc95cb12e18b796f7220bb",
+    "mediaDeduplicationReceipts 9d2cac58a73d6931745c4c99137183f7ea0d52dccde384c2b4f8a5cf83541e9a",
     "mediaObjectDeletions c4ce9022f69bc1ca1f10744b5347e551877c0da89d48de48b2470d3c26d4b784",
     "mediaObjectRefs 51f6a299ea7a79783eaa54e0bcde6dceed27535cafb3d8652ec2bed87ffd0eb7",
     "mediaPeople ce9ef182dd2d34b8caa4fb2e3268335e150267d1725a1d59083c1e85fb0168c3",
