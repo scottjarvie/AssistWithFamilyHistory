@@ -13,7 +13,16 @@ import {
 import { buildPedigreeTree, layoutPedigree, type PedigreeLayoutNode } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import { Segmented, type AtlasViewProps } from "./AtlasParts";
-import { CHART_PRINT_CSS, ChartExportControls } from "./ChartExportControls";
+import {
+  CHART_PRINT_CSS,
+  HEIRLOOM_PROVENANCE,
+  ChartExportControls,
+  buildHeirloomPosterSvg,
+  heirloomFilename,
+  heirloomKeyEntries,
+  heirloomSubtitle,
+  heirloomTitle,
+} from "./ChartExportControls";
 import { LINEAGE_BRANCHES, hasConflict, lineageOf, treeTrust, trustStroke } from "./palette";
 import { ZoomPanSvg } from "./ZoomPanSvg";
 
@@ -104,6 +113,26 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
     printSvgMarkup(buildCurrentSvg(), printTitle, { redactLiving });
   };
 
+  const posterTitle = heirloomTitle(focusPerson, redactLiving, "Family Pedigree");
+  const buildPosterSvg = () =>
+    buildHeirloomPosterSvg(buildCurrentSvg(), {
+      title: posterTitle,
+      subtitle: heirloomSubtitle({
+        generations: tree.generations,
+        chartLabel: "Pedigree",
+        people: layout.nodes.map((node) => node.person),
+        redactLiving,
+        includeProposed,
+      }),
+      keyEntries: heirloomKeyEntries({ lineage: true, livingRedacted: redactLiving && livingCount > 0 }),
+    });
+  const heirloom = {
+    onDownload: () => downloadSvgFile(buildPosterSvg(), heirloomFilename("pedigree", focusPerson, redactLiving)),
+    onPrint: () => {
+      printSvgMarkup(buildPosterSvg(), posterTitle, { redactLiving });
+    },
+  };
+
   return (
     <section aria-labelledby="pedigree-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
       <style>{CHART_PRINT_CSS}</style>
@@ -121,6 +150,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
             onToggleRedactLiving={() => setRedactLiving((prev) => !prev)}
             onDownloadSvg={handleDownloadSvg}
             onPrint={handlePrint}
+            heirloom={heirloom}
           />
           <HelpToggle label="How to read the pedigree" title="Reading the pedigree" legend={treeLegend({ lineage: true })}>
             <p>Each person&apos;s father sits above their mother. Click to inspect; double-click or Shift+Enter to recentre.</p>
@@ -234,7 +264,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
           )}
         </ZoomPanSvg>
       </div>
-      <div className="atlas-print-chart hidden print:block" aria-hidden="true">
+      <div className="atlas-print-chart hidden print:block" aria-hidden="true" data-heirloom-frame="" data-provenance={HEIRLOOM_PROVENANCE}>
         <div className="mb-3 border-b border-foreground/40 pb-2">
           <h3 className="font-display text-2xl font-semibold text-foreground">{printTitle}</h3>
           <p className="atlas-print-muted font-mono text-xs text-muted-foreground">

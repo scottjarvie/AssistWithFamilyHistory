@@ -24,6 +24,7 @@ import {
 } from "@/lib/atlas/timeline";
 import type { AtlasEvent, AtlasPerson, AtlasSnapshot } from "@/lib/atlas/types";
 import { cn } from "@/lib/utils";
+import { evaluateYearLens, yearLensPersonPhrase } from "@/lib/atlas/yearLens";
 import { personHref, type AtlasViewProps } from "./AtlasParts";
 
 export type TimelineScope = "family" | "ancestors" | "descendants";
@@ -56,6 +57,8 @@ export type TimelineEventCluster = {
 export type TimelineViewProps = AtlasViewProps & {
   /** Optional filter category to open initially (useful for deep links and render tests). */
   defaultOpenFilter?: "who" | "people" | "events" | "overlays" | null;
+  /** Shared Year Lens year from the Atlas shell; `null` leaves the timeline untouched. */
+  lensYear?: number | null;
 };
 
 const GAP_PATTERN =
@@ -432,6 +435,7 @@ export function TimelineView({
   onSelect,
   onFocus,
   defaultOpenFilter = null,
+  lensYear = null,
 }: TimelineViewProps) {
   const [state, setState] = useState<TimelineViewState>(() => makeInitialState(focusId));
   const current = state.focus === focusId ? state : makeInitialState(focusId);
@@ -698,6 +702,7 @@ export function TimelineView({
     update({ added: nextAdded, filters: pruned });
   };
 
+  const yearLens = useMemo(() => (lensYear === null ? null : evaluateYearLens(snapshot, lensYear, focusId)), [snapshot, lensYear, focusId]);
   const span = Math.max(1, timeline.endYear - timeline.startYear);
   const pct = (year: number) => `${(((year - timeline.startYear) / span) * 100).toFixed(3)}%`;
   const width = (from: number, to: number) => `${((Math.max(0.6, to - from) / span) * 100).toFixed(3)}%`;
@@ -1018,6 +1023,17 @@ export function TimelineView({
                 {timeline.ticks.map((year) => (
                   <span key={year} className="absolute inset-y-0 border-l border-border/50" style={{ left: pct(year) }} />
                 ))}
+                {yearLens && yearLens.year >= timeline.startYear && yearLens.year <= timeline.endYear && (
+                  <span
+                    data-year-lens-rule={yearLens.year}
+                    className="absolute inset-y-0 z-10 border-l-2 border-foreground"
+                    style={{ left: pct(yearLens.year) }}
+                  >
+                    <span className="absolute -top-0.5 left-1 rounded-sm bg-card px-1 font-mono text-[10px] font-semibold tabular-nums text-foreground">
+                      {yearLens.year}
+                    </span>
+                  </span>
+                )}
                 {showEras &&
                   bands.map((band) => (
                     <span
@@ -1034,8 +1050,16 @@ export function TimelineView({
                   const isProposed = proposedMemberSet.has(row.person.id);
                   const isPencilLifespan = isProposed || row.sourcedYears.length === 0;
                   const tipSide = rowIndex === 0 && !(showEras && laneCount > 0) ? "bottom" : "top";
+                  const lensAlive = yearLens ? yearLens.aliveIds.has(row.person.id) : null;
                   return (
-                    <li key={row.person.id} className="grid grid-cols-[11.5rem_1fr] items-center gap-3">
+                    <li
+                      key={row.person.id}
+                      data-year-lens={yearLens ? (lensAlive ? "alive" : "dim") : undefined}
+                      className={cn(
+                        "grid grid-cols-[11.5rem_1fr] items-center gap-3",
+                        lensAlive && "rounded-md bg-secondary/60 ring-1 ring-edge",
+                      )}
+                    >
                       <button
                         type="button"
                         onClick={() => onSelect(row.person.id)}
@@ -1059,6 +1083,7 @@ export function TimelineView({
                         <span className="block truncate font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
                           {lifespanLabel(row.person)}
                         </span>
+                        {yearLens && <span className="sr-only">, {yearLensPersonPhrase(row.person, yearLens.year, Boolean(lensAlive))}</span>}
                       </button>
 
                       <div className="relative h-11">

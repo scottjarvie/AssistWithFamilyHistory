@@ -432,3 +432,37 @@
     summary.disclosure::after { transition: none; }
   }
 }
+
+/* Heirloom framing for the in-page chart printout (Ctrl/⌘+P on Pedigree or Fan Chart).
+   Print-only: parchment paper, a fine double hairline frame, a centred serif title and a quiet
+   provenance footer. The chart block itself already redacts living people by default. */
+@media print {
+  .atlas-print-chart[data-heirloom-frame] {
+    box-sizing: border-box !important;
+    padding: 14mm 12mm 10mm !important;
+    background: #f7f3e8 !important;
+    border: 1px solid #1d212a !important;
+    outline: 0.5px solid #8a8273 !important;
+    outline-offset: -5px;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .atlas-print-chart[data-heirloom-frame] h3 {
+    text-align: center;
+    font-family: var(--font-display, Newsreader, Georgia, serif);
+    color: #1d212a !important;
+  }
+  .atlas-print-chart[data-heirloom-frame] .atlas-print-muted {
+    text-align: center;
+  }
+  .atlas-print-chart[data-heirloom-frame]::after {
+    content: attr(data-provenance);
+    display: block;
+    margin-top: 6mm;
+    text-align: center;
+    font-family: var(--font-display, Newsreader, Georgia, serif);
+    font-style: italic;
+    font-size: 9pt;
+    color: #5f665f;
+  }
+}

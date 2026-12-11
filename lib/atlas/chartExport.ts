@@ -84,9 +84,9 @@ export function escapeXml(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-/** Per privacy rules, living and living-status-unknown people are both privacy-gated. */
+/** Per privacy rules, living and living-status-unknown (or missing living boolean) people are fail-closed privacy-gated. */
 export function isPrivacyGatedPerson(person: AtlasPerson | null | undefined): boolean {
-  return Boolean(person && (person.living || person.livingStatusUnknown));
+  return Boolean(person && (person.living !== false || person.livingStatusUnknown));
 }
 
 export function countLivingInPeople(people: readonly (AtlasPerson | null | undefined)[]): number {

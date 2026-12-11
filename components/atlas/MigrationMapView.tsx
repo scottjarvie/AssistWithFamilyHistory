@@ -37,6 +37,7 @@ import {
   type MapBox,
   type WorldMapPreset,
 } from "@/lib/atlas/worldMap";
+import { isRecordedByYear } from "@/lib/atlas/yearLens";
 import { personHref, type AtlasViewProps } from "./AtlasParts";
 import { personColor } from "./palette";
 import { ZoomPanSvg } from "./ZoomPanSvg";
@@ -255,7 +256,8 @@ export function MigrationMapView({
   initialHeatmapMode = false,
   onMapRouteChange,
   onSelect,
-}: AtlasViewProps) {
+  lensYear = null,
+}: AtlasViewProps & { lensYear?: number | null }) {
   const svgPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const presetMenuId = useId();
 
@@ -378,6 +380,31 @@ export function MigrationMapView({
       regionFilter: regionFilter?.key ?? null,
     });
   }, [baseHeatmap, eraChoice, snapshot, personIds, includeProposed, layer, clampedFrom, clampedTo, fromYear, toYear, regionFilter]);
+
+  // Year Lens caps the choropleth and continuous heat density layer to events recorded by `lensYear`,
+  // intersected with the active Era filter (while Migration & Pins still dims later routes/pins).
+  const heatLayerHeatmap = useMemo(() => {
+    if (lensYear === null) return heatmap;
+    const eraFrom = eraChoice === "all" ? null : (eraChoice === "custom" ? clampedFrom : (fromYear ?? null));
+    const eraTo = eraChoice === "all" ? null : (eraChoice === "custom" ? clampedTo : (toYear ?? null));
+    if (eraFrom !== null && eraFrom > lensYear) {
+      return {
+        ...heatmap,
+        hotspots: [],
+        countryHeat: {},
+        usStateHeat: {},
+        usCountryOnlyCount: 0,
+      };
+    }
+    return buildAtlasHeatmap(snapshot, {
+      personIds,
+      includeProposed,
+      layer,
+      fromYear: eraFrom,
+      toYear: eraTo !== null ? Math.min(eraTo, lensYear) : lensYear,
+      regionFilter: regionFilter?.key ?? null,
+    });
+  }, [lensYear, heatmap, eraChoice, clampedFrom, clampedTo, fromYear, toYear, snapshot, personIds, includeProposed, layer, regionFilter]);
 
   const colorByPerson = useMemo(() => {
     const ids = [...new Set(heatmap.arcs.map((arc) => arc.personId))].sort();
@@ -561,7 +588,7 @@ export function MigrationMapView({
   const maxSummaryCount = summaryRows.reduce((m, r) => Math.max(m, r.count), 1);
   const activeLayerMeta = HEATMAP_LAYERS.find((l) => l.id === layer) ?? HEATMAP_LAYERS[0];
 
-  const hasUsStateHeat = Object.keys(heatmap.usStateHeat).length > 0;
+  const hasUsStateHeat = Object.keys(heatLayerHeatmap.usStateHeat).length > 0;
 
   const shadedUngeocodedCount = useMemo(() => {
     if (!showHeatmap) return 0;
@@ -570,15 +597,15 @@ export function MigrationMapView({
       const fullPlace = resolveFullPlaceText(index, row.placeId, row.name);
       const parsed = parsePlaceRegion(fullPlace);
       const shadedState = Boolean(
-        parsed.mapUsState && statePolygonSet.has(parsed.mapUsState) && heatmap.usStateHeat[parsed.mapUsState],
+        parsed.mapUsState && statePolygonSet.has(parsed.mapUsState) && heatLayerHeatmap.usStateHeat[parsed.mapUsState],
       );
       const shadedCountry = Boolean(
-        parsed.mapCountry && countryPolygonSet.has(parsed.mapCountry) && heatmap.countryHeat[parsed.mapCountry],
+        parsed.mapCountry && countryPolygonSet.has(parsed.mapCountry) && heatLayerHeatmap.countryHeat[parsed.mapCountry],
       );
       if (shadedState || shadedCountry) count += 1;
     }
     return count;
-  }, [showHeatmap, index, heatmap.ungeocoded, heatmap.usStateHeat, heatmap.countryHeat, statePolygonSet, countryPolygonSet]);
+  }, [showHeatmap, index, heatmap.ungeocoded, heatLayerHeatmap.usStateHeat, heatLayerHeatmap.countryHeat, statePolygonSet, countryPolygonSet]);
 
   const filterCategories = useMemo(
     () =>
@@ -1076,16 +1103,16 @@ export function MigrationMapView({
                   {/* Natural Earth Country Polygons */}
                   <g aria-label="Countries">
                     {geometry.countries.map((country) => {
-                      const heat = heatmap.countryHeat[country.canonicalName];
+                      const heat = heatLayerHeatmap.countryHeat[country.canonicalName];
                       const inRegion = regionMatchesCountry(country.canonicalName);
                       const isUsWithStatesOnly =
-                        country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount === 0;
+                        country.canonicalName === "United States" && hasUsStateHeat && heatLayerHeatmap.usCountryOnlyCount === 0;
                       const isFiltered =
                         regionFilter !== null &&
                         regionFilter.key === `country::${country.canonicalName.toLowerCase()}`;
                       const tinted = showHeatmap && Boolean(heat) && inRegion && !isUsWithStatesOnly;
                       const usCountryOnlyTint =
-                        country.canonicalName === "United States" && hasUsStateHeat && heatmap.usCountryOnlyCount > 0;
+                        country.canonicalName === "United States" && hasUsStateHeat && heatLayerHeatmap.usCountryOnlyCount > 0;
                       return (
                         <path
                           key={country.id}
@@ -1130,7 +1157,7 @@ export function MigrationMapView({
                   {/* U.S. State Polygons (crisp state borders + state-level origin heat choropleth) */}
                   <g aria-label="United States regions">
                     {geometry.usStates.map((state) => {
-                      const heat = heatmap.usStateHeat[state.canonicalName];
+                      const heat = heatLayerHeatmap.usStateHeat[state.canonicalName];
                       const inRegion = regionMatchesUsState(state.canonicalName);
                       const isFiltered =
                         regionFilter !== null &&
@@ -1144,7 +1171,7 @@ export function MigrationMapView({
                           fillOpacity={
                             tinted && heat
                               ? heatFillOpacity(heat.intensity, true)
-                              : heatmap.usCountryOnlyCount > 0 && showHeatmap && regionMatchesCountry("United States")
+                              : heatLayerHeatmap.usCountryOnlyCount > 0 && showHeatmap && regionMatchesCountry("United States")
                                 ? 0.45
                                 : 0.85
                           }
@@ -1178,9 +1205,9 @@ export function MigrationMapView({
                   </g>
 
                   {/* Continuous Radial Heat Map Layer over geocoded hotspots */}
-                  {showHeatmap && heatmap.hotspots.length > 0 && (
+                  {showHeatmap && heatLayerHeatmap.hotspots.length > 0 && (
                     <g aria-label="Geographic heat density" pointerEvents="none">
-                      {heatmap.hotspots.map((spot) => {
+                      {heatLayerHeatmap.hotspots.map((spot) => {
                         const baseRadius = (16 + 28 * spot.intensity) / Math.pow(zoom, 0.72);
                         const radius = Math.max(4 / zoom, Math.min(68, baseRadius));
                         return (
@@ -1200,7 +1227,7 @@ export function MigrationMapView({
                   {showCountryLabels && (
                     <g pointerEvents="none" aria-hidden="true">
                       {geometry.countries.map((country) => {
-                        const hasHeat = Boolean(heatmap.countryHeat[country.canonicalName]) && regionMatchesCountry(country.canonicalName);
+                        const hasHeat = Boolean(heatLayerHeatmap.countryHeat[country.canonicalName]) && regionMatchesCountry(country.canonicalName);
                         if (!hasHeat && !WORLD_LABEL_COUNTRIES.has(country.canonicalName)) return null;
                         if (country.canonicalName === "United States" && showStateLabels) return null;
                         const fontSize = Math.max(2.2, 8.5 / zoom);
@@ -1255,7 +1282,9 @@ export function MigrationMapView({
                     <g aria-label="Migration paths">
                       {heatmap.arcs.map((arc, i) => {
                         const isHighlighted = highlightedSet !== null && highlightedSet.has(arc.personId);
-                        const isDimmed = highlightedSet !== null && !isHighlighted;
+                        // Year Lens: a route is "by then" once its arrival (or, failing that, departure) year has passed.
+                        const lensLater = lensYear !== null && !isRecordedByYear(arc.toYear ?? arc.fromYear, lensYear);
+                        const isDimmed = (highlightedSet !== null && !isHighlighted) || lensLater;
                         const stroke =
                           (highlightedSet && isHighlighted) || fewPeople
                             ? (colorByPerson.get(arc.personId) ?? "var(--primary)")
@@ -1270,6 +1299,7 @@ export function MigrationMapView({
                             strokeWidth={isHighlighted ? 2.8 : isDimmed ? 1.1 : 1.5}
                             vectorEffect="non-scaling-stroke"
                             markerEnd={`url(#${svgPrefix}-arrow)`}
+                            data-year-lens={lensYear !== null ? (lensLater ? "later" : "by-then") : undefined}
                           >
                             <title>{`${arc.personName}: ${arc.fromYear ?? "?"} → ${arc.toYear ?? "?"}`}</title>
                           </path>
@@ -1285,8 +1315,9 @@ export function MigrationMapView({
                         const r = (4 + 6.5 * Math.sqrt(spot.count / maxHotspotCount)) / zoom;
                         const active = spot.placeId === activePlaceId;
                         const showCountBadge = spot.count >= 2 && r * zoom >= 6.5;
+                        const lensLater = lensYear !== null && !isRecordedByYear(spot.firstYear, lensYear);
                         const dimmed =
-                          highlightedSet !== null && !spot.people.some((entry) => highlightedSet.has(entry.id));
+                          (highlightedSet !== null && !spot.people.some((entry) => highlightedSet.has(entry.id))) || lensLater;
                         return (
                           <g
                             key={spot.placeId}
@@ -1295,6 +1326,7 @@ export function MigrationMapView({
                             aria-label={`${spot.name}, ${spot.count} ${activeLayerMeta.shortLabel.toLowerCase()} person-${spot.count === 1 ? "event" : "events"}, ${BUCKET_LABEL[spot.bucket]} density`}
                             className="cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                             opacity={dimmed ? 0.35 : 1}
+                            data-year-lens={lensYear !== null ? (lensLater ? "later" : "by-then") : undefined}
                             onClick={() => handleSelectCatalogPlace(spot.placeId)}
                             onKeyDown={(event) => {
                               if (event.key === "Enter" || event.key === " ") {
