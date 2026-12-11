@@ -19,7 +19,7 @@ export function assertSafePublication(text: unknown, acknowledgement?: ContactCo
  }
  const refuse = (category: string, index: number): never => {
   const line=normalized.slice(0,index).split("\n").length;
-  throw new Error(`PUBLICATION_SECRET: Remove ${category} in publication text line ${line} before publishing.`);
+  throw new Error(`PUBLICATION_SECRET: Publishing refused a match for ${category} on line ${line} of the submitted content. You can edit the draft before publishing.`);
  };
  const credentialKey=String.raw`[A-Za-z0-9_ -]*(?:password|passwd|secret|token|(?:api|access)[ _-]?key)`;
  const snakeKey=String.raw`(?:[A-Za-z0-9_]+_)?(?:password|passwd|secret|token|(?:api|access)_?key)`;
@@ -50,7 +50,7 @@ export function assertSafePublication(text: unknown, acknowledgement?: ContactCo
  const counts=countContactDetails(text);
  const exact = acknowledgement !== undefined && Object.entries(counts).every(([key,n]) => Number.isSafeInteger(acknowledgement[key as keyof ContactCounts]) && acknowledgement[key as keyof ContactCounts] === n);
  if ((acknowledgement !== undefined || Object.values(counts).some(n => n > 0)) && !exact) {
-  throw new Error(`PUBLICATION_CONTACT_DETAILS: This contains ${counts.emails} email addresses, ${counts.phones} phone numbers and ${counts.addresses} street addresses. Publish anyway? Send acknowledgeContactDetails: ${JSON.stringify(counts)} once for the whole batch (also accepted on the first call). Remove only the person's own private details; business contacts are expected.`);
+  throw new Error(`PUBLICATION_CONTACT_DETAILS: The submitted content contains ${counts.emails} email addresses, ${counts.phones} phone numbers and ${counts.addresses} street addresses. Publishing requires the exact counts in acknowledgeContactDetails: ${JSON.stringify(counts)}. One acknowledgement covers the whole batch and can be included on the first call. You can edit the draft before publishing.`);
  }
  return counts;
 }

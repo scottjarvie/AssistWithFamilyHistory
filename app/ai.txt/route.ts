@@ -36,7 +36,7 @@ export function GET() {
     HARVEST_STORAGE_GUIDANCE,
     "",
     "## Publishing",
-    "Publishing requires permission and privacy review. Secrets are refused. Supply exact acknowledgeContactDetails counts when requested. An active connection can unpublish.",
+    "Publishing requires permission and privacy review. Family History checks the submitted content for credential-shaped values and refuses matches. Contact details require exact counts in acknowledgeContactDetails. You can edit the draft before publishing. An active connection can unpublish.",
     "",
     "## Tools by permission",
     "### Connection control and discovery",

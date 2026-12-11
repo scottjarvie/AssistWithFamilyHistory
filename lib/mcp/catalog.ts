@@ -106,7 +106,7 @@ export const FAMILY_HISTORY_SCOPE_INFO: readonly ScopeInfo[] = [
     grants:
       "Create, correct, publish or unpublish stories, including unlisted links.",
     writes: true,
-    limit: "Draft, edit, publish or unpublish stories. Scrub sensitive information before publishing; secrets are refused and contact details get one count summary and one batch acknowledgement, accepted on the first call. Remove only the person’s own private details; business contacts are expected. Unpublishing needs only an active connection.",
+    limit: "Draft, edit, publish or unpublish stories. Publishing checks the submitted content for credential-shaped values and refuses matches. Contact details require acknowledgement of the exact counts. You can edit the draft before publishing. One acknowledgement covers the batch and can be included on the first call. Unpublishing needs only an active connection.",
   },
   {
     scope: "family_history:queue:read",
@@ -364,7 +364,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save story work",
     description:
-      "Create or edit a story; move a draft into review before publishing. Publishing and edits to public stories repeat the living-person/readiness and second-review gates. Unpublish with family_history_unpublish_story, which needs only an active grant. Set status published and publicIndexing noindex for unlisted, or index for public. Remove the person’s own private details first; business contacts are expected. Contact details get one batch count summary; acknowledgeContactDetails: { emails, phones, addresses } covers the whole batch, also accepted on the first call. Secrets cannot be overridden. All changes are attributed to your AI and recorded in history.",
+      "Create or edit a story. Drafts enter review before publishing. Publishing and public edits repeat living-person, readiness, and second-review checks. Publishing refuses credential-shaped matches. Contact details require exact acknowledgeContactDetails counts (emails, phones, addresses), accepted for the batch on the first call. Set status published with publicIndexing noindex for unlisted or index for public. Unpublishing via family_history_unpublish_story needs only an active grant. History attributes changes to your AI.",
     implementedBy: "convex/mcpFamilyHistory.saveStoryWork",
     sunsetNote: ALIAS_SUNSET,
   },
@@ -390,7 +390,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save records batch",
     description:
-      "Save original content and personas as written. Give claims originalText and optional personaKey. Save interpretations as ai_reading or research findings. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Evidence results return sourceId for source connections and citationId for citation connections (id also means citationId). An explicit source update keeps the prior title and notes in history. Per-item results report failed rows and reasons while successful rows are saved; atomic: true instead saves every row in one fast all-or-nothing transaction. Keep living-person records private. Publish stories only at the person's direction. Remove the person's private details, keep legitimate business contacts, and omit secrets. One top-level acknowledgeContactDetails object covers the entire publishing batch and can be sent on the first call.",
+      "Save original content and personas as written. Give claims originalText and optional personaKey. Save interpretations as ai_reading or research findings. Use createKey to link records created earlier in the batch, placeCreateKey for place references, and parentCreateKey to nest places. Persona links and other proposed connections await the person's acceptance. Evidence results return sourceId for source connections and citationId for citation connections (id also means citationId). An explicit source update keeps the prior title and notes in history. Per-item results report failed rows and reasons while successful rows are saved; atomic: true instead saves every row in one fast all-or-nothing transaction. Keep living-person records private. Story publishing requires the person's direction and refuses credential-shaped matches. Exact contact counts in one top-level acknowledgeContactDetails cover the batch and are accepted on the first call.",
     implementedBy: "convex/mcpFamilyHistory.saveRecords",
   },
   {
@@ -443,7 +443,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save complete result",
     description:
-      "ATOMIC ALTERNATIVE. Save one finished research pass all-or-nothing: optional person correction, relationships, events, source evidence, task/finding state, and story work including publication or unpublication. Remove the person’s own private details before publishing; business contacts are expected. Secrets refuse. One top-level acknowledgeContactDetails exact count object covers the whole batch and is accepted on the first call. Any single failure discards the whole call. Use family_history_save_records instead when you would rather keep the rows that succeeded and see exactly which ones did not.",
+      "ATOMIC ALTERNATIVE. Save one finished research pass all-or-nothing: optional person correction, relationships, events, source evidence, task/finding state, and story work including publication or unpublication. Publishing refuses credential-shaped matches. Exact contact counts in one top-level acknowledgeContactDetails cover the batch and are accepted on the first call. Any single failure discards the whole call. Use family_history_save_records instead when you would rather keep the rows that succeeded and see exactly which ones did not.",
     implementedBy: "convex/mcpFamilyHistory.saveCompleteResult",
     sunsetNote: ALIAS_SUNSET,
   },
