@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import type { YourStats } from "./yourData";
 
-const { action } = vi.hoisted(() => ({ action: vi.fn() }));
+const { action } = vi.hoisted(() => ({ action: vi.fn().mockResolvedValue(null) }));
 vi.mock("@/lib/convex/server", () => ({
   isConvexConfigured: () => true,
   getAuthedConvexClient: async () => ({ action }),

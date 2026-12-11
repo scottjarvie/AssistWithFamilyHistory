@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { PersonStorageTable } from "@/components/vault/PersonStorageTable";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import type { FleetStorage, StorageBreakdown } from "@/lib/admin/storageBreakdow
 type Props = {
   initial: FleetStorage | null;
   owner: PersonStorageStats | null;
+  ownerTools?: ReactNode;
   loadOwner: (sort: "largest" | "files", cursor: string | null) => Promise<PersonStorageStats>;
   loadAccounts: (cursor: number, snapshotAt: number) => Promise<FleetStorage>;
 };
@@ -69,7 +70,7 @@ function StorageMetrics({ totals, peopleReady }: { totals: StorageBreakdown; peo
   );
 }
 
-export function AdminPersonStoragePanel({ initial, owner, loadOwner, loadAccounts }: Props) {
+export function AdminPersonStoragePanel({ initial, owner, ownerTools, loadOwner, loadAccounts }: Props) {
   const [accounts, setAccounts] = useState(initial?.accounts ?? []);
   const [cursor, setCursor] = useState(initial?.nextCursor ?? null);
   const [error, setError] = useState(false);
@@ -140,7 +141,8 @@ export function AdminPersonStoragePanel({ initial, owner, loadOwner, loadAccount
           )}
         </CardContent>
       </Card>
-      <PersonStorageTable initial={owner} load={loadOwner} title="Your vault — per-person breakdown" />
+      <PersonStorageTable key={JSON.stringify(owner?.summary)} initial={owner} load={loadOwner} title="Your vault — per-person breakdown" />
+      {ownerTools}
     </div>
   );
 }

@@ -475,7 +475,7 @@ export async function mediaAcceptanceEvidence(ctx: QueryCtx, owner: string, medi
   const livingOrUnknown = !people.length || people.some(person => !isKnownDeceased(person, owner));
   const rendition = media.b2Renditions?.medium;
   const clean = rendition?.metadataClean === true && rendition.bucketClass === "private" &&
-    rendition.sourceSha256 !== undefined && rendition.sourceSha256 === (media.b2Original?.sha256 ?? media.externalOriginal?.sha256);
+    rendition.sourceSha256 !== undefined && rendition.sourceSha256 === (media.b2Original?.sha256 ?? media.trimmedOriginal?.sha256 ?? media.externalOriginal?.sha256);
   const source = media.sourceId ? await ctx.db.get(media.sourceId) : null;
   const activeSource = ownedActive(source, owner);
   const supportingCitations = activeSource && !livingOrUnknown && clean ? await Promise.all(media.personIds.map(async personId => {

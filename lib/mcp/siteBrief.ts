@@ -1,7 +1,7 @@
 import { MCP_CONNECTION_URL, STORY_PUBLICATION_SUMMARY } from "./setupCopy";
 
 export const HARVEST_STORAGE_GUIDANCE =
-  "Large scans can keep originals offsite. Vault-wide dedupe adds zero bytes. Check storageWarning.";
+  "Archive scans over 250 KiB can keep originals offsite. Vault-wide dedupe adds zero bytes. Check storageWarning.";
 
 export const PLACE_REFERENCE_GUIDANCE =
   "Use family_history_lookup_historical_place for public place text only. Wikidata (CC0) provides research leads and the U.S. Census Geocoder (U.S. Public Domain) uses current address ranges.";

@@ -80,6 +80,11 @@ export async function syncMediaObjectRefs(ctx: WriteCtx, mediaId: Media["_id"], 
     } else await ctx.db.delete(ref._id);
   }
   for (const [identity, { object, kind }] of desired) {
+    // The transaction that detached the final reference reserved the exact
+    // version for deletion. Refuse any stale attempt to link it again.
+    if (await ctx.db.query("mediaObjectDeletions").withIndex("by_identity", q => q.eq("identity", identity)).first()) {
+      throw new Error("That evidence version is being removed. Retry with the current file.");
+    }
     const { bucketName, objectKey, versionId } = object;
     await ctx.db.insert("mediaObjectRefs", { vaultOwnerId: row?.vaultOwnerId, mediaId, identity,
       bucketName, objectKey, versionId, retained: kind === "retained" });
@@ -87,7 +92,8 @@ export async function syncMediaObjectRefs(ctx: WriteCtx, mediaId: Media["_id"], 
 }
 
 export async function uniqueConvexFile(ctx: ReadCtx, row: Media) {
-  if (!row.storageId) return null;
-  const first = await ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", row.storageId)).first();
+  if (!row.storageId || row.archivedAt !== undefined) return null;
+  const first = await ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", row.storageId))
+    .filter(q => q.and(q.eq(q.field("archivedAt"), undefined), q.eq(q.field("vaultOwnerId"), row.vaultOwnerId))).first();
   return first?._id === row._id ? ctx.db.system.get(row.storageId) : null;
 }

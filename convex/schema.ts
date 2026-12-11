@@ -1,3 +1,4 @@
+import { b2ObjectValidator } from "./lib/storageManagement";
 import { blobStorageFields, personStorageFields } from "./lib/personStorageFields";
 import { evidenceStorageInput, externalOriginalValidator } from "./lib/evidenceStorageFields";
 import {
@@ -73,14 +74,6 @@ const recordRefValidator = v.object({
     v.literal("research_finding"),
   ),
   id: v.string(),
-});
-
-/** One exact provider object version, as pinned on a B2-backed media row. */
-const b2ObjectValidator = v.object({
-  bucketClass: v.union(v.literal("private"), v.literal("public")),
-  bucketName: v.string(), objectKey: v.string(), versionId: v.string(), sha256: v.string(),
-  contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
-  metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
 });
 
 /** Camera/GPS proposal and the person's decision for one exact original. */
@@ -1134,6 +1127,11 @@ export default defineSchema({
     // owner-checked server code can read a stored object, so a protected
     // delivery can hand an AI the actual scan without ever handing out a link.
     storageId: v.optional(v.id("_storage")),
+    storageSha256: v.optional(v.string()),
+    storageAudioDurationSeconds: v.optional(v.union(v.number(), v.null())),
+    trimmedOriginal: v.optional(v.object({
+      sha256: v.string(), sizeBytes: v.number(), contentType: v.string(), trimmedAt: v.number(),
+    })),
     filePath: v.optional(v.string()),
     url: v.optional(v.string()),
     mimeType: v.optional(v.string()),
@@ -1266,6 +1264,10 @@ export default defineSchema({
     .searchIndex("search_description",{searchField:"description",filterFields:["vaultOwnerId","archivedAt"]})
     .index("by_owner_external_hash", ["vaultOwnerId", "externalOriginal.sha256", "archivedAt", "mediaState"])
     .index("by_owner_original_hash", ["vaultOwnerId", "b2Original.sha256", "archivedAt", "mediaState"])
+    .index("by_owner_size", ["vaultOwnerId", "archivedAt", "sizeBytes"])
+    .index("by_owner_active", ["vaultOwnerId", "archivedAt", "createdAt"])
+    .index("by_owner_storage_sha256", ["vaultOwnerId", "storageSha256", "archivedAt"])
+    .index("by_owner_rendition_transformation", ["vaultOwnerId", "archivedAt", "b2Renditions.medium.transformation"])
     .index("by_owner", ["vaultOwnerId"])
     .index("by_type", ["type"])
     .index("by_source", ["sourceId"])
@@ -1358,18 +1360,28 @@ export default defineSchema({
     .index("by_owner_operation", ["vaultOwnerId", "operationId"])
     .index("by_ref", ["ref"]),
 
+  mediaObjectDeletions: defineTable({
+    vaultOwnerId: v.string(),
+    identity: v.string(),
+    object: b2ObjectValidator,
+    receipt: v.optional(v.id("mediaDeduplicationReceipts")),
+  })
+    .index("by_identity", ["identity"])
+    .index("by_owner", ["vaultOwnerId"]),
+
   mediaDeduplicationReceipts: defineTable({
+    kind: v.optional(v.union(v.literal("website_upload"), v.literal("cleanup"))),
     savedBytes: v.optional(v.number()),
     sharedBlob: v.optional(v.literal(true)),
     vaultOwnerId: v.string(),
-    grantId: v.id("mcpGrants"),
+    grantId: v.optional(v.id("mcpGrants")),
     operationId: v.string(),
     requestHash: v.string(),
     mediaId: v.id("media"),
     linkedPersonIds: v.array(v.id("persons")),
   })
     .index("by_owner", ["vaultOwnerId"])
-    .index("by_owner_operation", ["vaultOwnerId", "operationId"]),
+    .index("by_owner_operation", ["vaultOwnerId", "operationId", "kind"]),
 
   /**
    * CONTEXT ITEMS

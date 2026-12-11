@@ -8,7 +8,7 @@ export const allAccountsStep=internalMutation({args:{jobId:v.optional(v.id("usag
  const id=a.jobId ?? await ctx.db.insert("usageRecountJobs",{dryRun:a.dryRun!==false,phase:0,cursor:null,accountsSeen:0,bytes:0,files:0,unknownSizeFiles:0,missingObjects:0,unattributedFiles:0,notReady:0,done:false,startedAt:Date.now()});
  const job=(await ctx.db.get(id))!;
  if(job.done)return {...job,jobId:id};
- const tables=["media","mediaUploadSessions","usageCounters","uploadReservations","usageLimitOverrides","_storage"] as const;
+ const tables=["media","mediaUploadSessions","mediaObjectDeletions","usageCounters","uploadReservations","usageLimitOverrides","_storage"] as const;
  if(job.phase<tables.length){
   const table=tables[job.phase];
   const page=table==="_storage"?await ctx.db.system.query("_storage").paginate({cursor:job.cursor,numItems:100}):await ctx.db.query(table).paginate({cursor:job.cursor,numItems:100});
@@ -21,6 +21,9 @@ export const allAccountsStep=internalMutation({args:{jobId:v.optional(v.id("usag
     const media=await ctx.db.query("media").withIndex("by_storage",q=>q.eq("storageId",row._id)).first();
     const reservation=await ctx.db.query("uploadReservations").withIndex("by_storage",q=>q.eq("storageId",row._id)).first();
     if(!media&&!reservation){unattributedFiles++;files++;bytes+=row.size;}
+   }else if ("object" in row) {
+    bytes += row.object.sizeBytes;
+    files++;
    }else if("type" in row){
     const stored = await uniqueConvexFile(ctx, row);
     const objects = await uniqueMediaObjects(ctx, row);

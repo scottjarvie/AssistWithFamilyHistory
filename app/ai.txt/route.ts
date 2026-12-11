@@ -33,7 +33,7 @@ export function GET() {
     "6. Queue work requested by the person uses ai_on_request. Your suggestions use ai_suggestion and a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
     "7. Check uploadFileCaps.image and uploadFileCaps.original in the brief.",
     "8. When the person starts Watch my queue and gives you its prompt, poll queue_pulse through this connection only. Each reply is at most 93 bytes. Stop on stopped, expired, unauthorized or lane_unavailable.",
-    "Photos use tiny and medium WebP viewing copies. Auto stores linked images over 2 MiB as external_original. Set storageMode to vault_original to keep exact bytes. On deduplicated or registered_external, use the returned mediaId and skip transfer.",
+    "Images use tiny and medium WebP copies. Auto keeps personal files and plain citations in the vault by default. Linked external-only sources and scans over 250 KiB with an archive image URL or an explicit external URL use external_original. Use vault_original for exact bytes. On deduplicated or registered_external, use mediaId and skip transfer.",
     PLACE_REFERENCE_GUIDANCE,
     HARVEST_STORAGE_GUIDANCE,
     "",

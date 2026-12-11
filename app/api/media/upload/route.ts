@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { checkFileSize } from "@/convex/lib/usageLimits/core";
 import {audioDurationDefaults} from "@/lib/media/siteDefaults";
 import { normalizeAudioMime, validateAudioContainer, audioContainerError, checkVoiceNoteDuration, voiceNoteTooLongError } from "@/convex/lib/media/audio";
@@ -80,14 +81,23 @@ export async function POST(request: NextRequest) {
     }
     const audioKind = form.get("audioKind") === "voicenote" ? "voicenote" as const : "audio" as const;
     const client = await getAuthedConvexClient();
+    const body = await file.arrayBuffer();
+    const bytes = new Uint8Array(body);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
 
     // Bytes go straight from this server to Convex storage. They never pass
     // through a function argument, so a large scan is not bounded by the
     // argument-size limit and never lands in a log.
-    const started = await client.mutation(api.vaultMutations.startMediaUpload, { vaultOwnerId, sizeBytes:file.size, operationId, attemptId });
+    const started = await client.mutation(api.vaultMutations.startMediaUpload, {
+      vaultOwnerId, sizeBytes: file.size, operationId, attemptId, mimeType, audioKind,
+      ...(parsed.data.mediaId ? {} : { sha256 }),
+    });
     if(started.created)cleanup=()=>client.mutation(api.vaultMutations.cancelMediaUpload,{vaultOwnerId,operationId,attemptId});
     if(started.busy)return NextResponse.json({error:"This upload is in progress. Retry with the same operation ID."},{status:409});
-    if(started.mediaId) return NextResponse.json({success:true,mediaId:started.mediaId,created:false,storage:started.storage});
+    if ("mediaId" in started && started.mediaId) {
+      return NextResponse.json({ success: true, mediaId: started.mediaId, created: false, storage: started.storage });
+    }
+    const shared = "deduplicated" in started ? started : null;
     if (!mimeType.startsWith("video/") && normalizeAudioMime(mimeType)) {
       const sizeRefusal=started.audioCaps ? checkFileSize(audioKind,file.size,started.audioCaps[audioKind]) : null;
       if(sizeRefusal) {
@@ -95,7 +105,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({...sizeRefusal,error:sizeRefusal.message},{status:413});
       }
       const durationCap=started.maxVoiceNoteSeconds ?? audioDurationDefaults.voicenote;
-      const result = await validateAudioContainer({size:file.size, read:async(offset,length)=>new Uint8Array(await file.slice(offset,offset+length).arrayBuffer())}, mimeType);
+      const result = await validateAudioContainer({size:file.size, read:async(offset,length)=>bytes.subarray(offset,offset+length)}, mimeType);
       if(result.valid && audioKind === "voicenote" && result.durationSeconds !== null && checkVoiceNoteDuration(result.durationSeconds,durationCap)) {
         if(cleanup) await cleanup();
         const refusal=voiceNoteTooLongError(result.durationSeconds,durationCap);
@@ -107,10 +117,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({...refusal,error:refusal.message},{status:415});
       }
     }
-    let storageId:string|undefined=started.storageId;
+    let storageId: string | undefined = shared?.existingStorageId ?? ("storageId" in started ? started.storageId : undefined);
     if(!storageId) {
       const stored = await fetch(started.uploadUrl, {
-        method: "POST", headers: { "Content-Type": mimeType }, body: await file.arrayBuffer(),
+        method: "POST", headers: { "Content-Type": mimeType }, body,
       });
       if (!stored.ok) {
         if(cleanup)await cleanup();
@@ -120,7 +130,7 @@ export async function POST(request: NextRequest) {
       await client.mutation(api.vaultMutations.stageMediaUpload,{vaultOwnerId,operationId,attemptId,storageId:storageId as Id<"_storage">});
     }
 
-    if (!mimeType.startsWith("video/") && normalizeAudioMime(mimeType)) {
+    if (!shared && !mimeType.startsWith("video/") && normalizeAudioMime(mimeType)) {
       await client.action(api.vaultReads.validateMediaUpload,{vaultOwnerId,operationId,storageId:storageId as Id<"_storage">,mimeType,audioKind});
     }
     const result = await client.mutation(api.vaultMutations.attachMediaFile, {
@@ -128,6 +138,9 @@ export async function POST(request: NextRequest) {
       operationId,
       mediaId: parsed.data.mediaId ? (parsed.data.mediaId as Id<"media">) : undefined,
       storageId: storageId as Id<"_storage">,
+      storageSha256: sha256,
+      deduplicatedFromMediaId: shared?.canonicalMediaId,
+      audioKind,
       title: parsed.data.title,
       type: classifyMediaUpload(mimeType),
       mimeType,
