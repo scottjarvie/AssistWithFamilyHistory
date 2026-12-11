@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, type NextFetchEvent } from "next/server";
 import {
+  isSignedOutQueuePulseRead,
   isVaultPageRead,
   signedOutVaultSignInLocation,
 } from "@/lib/vault/signedOutVaultRedirect";
@@ -76,6 +77,14 @@ describe("vault page sign-in location", () => {
     expect(isVaultPageRead("/app", "POST")).toBe(false);
     expect(isVaultPageRead("/features", "GET")).toBe(false);
   });
+
+  it("matches only exact GET /api/queue/pulse as a signed-out pulse read", () => {
+    expect(isSignedOutQueuePulseRead("/api/queue/pulse", "GET")).toBe(true);
+    expect(isSignedOutQueuePulseRead("/api/queue/pulse", "POST")).toBe(false);
+    expect(isSignedOutQueuePulseRead("/api/queue/pulse/extra", "GET")).toBe(false);
+    expect(isSignedOutQueuePulseRead("/api/queue/pulsex", "GET")).toBe(false);
+    expect(isSignedOutQueuePulseRead("/api/queue", "GET")).toBe(false);
+  });
 });
 
 describe("signed-out vault page proxy", () => {
@@ -149,6 +158,44 @@ describe("signed-out vault page proxy", () => {
       "https://assistwithfamilyhistory.com/app/queue",
     );
     expect(state.protect).not.toHaveBeenCalled();
+  });
+
+  it("answers signed-out GET /api/queue/pulse with compact JSON 401 and keeps siblings protected", async () => {
+    const proxy = await loadProxy();
+    const response = await proxy(
+      new NextRequest("https://synthetic.example/api/queue/pulse"),
+      {} as NextFetchEvent,
+    );
+    expect(response?.status).toBe(401);
+    expect(response?.headers.get("cache-control")).toBe("private, no-store");
+    expect(response?.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(response?.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response?.text()).toBe('{"v":2,"error":"unauthorized"}');
+    expect(state.protect).not.toHaveBeenCalled();
+
+    const siblings = [
+      new NextRequest("https://synthetic.example/api/queue/pulse", { method: "POST" }),
+      new NextRequest("https://synthetic.example/api/queue/pulse/extra"),
+      new NextRequest("https://synthetic.example/api/queue/pulsex"),
+      new NextRequest("https://synthetic.example/api/queue"),
+    ];
+    for (const request of siblings) {
+      state.protect.mockClear();
+      const res = await proxy(request, {} as NextFetchEvent);
+      expect(state.protect).toHaveBeenCalledOnce();
+      expect(res).toBeUndefined();
+    }
+  });
+
+  it("keeps a signed-in GET /api/queue/pulse on auth.protect()", async () => {
+    state.userId = "user_synthetic";
+    const proxy = await loadProxy();
+    const response = await proxy(
+      new NextRequest("https://synthetic.example/api/queue/pulse"),
+      {} as NextFetchEvent,
+    );
+    expect(state.protect).toHaveBeenCalledOnce();
+    expect(response?.status).not.toBe(401);
   });
 
   it("keeps the anonymous vault preview when auth is not required", async () => {
