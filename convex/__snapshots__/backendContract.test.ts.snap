@@ -116,6 +116,7 @@ exports[`connector tool listings and compatibility aliases 1`] = `
   "listed": [
     "family_history_connection",
     "family_history_limit_connection",
+    "send_feedback",
     "family_history_archive_record",
     "family_history_archive_records_batch",
     "family_history_get_brief",

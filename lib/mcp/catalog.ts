@@ -4,8 +4,9 @@ import { CONNECTION_IDENTITY_GUIDANCE } from "./accessCopy";
 import { siteDefaults } from "../media/siteDefaults";
 import { EVIDENCE_RELAY_BODY_BYTES } from "../media/evidenceStandard";
 import { AI_STORAGE_NOTE, formatBytes } from "../../convex/lib/usageLimits/core";
+import { sendFeedbackTool } from "../../convex/lib/feedbackKit/feedbackMcp";
 /**
- * Family History MCP catalog — PURE DATA, no Convex imports.
+ * Family History MCP catalog.
  *
  * This module is the single source of truth consumed by:
  *   - the MCP transport (`convex/httpRoutes/mcp.ts`) for registration and
@@ -15,8 +16,8 @@ import { AI_STORAGE_NOTE, formatBytes } from "../../convex/lib/usageLimits/core"
  *   - `/ai.txt` for the published tool list, and
  *   - `scripts/check-mcp-contract.ts` plus the vitest suites for parity.
  *
- * It deliberately imports nothing from `convex/` so a person-facing surface can
- * read it without pulling the server runtime in.
+ * Shared kit imports are platform-neutral so person-facing surfaces can read
+ * the catalog without pulling in the Convex runtime.
  */
 
 /* ------------------------------------------------------------------ scopes */
@@ -94,10 +95,10 @@ export const FAMILY_HISTORY_SCOPE_INFO: readonly ScopeInfo[] = [
     scope: "family_history:research:write",
     label: "Save proposed research findings",
     grants:
-      "Save people, relationships, events, sources, citations, candidate facts, and research tasks or findings as proposed work you can review.",
+      "Save people, relationships, events, sources, citations, candidate facts, and research tasks or findings as proposed work you can review. Send feedback to Assist With Life at your request.",
     writes: true,
     limit:
-      "Proposals only. It cannot accept a conclusion for you, merge identities, publish, delete, or export anything.",
+      "Research changes are proposals only. This power cannot accept a conclusion for you, merge identities, publish, delete, or export anything.",
   },
   {
     scope: "family_history:story:draft",
@@ -194,6 +195,14 @@ const ALIAS_SUNSET =
   "Hidden compatibility alias with the same handler and scope. Retire it after 30 days without a recorded call.";
 
 export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
+  {
+    name: sendFeedbackTool.name,
+    title: "Send feedback",
+    description: sendFeedbackTool.description,
+    requiredScope: "family_history:research:write",
+    writes: true,
+    implementedBy: "convex/lib/feedbackKit/feedbackMcp.sendFeedbackFromMcp",
+  },
   { name: "family_history_archive_record", requiredScope: "family_history:records:archive", writes: true,
     title: "Archive or restore a record", description: "Move a record into Archive or restore it. This is a reversible soft delete; never purges records, files or evidence. Use context to read updatedAt first. Restoring a public item repeats publishing checks, including current publish power. Use restoreAsPrivate: true to recover without exposing it.",
     implementedBy: "convex/mcpFamilyHistory.archiveRecord" },
@@ -528,7 +537,7 @@ export function assertFamilyHistoryCatalogContract(): void {
   }
 
   for (const tool of FAMILY_HISTORY_TOOLS) {
-    if (!tool.name.startsWith("family_history_")) {
+    if (!tool.name.startsWith("family_history_") && tool.name !== sendFeedbackTool.name) {
       throw new Error(`Canonical tool must be Family History namespaced: ${tool.name}`);
     }
     if (tool.name !== "family_history_unpublish_story" && forbidden.test(tool.name)) {

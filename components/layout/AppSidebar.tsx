@@ -35,6 +35,7 @@ import {
   isNavItemActive,
 } from "@/components/layout/appNavigation";
 import { VaultAccountPanel } from "@/components/layout/VaultAccountPanel";
+import { nestedDialogGuards } from "@/components/layout/nestedDialogGuards";
 import { SiteMark } from "@/components/layout/SiteMark";
 import {
   Sheet,
@@ -159,6 +160,9 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
   const actualPath = usePathname();
   const pathname = activePath ?? actualPath;
   const scrolledTitle = useScrolledPageTitle(pathname);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [sheetContent, setSheetContent] = useState<HTMLDivElement | null>(null);
+  const feedbackGuards = nestedDialogGuards(() => sheetContent);
 
   return (
     <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
@@ -187,7 +191,9 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
           ) : null}
         </div>
 
-        <Sheet>
+        <Sheet open={navigationOpen} onOpenChange={open => {
+          if (open || feedbackGuards.canClose()) setNavigationOpen(open);
+        }}>
           <SheetTrigger asChild>
             <button
               type="button"
@@ -198,6 +204,8 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
             </button>
           </SheetTrigger>
           <SheetContent
+            ref={setSheetContent}
+            {...feedbackGuards.contentProps}
             side="left"
             className="h-dvh max-h-dvh overflow-hidden gap-0 border-rail-border bg-rail p-0 text-rail-foreground"
           >

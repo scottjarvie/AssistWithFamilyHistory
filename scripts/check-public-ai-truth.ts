@@ -40,14 +40,14 @@ async function checkGeneratedGuides() {
   const [aiTxt, llmsTxt] = await Promise.all([aiTxtGet().text(), llmsTxtGet().text()]);
   assert.ok(aiTxt.startsWith("# Assist With Family History\n"));
   assert.ok(llmsTxt.startsWith("# Assist With Family History\n"));
-  assert.ok(Buffer.byteLength(aiTxt) < 8_000, "/ai.txt is a compact bootstrap, not a schema reference");
+  assert.ok(Buffer.byteLength(aiTxt) < 6_000, "/ai.txt must stay under 6 KB");
   assert.ok(Buffer.byteLength(llmsTxt) < 1_500, "/llms.txt is a concise route index");
 
   for (const tool of [...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS]) {
-    assert.ok(aiTxt.includes(`- ${tool.name}: ${tool.title} (`), `/ai.txt must list ${tool.name}`);
+    assert.ok(aiTxt.split("\n").includes(`- ${tool.name}`), `/ai.txt must list ${tool.name}`);
   }
   for (const scope of FAMILY_HISTORY_SCOPE_INFO) {
-    assert.ok(aiTxt.includes(`- ${scope.scope}: ${scope.label}`), `/ai.txt must list ${scope.scope}`);
+    assert.ok(aiTxt.includes(`### ${scope.scope}: ${scope.label}`), `/ai.txt must list ${scope.scope}`);
   }
   for (const body of [aiTxt, llmsTxt]) {
     assert.ok(body.split("\n").includes(SITE_BRIEF), "The public guides must publish the MCP site brief verbatim");

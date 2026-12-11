@@ -88,7 +88,7 @@ export async function check() {
   const sitemapPaths = sitemapEntries.flatMap(({ url }) =>
     URL.canParse(url) ? [new URL(url).pathname] : [],
   );
-  for (const path of ["/ai", "/privacy", "/support", "/terms"]) {
+  for (const path of ["/ai", "/feedback", "/privacy", "/support", "/terms"]) {
     if (!sitemapPaths.includes(path)) failures.push(`Sitemap omits ${path}`);
   }
   for (const path of sitemapPaths) {

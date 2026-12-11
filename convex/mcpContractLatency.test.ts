@@ -285,7 +285,7 @@ describe("Family History MCP wire budgets and write-free reads", () => {
 
     const index = await ok(t, "family_history_list_tools");
     expect(index.result.structuredContent.count).toBe(FAMILY_HISTORY_TOOLS.length);
-    expect(index.bytes).toBeLessThanOrEqual(8_250);
+    expect(index.bytes).toBeLessThanOrEqual(8_400);
     const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
     const [records, alias, invented] = described.result.structuredContent.tools;
     expect(records.inputSchema.properties).toHaveProperty("atomic");
@@ -417,11 +417,12 @@ describe("Family History MCP wire budgets and write-free reads", () => {
   test("/llms.txt, /ai.txt and the catalog publish the same tool set", async () => {
     const [aiTxt, llmsTxt] = await Promise.all([aiTxtGet().text(), llmsTxtGet().text()]);
     const catalog = [...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS, ...FAMILY_HISTORY_TOOLS].map(tool => tool.name);
-    const indexed = [...aiTxt.matchAll(/^- (family_history_[a-z_]+): /gm)].map(match => match[1]);
+    const indexed = [...aiTxt.matchAll(/^- ([a-z_]+)$/gm)].map(match => match[1]);
     expect(new Set(indexed)).toEqual(new Set(catalog));
     expect(indexed).toHaveLength(catalog.length);
     expect(llmsTxt).toContain(`${catalog.length} canonical tools`);
     expect(llmsTxt).toContain(PLACE_REFERENCE_TOOL);
+    expect(llmsTxt).toContain("send_feedback");
     expect(aiTxt).toContain("Wikidata (CC0)");
     expect(aiTxt).toContain("U.S. Census Geocoder (U.S. Public Domain)");
     for (const name of new Set(llmsTxt.match(/\bfamily_history_[a-z_]+\b/g) ?? [])) expect(catalog).toContain(name);

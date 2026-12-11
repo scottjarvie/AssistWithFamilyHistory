@@ -21,10 +21,19 @@ for (const root of ["app", "components", "features", "lib"]) {
   }
 }
 
-for (const route of ["support", "contact", "privacy", "terms", "delete-account"]) {
+for (const route of ["contact", "privacy", "terms", "delete-account"]) {
   if (!readFileSync(`app/${route}/page.tsx`, "utf8").includes("href={SUPPORT_EMAIL_HREF}")) {
     failures.push(`/${route} must link to the central inbox.`);
   }
+}
+for (const route of ["feedback", "support"]) {
+  if (!readFileSync(`app/${route}/page.tsx`, "utf8").includes(`<FamilyHistoryFeedbackForm source="${route}"`)) {
+    failures.push(`/${route} must use the shared form with its email fallback.`);
+  }
+}
+const feedbackForm = readFileSync("components/layout/FamilyHistoryFeedback.tsx", "utf8");
+if (!/supportEmail: SUPPORT_EMAIL/.test(feedbackForm) || !/supportHref: SUPPORT_EMAIL_HREF/.test(feedbackForm)) {
+  failures.push("Feedback must display and link to the central inbox.");
 }
 for (const guide of ["ai.txt", "llms.txt"]) {
   if (!readFileSync(`app/${guide}/route.ts`, "utf8").includes("${SUPPORT_EMAIL}")) {

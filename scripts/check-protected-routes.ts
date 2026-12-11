@@ -57,11 +57,13 @@ const expectedPublic = [
   "/updates",
   "/stories/abc",
   "/api/unknown",
+  "/api/feedback",
   "/api/mcp-media-upload/example/capability",
   "/api/mcp-evidence-original/capability",
 ];
 
 const publicCapabilityRoutes = new Set([
+  "/api/feedback", // Public form intake verifies any account session within the handler.
   "/api/mcp-media-upload/[uploadRef]/[token]",
   "/api/mcp-evidence-original/[token]",
 ]);

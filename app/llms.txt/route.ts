@@ -1,5 +1,5 @@
 import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS, FAMILY_HISTORY_TOOLS } from "@/lib/mcp/catalog";
-import { AI_SETUP_PATH } from "@/lib/mcp/setupCopy";
+import { AI_SETUP_PATH, MCP_FEEDBACK_GUIDANCE } from "@/lib/mcp/setupCopy";
 import { HARVEST_STORAGE_GUIDANCE, SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
@@ -16,11 +16,10 @@ const body = [
   "",
   "## Remote connection",
   `- The catalog has ${FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} canonical tools.`,
-  "- family_history_get_gap_radar summarizes gaps and contested research within your grant.",
-  "- Writes are owner-scoped.",
-  "- family_history_lookup_historical_place looks up public place references.",
+  "- family_history_lookup_historical_place is for public places.",
+  `- ${MCP_FEEDBACK_GUIDANCE}`,
   `- ${HARVEST_STORAGE_GUIDANCE}`,
-  `- Support: ${SUPPORT_EMAIL}`,
+  `- [Support](/support): ${SUPPORT_EMAIL}`,
   "",
 ].join("\n");
 

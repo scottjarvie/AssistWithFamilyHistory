@@ -17,6 +17,8 @@ import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
 import { CONNECTION_ACCOUNT_UNAVAILABLE, MCP_AUTHORITY_INSTRUCTIONS, QUEUE_AI_INSTRUCTIONS, SITE_LOGIN_ID_NOTE } from "../../lib/mcp/accessCopy";
 import { FAMILY_HISTORY_CONTROL_TOOLS, FAMILY_HISTORY_DISCOVERY_TOOLS } from "../../lib/mcp/catalog";
 import { SITE_BRIEF } from "../../lib/mcp/siteBrief";
+import { FEEDBACK_HUB_DEFAULT_URL, FEEDBACK_PRODUCT_ID } from "../../lib/site/feedback";
+import { SUPPORT_EMAIL } from "../../lib/site/support";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
 import type { FunctionReturnType, HttpRouter } from "convex/server";
 import { EVIDENCE_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
@@ -45,6 +47,7 @@ import {
 import { effectiveScopes } from "../../lib/mcp/grantDefaults";
 import { deliverEvidence } from "./evidenceDelivery";
 import { buildInstructions } from "../lib/mcpConnector/contract";
+import { sendFeedbackFromMcp, sendFeedbackTool, validateSendFeedback } from "../lib/feedbackKit/feedbackMcp";
 import { storyWorkForAi } from "../vault";
 import { PERSON_CONTEXT_SECTIONS } from "../mcpFamilyHistory";
 import { buildOperationSummary, RESEARCH_CHECK_DEFINITIONS } from "../vaultCore";
@@ -67,6 +70,13 @@ const vault = internal.vault;
 const queue = internal.queue;
 const mediaEvidence = internal.mediaEvidenceStorage;
 const grants = internal.mcpGrants;
+
+const feedbackFields = sendFeedbackTool.inputSchema.properties;
+const feedbackInput = z.object({
+  kind: z.enum(feedbackFields.kind.enum),
+  message: z.string().min(feedbackFields.message.minLength).max(feedbackFields.message.maxLength),
+  replyEmail: z.string().max(feedbackFields.replyEmail.maxLength).optional(),
+}).strict();
 
 type VerifiedPrincipal = {
   issuer: string;
@@ -884,17 +894,31 @@ export function createFamilyHistoryServer(
   const OUTLINE_NOTE = "Outline: call family_history_describe_tools with this tool name for every item field. Calls are validated against the full schema.";
 
   /** Exactly what was registered, for family_history_describe_tools. */
-  const registeredSchemas = new Map<string, { schema: z.ZodType; annotations: Record<string, boolean> }>();
+  const registeredSchemas = new Map<string, {
+    schema: z.ZodType;
+    annotations: Record<string, boolean>;
+    publishedSchema?: Readonly<Record<string, unknown>>;
+  }>();
 
   /** The transport dispatches old names to these canonical registrations. */
   const registerTool = (
     canonicalName: string,
-    config: { inputSchema: z.ZodType; describeSchema?: z.ZodType; annotations: Record<string, boolean>; outline?: boolean },
+    config: {
+      inputSchema: z.ZodType;
+      describeSchema?: z.ZodType;
+      annotations: Record<string, boolean>;
+      outline?: boolean;
+      publishedSchema?: Readonly<Record<string, unknown>>;
+    },
     handler: (input: any) => Promise<any>,
   ) => {
     const tool = findTool(canonicalName);
     if (!tool || !permittedNames.has(tool.name)) return;
-    registeredSchemas.set(tool.name, { schema: config.describeSchema ?? config.inputSchema, annotations: config.annotations });
+    registeredSchemas.set(tool.name, {
+      schema: config.describeSchema ?? config.inputSchema,
+      annotations: config.annotations,
+      publishedSchema: config.publishedSchema,
+    });
     server.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
@@ -902,7 +926,7 @@ export function createFamilyHistoryServer(
       // small; the full schema is one family_history_describe_tools call away.
       inputSchema: config.outline
         ? outlineInputSchema(config.inputSchema, OUTLINE_NOTE)
-        : compactInputSchema(config.inputSchema),
+        : compactInputSchema(config.inputSchema, config.publishedSchema),
       annotations: config.annotations,
     }, handler as any);
   };
@@ -1073,7 +1097,7 @@ export function createFamilyHistoryServer(
         if (!tool || !registered) {
           return { name: requested, available: false, reason: "Not a tool this connection may call. Use family_history_list_tools." };
         }
-        const standard = (compactInputSchema(registered.schema) as any)["~standard"];
+        const standard = compactInputSchema(registered.schema, registered.publishedSchema)["~standard"];
         return {
           name: tool.name, ...(tool.alias ? { alias: tool.alias } : {}), title: tool.title,
           description: tool.description, power: tool.activeGrantOnly ? "active connection" : tool.requiredScope,
@@ -1083,6 +1107,39 @@ export function createFamilyHistoryServer(
       }) });
     } catch (error) { return toolError(error); }
   }) as any);
+
+  registerTool("send_feedback", {
+    inputSchema: feedbackInput,
+    publishedSchema: sendFeedbackTool.inputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, input => read(sendFeedbackTool.name, async () => {
+    if (!validateSendFeedback(input)) {
+      machineFailure("VALIDATION_ERROR", "Check the feedback category, message, and reply email.", "Include a reply email only when the person supplies it for this request.");
+    }
+
+    // Resolve the grant again at the side-effect boundary. A call that started
+    // before a pause or revocation must not use its earlier discovery result.
+    const current = await actionCtx.runQuery(grants.resolveActiveReadOnly, identity);
+    const live = current.needsWrite ? { state: "absent" as const } : current.resolution;
+    const access = decideToolAccess({ toolName: sendFeedbackTool.name, resolution: live, now: Date.now(), input });
+    if (!access.allowed) machineFailure(access.code, access.message, access.recovery);
+    if (live.state !== "active" || live.grant.grantId !== grantId) {
+      machineFailure("GRANT_REVOKED", "This approval is no longer current.", "Check the connection before sending feedback.");
+    }
+
+    const secret = process.env.FEEDBACK_HUB_SHARED_SECRET ?? "";
+    if (secret.trim().length < 32 || !/^[\w:.-]{1,160}$/.test(principal.subject)) {
+      throw new Error("Feedback unavailable");
+    }
+    const hub = new URL(process.env.FEEDBACK_HUB_URL?.trim() || FEEDBACK_HUB_DEFAULT_URL);
+    if (hub.protocol !== "https:" || hub.username || hub.password || hub.pathname !== "/api/feedback" || hub.search || hub.hash) {
+      throw new Error("Feedback unavailable");
+    }
+    return sendFeedbackFromMcp(input, {
+      sourceProductId: FEEDBACK_PRODUCT_ID,
+      sender: { provider: "clerk", subject: principal.subject },
+    }, secret, hub.origin);
+  }, { retry: `Use the feedback form at https://assistwithfamilyhistory.com/feedback or email ${SUPPORT_EMAIL}.` }));
 
   registerTool("family_history_archive_record", {
     inputSchema: z.object({ operationId, acknowledgeContactDetails: contactAcknowledgement.optional(), restoreAsPrivate: z.boolean().optional(), kind: z.enum(["person", "relationship", "event", "source", "place", "topic", "story", "research_task", "research_finding"]), id, expectedUpdatedAt: z.number(), action: z.enum(["archive", "restore"]) }).strict(),

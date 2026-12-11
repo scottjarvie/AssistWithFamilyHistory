@@ -10,7 +10,7 @@ Assist With Family History has useful internal APIs, but they are not yet a publ
 
 ## Owner And Auth Baseline
 
-All `/api/**` routes are in the protected route set when `REQUIRE_AUTH=true`.
+Private `/api/**` routes are in the protected route set when `REQUIRE_AUTH=true`. Public feedback intake and the MCP media capability relays enforce their own route-level checks.
 
 Every owner-scoped route resolves the active owner with
 `getVaultAccessContext()` and uses `getAuthedConvexClient()`. Convex verifies
@@ -20,6 +20,11 @@ checks referenced records before private work.
 The public non-API route `/stories/[id]` is intentionally outside this
 inventory. Its two anonymous Convex queries enforce published status and build
 the redacted allowlisted DTO in the backend.
+
+Feedback delivery uses a server-only `FEEDBACK_HUB_SHARED_SECRET` in both the
+web and Convex environments. The optional `FEEDBACK_HUB_URL` defaults to
+`https://assistwithlife.com/api/feedback`. The web throttle applies per
+instance and ingress source. The hub enforces a durable site-wide limit.
 
 ## Public HTTP API Capability Presets To Consider Later
 
@@ -50,6 +55,7 @@ permissions in `lib/mcp/catalog.ts`.
 | `/api/convex/documents` | GET | Read owner documents, optionally by person/type | Uses `getVaultAccessContext()` | Internal now; future read-only candidate | Sensitive derived artifacts; no OpenAPI/capability doc yet |
 | `/api/convex/people` | GET | Paged compact People Explorer (`q`, `cursor`; `people`, per-page `count`, `continueCursor`, `isDone`) | Uses `getVaultAccessContext()` | Internal now; future read-only candidate | Owner-scoped read |
 | `/api/convex/stats` | GET | Read dashboard/vault stats | Uses `getVaultAccessContext()` | Internal now; future read-only candidate | Low write risk, still private vault metadata |
+| `/api/feedback` | POST | Forward feedback to the Assist With Life inbox | Same-origin JSON, trusted Vercel ingress, and server-verified Clerk account when signed in | Public browser form; connected AIs use `send_feedback` | 20 KiB cap, honeypot, rate limits, server-signed submission and coarse route key |
 | `/api/first-start` | POST | Atomically create two people and their known relationship in a genuinely empty private workspace | Clerk session, server-derived owner, and Convex owner binding | Internal human API | Idempotent operation ID; user-supplied statements are marked unsourced; no AI handoff is created by this route |
 | `/api/import` | POST | Preview or merge FamilySearch capture package artifacts; `?preview=true` validates without saving/merging | Uses `getVaultAccessContext()` | Internal now; future import-agent candidate | High data-integrity risk; provider API access is pending; browser/user-initiated capture only; future scopes should split validate from merge |
 | `/api/import/gedcom` | POST | Import a browser-selected GEDCOM into the private vault | Same origin, signed-in person, and matching Convex subject | Internal human API | File-scoped keys make exact retries replay-safe |

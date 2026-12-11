@@ -182,7 +182,7 @@ for (const tool of FAMILY_HISTORY_TOOLS) {
   const [modulePath, fnName] = tool.implementedBy.split(".");
   const source = readFileSync(`${modulePath}.ts`, "utf8");
   assert.ok(
-    new RegExp(`export const ${fnName}\\b`).test(source),
+    new RegExp(`export (?:const|(?:async )?function) ${fnName}\\b`).test(source),
     `${tool.name} claims ${tool.implementedBy}, which does not exist`,
   );
 }

@@ -12,6 +12,7 @@
     "oauth": "protected-resource metadata at both the resource-path and origin compatibility spellings plus exact-issuer Clerk-shaped OAuth access-token JWT verification; ordinary session JWTs are rejected; provider DCR is advertised, while CIMD is deferred and its validator is not connected to requests",
     "ownerBoundary": "The verified OAuth subject selects the vault server-side. No MCP tool accepts an owner, user, workspace, or vault identifier.",
     "currentInSource": [
+      "send_feedback",
       "family_history_archive_record",
       "family_history_archive_records_batch",
       "family_history_get_brief",
@@ -141,6 +142,17 @@
     }
   },
   "routes": [
+    {
+      "route": "/api/feedback",
+      "methods": ["POST"],
+      "capability": "Forward browser feedback to the Assist With Life inbox.",
+      "environment": "Same-origin browser form",
+      "agentSupport": "not-supported",
+      "reviewLevel": "Explicit submission",
+      "risk": "medium",
+      "scopes": [],
+      "notes": "Uses trusted Vercel ingress, a bounded JSON body, a honeypot and HMAC signing. Any signed-in sender is verified server-side. Connected AIs use send_feedback."
+    },
     {
       "route": "/api/queue",
       "methods": [
