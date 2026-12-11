@@ -58,7 +58,7 @@ function deduplicate(root: Schema) {
 }
 
 /** Compact the listed JSON Schema while retaining the original Zod validator. */
-export function compactInputSchema(schema: z.ZodType) {
+export function compactInputSchema(schema: z.ZodType, publishedSchema?: Readonly<Schema>) {
   const standard = schema["~standard"];
   return {
     "~standard": {
@@ -66,7 +66,7 @@ export function compactInputSchema(schema: z.ZodType) {
       jsonSchema: {
         ...standard.jsonSchema,
         input: (options: Parameters<typeof standard.jsonSchema.input>[0]) =>
-          deduplicate(standard.jsonSchema.input(options)),
+          publishedSchema ?? deduplicate(standard.jsonSchema.input(options)),
       },
     },
   };

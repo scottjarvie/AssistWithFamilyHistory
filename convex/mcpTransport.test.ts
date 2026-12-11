@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { convexTest } from "convex-test";
 import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HISTORY_TOOLS } from "../lib/mcp/catalog";
@@ -16,6 +17,10 @@ import { assertConnectorContract } from "./lib/mcpConnector/contract";
 import { hasEmbeddedImageMetadata } from "../lib/media/evidenceStandard";
 import { AI_COPY_MAX_BYTES } from "./lib/mcpConnector/mediaRead";
 import { proPassAccountHash } from "./lib/proPassAccess";
+import { sendFeedbackTool } from "./lib/feedbackKit/feedbackMcp";
+import { verifyFeedbackSignature } from "./lib/feedbackKit/contract";
+import { createFamilyHistoryServer } from "./httpRoutes/mcp";
+import type { ActionCtx } from "./_generated/server";
 import sharp from "sharp";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -121,6 +126,96 @@ afterAll(() => {
 });
 
 describe("stateless Family History MCP transport", () => {
+  test("send_feedback uses the synced contract and signs the verified account's message", async () => {
+    const t = convexTest(schema, modules);
+    const grantId = await approvedConnection(t);
+    const token = await accessToken();
+    const secret = "synthetic-mcp-feedback-secret-at-least-32";
+    const endpoint = "https://hub.example.test/api/feedback";
+    vi.stubEnv("FEEDBACK_HUB_SHARED_SECRET", secret);
+    vi.stubEnv("FEEDBACK_HUB_URL", endpoint);
+    const originalFetch = fetch;
+    const hub = vi.fn<typeof fetch>(async () => Response.json({ ticketNumber: "AWL-42" }));
+    vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      String(input) === endpoint ? hub(input, init) : originalFetch(input, init));
+
+    const call = async (name: string, args: object) =>
+      (await (await t.fetch("/mcp", modernRequest("tools/call", token, { name, arguments: args }, name))).json()).result;
+    const listed = (await (await t.fetch("/mcp", modernRequest("tools/list", token))).json()).result.tools;
+    const tool = listed.find((entry: { name: string }) => entry.name === sendFeedbackTool.name);
+    expect(tool.description).toBe(sendFeedbackTool.description);
+    expect(tool.inputSchema).toEqual(sendFeedbackTool.inputSchema);
+    const described = await call("family_history_describe_tools", { names: [sendFeedbackTool.name] });
+    expect(described.structuredContent.tools).toMatchObject([{
+      ...sendFeedbackTool,
+      power: "family_history:research:write",
+      writes: true,
+      annotations: { openWorldHint: true, idempotentHint: false, readOnlyHint: false },
+    }]);
+
+    const message = { kind: "idea", message: "Improve synthetic feedback", replyEmail: "asked@example.test" };
+    expect((await call(sendFeedbackTool.name, { ...message, sender: { subject: "user_other" } })).isError).toBe(true);
+    expect(hub).not.toHaveBeenCalled();
+    expect((await call(sendFeedbackTool.name, message)).structuredContent).toEqual({ ticketNumber: "AWL-42" });
+    const [, request] = hub.mock.calls[0];
+    const body = request?.body as string;
+    const headers = new Headers(request?.headers);
+    expect(JSON.parse(body)).toEqual({
+      ...message,
+      sourceProductId: "assist-with-family-history",
+      sourceRouteKey: "mcp",
+      submissionChannel: "mcp",
+      submissionId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      sender: { provider: "clerk", subject: SUBJECT },
+    });
+    await expect(verifyFeedbackSignature(secret, body, headers.get("x-feedback-timestamp")!, headers.get("x-feedback-signature")!)).resolves.toBe(true);
+
+    hub.mockRejectedValueOnce(new Error("synthetic private hub failure"));
+    const failure = await call(sendFeedbackTool.name, message);
+    expect(failure.structuredContent.error.recovery).toContain("support@assistwithlife.com");
+    expect(JSON.stringify(failure)).not.toContain("synthetic private hub failure");
+
+    await t.run(async ctx => {
+      const id = ctx.db.normalizeId("mcpGrants", grantId)!;
+      await ctx.db.patch(id, { status: "revoked" });
+    });
+    expect((await call(sendFeedbackTool.name, message)).structuredContent.error.code).toBe("GRANT_REVOKED");
+    expect(hub).toHaveBeenCalledTimes(2);
+  });
+
+  test("a read-only grant cannot discover or call send_feedback", async () => {
+    const t = convexTest(schema, modules);
+    await seedGrant(t, { vaultOwnerId: SUBJECT, issuer: ISSUER, clientId: CLIENT_ID, scopes: ["family_history:context:read"] });
+    const token = await accessToken();
+    const listed = (await (await t.fetch("/mcp", modernRequest("tools/list", token))).json()).result.tools;
+    expect(listed.map((tool: { name: string }) => tool.name)).not.toContain(sendFeedbackTool.name);
+    const response = await t.fetch("/mcp", modernRequest("tools/call", token, {
+      name: sendFeedbackTool.name,
+      arguments: { kind: "general", message: "Synthetic feedback" },
+    }, sendFeedbackTool.name));
+    expect((await response.json()).result.structuredContent.error.code).toBe("SCOPE_NOT_GRANTED");
+  });
+
+  test("send_feedback refuses when revocation lands after the request resolved its grant", async () => {
+    const runQuery = vi.fn().mockResolvedValue({ needsWrite: false, resolution: { state: "revoked" } });
+    const ctx = { runQuery } as unknown as ActionCtx;
+    const handler = createMcpHandler(() => createFamilyHistoryServer(
+      ctx,
+      { subject: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: [] },
+      { state: "active", grant: {
+        grantId: "old-grant", clientId: CLIENT_ID, issuer: ISSUER,
+        scopes: ["family_history:research:write"], boundary: { kind: "whole_workspace" },
+      } },
+    ), { legacy: "stateless", responseMode: "json" });
+    const response = await handler.fetch(new Request(RESOURCE, modernRequest("tools/call", undefined, {
+      name: sendFeedbackTool.name,
+      arguments: { kind: "general", message: "Synthetic feedback" },
+    }, sendFeedbackTool.name)));
+    expect((await response.json()).result.structuredContent.error.code).toBe("GRANT_REVOKED");
+    expect(runQuery).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test.each([PROTOCOL_VERSION, "2025-11-25"])("wire catalog budget and contract for %s", async version => {
     const t = convexTest(schema, modules);
     await approvedConnection(t);
@@ -163,6 +258,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_limit_connection", false],
       ["family_history_list_tools", true],
       ["family_history_describe_tools", true],
+      ["send_feedback", false],
       ["family_history_archive_record", false],
       ["family_history_archive_records_batch", false],
       ["family_history_get_brief", true],
@@ -205,8 +301,8 @@ describe("stateless Family History MCP transport", () => {
       expect(tool.annotations).toEqual({
         readOnlyHint: catalog.find(([name]) => name === tool.name)?.[1],
         destructiveHint: false,
-        idempotentHint: true,
-        ...(tool.name === "family_history_lookup_historical_place" && { openWorldHint: true }),
+        idempotentHint: tool.name !== sendFeedbackTool.name,
+        ...((tool.name === "family_history_lookup_historical_place" || tool.name === sendFeedbackTool.name) && { openWorldHint: true }),
       });
       const { $defs, ...root } = tool.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
@@ -237,7 +333,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("482d1c13226657f74bb832c80c7cba4d02436560e54ebef8f6026b754b267c97");
+      .toBe("810ba853a65941bfc0f7c40f9bb7790139a2da6e4abec1ea7b63fcea1edaa636");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -268,7 +364,9 @@ describe("stateless Family History MCP transport", () => {
       const { tools } = await client.listTools();
       await client.close();
       const authorityMarkers = ["ACCESS.", "Only the person can give access back", "You can never widen", "Permanent deletion", "Living-person records", "reviewed, AI-allowed media", "rights that permit AI use", "media-review"];
-      assertConnectorContract(text ?? "", authorityMarkers, tools, "family_history_");
+      const productTools = tools.filter(tool => tool.name !== sendFeedbackTool.name);
+      assertConnectorContract(text ?? "", authorityMarkers, productTools, "family_history_");
+      expect(tools.length - productTools.length).toBe(state === "full" ? 1 : 0);
       expect(text).toContain(`Actual connection: ${state === "full" || state === "limited" ? "active" : state}`);
       expect(tools.length).toBeGreaterThan(0);
       const descriptions = new Map([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => [tool.name, tool.description]));

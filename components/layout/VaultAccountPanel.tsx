@@ -6,6 +6,7 @@ import { HardDriveDownload, LogIn, ShieldCheck, ShieldHalf, UserRound, UserRound
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { AccountFeedback } from "@/components/layout/FamilyHistoryFeedback";
 
 type VaultMode = "user" | "local" | "anonymous";
 
@@ -53,8 +54,9 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
 
   if (collapsed) {
     return (
-      <div className="flex justify-center">
+      <div className="flex flex-col items-center gap-1">
         <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
+        <AccountFeedback collapsed />
       </div>
     );
   }
@@ -85,7 +87,10 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
         </div>
         <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
       </div>
-      {isAdmin ? <AdminMenuLink surface="rail" className="mt-2 -mx-1" /> : null}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <AccountFeedback />
+        {isAdmin ? <AdminMenuLink surface="rail" /> : null}
+      </div>
     </div>
   );
 }

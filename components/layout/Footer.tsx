@@ -66,6 +66,9 @@ export function Footer() {
             <SafeLink href="/support" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
               Support
             </SafeLink>
+            <SafeLink href="/feedback" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
+              Feedback
+            </SafeLink>
             <SafeLink href="/delete-account" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
               Deleting your account
             </SafeLink>

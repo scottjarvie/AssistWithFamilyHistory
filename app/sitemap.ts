@@ -18,6 +18,7 @@ const publicRoutes = [
   "/extension",
   "/features",
   "/features/source-docs",
+  "/feedback",
   "/ideas-and-usage",
   "/privacy",
   "/roadmap",

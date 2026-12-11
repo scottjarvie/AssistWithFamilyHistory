@@ -430,6 +430,7 @@
     "/extension",
     "/features",
     "/features/source-docs",
+    "/feedback",
     "/ideas-and-usage",
     "/local-session",
     "/privacy",
@@ -543,6 +544,9 @@
     },
     {
       "name": "family_history_withdraw_suggestion"
+    },
+    {
+      "name": "send_feedback"
     }
   ],
   "proGates": [

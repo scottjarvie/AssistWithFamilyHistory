@@ -1,0 +1,40 @@
+.family-history-feedback {
+  --surface: var(--card);
+}
+
+.family-history-feedback :is(.feedback-kit, .feedback-dialog) {
+  --feedback-action: var(--primary);
+  --feedback-action-ink: var(--primary-foreground);
+}
+
+.family-history-feedback .feedback-dialog {
+  inset: 0;
+  margin: auto;
+  overscroll-behavior: contain;
+}
+
+.family-history-feedback .feedback-fallback {
+  overflow-wrap: anywhere;
+}
+
+.family-history-feedback .account-feedback-trigger {
+  justify-content: center;
+  border: 1px solid var(--rail-border);
+  border-radius: .5rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.family-history-feedback .account-feedback-trigger:hover {
+  background: var(--rail-raised);
+}
+
+.family-history-feedback .account-feedback-trigger-expanded {
+  padding-inline: .75rem;
+  font-size: .875rem;
+}
+
+.family-history-feedback .account-feedback-trigger-compact {
+  min-width: 44px;
+  font-size: .625rem;
+}

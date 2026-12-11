@@ -1,0 +1,102 @@
+/* assist-feedback-kit-css v1.0.0 sha256:567214435ad88122602efe0a2d329b99dc69ac669e2afcd5f0ac0bee2f484da2 */
+/* Synced from assistwithlife shared/feedback-kit/feedback-kit.css. Do not edit here; change it upstream and re-sync. */
+/* FEEDBACK_CSS_VERSION = "1.0.0" */
+.feedback-kit, .feedback-dialog {
+  --feedback-bg: var(--surface, #fff);
+  --feedback-ink: var(--ink, #252720);
+  --feedback-line: #77796d;
+  --feedback-action: #234d3e;
+  --feedback-action-ink: #fff;
+  color: var(--feedback-ink);
+}
+@media (prefers-color-scheme: dark) {
+  .feedback-kit, .feedback-dialog {
+    --feedback-bg: var(--surface, #242720);
+    --feedback-ink: var(--ink, #f4f2e9);
+    --feedback-line: #92958a;
+    --feedback-action: #c5e6d6;
+    --feedback-action-ink: #193829;
+  }
+}
+[data-theme="light"] :is(.feedback-kit, .feedback-dialog) {
+  --feedback-bg: var(--card, #fff);
+  --feedback-line: #77796d;
+  --feedback-action: #234d3e;
+  --feedback-action-ink: #fff;
+}
+[data-theme="dark"] :is(.feedback-kit, .feedback-dialog) {
+  --feedback-bg: var(--card, #242720);
+  --feedback-line: #92958a;
+  --feedback-action: #c5e6d6;
+  --feedback-action-ink: #193829;
+}
+.feedback-form fieldset {
+  display: grid;
+  gap: .55rem;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.feedback-form legend { margin-bottom: .6rem; }
+.feedback-form label, .feedback-form legend { font-weight: 600; }
+.feedback-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: .75rem;
+}
+.feedback-options label { position: relative; cursor: pointer; }
+.feedback-options input { position: absolute; opacity: 0; }
+.feedback-options span, .feedback-send {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--feedback-line);
+  border-radius: .5rem;
+  padding: .45rem .85rem;
+}
+.feedback-options input:checked + span, .feedback-send {
+  background: var(--feedback-action);
+  color: var(--feedback-action-ink);
+}
+.feedback-options input:focus-visible + span, .feedback-kit :focus-visible, .feedback-dialog :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.feedback-form textarea, .feedback-form input[type="email"] {
+  width: 100%;
+  min-height: 44px;
+  padding: .65rem .8rem;
+  border: 1px solid var(--feedback-line);
+  border-radius: .5rem;
+  background: var(--feedback-bg);
+  color: var(--feedback-ink);
+  font: inherit;
+}
+.feedback-form textarea { resize: vertical; margin-bottom: .75rem; }
+.feedback-send { width: fit-content; margin-top: .65rem; font: inherit; cursor: pointer; }
+.feedback-send:disabled { cursor: wait; }
+.feedback-muted, .feedback-fallback { font-size: .9rem; font-weight: 400; }
+.feedback-fallback { margin-top: 1.4rem; }
+.feedback-fallback a, .feedback-link { text-decoration: underline; text-underline-offset: .2em; }
+.feedback-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.feedback-dialog {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--feedback-line);
+  border-radius: .75rem;
+  background: var(--feedback-bg);
+}
+.feedback-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.feedback-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.feedback-receipt, .feedback-error { border-inline-start: 3px solid var(--feedback-line); padding-inline-start: .75rem; }
