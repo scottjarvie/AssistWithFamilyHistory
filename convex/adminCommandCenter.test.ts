@@ -45,6 +45,7 @@ const ADMIN_QUERIES = [
   ["shell", api.adminCommandCenter.shell],
   ["overview", api.adminCommandCenter.overview],
   ["users", api.adminCommandCenter.users],
+  ["storageBreakdown", api.adminCommandCenter.storageBreakdown],
   ["usage", api.adminCommandCenter.usage],
   ["ai", api.adminCommandCenter.ai],
   ["health", api.adminCommandCenter.health],
@@ -185,6 +186,43 @@ describe("the admin sees real numbers, masked keys and no private content", () =
     expect(everything).not.toContain("@");
     expect(everything).not.toContain("hashedSecret");
     expect(everything).not.toContain("0".repeat(64));
+  });
+
+  test("fleet storage returns only anonymous labels and established numeric metrics", async () => {
+    const t = setup();
+    const person = await t.run(async ctx => {
+      const base = { vaultOwnerId: member, createdAt: 1, updatedAt: 1 };
+      const personId = await ctx.db.insert("persons", {
+        ...base, name: { given: PRIVATE, surname: "synthetic@example.test" },
+        sex: "unknown", living: false, researchStatus: "basic",
+      });
+      const storageId = await ctx.storage.store(new Blob(["x".repeat(400)]));
+      await ctx.db.insert("media", { ...base, title: PRIVATE, description: "Private notes", type: "scan", storageId, personIds: [personId] });
+      const grantId = await ctx.db.insert("mcpGrants", {
+        vaultOwnerId: member, issuer, clientId: "fixture", label: "Fixture", clientProvenance: "manual",
+        scopes: [], boundary: { kind: "whole_workspace" }, status: "active", requestedAt: 1, useCount: 0, updatedAt: 1,
+      });
+      const media = (await ctx.db.query("media").first())!;
+      await ctx.db.insert("mediaDeduplicationReceipts", {
+        vaultOwnerId: member, grantId, operationId: "fixture", requestHash: "fixture", mediaId: media._id,
+        linkedPersonIds: [personId], savedBytes: 75,
+      });
+      return personId;
+    });
+    for (let step = 0; step < 5; step++) {
+      if ((await t.mutation(internal.personStorage.backfillPersonStorageRows, {})).done) break;
+    }
+    await t.action(internal.adminRollups.run, {});
+    const result = await as(t, admin).query(api.adminCommandCenter.storageBreakdown, {});
+    const summary = { convexBytes: 400, peopleWithMedia: 1, dedupeSavedBytes: 75, avgAllocatedBytesPerPerson: 400,
+      p95AllocatedBytesPerPerson: 400, maxAllocatedBytesPerPerson: 400 };
+    expect(result).toMatchObject({
+      peopleReady: true, fleet: summary, accounts: [{ ...summary, accountLabel: "Account …0002" }],
+      topPeople: [{ accountLabel: "Account …0002", personLabel: `Person …${person.slice(-4)}`, allocatedBytes: 400, fileCount: 1 }],
+    });
+    for (const secret of [PRIVATE, "synthetic@example.test", "Private notes", member, person]) {
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
   });
 
   test("two configured admins show red, none shows amber (read-only roster)", async () => {

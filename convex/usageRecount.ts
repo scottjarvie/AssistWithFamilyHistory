@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation } from "./searchServer";
-import { mediaBytes, recomputeOwner } from "./usageLimits";
+import { uniqueConvexFile, uniqueMediaObjects } from "./lib/mediaFootprint";
+import { recomputeOwner } from "./usageLimits";
 
 /** Resumable, bounded all-account driver. Dry run writes job metadata only, never counters or files. */
 export const allAccountsStep=internalMutation({args:{jobId:v.optional(v.id("usageRecountJobs")),dryRun:v.optional(v.boolean())},handler:async(ctx,a)=>{
@@ -21,11 +22,12 @@ export const allAccountsStep=internalMutation({args:{jobId:v.optional(v.id("usag
     const reservation=await ctx.db.query("uploadReservations").withIndex("by_storage",q=>q.eq("storageId",row._id)).first();
     if(!media&&!reservation){unattributedFiles++;files++;bytes+=row.size;}
    }else if("type" in row){
-    const stored=row.storageId?await ctx.db.system.get(row.storageId):null;
-    const count=(stored?1:0)+(row.b2Original?1+Object.keys(row.b2Renditions ?? {}).length:0)+(row.replacedB2Files ?? []).reduce((n,x)=>n+1+Object.keys(x.renditions ?? {}).length,0);
-    files+=count;
-    bytes+=mediaBytes(row)-(row.storageId?row.sizeBytes ?? 0:0)+(stored?.size ?? 0);
-    if(row.storageId&&!stored)missingObjects++;
+    const stored = await uniqueConvexFile(ctx, row);
+    const objects = await uniqueMediaObjects(ctx, row);
+    const count = (stored ? 1 : 0) + objects.length;
+    files += count;
+    bytes += objects.reduce((sum, entry) => sum + entry.object.sizeBytes, stored?.size ?? 0);
+    if (row.storageId && !await ctx.db.system.get(row.storageId)) missingObjects++;
     if(!ownerId)unattributedFiles+=count;
    }else if("orphanedBytes" in row && row.orphanedBytes){bytes+=row.orphanedBytes;files++;if(!ownerId)unattributedFiles++;}
   }

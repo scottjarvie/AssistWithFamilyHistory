@@ -7,13 +7,13 @@ import { sha256Hex } from "./evidenceB2";
 import { extractEvidenceMetadata } from "./evidenceMetadata";
 import { WEBSITE_IMAGE_FORMATS, WEBSITE_PHOTO_COPY_BYTES } from "./evidenceWebsite";
 import {
-  EVIDENCE_RENDITION_MAX_BYTES,
+  EVIDENCE_VIEWING_COPIES,
   hasEmbeddedImageMetadata,
   privateEvidenceObjectKey,
   sniffEvidenceFile,
   sniffEvidenceImage,
   type EvidenceMetadataProposal,
-  type EvidenceRenditionSlot,
+
   type ExactEvidenceObject,
 } from "./evidenceStandard";
 
@@ -35,45 +35,45 @@ export type EvidenceVerificationStore = {
   deleteVersion(objectKey: string, versionId: string): Promise<void>;
 };
 
+type ViewingSlot = keyof typeof EVIDENCE_VIEWING_COPIES;
+
 export type FinalizedEvidenceImage = {
   original: ExactEvidenceObject;
-  renditions: Record<EvidenceRenditionSlot, ExactEvidenceObject>;
+  renditions: Record<ViewingSlot, ExactEvidenceObject>;
   metadataProposal: EvidenceMetadataProposal;
 };
 
-const EDGE: Record<EvidenceRenditionSlot, number> = {
-  tiny: 192,
-  medium: 1_200,
-  large: 2_400,
-};
-
-const QUALITY = [84, 72, 60, 48] as const;
-
 async function cleanRendition(
   original: Uint8Array,
-  slot: EvidenceRenditionSlot,
+  slot: ViewingSlot,
   cap: number,
-  edge = EDGE[slot],
+  edge: number,
   raw?: Raw,
 ): Promise<{ bytes: Uint8Array; width: number; height: number }> {
-  for (const quality of QUALITY) {
-    const encoded = await sharp(Buffer.from(original), { failOn: "warning", raw })
-      .rotate()
-      .resize({
-        width: edge,
-        height: edge,
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .flatten({ background: "#ffffff" })
-      .jpeg({ quality, mozjpeg: true })
-      .toBuffer({ resolveWithObject: true });
-    const bytes = new Uint8Array(encoded.data);
-    if (bytes.byteLength > cap) continue;
-    if (hasEmbeddedImageMetadata(bytes, "image/jpeg")) {
-      throw new Error(`${slot} evidence rendition retained embedded metadata.`);
+  const contentType = raw ? "image/jpeg" : "image/webp";
+  // Prefer the full viewing size. Dense or noisy scans can need a smaller
+  // image even at the last quality step to meet the reply/storage ceiling.
+  const sizes = raw ? [edge] : [edge, Math.floor(edge * 0.75), Math.floor(edge * 0.56)];
+  for (const longEdge of sizes) {
+    for (const quality of raw ? [84, 72, 60, 48] : EVIDENCE_VIEWING_COPIES[slot].quality) {
+      const image = sharp(Buffer.from(original), { failOn: "warning", raw })
+        .rotate()
+        .resize({
+          width: longEdge,
+          height: longEdge,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .flatten({ background: "#ffffff" });
+      const encoded = await (raw ? image.jpeg({ quality, mozjpeg: true }) : image.webp({ quality }))
+        .toBuffer({ resolveWithObject: true });
+      const bytes = new Uint8Array(encoded.data);
+      if (bytes.byteLength > cap) continue;
+      if (hasEmbeddedImageMetadata(bytes, contentType)) {
+        throw new Error(`${slot} evidence rendition retained embedded metadata.`);
+      }
+      return { bytes, width: encoded.info.width, height: encoded.info.height };
     }
-    return { bytes, width: encoded.info.width, height: encoded.info.height };
   }
   throw new Error(`${slot} evidence rendition exceeded its byte ceiling.`);
 }
@@ -101,7 +101,7 @@ export async function makeWebsiteEvidenceCopies(
     .raw()
     .toBuffer({ resolveWithObject: true });
   const raw = { width: info.width, height: info.height, channels: info.channels };
-  const tiny = await cleanRendition(data, "tiny", WEBSITE_PHOTO_COPY_BYTES.tiny, EDGE.tiny, raw);
+  const tiny = await cleanRendition(data, "tiny", WEBSITE_PHOTO_COPY_BYTES.tiny, 192, raw);
   // A difficult image can fit after downscaling even when it did not fit at
   // the preferred size.
   const medium = await cleanRendition(data, "medium", WEBSITE_PHOTO_COPY_BYTES.medium, maxEdge, raw)
@@ -111,7 +111,7 @@ export async function makeWebsiteEvidenceCopies(
 
 /**
  * Verify the provider's exact version, hash, length and decoded image before
- * writing three metadata-clean renditions. Partial rendition writes are
+ * writing two metadata-clean renditions. Partial rendition writes are
  * removed by exact version if any later step fails.
  */
 export async function finalizeEvidenceImage(input: {
@@ -162,13 +162,13 @@ export async function finalizeEvidenceImage(input: {
   const written: Array<{ objectKey: string; versionId: string; sizeBytes:number }> = [];
   let uncertainBytes=0;
   try {
-    const prepared = await Promise.all((Object.keys(EDGE) as EvidenceRenditionSlot[]).map(async (slot) => ({
+    const prepared = await Promise.all((Object.keys(EVIDENCE_VIEWING_COPIES) as ViewingSlot[]).map(async (slot) => ({
       slot,
-      rendition: await cleanRendition(originalBytes, slot, input.maxRenditionBytes ?? EVIDENCE_RENDITION_MAX_BYTES),
+      rendition: await cleanRendition(originalBytes, slot, Math.min(input.maxRenditionBytes ?? Infinity, EVIDENCE_VIEWING_COPIES[slot].bytes), EVIDENCE_VIEWING_COPIES[slot].edge),
       objectKey: privateEvidenceObjectKey(input.store.config.environment, input.uploadRef, slot),
     })));
     const settled = await Promise.allSettled(prepared.map(async ({ slot, rendition, objectKey }) => {
-      const stored = await input.store.put({ objectKey, bytes: rendition.bytes, contentType: "image/jpeg" });
+      const stored = await input.store.put({ objectKey, bytes: rendition.bytes, contentType: "image/webp" });
       return { slot, rendition, objectKey, stored };
     }));
     for (const result of settled) {
@@ -188,20 +188,20 @@ export async function finalizeEvidenceImage(input: {
         objectKey,
         versionId: stored.versionId,
         sha256: stored.sha256,
-        contentType: "image/jpeg",
+        contentType: "image/webp",
         sizeBytes: rendition.bytes.byteLength,
         width: rendition.width,
         height: rendition.height,
         metadataClean: true,
         verifiedAt,
-        transformation: `decoded, auto-oriented, resized within ${EDGE[slot]}px, flattened, JPEG re-encoded without metadata`,
+        transformation: `decoded, auto-oriented, resized within ${EVIDENCE_VIEWING_COPIES[slot].edge}px, flattened, WebP re-encoded without metadata`,
         sourceSha256: sha256,
       } satisfies ExactEvidenceObject] as const;
     });
 
     return {
       original,
-      renditions: Object.fromEntries(entries) as Record<EvidenceRenditionSlot, ExactEvidenceObject>,
+      renditions: Object.fromEntries(entries) as Record<ViewingSlot, ExactEvidenceObject>,
       metadataProposal: await extractEvidenceMetadata(originalBytes, sha256, verifiedAt, {
         fileModifiedTime: input.fileModifiedTime,
         scanTime: input.scanTime,

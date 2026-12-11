@@ -358,10 +358,10 @@
     }
   ],
   "lifecycle": {
-    "cleanupMcpEvidenceUpload": "c3cf68204450c6d091cf11351ca352ed0c289fd58f1d5bb1aba280964832ca67",
+    "cleanupMcpEvidenceUpload": "78b318f596dd928b82a6e6eaf43259de5e7271404550ddd3fe2fb352f8c88e5f",
     "markUploadFailed": "c4bb1243d1683d74dfa600a0859db5f905e0fdad5f3f2910f184a000953073af",
     "releaseUploadForRetry": "39ae6ba9d0b35af520d3aef008c61a74684706088632498237f88d0433251c8c",
-    "sessionForCleanup": "6d1145a5a9990c8b7842257e887bccb91fc53d6f3a946a82839c41df0f310f2c",
+    "sessionForCleanup": "73cf75cc4561d22dc996ebb9b86eaf765f5df2db70597de90a9401c0d696da19",
     "mediaUploadRef": "8b918e126ceb8cd21ffa4c2948e93f6625a2a08a8d331ffd280290e4511a6c20",
     "recordOrphanedCopies": "e244be39fe9b0fba13babd847c2752a961d0bd48f9d56a26b9112fb4ae77c019",
     "clearOrphanedCopies": "e23c169a7d28d2c361e69478289696a5a1581d733bf9cbce8612ca19ab18fa61",
@@ -369,9 +369,9 @@
     "releaseOperation": "3539d946792acad38cc1450563185fdd1b558849b9dd234a47dfb5178a4726f2",
     "expireReservations": "d65c52f4e63998d24f0fe4af46301a39fea034cc7137b56be2bcf4a154bbe810",
     "convex/media.ts": "a83c3be3080b291b1a78b039108bfee75f768fa644b0046029cfad984942ae9a",
-    "convex/vaultMutations.ts": "34c119a4faeda22b8934a607b741bbc60b9722d8c0b09fc81355cdd62adeddc4",
+    "convex/vaultMutations.ts": "785d2970f5dbce5ce423bc228273269d24140feb90f44f1c1ce4bf196b85f17b",
     "convex/vaultReads.ts": "a3d84749966bf0c1eb53016f1843cc6481a37930f2053cc7ffdd3efde7a4eaec",
-    "lib/media/evidenceB2.ts": "75585d8a599289fb0c31d7e03486d1c9ac581539bdef276cd7146066e694733c",
+    "lib/media/evidenceB2.ts": "1ddab7fcaf68f429075ad1187cc9df678057ca68ec9fa85657866fbab7b88819",
     "convex/crons.ts": "01516f82571b0ec55c8c09f2712f47c9fb8af9072caa8b87ab1169c2a09d7298"
   }
 }

@@ -35,20 +35,24 @@ function required(name: string, value: string | undefined): string {
   return value.trim();
 }
 
+export function evidenceEnvironment(): EvidenceB2Config["environment"] {
+  const environment = process.env.MEDIA_STORAGE_ENVIRONMENT?.trim() ?? "development";
+  if (environment === "development" || environment === "preview" || environment === "production") return environment;
+  throw new Error("MEDIA_STORAGE_ENVIRONMENT must be development, preview, or production.");
+}
+
 /** Load one of the only two provider boundaries this project permits. */
 export function loadEvidenceB2Config(bucketClass: EvidenceBucketClass): EvidenceB2Config {
   const prefix = bucketClass === "private" ? "B2_PRIVATE" : "B2_PUBLIC";
-  const environment = required("MEDIA_STORAGE_ENVIRONMENT", process.env.MEDIA_STORAGE_ENVIRONMENT);
-  if (!(["development", "preview", "production"] as const).includes(environment as never)) {
-    throw new Error("MEDIA_STORAGE_ENVIRONMENT must be development, preview, or production.");
-  }
+  required("MEDIA_STORAGE_ENVIRONMENT", process.env.MEDIA_STORAGE_ENVIRONMENT);
+  const environment = evidenceEnvironment();
   return {
     endpoint: required(`${prefix}_ENDPOINT`, process.env[`${prefix}_ENDPOINT`]),
     region: required(`${prefix}_REGION`, process.env[`${prefix}_REGION`]),
     bucket: required(`${prefix}_BUCKET`, process.env[`${prefix}_BUCKET`]),
     keyId: required(`${prefix}_KEY_ID`, process.env[`${prefix}_KEY_ID`]),
     applicationKey: required(`${prefix}_APPLICATION_KEY`, process.env[`${prefix}_APPLICATION_KEY`]),
-    environment: environment as EvidenceB2Config["environment"],
+    environment,
     bucketClass,
   };
 }

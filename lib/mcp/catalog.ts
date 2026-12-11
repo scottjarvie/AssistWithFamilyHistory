@@ -294,7 +294,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get evidence files",
     description:
-      "BATCH. Ask for up to 10 evidence items at once by {kind,id} and receive approved evidence as content blocks, including eligible cleaned copies from this connection’s own uploads. When an exact original is needed, explicitly request delivery `original` for one media item. Where the original is already eligible for AI use, this returns a Family History download link that expires within one minute and rechecks access at use. Cleaned copies remain eligible through the regular request. Anything not delivered comes back in `skipped` with the reason and what to do. Never ask the person for a storage link; this is the only supported way to see a private file.",
+      "BATCH. Read up to 10 approved evidence items by {kind,id}, including eligible cleaned copies of your own uploads. Request delivery original for one media item to get an eligible link that expires within one minute and rechecks access. Check skipped for refusals and next steps.",
     implementedBy: "convex/mcpEvidence.getEvidenceBatch",
   },
   {
@@ -303,7 +303,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Begin evidence upload",
     description:
-      `Authorize one replay-safe upload for a person in scope (or multiple via additionalPersonIds). Photos up to ${formatBytes(siteDefaults.image)} by default (read uploadFileCaps.image from family_history_get_brief for the current limit); originals up to ${formatBytes(siteDefaults.original)} by default (read uploadFileCaps.original from family_history_get_brief for the current limit). Send sizeBytes and SHA-256; sourceId links a source. On deduplicated, use mediaId and skip PUT and finish. Otherwise PUT to the relay URL, or each part above ${formatBytes(EVIDENCE_RELAY_BODY_BYTES)}, then finish with the same operationId and uploadRef. Retry begin on interruption; skip PUT if alreadyUploaded; use a new operationId if UPLOAD_ATTEMPT_CLOSED. Keep the original locally. Check storageWarning. ` + AI_STORAGE_NOTE,
+      `Authorize one replay-safe upload. Photos up to ${formatBytes(siteDefaults.image)} by default (read uploadFileCaps.image from family_history_get_brief for the current limit); originals up to ${formatBytes(siteDefaults.original)} by default (read uploadFileCaps.original from family_history_get_brief for the current limit). Set vault_original to override external storage. Skip PUT and finish on deduplicated or registered_external. Otherwise PUT file or parts above ${formatBytes(EVIDENCE_RELAY_BODY_BYTES)}, then finish. Retry begin on interruption; skip PUT if alreadyUploaded; use a new operationId after UPLOAD_ATTEMPT_CLOSED. ` + AI_STORAGE_NOTE,
     implementedBy: "convex/mediaEvidenceStorage.beginMcpEvidenceUpload",
   },
   {
@@ -312,7 +312,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Finish evidence upload",
     description:
-      "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and queue evidence needing review. With sufficient confidence and linked evidence for every deceased subject, the vault can accept a cleaned copy for read-back by the uploading connection. Check storageWarning at 75% and 90%. " + AI_STORAGE_NOTE,
+      "Join any uploaded parts, verify length and SHA-256, make tiny and medium WebP copies, and save camera date and GPS as private proposals. Eligible cleaned copies can be read by the uploading AI. Read stored for bytes retained. " + AI_STORAGE_NOTE,
     implementedBy: "convex/mediaEvidenceStorage.finishMcpEvidenceUpload",
   },
   {
@@ -320,7 +320,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     requiredScope: "family_history:evidence:write",
     writes: true,
     title: "Begin evidence uploads",
-    description: "Begin up to 15 uploads. Each item gets operationId:index and an uploadRef for finish. Skip transfer on deduplicated entries.",
+    description: "Begin up to 15 uploads. Use operationId:index and uploadRef at finish. Skip transfer on deduplicated or registered_external.",
     implementedBy: "convex/mediaEvidenceStorage.beginMcpEvidenceUpload",
   },
   {

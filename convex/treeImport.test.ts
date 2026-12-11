@@ -1119,3 +1119,20 @@ test("harvest keeps distinct FamilySearch source IDs separate when they share a 
   const sources = await t.run(ctx => ctx.db.query("sources").collect());
   expect(sources.map(row => row.fsId).sort()).toEqual(["FSA-111", "FSB-222", "FSC-333"]);
 });
+
+test.each([0, 75, 90])("tree batches always include compact storage and warn at %d percent", async usedBytes => {
+  const { t, send } = await setup();
+  await t.run(async ctx => {
+    await ctx.db.insert("usageLimitSettings", {
+      key: "site", enforcement: "on", planStoredBytes: { free: 100 }, backfillCompletedAt: 1, updatedAt: 1, updatedBy: "fixture",
+    });
+    await ctx.db.insert("usageCounters", {
+      ownerId: owner, storedBytes: usedBytes, reservedBytes: 0, inFlight: 0, hourKey: "", hourUploads: 0,
+      dayKey: "", dayUploads: 0, dayUploadBytes: 0, dayDownloadBytes: 0, ready: true, revision: 0, updatedAt: 0,
+    });
+  });
+  const result = await send({ importKey: "storage-warning-test", batchIndex: 0, dryRun: true, people: [person(0)] });
+  expect(result.storage).toEqual({ ready: true, plan: "free", usedBytes, capBytes: 100, remainingBytes: 100 - usedBytes, percentUsed: usedBytes });
+  if (usedBytes === 0) expect(result.storageWarning).toBeUndefined();
+  else expect(result.storageWarning).toMatchObject({ level: usedBytes === 90 ? "critical" : "warning", percentUsed: usedBytes });
+});

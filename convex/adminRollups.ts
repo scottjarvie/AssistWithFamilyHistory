@@ -9,21 +9,28 @@
  *   accounts), importRuns, treeImports, gedcomImports, trustBoundaryShadowLog,
  *   peopleExplorerFailures, usageLimitEvents;
  * - small bookkeeping tables: mediaDeduplicationReceipts (with each media row's
- *   size), the `_storage` system table (Convex-held bytes), mcpGrants, apiKeys.
+ *   size), the `_storage` system table (Convex-held bytes), mcpGrants, apiKeys;
+ * - bounded media manifest pages and the per-person storage projection.
  *
  * It never scans the large research tables (persons, relationships, events,
  * citations, sourceFacts and the rest): their totals come from the counters.
  * It never copies anything a person wrote; rows hold numbers, tool names, AI
  * client names, record type names and account ids only.
  *
- * Read-only towards the product: it writes nothing but `adminDaily`.
+ * Rollup writes go to `adminDaily`. The storage projection owns its own backfill.
  */
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
 import { ADMIN_DAY_MS, adminDailyExpiredBefore, utcDayKey } from "./lib/adminCommandCenter/convexGuard";
 import { limitsFor } from "./usageLimits";
+import { uniqueConvexFile, uniqueMediaObjects } from "./lib/mediaFootprint";
+import {
+  EMPTY_STORAGE_BREAKDOWN, STORAGE_ACCOUNT_METRIC, STORAGE_BREAKDOWN_METRIC, STORAGE_PERSON_METRIC,
+  idSuffix, storageRank, type StorageBreakdown,
+} from "../lib/admin/storageBreakdown";
+import type { ActionCtx } from "./_generated/server";
 import { COUNT_TABLES } from "./vaultCounts";
 
 /** Tables the rollup reads by time range, and the fields it keeps from each row. */
@@ -195,10 +202,174 @@ export const dedupePage = internalQuery({
   handler: async (ctx, { cursor }) => {
     const page = await ctx.db.query("mediaDeduplicationReceipts").paginate({ cursor, numItems: 200 });
     let bytes = 0;
-    for (const receipt of page.page) bytes += (await ctx.db.get(receipt.mediaId as Id<"media">))?.sizeBytes ?? 0;
-    return { bytes, isDone: page.isDone, continueCursor: page.continueCursor };
+    const accountBytes: Record<string, number> = Object.create(null);
+    for (const receipt of page.page) {
+      const saved = receipt.savedBytes ?? (await ctx.db.get(receipt.mediaId))?.sizeBytes ?? 0;
+      bytes += saved;
+      if (isAccountOwner(receipt.vaultOwnerId)) accountBytes[receipt.vaultOwnerId] = (accountBytes[receipt.vaultOwnerId] ?? 0) + saved;
+    }
+    return { bytes, accountBytes: { ...accountBytes }, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });
+
+type MediaStorageFields = Pick<StorageBreakdown, "originalBytes" | "viewingCopyBytes" | "replacedHistoryBytes" |
+  "convexBytes" | "externalOriginalCount" | "externalOriginalSavedBytes">;
+
+export const mediaCompositionPage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("media").paginate({ cursor, numItems: 64, maximumBytesRead: 2_000_000 });
+    const accounts = new Map<string, MediaStorageFields>();
+    for (const row of page.page) {
+      const owner = row.vaultOwnerId;
+      if (!owner || !isAccountOwner(owner)) continue;
+      const bytes = accounts.get(owner) ?? {
+        originalBytes: 0, viewingCopyBytes: 0, replacedHistoryBytes: 0, convexBytes: 0,
+        externalOriginalCount: 0, externalOriginalSavedBytes: 0,
+      };
+      for (const { object, kind } of await uniqueMediaObjects(ctx, row)) {
+        const field = kind === "original" ? "originalBytes" : kind === "copy" ? "viewingCopyBytes" : "replacedHistoryBytes";
+        bytes[field] += object.sizeBytes;
+      }
+      bytes.convexBytes += (await uniqueConvexFile(ctx, row))?.size ?? 0;
+      const original = row.externalOriginal;
+      if (original && row.archivedAt === undefined && row.mediaState === "ready") {
+        const first = await ctx.db.query("media").withIndex("by_owner_external_hash", q =>
+          q.eq("vaultOwnerId", owner).eq("externalOriginal.sha256", original.sha256).eq("archivedAt", undefined).eq("mediaState", "ready"))
+          .filter(q => q.and(q.eq(q.field("externalOriginal.sizeBytes"), original.sizeBytes),
+            q.eq(q.field("externalOriginal.contentType"), original.contentType))).first();
+        if (first?._id === row._id) {
+          bytes.externalOriginalCount++;
+          bytes.externalOriginalSavedBytes += original.sizeBytes;
+        }
+      }
+      accounts.set(owner, bytes);
+    }
+    return { accounts: [...accounts.entries()], next: page.isDone ? null : page.continueCursor };
+  },
+});
+
+export const storageTotalsPage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("personStorageTotals").paginate({ cursor, numItems: OWNER_PAGE });
+    return {
+      accounts: page.page.map(({ vaultOwnerId, peopleWithMedia, allocatedBytes }) => ({ vaultOwnerId, peopleWithMedia, allocatedBytes })),
+      next: page.isDone ? null : page.continueCursor,
+    };
+  },
+});
+
+export const allocatedStoragePage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("personStorageRows").withIndex("by_allocated").order("desc").paginate({ cursor, numItems: PAGE });
+    return {
+      people: page.page.map(({ personId, vaultOwnerId, fileCount, originalBytes, viewingCopyBytes, sharedFileCount, externalOriginalCount, allocatedBytes }) =>
+        ({ personId, vaultOwnerId, fileCount, originalBytes, viewingCopyBytes, sharedFileCount, externalOriginalCount, allocatedBytes })),
+      next: page.isDone ? null : page.continueCursor,
+    };
+  },
+});
+
+async function writeStorageSnapshot(
+  ctx: ActionCtx, now: number, owners: Map<string, StorageBreakdown>, peopleReady: boolean,
+): Promise<void> {
+  for (let cursor: string | null = null;;) {
+    const page: { accounts: [string, MediaStorageFields][]; next: string | null } =
+      await ctx.runQuery(internal.adminRollups.mediaCompositionPage, { cursor });
+    for (const [owner, totals] of page.accounts) {
+      const account = ensureStorageAccount(owners, owner);
+      for (const key of Object.keys(totals) as (keyof MediaStorageFields)[]) account[key] += totals[key];
+    }
+    if (!page.next) break;
+    cursor = page.next;
+  }
+  for (let cursor: string | null = null;;) {
+    const page: { accounts: { vaultOwnerId: string; peopleWithMedia: number; allocatedBytes: number }[]; next: string | null } =
+      await ctx.runQuery(internal.adminRollups.storageTotalsPage, { cursor });
+    for (const { vaultOwnerId, peopleWithMedia, allocatedBytes } of page.accounts) {
+      if (!isAccountOwner(vaultOwnerId)) continue;
+      const account = ensureStorageAccount(owners, vaultOwnerId);
+      account.peopleWithMedia = peopleWithMedia;
+      account.allocatedBytes = allocatedBytes;
+      account.avgAllocatedBytesPerPerson = peopleWithMedia ? allocatedBytes / peopleWithMedia : 0;
+    }
+    if (!page.next) break;
+    cursor = page.next;
+  }
+
+  const day = new Date(now).toISOString();
+  const fleet = { ...EMPTY_STORAGE_BREAKDOWN };
+  const descendingRank = (count: number) => count - Math.ceil(count * 0.95) + 1;
+  for (const account of owners.values()) {
+    const { originalBytes, viewingCopyBytes, replacedHistoryBytes, convexBytes, dedupeSavedBytes,
+      externalOriginalCount, externalOriginalSavedBytes, peopleWithMedia, allocatedBytes } = account;
+    fleet.originalBytes += originalBytes;
+    fleet.viewingCopyBytes += viewingCopyBytes;
+    fleet.replacedHistoryBytes += replacedHistoryBytes;
+    fleet.convexBytes += convexBytes;
+    fleet.dedupeSavedBytes += dedupeSavedBytes;
+    fleet.externalOriginalCount += externalOriginalCount;
+    fleet.externalOriginalSavedBytes += externalOriginalSavedBytes;
+    fleet.peopleWithMedia += peopleWithMedia;
+    fleet.allocatedBytes += allocatedBytes;
+  }
+  fleet.avgAllocatedBytesPerPerson = fleet.peopleWithMedia ? fleet.allocatedBytes / fleet.peopleWithMedia : 0;
+
+  const top: RollupRow[] = [];
+  const accountRanks = new Map<string, number>();
+  let fleetRank = 0;
+  let ranksPending = [...owners.values()].filter(account => account.peopleWithMedia > 0).length;
+  for (let cursor: string | null = null; fleet.peopleWithMedia > 0;) {
+    const page: { people: Array<{
+      personId: string; vaultOwnerId: string; fileCount: number; originalBytes: number; viewingCopyBytes: number;
+      sharedFileCount: number; externalOriginalCount: number; allocatedBytes: number;
+    }>; next: string | null } = await ctx.runQuery(internal.adminRollups.allocatedStoragePage, { cursor });
+    for (const { personId, vaultOwnerId, ...detail } of page.people) {
+      const account = owners.get(vaultOwnerId);
+      if (!account?.peopleWithMedia) continue;
+      const rank = (accountRanks.get(vaultOwnerId) ?? 0) + 1;
+      accountRanks.set(vaultOwnerId, rank);
+      fleetRank++;
+      if (rank === 1) account.maxAllocatedBytesPerPerson = detail.allocatedBytes;
+      if (rank === descendingRank(account.peopleWithMedia)) {
+        account.p95AllocatedBytesPerPerson = detail.allocatedBytes;
+        ranksPending--;
+      }
+      if (fleetRank === 1) fleet.maxAllocatedBytesPerPerson = detail.allocatedBytes;
+      if (fleetRank === descendingRank(fleet.peopleWithMedia)) fleet.p95AllocatedBytesPerPerson = detail.allocatedBytes;
+      if (top.length < 20) top.push({
+        metric: STORAGE_PERSON_METRIC, day, subject: `${storageRank(top.length + 1)}|${idSuffix(vaultOwnerId)}|${idSuffix(personId)}`,
+        value: detail.allocatedBytes, detail,
+      });
+    }
+    if (!page.next || (top.length === 20 && ranksPending === 0 && fleetRank >= descendingRank(fleet.peopleWithMedia))) break;
+    cursor = page.next;
+  }
+
+  const accounts = [...owners.entries()].sort((a, b) =>
+    (b[1].originalBytes + b[1].viewingCopyBytes + b[1].convexBytes + b[1].replacedHistoryBytes) -
+    (a[1].originalBytes + a[1].viewingCopyBytes + a[1].convexBytes + a[1].replacedHistoryBytes) || a[0].localeCompare(b[0]));
+  const rows = [...top, ...accounts.map(([owner, detail], index) => ({
+    metric: STORAGE_ACCOUNT_METRIC, day, subject: `${storageRank(index + 1)}|${idSuffix(owner)}`,
+    value: detail.allocatedBytes, detail,
+  }))];
+  for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
+    await ctx.runMutation(internal.adminRollups.writeRows, { rows: rows.slice(i, i + WRITE_CHUNK) });
+  }
+  // Publish last so a failed or partial rollup never replaces the previous snapshot.
+  await ctx.runMutation(internal.adminRollups.writeRows, { rows: [{
+    metric: STORAGE_BREAKDOWN_METRIC, day, subject: "", value: now,
+    detail: { ...fleet, peopleReady: Number(peopleReady), totalAccounts: accounts.length },
+  }] });
+}
+
+function ensureStorageAccount(accounts: Map<string, StorageBreakdown>, owner: string) {
+  let account = accounts.get(owner);
+  if (!account) accounts.set(owner, account = { ...EMPTY_STORAGE_BREAKDOWN });
+  return account;
+}
 
 /** Upsert rollup rows (one per metric, day and subject) and prune rows past retention. */
 export const writeRows = internalMutation({
@@ -321,6 +492,7 @@ export const run = internalAction({
     // Today's snapshot from counters.
     const today = utcDayKey(now);
     const byType: Record<string, number> = {};
+    const storageAccounts = new Map<string, StorageBreakdown>();
     let accounts = 0;
     let storedBytes = 0;
     let records = 0;
@@ -330,6 +502,7 @@ export const run = internalAction({
       for (const owner of page.owners) {
         const snap = await ctx.runQuery(internal.adminRollups.accountSnapshot, { owner });
         accounts += 1;
+        ensureStorageAccount(storageAccounts, owner);
         storedBytes += snap.storedBytes;
         records += snap.records;
         for (const [table, n] of Object.entries(snap.counts)) byType[table] = (byType[table] ?? 0) + n;
@@ -361,8 +534,9 @@ export const run = internalAction({
     }
     let dedupeBytes = 0;
     for (let cursor: string | null = null; ;) {
-      const page: { bytes: number; isDone: boolean; continueCursor: string } = await ctx.runQuery(internal.adminRollups.dedupePage, { cursor });
+      const page: { bytes: number; accountBytes: Record<string, number>; isDone: boolean; continueCursor: string } = await ctx.runQuery(internal.adminRollups.dedupePage, { cursor });
       dedupeBytes += page.bytes;
+      for (const [owner, bytes] of Object.entries(page.accountBytes)) ensureStorageAccount(storageAccounts, owner).dedupeSavedBytes += bytes;
       if (page.isDone) break;
       cursor = page.continueCursor;
     }
@@ -373,6 +547,8 @@ export const run = internalAction({
     for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
       await ctx.runMutation(internal.adminRollups.writeRows, { rows: rows.slice(i, i + WRITE_CHUNK) });
     }
+    const migration = await ctx.runMutation(internal.personStorage.backfillPersonStorageRows, { schedule: true });
+    await writeStorageSnapshot(ctx, now, storageAccounts, migration.done);
     await ctx.runMutation(internal.adminRollups.pruneExpired, { now });
     return { rows: rows.length, accounts };
   },

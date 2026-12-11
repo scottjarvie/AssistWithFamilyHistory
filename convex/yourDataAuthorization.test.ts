@@ -23,13 +23,14 @@ for (const mode of ["enforce", "shadow", undefined]) {
         const reads = [
           () => client.action(api.yourData.exportPage, { vaultOwnerId: OWNER, table: "persons", cursor: null }),
           () => client.action(api.yourData.getYourStats, { vaultOwnerId: OWNER }),
+          () => client.action(api.yourData.getPersonStorageStats, { vaultOwnerId: OWNER }),
           () => client.action(api.yourData.getLibraryShelves, { vaultOwnerId: OWNER }),
         ];
         for (const read of reads) {
           if (caller === OWNER) {
             await expect(read()).resolves.toBeDefined();
           } else {
-            await expect(read()).rejects.toThrow(/Trust boundary denied/);
+            await expect(read()).rejects.toThrow(/Trust boundary denied|website person session required/);
           }
         }
         if (caller === OWNER) {

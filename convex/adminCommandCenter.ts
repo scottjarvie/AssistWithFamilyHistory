@@ -1,3 +1,8 @@
+import { v } from "convex/values";
+import {
+  STORAGE_ACCOUNT_METRIC, STORAGE_BREAKDOWN_METRIC, STORAGE_PERSON_METRIC,
+  idSuffix, readStorageBreakdown, storageRank, type FleetStorage,
+} from "../lib/admin/storageBreakdown";
 /**
  * Admin Command Center: the guarded, read-only admin queries behind /admin.
  *
@@ -501,5 +506,49 @@ export const siteNumbers = query({
       { key: "mcpCalls30d", label: "AI tool calls, 30 days", value: sum(calls), series: calls.map((p) => p.value) },
     ];
     return { generatedAt: now, extras, toolCalls: Object.fromEntries(groupBySubject(tools)) };
+  },
+});
+
+/** Fleet storage contains masked account/person labels and numeric rollup fields. */
+export const storageBreakdown = query({
+  args: { cursor: v.optional(v.number()), snapshotAt: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<FleetStorage> => {
+    await requireAdmin(ctx);
+    const snapshot = await ctx.db.query("adminDaily").withIndex("by_metric_day", q => {
+      const range = q.eq("metric", STORAGE_BREAKDOWN_METRIC);
+      return args.snapshotAt !== undefined && Number.isSafeInteger(args.snapshotAt) && Math.abs(args.snapshotAt) < 8e15
+        ? range.eq("day", new Date(args.snapshotAt).toISOString()) : range;
+    }).order("desc").first();
+    if (!snapshot) return {
+      generatedAt: null, peopleReady: false, fleet: readStorageBreakdown(undefined),
+      accounts: [], totalAccounts: 0, nextCursor: null, topPeople: [],
+    };
+    const cursor = Number.isSafeInteger(args.cursor) ? Math.max(0, args.cursor!) : 0;
+    const limit = 25;
+    const [accounts, people] = await Promise.all([
+      ctx.db.query("adminDaily").withIndex("by_metric_day_subject", q =>
+        q.eq("metric", STORAGE_ACCOUNT_METRIC).eq("day", snapshot.day).gt("subject", storageRank(cursor) + "|~"))
+        .take(limit + 1),
+      ctx.db.query("adminDaily").withIndex("by_metric_day_subject", q =>
+        q.eq("metric", STORAGE_PERSON_METRIC).eq("day", snapshot.day)).take(20),
+    ]);
+    return {
+      generatedAt: snapshot.value, peopleReady: snapshot.detail?.peopleReady === 1,
+      fleet: readStorageBreakdown(snapshot.detail), totalAccounts: snapshot.detail?.totalAccounts ?? 0,
+      accounts: accounts.slice(0, limit).map(row => ({
+        accountLabel: `Account …${idSuffix(row.subject?.split("|")[1] ?? "")}`, ...readStorageBreakdown(row.detail),
+      })),
+      nextCursor: accounts.length > limit ? cursor + limit : null,
+      topPeople: people.map(row => {
+        const [, owner, person] = row.subject?.split("|") ?? [];
+        const detail = row.detail ?? {};
+        return {
+          accountLabel: `Account …${idSuffix(owner ?? "")}`, personLabel: `Person …${idSuffix(person ?? "")}`,
+          fileCount: detail.fileCount ?? 0, originalBytes: detail.originalBytes ?? 0, viewingCopyBytes: detail.viewingCopyBytes ?? 0,
+          sharedFileCount: detail.sharedFileCount ?? 0, externalOriginalCount: detail.externalOriginalCount ?? 0,
+          allocatedBytes: detail.allocatedBytes ?? 0,
+        };
+      }),
+    };
   },
 });

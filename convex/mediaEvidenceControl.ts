@@ -1,3 +1,5 @@
+import { evidenceStorageInput } from "./lib/evidenceStorageFields";
+import { activeEvidenceBytes, mediaStorageReceipt, storageReceipt } from "./lib/mediaFootprint";
 import { FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
 import { confidenceFields } from "./lib/validators";
 import { confidenceDetails } from "../lib/vault/confidence";
@@ -6,7 +8,7 @@ import { canReadAutoAcceptedCopy, mediaAcceptanceEvidence, recordEvidenceDecisio
 import { normalizeAudioMime } from "./lib/media/audio";
 import { uploadAttemptRefusal, uploadRefusalOf } from "../lib/media/uploadRefusal";
 import { assertFileSize, reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
-import { isRenderedEvidenceImage } from "../lib/media/evidenceStandard";
+import { EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES, externalEvidenceUrl, isRenderedEvidenceImage } from "../lib/media/evidenceStandard";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Exact manifests are runtime-validated at this internal boundary. */
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -81,10 +83,11 @@ async function ownedPerson(ctx: any, owner: string, personId: string): Promise<D
 function reusableEvidence(row: Doc<"media"> | null, grant: Doc<"mcpGrants">, upload: {
   sha256: string; sizeBytes: number; contentType: string;
 }): row is Doc<"media"> {
+  const original = row?.b2Original ?? row?.externalOriginal;
   return row !== null && row.vaultOwnerId === grant.vaultOwnerId &&
     row.archivedAt === undefined && row.mediaState === "ready" &&
-    row.b2Original?.sha256 === upload.sha256 && row.b2Original.sizeBytes === upload.sizeBytes &&
-    row.b2Original.contentType.toLowerCase() === upload.contentType.toLowerCase() &&
+    original?.sha256 === upload.sha256 && original.sizeBytes === upload.sizeBytes &&
+    original.contentType.toLowerCase() === upload.contentType.toLowerCase() &&
     (grant.boundary.kind === "whole_workspace" || (
       row.personIds.length > 0 && row.personIds.every(id => personWithinGrantBoundary(grant.boundary, id))
     ));
@@ -145,6 +148,7 @@ export const planMcpEvidenceUpload = internalMutation({
     expiresAt: v.number(),
     input: v.object({
       ...confidenceFields,
+      ...evidenceStorageInput,
       personId: v.string(),
       additionalPersonIds: v.optional(v.array(v.string())),
       sourceId: v.optional(v.string()),
@@ -179,9 +183,10 @@ export const planMcpEvidenceUpload = internalMutation({
       }
     }
     let sourceId: Id<"sources"> | undefined;
+    let source: Doc<"sources"> | null = null;
     if (args.input.sourceId) {
       const normalized = ctx.db.normalizeId("sources", args.input.sourceId);
-      const source = normalized ? await ctx.db.get(normalized) : null;
+      source = normalized ? await ctx.db.get(normalized) : null;
       if (!source || source.archivedAt !== undefined || !matchesVaultOwner(source.vaultOwnerId, owner)) {
         machineError("NOT_FOUND", "The evidence source was not found.", "Use a source ID returned by Family History context.");
       }
@@ -195,6 +200,9 @@ export const planMcpEvidenceUpload = internalMutation({
           "That operation ID already describes a different evidence upload.",
           "Retry the original request exactly, or use a new operation ID for genuinely different evidence.",
         );
+      }
+      if (prior.registeredExternal && prior.mediaId) {
+        return { replayed: true as const, state: "registered_external" as const, mediaId: prior.mediaId };
       }
       if (prior.state === "ready" && prior.mediaId) {
         return {
@@ -220,6 +228,7 @@ export const planMcpEvidenceUpload = internalMutation({
         replayed: true as const,
         state: "authorized" as const,
         uploadRef: prior.ref,
+        storageMode: prior.resolvedStorageMode ?? "vault_original",
         expiresAt: prior.expiresAt,
         objectKey: prior.objectKey,
         contentType: prior.declaredContentType,
@@ -247,7 +256,43 @@ export const planMcpEvidenceUpload = internalMutation({
         machineError("NOT_FOUND", "The previously linked evidence is unavailable.",
           "Start a new upload operation for the current evidence.");
       }
-      return { replayed: true as const, state: "deduplicated" as const, mediaId: media._id, linkedPersonIds: receipt.linkedPersonIds };
+      return { replayed: true as const, state: "deduplicated" as const, mediaId: media._id, externalOriginalBytes: media.externalOriginal?.sizeBytes, linkedPersonIds: receipt.linkedPersonIds, sharedBlob: receipt.sharedBlob, savedBytes: receipt.savedBytes };
+    }
+
+    const rendered = isRenderedEvidenceImage(args.input.contentType);
+    const kind = rendered ? "image" : "original";
+    const declaredUrl = externalEvidenceUrl(args.input.externalOriginalUrl);
+    if (args.input.externalOriginalUrl && !declaredUrl) {
+      machineError("VALIDATION_ERROR", "The external original URL must be an HTTP or HTTPS link without credentials.", "Send a canonical source link or select vault_original.");
+    }
+    const sourceImageUrl = externalEvidenceUrl(source?.imageUrl);
+    const sourcePageUrl = externalEvidenceUrl(source?.url);
+    const externalOnlySourceUrl = source?.originalAvailability === "external_only"
+      ? (sourceImageUrl ?? sourcePageUrl)
+      : undefined;
+    const autoImageExternalUrl = sourceImageUrl &&
+      source?.originalAvailability !== "unavailable" &&
+      source?.originalAvailability !== "pending_upload"
+      ? sourceImageUrl
+      : undefined;
+    const autoExternalUrl = declaredUrl ?? externalOnlySourceUrl ?? autoImageExternalUrl;
+    const storageMode = args.input.storageMode ?? "auto";
+    const resolvedStorageMode = storageMode === "external_original" ||
+      (storageMode === "auto" && Boolean(autoExternalUrl) &&
+        (source?.originalAvailability === "external_only" ||
+          (rendered && args.input.sizeBytes > EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES)))
+      ? "external_original" as const : "vault_original" as const;
+    const externalOriginalUrl = resolvedStorageMode === "external_original"
+      ? (storageMode === "external_original"
+        ? (declaredUrl ?? sourceImageUrl ?? sourcePageUrl)
+        : autoExternalUrl)
+      : declaredUrl;
+    const externalLocalHint = args.input.externalLocalHint?.trim().slice(0, 500) || undefined;
+    const externalLocationKind = args.input.externalLocationKind ??
+      (externalOriginalUrl ? (/^(?:[^.]+\.)*familysearch\.org$/i.test(new URL(externalOriginalUrl).hostname) ? "familysearch" : "archive_url") :
+        externalLocalHint ? "local_disk" : "other");
+    if (resolvedStorageMode === "external_original" && !externalOriginalUrl && (!rendered || !externalLocalHint)) {
+      machineError("VALIDATION_ERROR", "External evidence needs a source location.", "Send an external original URL, or a local file hint for a rendered image.");
     }
 
     const now = Date.now();
@@ -259,6 +304,7 @@ export const planMcpEvidenceUpload = internalMutation({
       clientId: args.principal.clientId,
       operationId: args.operationId,
       requestHash: args.requestHash,
+      storageMode, resolvedStorageMode, externalOriginalUrl, externalLocationKind, externalLocalHint,
       ...confidenceDetails(args.input),
       title: args.input.title,
       description: args.input.description,
@@ -277,31 +323,80 @@ export const planMcpEvidenceUpload = internalMutation({
       createdAt: now,
       expiresAt: args.expiresAt,
     };
-    if(normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx,owner,args.input.audioKind ?? "audio",args.input.sizeBytes);
-    const kind = isRenderedEvidenceImage(args.input.contentType) ? "image" : "original";
-    const candidates = ctx.db.query("media").withIndex("by_owner_original_hash", q =>
-      q.eq("vaultOwnerId", owner).eq("b2Original.sha256", args.input.sha256)
-        .eq("archivedAt", undefined).eq("mediaState", "ready"),
-    ).filter(q => q.eq(q.field("b2Original.sizeBytes"), args.input.sizeBytes));
-    for await (const media of candidates) {
-      if (!reusableEvidence(media, grant, args.input) || (sourceId && media.sourceId && sourceId !== media.sourceId)) continue;
-      const additions = personIds.filter(id => !media.personIds.includes(id));
-      const attachSource = sourceId && !media.sourceId;
-      // Extending an approved item's links could change who can see it. New
-      // associations can be added to private evidence still awaiting review.
-      if ((additions.length || attachSource) &&
-          (media.privacyLevel !== "private" || media.reviewStatus !== "unreviewed" || media.aiUseAllowed === true)) continue;
-      await assertFileSize(ctx, owner, kind, args.input.sizeBytes);
-      if (additions.length || attachSource) {
-        await ctx.db.patch(media._id, { personIds: [...media.personIds, ...additions], sourceId: media.sourceId ?? sourceId, updatedAt: now });
+    const candidates = [
+      ctx.db.query("media").withIndex("by_owner_original_hash", q =>
+        q.eq("vaultOwnerId", owner).eq("b2Original.sha256", args.input.sha256)
+          .eq("archivedAt", undefined).eq("mediaState", "ready"))
+        .filter(q => q.and(q.eq(q.field("b2Original.sizeBytes"), args.input.sizeBytes),
+          q.eq(q.field("b2Original.contentType"), args.input.contentType))),
+      ...(resolvedStorageMode === "external_original" ? [
+        ctx.db.query("media").withIndex("by_owner_external_hash", q =>
+          q.eq("vaultOwnerId", owner).eq("externalOriginal.sha256", args.input.sha256)
+            .eq("archivedAt", undefined).eq("mediaState", "ready"))
+          .filter(q => q.and(q.eq(q.field("externalOriginal.sizeBytes"), args.input.sizeBytes),
+            q.eq(q.field("externalOriginal.contentType"), args.input.contentType))),
+      ] : []),
+    ];
+    // Prefer the existing vault-held bytes when both modes have a match.
+    for (const query of candidates) {
+      // An exact hash is not authority to discover evidence outside a
+      // selected-people connection. Whole-workspace grants can reuse it vault-wide.
+      const media = grant.boundary.kind === "whole_workspace" ? await query.first() :
+        (await query.take(32)).find(row => reusableEvidence(row, grant, args.input));
+      if (!media) continue;
+      const allPeople = [...new Set([...media.personIds, ...personIds])];
+      const direct = reusableEvidence(media, grant, args.input) &&
+        media.privacyLevel === "private" && media.reviewStatus === "unreviewed" &&
+        media.aiUseAllowed !== true && (!sourceId || !media.sourceId || sourceId === media.sourceId) &&
+        allPeople.length <= 31;
+      const savedBytes = activeEvidenceBytes(media);
+      let mediaId = media._id;
+      if (direct) {
+        if (allPeople.length !== media.personIds.length || (sourceId && !media.sourceId)) {
+          await ctx.db.patch(media._id, { personIds: allPeople, sourceId: media.sourceId ?? sourceId, updatedAt: now });
+        }
+      } else {
+        const externalOriginal = media.externalOriginal && {
+          ...media.externalOriginal,
+          ...(externalOriginalUrl ? { canonicalUrl: externalOriginalUrl, locationKind: externalLocationKind } : {}),
+          // A local path belongs to the upload that declared it.
+          localHint: externalLocalHint,
+        };
+        mediaId = await ctx.db.insert("media", {
+          ...newEvidenceFields(session, now),
+          b2Original: media.b2Original,
+          b2Renditions: media.b2Renditions,
+          renditionState: media.renditionState,
+          externalOriginal,
+          metadataProposal: media.metadataProposal && {
+            ...media.metadataProposal, decision: "pending", acceptedAt: undefined, declinedAt: undefined,
+          },
+          sharedBlobOfMediaId: media.sharedBlobOfMediaId ?? media._id,
+          ...(media.rightsStatus === "restricted" ? { rightsStatus: "restricted" as const } : {}),
+        });
+        await decideUploadedEvidence(ctx, mediaId, session);
       }
+      const sharedBlob = direct ? undefined : true as const;
       await ctx.db.insert("mediaDeduplicationReceipts", {
         vaultOwnerId: owner, grantId: grant._id, operationId: args.operationId, requestHash: args.requestHash,
-        mediaId: media._id, linkedPersonIds: personIds,
+        mediaId, linkedPersonIds: personIds, sharedBlob, savedBytes,
       });
-      return { replayed: false as const, state: "deduplicated" as const, mediaId: media._id, linkedPersonIds: personIds };
+      return { replayed: false as const, state: "deduplicated" as const, mediaId, externalOriginalBytes: media.externalOriginal?.sizeBytes, linkedPersonIds: personIds, sharedBlob, savedBytes };
     }
 
+    if (!rendered && resolvedStorageMode === "external_original") {
+      const mediaId = await ctx.db.insert("media", {
+        ...newEvidenceFields(session, now),
+        externalOriginal: externalManifest(session, "client_declared", new Date(now).toISOString()),
+      });
+      await decideUploadedEvidence(ctx, mediaId, session);
+      await ctx.db.insert("mediaUploadSessions", {
+        ...session, state: "ready", registeredExternal: true, mediaId, finalizedAt: now,
+      });
+      return { replayed: false as const, state: "registered_external" as const, mediaId };
+    }
+
+    if (normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx, owner, args.input.audioKind ?? "audio", args.input.sizeBytes);
     const reservation=await reserveOperation(ctx,owner,args.operationId,args.input.sizeBytes,"mcp",kind);
     await ctx.db.patch(reservation._id,{expiresAt:args.expiresAt});
     await ctx.db.insert("mediaUploadSessions", {
@@ -313,6 +408,7 @@ export const planMcpEvidenceUpload = internalMutation({
       replayed: false as const,
       state: "authorized" as const,
       uploadRef: args.uploadRef,
+      storageMode: resolvedStorageMode,
       expiresAt: args.expiresAt,
       objectKey: args.objectKey,
       contentType: args.input.contentType,
@@ -498,6 +594,7 @@ export const claimSessionForFinish = internalMutation({
     if (session.state === "ready" && session.mediaId) return {
       ...session, replayed: true as const,
       autoAccepted: await canReadAutoAcceptedCopy(ctx, await ctx.db.get(session.mediaId), grant),
+      stored: session.storedReceipt ?? mediaStorageReceipt(await ctx.db.get(session.mediaId)),
     };
     if (session.state === "uploaded") {
       machineError("UPLOAD_IN_PROGRESS", "This evidence upload is already being verified.", "Retry finish once with the same operation ID and uploadRef.");
@@ -554,6 +651,7 @@ export const commitMcpEvidenceUpload = internalMutation({
       const media = await ctx.db.get(session.mediaId);
       return { replayed: true as const, mediaId: session.mediaId, original: media?.b2Original,
         autoAccepted: await canReadAutoAcceptedCopy(ctx, media, grant), storage: await summaryFor(ctx, owner),
+        stored: session.storedReceipt ?? (media ? mediaStorageReceipt(media) : undefined),
         sourceContentId: session.sourceContentId, textTruncated: session.textTruncated };
     }
     if (session.state !== "uploaded" || session.expiresAt <= Date.now()) {
@@ -564,48 +662,28 @@ export const commitMcpEvidenceUpload = internalMutation({
     }
 
     const now = Date.now();
-    const rendered = Boolean(args.tiny && args.medium && args.large);
-    if (!rendered && (args.tiny || args.medium || args.large)) {
-      machineError("VALIDATION_ERROR", "An image needs all three display copies or none.", "Retry the finish call with the same operation ID.");
+    const rendered = isRenderedEvidenceImage(session.declaredContentType);
+    if (rendered ? (!args.tiny || !args.medium) : (args.tiny || args.medium || args.large)) {
+      machineError("VALIDATION_ERROR", "Rendered images need tiny and medium viewing copies.", "Retry finish with the same operation ID.");
     }
+    const external = session.resolvedStorageMode === "external_original";
     const contentType = args.original.contentType.toLowerCase();
     const isText = contentType === "text/plain" || contentType === "text/markdown";
-    const mediaType = contentType.startsWith("audio/")
-      ? "audio" as const
-      : contentType === "application/pdf" || isText
-        ? "document" as const
-        : contentType === "image/tiff"
-          ? "scan" as const
-          : "photo" as const;
-    await assertFileSize(ctx,owner,isRenderedEvidenceImage(args.original.contentType)?"image":"original",args.original.sizeBytes);
-    if(normalizeAudioMime(args.original.contentType)) await assertFileSize(ctx,owner,session.audioKind ?? "audio",args.original.sizeBytes);
-    await commitOperation(ctx,owner,session.operationId,args.original.sizeBytes);
-    await addCopies(ctx,owner,[args.tiny,args.medium,args.large].reduce((n,r)=>n+(r?.sizeBytes ?? 0),0));
+    await assertFileSize(ctx, owner, rendered ? "image" : "original", args.original.sizeBytes);
+    if (normalizeAudioMime(contentType)) await assertFileSize(ctx, owner, session.audioKind ?? "audio", args.original.sizeBytes);
+    const viewingCopyBytes = [args.tiny, args.medium, args.large].reduce((n, r) => n + (r?.sizeBytes ?? 0), 0);
+    await commitOperation(ctx, owner, session.operationId, external ? 0 : args.original.sizeBytes, viewingCopyBytes);
+    if (viewingCopyBytes) await addCopies(ctx, owner, viewingCopyBytes);
     const mediaId = await ctx.db.insert("media", {
-      vaultOwnerId: owner,
-      type: mediaType,
-      ...confidenceDetails(session),
-      title: session.title,
-      description: session.description,
-      mimeType: args.original.contentType,
+      ...newEvidenceFields(session, now),
+      mimeType: contentType,
       sizeBytes: args.original.sizeBytes,
-      personIds: session.personIds,
-      sourceId: session.sourceId,
-      mediaState: "ready",
       renditionState: rendered ? "ready" : undefined,
       uploadSessionRef: session.ref,
-      b2Original: args.original,
-      b2Renditions: rendered ? { tiny: args.tiny!, medium: args.medium!, large: args.large! } : undefined,
+      b2Original: external ? undefined : args.original,
+      externalOriginal: external ? externalManifest(session, "server_verified", args.original.verifiedAt, args.original) : undefined,
+      b2Renditions: rendered ? { tiny: args.tiny!, medium: args.medium!, large: args.large } : undefined,
       metadataProposal: args.metadataProposal,
-      recordedVia: { actorKind: "chosen_ai", clientName: session.clientId, grantId: session.grantId },
-      privacyLevel: "private",
-      reviewStatus: "unreviewed",
-      rightsStatus: "unknown",
-      aiUseAllowed: false,
-      privacyReviewNote:
-        "A chosen AI uploaded this evidence. Review its exact source, rights, people, and proposed camera date/location before allowing any later AI use.",
-      createdAt: now,
-      updatedAt: now,
     });
     let sourceContentId: Id<"sourceContents"> | undefined;
     const text = args.decodedText?.text;
@@ -628,23 +706,14 @@ export const commitMcpEvidenceUpload = internalMutation({
       }
     }
     const textTruncated = sourceContentId && args.decodedText?.truncated ? true as const : undefined;
-    const media = (await ctx.db.get(mediaId))!;
-    const { evidenceIds, privacyRisk, livingOrUnknown } = await mediaAcceptanceEvidence(ctx, owner, media);
-    const verdict = evaluateAutoAccept({
-      kind: "media", confidenceScore: session.confidenceScore, hasLinkedEvidence: evidenceIds.length > 0,
-      livingOrUnknown, privacyRisk,
-    });
-    const autoAccepted = !isText && verdict.accepted;
-    if (autoAccepted) await ctx.db.patch(mediaId, {
-      reviewStatus: "ai_accepted",
-      privacyLevel: "family_review",
-      privacyReviewNote: "Automatic read-back is limited to cleaned images and the connection that uploaded this evidence.",
-    });
-    await recordEvidenceDecision(ctx, owner, "media", mediaId, verdict.accepted ? (isText ? "privacy" : "supported") : verdict.reason, {
-      evidenceIds, record: media, actor: { grantId: session.grantId, operationId: session.operationId, clientId: session.clientId },
-    });
-    await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now, sourceContentId, textTruncated });
-    return { replayed: false as const, mediaId, autoAccepted, original: args.original, sourceContentId, textTruncated, storage:await summaryFor(ctx,owner) };
+    const autoAccepted = await decideUploadedEvidence(ctx, mediaId, session);
+    const stagedOriginalVersionId = external ? args.original.versionId : undefined;
+    const stored = storageReceipt(external ? 0 : args.original.sizeBytes, viewingCopyBytes, external ? args.original.sizeBytes : 0);
+    await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now, sourceContentId, textTruncated, stagedOriginalVersionId, storedReceipt: stored });
+    if (external) await ctx.scheduler.runAfter(5 * 60_000, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
+    return { replayed: false as const, mediaId, autoAccepted, original: args.original, sourceContentId, textTruncated,
+      stored,
+      storage: await summaryFor(ctx, owner) };
     } catch(error) {const refusal=uploadRefusalOf(error);if(refusal)return {refusal};throw error;}
   },
 });
@@ -694,9 +763,17 @@ export const sessionForCleanup = internalQuery({
       .first();
     if (!session) return null;
     const media = session.mediaId ? await ctx.db.get(session.mediaId) : null;
-    return {session,
-      protectedHistory:(media?.replacedB2Files ?? []).some(file=>file.original.objectKey===session.objectKey),
-      manifests:media?.b2Original?{original:media.b2Original,tiny:media.b2Renditions?.tiny,medium:media.b2Renditions?.medium,large:media.b2Renditions?.large}:null};
+    // A successful upload may have been archived or replaced since it was
+    // committed. Its exact versions can still be referenced by link rows.
+    const history = media?.replacedB2Files ?? [];
+    const owned = (object: Doc<"media">["b2Original"]) => object?.objectKey.startsWith(session.objectKey.replace(/original$/, ""));
+    const manifests = {
+      original: owned(media?.b2Original) ? media?.b2Original : undefined,
+      ...Object.fromEntries(Object.entries(media?.b2Renditions ?? {}).filter(([, object]) => owned(object))),
+    };
+    return { session, protectedHistory: history.some(file => owned(file.original) || Object.values(file.renditions ?? {}).some(owned)),
+      manifests: Object.values(manifests).some(Boolean) ? manifests : null };
+
   },
 });
 
@@ -723,3 +800,89 @@ export const clearOrphanedCopies=internalMutation({args:{uploadRef:v.string()},h
  await removeStoredBytes(ctx,session.vaultOwnerId,session.orphanedBytes ?? 0);
  await ctx.db.patch(session._id,{orphanedBytes:0});
 }});
+
+export const clearStagedOriginal = internalMutation({
+  args: { uploadRef: v.string(), versionId: v.string() },
+  handler: async (ctx, args) => {
+    const session = await ctx.db.query("mediaUploadSessions").withIndex("by_ref", q => q.eq("ref", args.uploadRef)).unique();
+    if (session?.stagedOriginalVersionId === args.versionId) {
+      await ctx.db.patch(session._id, { stagedOriginalVersionId: undefined });
+    }
+  },
+});
+
+type EvidenceIntake = Pick<Doc<"mediaUploadSessions">, "vaultOwnerId" | "title" | "description" | "personIds" |
+  "sourceId" | "declaredContentType" | "declaredSizeBytes" | "confidenceScore" | "confidenceBasis" |
+  "grantId" | "operationId" | "clientId">;
+
+function newEvidenceFields(session: EvidenceIntake, now: number) {
+  const contentType = session.declaredContentType;
+  return {
+    vaultOwnerId: session.vaultOwnerId,
+    type: contentType.startsWith("audio/") ? "audio" as const :
+      contentType === "application/pdf" || contentType.startsWith("text/") ? "document" as const :
+        contentType === "image/tiff" ? "scan" as const : "photo" as const,
+    ...confidenceDetails(session),
+    title: session.title, description: session.description, personIds: session.personIds, sourceId: session.sourceId,
+    mimeType: contentType, sizeBytes: session.declaredSizeBytes, mediaState: "ready" as const,
+    recordedVia: { actorKind: "chosen_ai" as const, clientName: session.clientId, grantId: session.grantId },
+    privacyLevel: "private" as const, reviewStatus: "unreviewed" as const, rightsStatus: "unknown" as const, aiUseAllowed: false,
+    privacyReviewNote: "A chosen AI added this evidence. Review its source, rights, people, and metadata before allowing later AI use.",
+    createdAt: now, updatedAt: now,
+  };
+}
+
+function externalManifest(
+  session: Pick<Doc<"mediaUploadSessions">, "expectedSha256" | "declaredSizeBytes" | "declaredContentType" |
+    "externalLocationKind" | "externalOriginalUrl" | "externalLocalHint">,
+  checksumSource: "client_declared" | "server_verified",
+  verifiedAt: string,
+  dimensions?: { width?: number; height?: number },
+): NonNullable<Doc<"media">["externalOriginal"]> {
+  return {
+    locationKind: session.externalLocationKind ?? "other",
+    canonicalUrl: session.externalOriginalUrl, localHint: session.externalLocalHint,
+    sha256: session.expectedSha256, sizeBytes: session.declaredSizeBytes, contentType: session.declaredContentType,
+    width: dimensions?.width, height: dimensions?.height, checksumSource, verifiedAt,
+  };
+}
+
+async function decideUploadedEvidence(ctx: MutationCtx, mediaId: Id<"media">, session: EvidenceIntake) {
+  const media = (await ctx.db.get(mediaId))!;
+  const owner = session.vaultOwnerId;
+  const evidence = await mediaAcceptanceEvidence(ctx, owner, media);
+  const verdict = evaluateAutoAccept({
+    kind: "media", confidenceScore: session.confidenceScore, hasLinkedEvidence: evidence.evidenceIds.length > 0,
+    livingOrUnknown: evidence.livingOrUnknown, privacyRisk: evidence.privacyRisk,
+  });
+  if (verdict.accepted) await ctx.db.patch(mediaId, {
+    reviewStatus: "ai_accepted",
+    privacyLevel: "family_review",
+    privacyReviewNote: "Automatic read-back is limited to cleaned images and the connection that uploaded this evidence.",
+  });
+  await recordEvidenceDecision(ctx, owner, "media", mediaId, verdict.accepted ? "supported" : verdict.reason, {
+    evidenceIds: evidence.evidenceIds, record: media,
+    actor: { grantId: session.grantId, operationId: session.operationId, clientId: session.clientId },
+  });
+  return verdict.accepted;
+}
+
+/** A relay can only reclaim versions no media row pins, including retained history. */
+export const hasProtectedObjectVersion = internalQuery({
+  args: { bucketName: v.string(), objectKey: v.string(), versionId: v.optional(v.string()), exceptVersion: v.optional(v.string()) },
+  handler: async (ctx, { bucketName, objectKey, versionId, exceptVersion }): Promise<boolean> => {
+    if (exceptVersion !== undefined) {
+      const [earlier, later] = await Promise.all([
+        ctx.db.query("mediaObjectRefs").withIndex("by_object_version", q =>
+          q.eq("bucketName", bucketName).eq("objectKey", objectKey).lt("versionId", exceptVersion)).first(),
+        ctx.db.query("mediaObjectRefs").withIndex("by_object_version", q =>
+          q.eq("bucketName", bucketName).eq("objectKey", objectKey).gt("versionId", exceptVersion)).first(),
+      ]);
+      return Boolean(earlier || later);
+    }
+    return Boolean(await ctx.db.query("mediaObjectRefs").withIndex("by_object_version", q => {
+      const range = q.eq("bucketName", bucketName).eq("objectKey", objectKey);
+      return versionId === undefined ? range : range.eq("versionId", versionId);
+    }).first());
+  },
+});

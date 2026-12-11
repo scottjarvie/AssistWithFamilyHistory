@@ -94,11 +94,11 @@ test("L10/14/19: resumable all-owner count reports missing attribution and refus
 import {seedGrant} from "../lib/mcp/testSupport";
 import {EvidenceB2Store} from "../lib/media/evidenceB2";
 function storageEnvironment(){vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT","development");for(const kind of ["PRIVATE","PUBLIC"])for(const [key,value] of Object.entries({ENDPOINT:"https://storage.example.test",REGION:"synthetic",BUCKET:`synthetic-${kind}`,KEY_ID:"invented",APPLICATION_KEY:"invented"}))vi.stubEnv(`B2_${kind}_${key}`,value);}
-async function aiSession(t:ReturnType<typeof setup>,ref="synthetic-session",sizeBytes=5,sha256="a".repeat(64)){
+async function aiSession(t:ReturnType<typeof setup>,ref="synthetic-session",sizeBytes=5,sha256="a".repeat(64), intake: { contentType?: string; externalOriginalUrl?: string } = {}){
  const personId=await t.run(ctx=>ctx.db.insert("persons",{vaultOwnerId:owner,name:{given:"Invented",surname:"Ancestor"},sex:"unknown",living:false,researchStatus:"basic",createdAt:0,updatedAt:0}));
  const principal={subject:owner,issuer,clientId:"synthetic-media-client",scopes:[]};const grantId=await seedGrant(t,{vaultOwnerId:owner,issuer,clientId:principal.clientId,scopes:["family_history:evidence:write"]});
  const args={principal,grantId,operationId:ref,uploadRef:ref};
- const planned=await t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload,{...args,requestHash:"synthetic",relayTokenHash:"synthetic",objectKey:`synthetic/${ref}/original`,expiresAt:Date.now()+60000,input:{personId:String(personId),title:"Invented scan",fileName:"invented.jpg",contentType:"image/jpeg",sizeBytes,sha256}});
+ const planned=await t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload,{...args,requestHash:"synthetic",relayTokenHash:"synthetic",objectKey:`synthetic/${ref}/original`,expiresAt:Date.now()+60000,input:{personId:String(personId),title:"Invented scan",fileName:"invented.jpg",contentType:"image/jpeg",sizeBytes,sha256,...intake}});
  return {args,planned};
 }
 function manifest(slot:string){return {bucketClass:"private" as const,bucketName:"synthetic-private",objectKey:`synthetic/synthetic-session/${slot}`,versionId:`invented-${slot}`,sha256:"a".repeat(64),contentType:"image/jpeg",sizeBytes:5,metadataClean:slot!=="original",verifiedAt:"2026-11-11T00:00:00Z"};}
@@ -137,7 +137,7 @@ test("S6/42/43: real AI finish generates and counts copies without charging extr
  const head=vi.spyOn(EvidenceB2Store.prototype,"head").mockResolvedValue({versionId:"synthetic-original",sizeBytes:bytes.byteLength,contentType:"image/jpeg"});
  const read=vi.spyOn(EvidenceB2Store.prototype,"read").mockResolvedValue(bytes);
  const put=vi.spyOn(EvidenceB2Store.prototype,"put").mockImplementation(async input=>({versionId:`synthetic-${input.objectKey.split("/").at(-1)}`,sha256:sha256Hex(input.bytes)}));
- try{const result=await t.action(internal.mediaEvidenceStorage.finishMcpEvidenceUpload,{principal:args.principal,grantId:args.grantId,operationId:args.operationId,requestHash:"synthetic",input:{uploadRef:args.uploadRef}});expect(result).toMatchObject({status:"pending_person_review"});expect(put).toHaveBeenCalledTimes(3);const total=bytes.byteLength+put.mock.calls.reduce((n,[input])=>n+input.bytes.byteLength,0);expect(await numbers(t)).toMatchObject({storedBytes:total,reservedBytes:0,dayUploads:1,hourUploads:1,inFlight:0});}finally{head.mockRestore();read.mockRestore();put.mockRestore();}
+ try{const result=await t.action(internal.mediaEvidenceStorage.finishMcpEvidenceUpload,{principal:args.principal,grantId:args.grantId,operationId:args.operationId,requestHash:"synthetic",input:{uploadRef:args.uploadRef}});expect(result).toMatchObject({status:"pending_person_review"});expect(put).toHaveBeenCalledTimes(2);const total=bytes.byteLength+put.mock.calls.reduce((n,[input])=>n+input.bytes.byteLength,0);expect(await numbers(t)).toMatchObject({storedBytes:total,reservedBytes:0,dayUploads:1,hourUploads:1,inFlight:0});}finally{head.mockRestore();read.mockRestore();put.mockRestore();}
 });
 test("41: a full allowance never refuses or charges the owner's streamed export",async()=>{const t=setup();await settings(t,{planStoredBytes:{free:0}});await t.run(ctx=>ctx.db.insert("persons",{vaultOwnerId:owner,name:{given:"Invented",surname:"Export"},sex:"unknown",living:false,researchStatus:"basic",createdAt:0,updatedAt:0}));const output=await person(t).action(api.yourData.exportPage,{vaultOwnerId:owner,table:"persons",cursor:null});expect(output.rows).toHaveLength(1);expect(await numbers(t)).toBeNull();});
 test("14/19/40: an unregistered system-storage blob blocks global backfill completion",async()=>{const t=setup();await blob(t);let job=await t.mutation(internal.usageRecount.allAccountsStep,{dryRun:false});let blocked=false;for(let n=0;n<25&&!job.done;n++){try{job=await t.mutation(internal.usageRecount.allAccountsStep,{jobId:job.jobId});}catch(error){expect(String(error)).toContain("Backfill incomplete");blocked=true;break;}}expect(blocked).toBe(true);expect(job.unattributedFiles).toBe(1);});
@@ -212,4 +212,73 @@ test.each(Object.entries({webm:"audio/webm",ogg:"audio/ogg",mp4:"audio/mp4",aac:
   expect(await t.run(ctx=>ctx.db.query("media").first())).toMatchObject({type:"audio",mediaState:"ready",mimeType:contentType});
   expect(await numbers(t)).toMatchObject({storedBytes:bytes.length,reservedBytes:0,dayUploads:1});
  }finally{head.mockRestore();digest.mockRestore();range.mockRestore();complete.mockRestore();}
+});
+
+test("external scans verify the staged original and charge only two WebP copies", async () => {
+  const t = setup();
+  storageEnvironment();
+  await settings(t, { planStoredBytes: { free: 10_000_000 } });
+  const original = new Uint8Array(await sharp({
+    create: { width: 1024, height: 800, channels: 3, background: "#888888" },
+  }).png({ compressionLevel: 0 }).toBuffer());
+  const hash = sha256Hex(original);
+  const sizeBytes = original.byteLength;
+  expect(sizeBytes).toBeGreaterThan(2 * 1024 * 1024);
+  const { args, planned } = await aiSession(t, "synthetic-external-scan", sizeBytes, hash, {
+    contentType: "image/png", externalOriginalUrl: "https://www.familysearch.org/ark:/61903/fixture",
+  });
+  expect(planned).toMatchObject({ state: "authorized", storageMode: "external_original" });
+  const head = vi.spyOn(EvidenceB2Store.prototype, "head").mockResolvedValue({
+    versionId: "staged-original-version", sizeBytes, contentType: "image/png",
+  });
+  const read = vi.spyOn(EvidenceB2Store.prototype, "read").mockResolvedValue(original);
+  const put = vi.spyOn(EvidenceB2Store.prototype, "put").mockImplementation(async input => ({
+    versionId: `version-${input.objectKey.split("/").at(-1)}`, sha256: sha256Hex(input.bytes),
+  }));
+  const deletion = vi.spyOn(EvidenceB2Store.prototype, "deleteVersion").mockResolvedValue();
+  try {
+    const response = await t.action(internal.mediaEvidenceStorage.finishMcpEvidenceUpload, {
+      principal: args.principal, grantId: args.grantId, operationId: args.operationId, requestHash: "synthetic",
+      input: { uploadRef: args.uploadRef },
+    });
+    const copyBytes = put.mock.calls.reduce((sum, [input]) => sum + input.bytes.byteLength, 0);
+    expect(copyBytes).toBeGreaterThan(0);
+    expect(put.mock.calls.map(([input]) => input.contentType)).toEqual(["image/webp", "image/webp"]);
+    expect(response).toMatchObject({ stored: {
+      mode: "external_original", originalBytes: 0, viewingCopyBytes: copyBytes, totalBytes: copyBytes, externalOriginalBytes: sizeBytes,
+    } });
+    expect(deletion).toHaveBeenCalledWith("synthetic/synthetic-external-scan/original", "staged-original-version");
+    expect(deletion.mock.calls.every(([key]) => key.endsWith("/original"))).toBe(true);
+    const media = await t.run(ctx => ctx.db.query("media").first());
+    expect(media?.externalOriginal).toMatchObject({ checksumSource: "server_verified", sha256: hash, sizeBytes, locationKind: "familysearch" });
+    expect(media?.b2Original).toBeUndefined();
+    expect(media?.b2Renditions?.large).toBeUndefined();
+    expect(media?.metadataProposal?.extractedFromOriginalSha256).toBe(hash);
+    expect(await numbers(t)).toMatchObject({ storedBytes: copyBytes, reservedBytes: 0, inFlight: 0 });
+    for (let step = 0; step < 2; step++) await t.mutation(internal.usageLimits.recomputeStep, { ownerId: owner });
+    expect(await numbers(t)).toMatchObject({ storedBytes: copyBytes });
+    expect(await t.action(internal.mediaEvidenceStorage.finishMcpEvidenceUpload, {
+      principal: args.principal, grantId: args.grantId, operationId: args.operationId, requestHash: "synthetic",
+      input: { uploadRef: args.uploadRef },
+    })).toMatchObject({ replayed: true, stored: { totalBytes: copyBytes } });
+    // After expiry, cleanup sweeps any stray retried PUT versions of the external session's original key.
+    const deleteExcept = vi.spyOn(EvidenceB2Store.prototype, "deleteVersionsExcept").mockResolvedValue();
+    const deleteAll = vi.spyOn(EvidenceB2Store.prototype, "deleteAllVersions").mockResolvedValue();
+    try {
+      await t.run(async ctx => {
+        const s = await ctx.db.query("mediaUploadSessions").first();
+        if (s) await ctx.db.patch(s._id, { expiresAt: Date.now() - 1000 });
+      });
+      await t.action(internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: args.uploadRef });
+      expect(deleteAll).toHaveBeenCalledWith("synthetic/synthetic-external-scan/original");
+    } finally {
+      deleteExcept.mockRestore();
+      deleteAll.mockRestore();
+    }
+  } finally {
+    head.mockRestore();
+    read.mockRestore();
+    put.mockRestore();
+    deletion.mockRestore();
+  }
 });

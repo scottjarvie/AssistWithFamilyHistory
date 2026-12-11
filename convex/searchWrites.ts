@@ -1,3 +1,4 @@
+import { syncMediaObjectRefs } from "./lib/mediaFootprint";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {directPlaces} from "./placeCounts";
 import { refreshPlaceAudit } from "./auditMaintenance";
@@ -57,7 +58,14 @@ export async function syncSourceCount(ctx: {db: MutationCtx["db"]}, table: Count
   }
   if(row&&table==="media"&&row.description===undefined)await ctx.db.patch(id as any,{description:""});
   if (table === "contextItems") await syncContextItemPeople(ctx, id, row);
-  if (table === "media") await syncMediaPeople(ctx, id as any);
+  if (table === "media") {
+    await syncMediaPeople(ctx, id as any);
+    if (row?.sharedBlobOfMediaId) {
+      const canonical = await ctx.db.get(row.sharedBlobOfMediaId as Doc<"media">["_id"]);
+      if (canonical?.vaultOwnerId === row.vaultOwnerId) await syncMediaObjectRefs(ctx, canonical!._id, canonical);
+    }
+    await syncMediaObjectRefs(ctx, id as Doc<"media">["_id"], row);
+  }
   const oldContext = table === "historicalContext" ? await ctx.db.query("vaultCountMembers").withIndex("by_record",q=>q.eq("recordId",id)).unique() : null;
   if(row && table === "researchTasks" && row.auditOpen !== (row.status !== "done")) await ctx.db.patch(id as any,{auditOpen:row.status !== "done"});
   await syncCount(ctx, table, id, row, touch);
@@ -119,13 +127,13 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
   const wrapped = new Proxy(db, { get(target, key) {
     if (key === "insert") return (table: any, value: any) => serialized(async () => {
       const id = await target.insert(table, SEARCH_TABLES.includes(table) ? { ...value, ...searchFields(table, value) } : value);
-      if (changes && EXPLORER_TABLES.includes(table) && (!personsOnly || table === "persons")) changes.push({table, before: null, after: await target.get(id)});
+      if (changes && EXPLORER_TABLES.includes(table) && (!personsOnly || (table === "persons" || table === "media"))) changes.push({table, before: null, after: await target.get(id)});
       if (COUNT_TABLES.includes(table)) await maintain(table, id, await target.get(id));
       return id;
     });
     if (key === "delete") return (...args: any[]) => serialized(async () => {
       const id = args.length === 2 ? args[1] : args[0];
-      const table = EXPLORER_TABLES.find(t => (!personsOnly || t === "persons") && target.normalizeId(t as any, id));
+      const table = EXPLORER_TABLES.find(t => (!personsOnly || (t === "persons" || t === "media")) && target.normalizeId(t as any, id));
       const before = table && changes ? await target.get(id) : null;
       const countTable = COUNT_TABLES.find(t => target.normalizeId(t, id));
       const result = await (target.delete as any).apply(target, args);
@@ -137,7 +145,7 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
       const explicitTable = args.length === 3;
       const id = args[explicitTable ? 1 : 0], value = args[explicitTable ? 2 : 1];
       const countTable = COUNT_TABLES.find(t => target.normalizeId(t, id));
-      const explorerTable = changes ? EXPLORER_TABLES.find(t => (!personsOnly || t === "persons") && target.normalizeId(t as any, id)) : undefined;
+      const explorerTable = changes ? EXPLORER_TABLES.find(t => (!personsOnly || (t === "persons" || t === "media")) && target.normalizeId(t as any, id)) : undefined;
       const before = explorerTable ? await target.get(id) : null;
       const table = explicitTable ? SEARCH_TABLES.find(t => t === args[0]) : SEARCH_TABLES.find(t => target.normalizeId(t, id));
       if (!table) {

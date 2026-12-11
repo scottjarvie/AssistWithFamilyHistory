@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { mcpLimitText, type UsageLimitError, type FileTooLarge } from "../../convex/lib/usageLimits/core";
-import type { StorageWarning } from "../mcp/storageWarning";
+import type { compactStorage, StorageWarning } from "../mcp/storageWarning";
 export type UploadAttemptRefusal = { code: "UPLOAD_ATTEMPT_CLOSED"; message: string; recovery: string; resetsAt: string; remaining?: number };
 export function uploadAttemptRefusal(expiresAt: number, remaining?: number): UploadAttemptRefusal {
  const resetsAt = new Date(expiresAt).toISOString();
@@ -14,7 +14,13 @@ export function uploadRefusalOf(error:unknown):UploadRefusal|null {
  const data=error.data as {usage?:UsageLimitError;code?:string};
  return data?.usage ?? (data?.code==="FILE_TOO_LARGE"?data as FileTooLarge:null);
 }
-export function mcpUploadRefusal(refusal:UploadRefusal, storageWarning?: StorageWarning) {
+export function mcpUploadRefusal(refusal:UploadRefusal, storageWarning?: StorageWarning, storage?: ReturnType<typeof compactStorage>) {
  const recovery=refusal.code==="UPLOAD_ATTEMPT_CLOSED"?refusal.recovery:refusal.code==="USAGE_LIMIT_REACHED"?"For a begin refusal, retry the same operation once the person has more room or after the stated reset. For a finish refusal, begin again with a new operation ID after cleanup.":"Use a file within the stated cap and begin with a new operation ID.";
- return {isError:true,content:[{type:"text" as const,text:refusal.code==="USAGE_LIMIT_REACHED"?mcpLimitText(refusal):refusal.message}],structuredContent:{...refusal,error:{...refusal,recovery},...(storageWarning ? { storageWarning } : {})}};
+ const message = refusal.code === "USAGE_LIMIT_REACHED" ? mcpLimitText(refusal) : refusal.message;
+ return {
+   isError: true,
+   content: [{ type: "text" as const, text: storageWarning ? `${message} ${storageWarning.message}` : message }],
+   structuredContent: { ...refusal, error: { ...refusal, recovery },
+     ...(storage ? { storage } : {}), ...(storageWarning ? { storageWarning } : {}) },
+ };
 }

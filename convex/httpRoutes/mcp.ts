@@ -26,7 +26,7 @@ import { FEEDBACK_HUB_DEFAULT_URL, FEEDBACK_PRODUCT_ID } from "../../lib/site/fe
 import { SUPPORT_EMAIL } from "../../lib/site/support";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
 import type { FunctionArgs, FunctionReturnType, HttpRouter } from "convex/server";
-import { EVIDENCE_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
+import { EVIDENCE_STORAGE_MODES, EVIDENCE_UPLOAD_TYPES, EXTERNAL_LOCATION_KINDS } from "../../lib/media/evidenceStandard";
 import { McpServer, createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import { z } from "zod";
@@ -779,6 +779,10 @@ const beginEvidenceUploadItem = z.object({
   fileName: z.string().trim().min(1).max(240),
   contentType: z.enum(EVIDENCE_UPLOAD_TYPES),
   audioKind: z.enum(["audio","voicenote"]).optional(),
+  storageMode: z.enum(EVIDENCE_STORAGE_MODES).optional(),
+  externalOriginalUrl: z.string().trim().min(1).max(2_000).optional(),
+  externalLocationKind: z.enum(EXTERNAL_LOCATION_KINDS).optional(),
+  externalLocalHint: z.string().trim().min(1).max(500).optional(),
   sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
   fileModifiedTime: z.string().datetime().optional(),
@@ -1022,7 +1026,7 @@ export function createFamilyHistoryServer(
         requestHash: await hashMcpInput({ toolName, ...semanticInput }),
         input: semanticInput,
       });
-      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal, response.storageWarning);
+      if(response?.uploadRefusal)return mcpUploadRefusal(response.uploadRefusal, response.storageWarning, response.storage);
       const result=toolResult(response);
       await touch(toolName);
       return result;
@@ -1429,7 +1433,7 @@ export function createFamilyHistoryServer(
           input: semanticInput,
         });
         if (response.uploadRefusal) {
-          const refusal = mcpUploadRefusal(response.uploadRefusal, response.storageWarning);
+          const refusal = mcpUploadRefusal(response.uploadRefusal, response.storageWarning, response.storage);
           results.push({ ...where, ok: false, error: refusal.structuredContent.error });
           continue;
         }
