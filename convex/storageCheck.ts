@@ -1,3 +1,4 @@
+import { mediaB2Objects, uniqueMediaObjects } from "./lib/mediaFootprint";
 import { v } from "convex/values";
 import { internalQuery } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
@@ -48,21 +49,25 @@ function b2(object: B2, owner: string | undefined, recordRef: string, role: Row[
     key: object.objectKey, versionId: object.versionId, expectedBytes: object.sizeBytes,
     ownerRef: isPublic ? null : owner ?? null, recordRef, role: isPublic ? "public" : role, state };
 }
-function mediaRows(m: Doc<"media">): Row[] {
+function mediaRows(m: Doc<"media">, objects = mediaB2Objects(m)): Row[] {
   const rows: Row[] = [];
   const state = m.mediaState === "deleting" ? "deleting" : m.mediaState === "deleted" ? "archived" : "live";
   if (m.storageId) rows.push({ store: "convex", bucketRole: "convex", storageId: m.storageId,
     versionId: null, expectedBytes: m.sizeBytes ?? null, ownerRef: m.vaultOwnerId ?? null,
     recordRef: m._id, role: "original", state });
-  if (m.b2Original) rows.push(b2(m.b2Original, m.vaultOwnerId, m._id, "original", state));
-  for (const copy of Object.values(m.b2Renditions ?? {})) rows.push(b2(copy, m.vaultOwnerId, m._id, "copy", state));
-  for (const history of m.replacedB2Files ?? []) {
-    rows.push(b2(history.original, m.vaultOwnerId, m._id, "retained", "archived"));
-    for (const copy of Object.values(history.renditions ?? {})) rows.push(b2(copy, m.vaultOwnerId, m._id, "retained", "archived"));
+  for (const { object, kind } of objects) {
+    rows.push(b2(object, m.vaultOwnerId, m._id, kind, kind === "retained" ? "archived" : state));
   }
   return rows;
 }
 async function sessionRows(ctx: QueryCtx, s: Doc<"mediaUploadSessions">): Promise<Row[]> {
+  if (s.registeredExternal) return [];
+  if (s.state === "ready" && s.resolvedStorageMode === "external_original") {
+    return s.stagedOriginalVersionId ? [{
+      store: "b2-private", bucketRole: "private", key: s.objectKey, versionId: s.stagedOriginalVersionId,
+      expectedBytes: s.declaredSizeBytes, ownerRef: s.vaultOwnerId, recordRef: s._id, role: "session", state: "deleting",
+    }] : [];
+  }
   const media = s.mediaId ? await ctx.db.get(s.mediaId) : null;
   const held = media ? mediaRows(media) : [];
   const keys = [s.objectKey];
@@ -100,8 +105,8 @@ export const manifestPage = internalQuery({ args, handler: async (ctx, a) => {
   let done: boolean;
   if (c.phase === 0) {
     const p = await ctx.db.query("media").order("asc").paginate(options);
-    rows = p.page.flatMap(mediaRows);
     const media = p.page[0];
+    rows = media ? mediaRows(media, await uniqueMediaObjects(ctx, media)) : [];
     if (media?.storageId) {
       const first = await ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", media.storageId)).first();
       if (first?._id !== media._id) rows = rows.filter(row => row.storageId !== media.storageId);

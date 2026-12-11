@@ -31,7 +31,7 @@ function storeFor(bytes: Uint8Array, failSlot?: string) {
 }
 
 describe("family evidence finalization", () => {
-  it("keeps the exact original and creates three clean, attributed renditions", async () => {
+  it("keeps the exact original and creates two clean, attributed WebP renditions", async () => {
     const originalBytes = await fixture();
     const { store, written } = storeFor(originalBytes);
     const result = await finalizeEvidenceImage({
@@ -47,8 +47,10 @@ describe("family evidence finalization", () => {
 
     expect(result.original.sha256).toBe(sha256Hex(originalBytes));
     expect(result.original.metadataClean).toBe(false);
-    expect(Object.keys(result.renditions)).toEqual(["tiny", "medium", "large"]);
+    expect(Object.keys(result.renditions)).toEqual(["tiny", "medium"]);
     for (const rendition of Object.values(result.renditions)) {
+      expect(rendition.contentType).toBe("image/webp");
+      expect((await sharp(Buffer.from(written.get(rendition.objectKey)!)).metadata()).format).toBe("webp");
       expect(rendition.metadataClean).toBe(true);
       expect(rendition.sourceSha256).toBe(result.original.sha256);
       expect(hasEmbeddedImageMetadata(written.get(rendition.objectKey)!, rendition.contentType)).toBe(false);
@@ -56,6 +58,20 @@ describe("family evidence finalization", () => {
     expect(result.metadataProposal.temporal.fileModifiedTime).toBe("2026-09-01T01:02:03.000Z");
     expect(result.metadataProposal.temporal.uploadTime).toBe("2026-09-02T00:00:00.000Z");
     expect(result.metadataProposal.decision).toBe("pending");
+  });
+
+  it("bounds large scans to the two viewing-copy sizes and byte ceilings", async () => {
+    const original = new Uint8Array(await sharp({
+      create: { width: 1920, height: 1600, channels: 3, background: "beige" },
+    }).jpeg().withMetadata({ orientation: 6 }).toBuffer());
+    const { store } = storeFor(original);
+    const result = await finalizeEvidenceImage({
+      store, uploadRef: "family_evidence_scanned", objectKey: "synthetic/original",
+      declaredContentType: "image/jpeg", declaredSizeBytes: original.byteLength, expectedSha256: sha256Hex(original),
+    });
+    expect([result.renditions.tiny.height, result.renditions.medium.height]).toEqual([256, 1440]);
+    expect(result.renditions.tiny.sizeBytes).toBeLessThanOrEqual(48 * 1024);
+    expect(result.renditions.medium.sizeBytes).toBeLessThanOrEqual(400 * 1024);
   });
 
   it("rejects changed bytes before writing any rendition", async () => {
@@ -83,6 +99,6 @@ describe("family evidence finalization", () => {
       declaredSizeBytes: originalBytes.byteLength,
       expectedSha256: sha256Hex(originalBytes),
     })).rejects.toThrow(/provider write failed/i);
-    expect(deleteVersion).toHaveBeenCalledTimes(2);
+    expect(deleteVersion).toHaveBeenCalledTimes(1);
   });
 });

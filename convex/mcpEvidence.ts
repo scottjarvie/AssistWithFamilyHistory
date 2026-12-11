@@ -1,4 +1,5 @@
 import { canReadAutoAcceptedCopy } from "./lib/evidenceDecisions";
+import { externalOriginalForAi } from "./lib/mediaFootprint";
 import { confidenceDetails } from "../lib/vault/confidence";
 /**
  * Protected evidence delivery for `family_history_get_evidence`.
@@ -78,7 +79,7 @@ export const EVIDENCE_SKIP_GUIDANCE: Record<EvidenceSkipReason, string> = {
     "This item is not inside the part of the research this connection was approved for. Stay with the records this connection already returned.",
 };
 
-type Skip = { id: string; kind: string; reason: EvidenceSkipReason; whatToDo: string };
+type Skip = { id: string; kind: string; reason: EvidenceSkipReason; whatToDo: string; externalOriginal?: ReturnType<typeof externalOriginalForAi> };
 
 function skip(id: string, kind: string, reason: EvidenceSkipReason): Skip {
   return { id, kind, reason, whatToDo: EVIDENCE_SKIP_GUIDANCE[reason] };
@@ -246,6 +247,7 @@ export const getEvidenceBatch = internalQuery({
       kind: string;
       title: string;
       originalSizeBytes?: number;
+      externalOriginal?: ReturnType<typeof externalOriginalForAi>;
       copies: {
         slot: "medium" | "tiny" | "original";
         file: NonNullable<Doc<"media">["b2Original"]>;
@@ -281,7 +283,7 @@ export const getEvidenceBatch = internalQuery({
               const file = row.b2Renditions[slot];
               if (file.metadataClean && file.bucketClass === "private" &&
                   isRenderedEvidenceImage(file.contentType) &&
-                  ((!auto && !file.sourceSha256) || file.sourceSha256 === row.b2Original?.sha256) &&
+                  ((!auto && !row.externalOriginal && !file.sourceSha256) || file.sourceSha256 === (row.b2Original?.sha256 ?? row.externalOriginal?.sha256)) &&
                   Number.isSafeInteger(file.sizeBytes) && file.sizeBytes > 0) copies.push({ slot, file });
             }
             if (!copies.length) skipped.push(skip(item.id, item.kind, "CLEAN_COPY_UNAVAILABLE"));
@@ -298,9 +300,10 @@ export const getEvidenceBatch = internalQuery({
               skipped.push(skip(item.id, item.kind, "BYTES_NOT_AVAILABLE"));
             }
           }
-          if (copies.length) b2Stored.push({ ...common, copies, ...(row.b2Original ? {
-            originalSizeBytes: row.b2Original.sizeBytes,
-          } : {}) });
+          const originalSizeBytes = (row.b2Original ?? row.externalOriginal)?.sizeBytes;
+          if (copies.length) b2Stored.push({ ...common, copies, originalSizeBytes,
+            ...(row.externalOriginal ? { externalOriginal: externalOriginalForAi(row.externalOriginal, !auto) } : {}),
+          });
         } else if (row.storageId) {
           const mimeType = row.mimeType?.toLowerCase() ?? "";
           const clean = mimeType.startsWith("image/");
@@ -317,7 +320,10 @@ export const getEvidenceBatch = internalQuery({
           }
         } else {
           // FamilySearch and other remote references are always user-mediated.
-          skipped.push(skip(item.id, item.kind, "BYTES_NOT_AVAILABLE"));
+          skipped.push({
+            ...skip(item.id, item.kind, "BYTES_NOT_AVAILABLE"),
+            ...(row.externalOriginal ? { externalOriginal: externalOriginalForAi(row.externalOriginal, true) } : {}),
+          });
         }
         continue;
       }

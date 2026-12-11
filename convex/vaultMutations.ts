@@ -869,7 +869,7 @@ export const upsertMedia = mutation({
       existing = filterByVaultOwner(matches, vaultOwnerId)[0] ?? null;
     }
 
-    if(existing && (existing.storageId || existing.b2Original) &&
+    if(existing && (existing.storageId || existing.b2Original || existing.b2Renditions || existing.externalOriginal) &&
       (existing.type==="audio" || args.type==="audio" || (!args.mimeType?.startsWith("video/") && normalizeAudioMime(args.mimeType ?? ""))) &&
       (args.type!==existing.type || (args.mimeType!==undefined && args.mimeType!==existing.mimeType))) {
       // Changing an attached file's audio identity must go through stored-byte validation.
@@ -1081,16 +1081,19 @@ export const attachMediaFile = mutation({
       );
       // Replacing bytes leaves no orphan behind.
       if (existing?.storageId && existing.storageId !== args.storageId) {
-        const oldFile=await ctx.db.system.get(existing.storageId);
-        await ctx.storage.delete(existing.storageId);
-        await removeStoredBytes(ctx,vaultOwnerId,oldFile?.size ?? existing.sizeBytes ?? 0);
+        const aliases = await ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", existing.storageId)).take(2);
+        if (aliases.every(alias => alias._id === existing._id)) {
+          const oldFile = await ctx.db.system.get(existing.storageId);
+          await ctx.storage.delete(existing.storageId);
+          await removeStoredBytes(ctx, vaultOwnerId, oldFile?.size ?? existing.sizeBytes ?? 0);
+        }
       }
       // A B2-backed item's pinned original and display copies would otherwise
       // keep winning over the new bytes in every delivery path. The new file
       // becomes the active one; the earlier B2 original is kept as history,
       // and its camera date/location proposal (read from those old bytes) goes
       // with it.
-      const replacedB2Files = existing?.b2Original
+      const replacedB2Files = existing && (existing.b2Original || existing.b2Renditions)
         ? [
             ...(existing.replacedB2Files ?? []),
             {
@@ -1107,6 +1110,8 @@ export const attachMediaFile = mutation({
         renditionState: undefined,
         b2Original: undefined,
         b2Renditions: undefined,
+        externalOriginal: undefined,
+        sharedBlobOfMediaId: undefined,
         metadataProposal: undefined,
         replacedB2Files,
         rightsStatus: existing?.rightsStatus ?? "unknown",

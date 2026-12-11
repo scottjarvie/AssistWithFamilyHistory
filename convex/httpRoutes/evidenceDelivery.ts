@@ -1,3 +1,4 @@
+import type { externalOriginalForAi } from "../lib/mediaFootprint";
 import { confidenceDetails } from "../../lib/vault/confidence";
 import type { FunctionArgs } from "convex/server";
 import { FAMILY_HISTORY_MCP_LIMITS, hashMcpInput } from "../../lib/mcp/contract";
@@ -29,6 +30,7 @@ type Candidate = {
   text?: string;
   transcript?: string;
   originalSizeBytes?: number;
+  externalOriginal?: ReturnType<typeof externalOriginalForAi>;
   websitePhoto?: { mediaId: Id<"media">; originalId: Id<"_storage">; sizeBytes: number };
 };
 
@@ -248,6 +250,7 @@ export async function deliverEvidence(
   const blocks: (ReturnType<typeof evidenceBlock> | { type: "text"; text: string })[] = [];
   const delivered: {
     id: string; kind: string; title: string; mimeType: string; sizeBytes: number;
+    externalOriginal?: ReturnType<typeof externalOriginalForAi>;
     label?: string; originalSizeBytes?: number; confidenceScore?: number; confidenceBasis?: string;
   }[] = [];
   const byId = new Map(candidates.map(item => [item.id, item]));
@@ -259,7 +262,8 @@ export async function deliverEvidence(
       continue;
     }
     const selected = item.copies.find(copy => copy.id === pick.copy.id)!;
-    const summary = { id: item.id, kind, title: item.title, mimeType: selected.mimeType, sizeBytes: selected.sizeBytes, ...confidenceDetails(item) };
+    const summary = { id: item.id, kind, title: item.title, mimeType: selected.mimeType, sizeBytes: selected.sizeBytes, ...confidenceDetails(item),
+      ...(item.externalOriginal ? { externalOriginal: item.externalOriginal } : {}) };
     if (item.text !== undefined) {
       blocks.push({ type: "text", text: `# ${item.title}\n\n${item.text}` });
       delivered.push(summary);

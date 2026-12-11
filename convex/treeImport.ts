@@ -33,7 +33,7 @@ import {
   type PlaceResolver,
 } from "./lib/treeHarvest";
 import { batchVerdict } from "./lib/usageLimits/core";
-import { storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
+import { compactStorage, storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
 import { assertWriteBatch, limitsFor } from "./usageLimits";
 
 const CHUNK_SIZE = 32;
@@ -77,6 +77,7 @@ type BatchResponse = Progress & {
   batchIndex: number;
   dryRun: boolean;
   replayed: boolean;
+  storage: ReturnType<typeof compactStorage>;
   storageWarning?: StorageWarning;
   results: (Outcome & { kind: Row["kind"]; index: number; fsId?: string; personId?: string })[];
 };
@@ -532,7 +533,7 @@ async function processRows(
   };
 }
 
-function batchResponse(input: TreeImportBatch, rows: Row[], outcomes: Outcome[], current: Progress, replayed: boolean): BatchResponse {
+function batchResponse(input: TreeImportBatch, rows: Row[], outcomes: Outcome[], current: Progress, replayed: boolean): Omit<BatchResponse, "storage"> {
   const offsets = { person: 0, relationship: 0, event: 0, source: 0 };
   return {
     ...current, batchIndex: input.batchIndex, dryRun: input.dryRun === true, replayed,
@@ -722,7 +723,7 @@ export const importBatch = internalAction({
     async function respond(outcomes: Outcome[], current: Progress, replayed: boolean): Promise<BatchResponse> {
       const storage = await ctx.runQuery(internal.usageLimits.storageInternal, { ownerId: principal.subject });
       const storageWarning = storageWarningFor(storage);
-      return { ...batchResponse(parsed, rows, outcomes, current, replayed), ...(storageWarning ? { storageWarning } : {}) };
+      return { ...batchResponse(parsed, rows, outcomes, current, replayed), storage: compactStorage(storage), ...(storageWarning ? { storageWarning } : {}) };
     }
     if (parsed.dryRun) {
       if (rows.length === 0) {

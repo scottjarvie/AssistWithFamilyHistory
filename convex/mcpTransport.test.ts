@@ -342,7 +342,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("2a5ea99b0899fe98af191876d643b97b2cbee37ad3051cc739d7fd4bb322db47");
+      .toBe("0aa0c86709b536ee09024acdf5a84e6d69d1bf3acfae809df90379cb9a55af45");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1378,6 +1378,7 @@ test("the exact-original relay uses Backblaze server-side and respects a cleaned
   const tinyBytes = Uint8Array.from(await sharp({
     create: { width: 6, height: 4, channels: 3, background: "#254689" },
   }).jpeg().toBuffer());
+  const webpBytes = Uint8Array.from(await sharp(Buffer.from(tinyBytes)).webp().toBuffer());
   const { sha256Hex } = await import("../lib/media/evidenceB2");
   const onTiny = vi.fn<() => Promise<void>>();
   const b2Reads: string[] = [];
@@ -1388,6 +1389,7 @@ test("the exact-original relay uses Backblaze server-side and respects a cleaned
       expect(options?.redirect).toBe("error");
       const object = url.pathname.split("/").at(-1)!;
       b2Reads.push(object);
+      if (object === "external-medium") return new Response(webpBytes);
       if (object === "medium") {
         if (!returnWrongMediumBytes) return new Response("Missing copy", { status: 404 });
         const wrongBytes = tinyBytes.slice();
@@ -1462,6 +1464,19 @@ test("the exact-original relay uses Backblaze server-side and respects a cleaned
   expect(b2Reads).toEqual(["medium", "tiny"]);
   expect(wrongVersion.structuredContent.delivered).toMatchObject([{ label: "Smaller copy." }]);
   expect(wrongVersion.content[0]).toMatchObject({ type: "image", data: Buffer.from(tinyBytes).toString("base64") });
+  const externalCopy = { ...tiny, contentType: "image/webp", objectKey: "external-medium",
+    sizeBytes: webpBytes.byteLength, sha256: sha256Hex(webpBytes), sourceSha256: manifest.sha256 };
+  await t.run(ctx => ctx.db.patch(mediaId, {
+    b2Original: undefined,
+    externalOriginal: { locationKind: "archive_url", canonicalUrl: "https://example.test/registry", localHint: "private disk path",
+      sha256: manifest.sha256, sizeBytes: 4_000_000, contentType: "image/jpeg", checksumSource: "server_verified", verifiedAt: manifest.verifiedAt },
+    b2Renditions: { tiny: externalCopy, medium: externalCopy },
+  }));
+  const external = (await inline()).result;
+  expect(external.content[0]).toMatchObject({ type: "image", mimeType: "image/webp", data: Buffer.from(webpBytes).toString("base64") });
+  expect(external.structuredContent.delivered).toMatchObject([{ externalOriginal: { checksumSource: "server_verified", sizeBytes: 4_000_000 } }]);
+  expect(JSON.stringify(external)).not.toMatch(/private disk path|external-medium|pinned-version/);
+  await t.run(ctx => ctx.db.patch(mediaId, { externalOriginal: undefined, b2Original: manifest, b2Renditions: { tiny, medium } }));
   onTiny.mockImplementation(async () => t.run(ctx => ctx.db.patch(ctx.db.normalizeId("mcpGrants", grantId)!, { pausedAt: Date.now() })));
   const interrupted = (await inline()).result;
   expect(interrupted.isError).toBe(true);

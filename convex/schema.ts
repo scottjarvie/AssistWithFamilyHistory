@@ -1,3 +1,5 @@
+import { blobStorageFields, personStorageFields } from "./lib/personStorageFields";
+import { evidenceStorageInput, externalOriginalValidator } from "./lib/evidenceStorageFields";
 import {
   evidenceValuationValidator, negativeSearchValidator, proofAuditEntryValidator, proofFields,
   spellingVariantValidator,
@@ -298,6 +300,42 @@ export default defineSchema({
   }).index("by_key", ["key"]),
 
   contextItemPeople: defineTable({personId: v.id("persons"), contextItemId: v.id("contextItems")}).index("by_person", ["personId"]).index("by_item", ["contextItemId"]),
+  personStorageRows: defineTable({
+    vaultOwnerId: v.string(),
+    personId: v.id("persons"),
+    ...personStorageFields,
+    updatedAt: v.number(),
+  })
+    .index("by_person", ["personId"])
+    .index("by_owner_allocated", ["vaultOwnerId", "allocatedBytes"])
+    .index("by_owner_files", ["vaultOwnerId", "fileCount"])
+    .index("by_allocated", ["allocatedBytes"]),
+  personStorageTotals: defineTable({
+    vaultOwnerId: v.string(),
+    peopleWithMedia: v.number(),
+    physical: v.object(blobStorageFields),
+    ...personStorageFields,
+  }).index("by_owner_id", ["vaultOwnerId"]),
+  personStorageBlobs: defineTable({
+    vaultOwnerId: v.string(),
+    identity: v.string(),
+    ...blobStorageFields,
+    people: v.number(),
+    media: v.number(),
+  }).index("by_owner_identity", ["vaultOwnerId", "identity"]),
+  personStorageMedia: defineTable({
+    mediaId: v.id("media"),
+    blobId: v.id("personStorageBlobs"),
+    shared: v.boolean(),
+    personIds: v.array(v.id("persons")),
+  }).index("by_media", ["mediaId"]),
+  personStorageLinks: defineTable({
+    blobId: v.id("personStorageBlobs"),
+    personId: v.id("persons"),
+    files: v.number(),
+    sharedFiles: v.number(),
+    applied: v.optional(v.object(personStorageFields)),
+  }).index("by_blob_person", ["blobId", "personId"]),
   mediaPeople: defineTable({personId: v.id("persons"), mediaId: v.id("media")}).index("by_person", ["personId"]).index("by_media", ["mediaId"]),
 
   personHistory: defineTable({
@@ -1117,6 +1155,8 @@ export default defineSchema({
       v.literal("failed"),
     )),
     uploadSessionRef: v.optional(v.string()),
+    sharedBlobOfMediaId: v.optional(v.id("media")),
+    externalOriginal: v.optional(externalOriginalValidator),
     b2Original: v.optional(v.object({
       bucketClass: v.union(v.literal("private"), v.literal("public")),
       bucketName: v.string(),
@@ -1145,12 +1185,12 @@ export default defineSchema({
         contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
         metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
       }),
-      large: v.object({
+      large: v.optional(v.object({
         bucketClass: v.union(v.literal("private"), v.literal("public")),
         bucketName: v.string(), objectKey: v.string(), versionId: v.string(), sha256: v.string(),
         contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
         metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
-      }),
+      })),
     })),
     /**
      * B2 files this item served before the person replaced its bytes. Kept as
@@ -1159,8 +1199,8 @@ export default defineSchema({
      */
     replacedB2Files: v.optional(v.array(v.object({
       replacedAt: v.number(),
-      original: b2ObjectValidator,
-      renditions: v.optional(v.object({ tiny: b2ObjectValidator, medium: b2ObjectValidator, large: b2ObjectValidator })),
+      original: v.optional(b2ObjectValidator),
+      renditions: v.optional(v.object({ tiny: b2ObjectValidator, medium: b2ObjectValidator, large: v.optional(b2ObjectValidator) })),
       metadataProposal: v.optional(mediaMetadataProposalValidator),
     }))),
     metadataProposal: v.optional(mediaMetadataProposalValidator),
@@ -1224,6 +1264,7 @@ export default defineSchema({
   })
     .searchIndex("search_title",{searchField:"title",filterFields:["vaultOwnerId","archivedAt"]})
     .searchIndex("search_description",{searchField:"description",filterFields:["vaultOwnerId","archivedAt"]})
+    .index("by_owner_external_hash", ["vaultOwnerId", "externalOriginal.sha256", "archivedAt", "mediaState"])
     .index("by_owner_original_hash", ["vaultOwnerId", "b2Original.sha256", "archivedAt", "mediaState"])
     .index("by_owner", ["vaultOwnerId"])
     .index("by_type", ["type"])
@@ -1237,7 +1278,29 @@ export default defineSchema({
    * The row contains no bearer URL and no provider credential. Its opaque key
    * and token hash let the same-origin relay re-resolve every authority fact.
    */
+  mediaObjectRefs: defineTable({
+    vaultOwnerId: v.optional(v.string()),
+    mediaId: v.id("media"),
+    identity: v.string(),
+    bucketName: v.string(),
+    objectKey: v.string(),
+    versionId: v.string(),
+    retained: v.boolean(),
+  })
+    .index("by_media", ["mediaId"])
+    .index("by_owner_identity", ["vaultOwnerId", "identity", "retained"])
+    .index("by_object_version", ["bucketName", "objectKey", "versionId"]),
+
   mediaUploadSessions: defineTable({
+    ...evidenceStorageInput,
+    resolvedStorageMode: v.optional(v.union(v.literal("vault_original"), v.literal("external_original"))),
+    registeredExternal: v.optional(v.literal(true)),
+    stagedOriginalVersionId: v.optional(v.string()),
+    storedReceipt: v.optional(v.object({
+      mode: v.union(v.literal("vault_original"), v.literal("external_original")),
+      originalBytes: v.number(), viewingCopyBytes: v.number(), totalBytes: v.number(),
+      externalOriginalBytes: v.optional(v.number()),
+    })),
     ...confidenceFields,
     orphanedBytes:v.optional(v.number()),
     vaultOwnerId: v.string(),
@@ -1296,6 +1359,8 @@ export default defineSchema({
     .index("by_ref", ["ref"]),
 
   mediaDeduplicationReceipts: defineTable({
+    savedBytes: v.optional(v.number()),
+    sharedBlob: v.optional(v.literal(true)),
     vaultOwnerId: v.string(),
     grantId: v.id("mcpGrants"),
     operationId: v.string(),

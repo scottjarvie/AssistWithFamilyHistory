@@ -39,7 +39,7 @@ function fixture(capped: boolean): YourStats {
 }
 
 async function pageText(capped: boolean) {
-  action.mockResolvedValue(fixture(capped));
+  action.mockResolvedValueOnce(fixture(capped)).mockResolvedValueOnce(null);
   return renderToStaticMarkup(await YourStatsPage()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -67,7 +67,7 @@ test("complete stats show exact counts and independent AI and import categories"
 
 
 test("the Me summary treats input as a flag and keeps Answered in its own state",async()=>{
- const stats=fixture(false);stats.queue={available:true,count:8,more:false,needsInput:3,suggestions:1,byState:{waiting_for_your_ai:3,working:2,done:2}};action.mockResolvedValue(stats);
+ const stats=fixture(false);stats.queue={available:true,count:8,more:false,needsInput:3,suggestions:1,byState:{waiting_for_your_ai:3,working:2,done:2}};action.mockResolvedValueOnce(stats).mockResolvedValueOnce(null);
  const text=renderToStaticMarkup(await YourStatsPage()).replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
  expect(text).toContain("Three work states. Needs your input is a flag across all states, including Answered.");expect(text).toMatch(/AI working\s+2/);expect(text).toMatch(/Answered\s+2/);expect(text).toMatch(/Needs your input\s+3/);expect(text).toMatch(/AI suggestions\s+1/);
 });

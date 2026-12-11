@@ -315,7 +315,7 @@ test.each(["application/pdf", "image/png"])("reuses exact ready %s bytes and lin
   expect(after.counters).toEqual(before.counters);
   expect(after.jobs).toEqual(before.jobs);
   expect([...provider.objects.keys()]).toEqual(originalFiles);
-  expect(originalFiles).toHaveLength(contentType === "image/png" ? 4 : 1);
+  expect(originalFiles).toHaveLength(contentType === "image/png" ? 3 : 1);
   expect(after.sessions).toEqual(before.sessions);
   await f.t.run(ctx => ctx.db.patch(after.media[0]._id, { archivedAt: Date.now() }));
   await expect(f.begin(request)).rejects.toThrow("NOT_FOUND");
@@ -407,10 +407,16 @@ test("an approved original can be reused without expanding its reviewed associat
     const { _id, _creationTime, ...person } = (await ctx.db.query("persons").first())!;
     return ctx.db.insert("persons", person);
   });
-  expect(await f.begin({ operationId: "reuse-reviewed" })).toMatchObject({ status: "deduplicated", mediaId: finished.mediaId });
-  expect(await f.begin({ operationId: "new-reviewed-link", input: { ...f.args.input, personId: String(addedPerson) } }))
-    .toMatchObject({ status: "pending_upload" });
-  expect((await f.rows()).media[0]).toMatchObject({
+  const firstLink = await f.begin({ operationId: "reuse-reviewed" });
+  expect(firstLink).toMatchObject({ status: "deduplicated", sharedBlob: true });
+  expect(firstLink.mediaId).not.toBe(finished.mediaId);
+  const secondLink = await f.begin({ operationId: "new-reviewed-link", input: { ...f.args.input, personId: String(addedPerson) } });
+  expect(secondLink).toMatchObject({ status: "deduplicated", sharedBlob: true });
+  const { media } = await f.rows();
+  expect(media[0]).toMatchObject({
     personIds: [f.args.input.personId], reviewStatus: "reviewed", aiUseAllowed: true,
+  });
+  expect(media.find(row => row._id === secondLink.mediaId)).toMatchObject({
+    personIds: [addedPerson], reviewStatus: "unreviewed", aiUseAllowed: false, sharedBlobOfMediaId: finished.mediaId,
   });
 });

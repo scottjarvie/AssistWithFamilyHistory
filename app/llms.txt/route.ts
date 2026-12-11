@@ -16,7 +16,7 @@ const body = [
   "",
   "## Remote connection",
   `- The catalog has ${FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} canonical tools.`,
-  "- Use family_history_lookup_historical_place for public places. See the guide for harvest batches.",
+  "- Use family_history_lookup_historical_place for public places.",
   `- ${MCP_FEEDBACK_GUIDANCE}`,
   `- ${HARVEST_STORAGE_GUIDANCE}`,
   `- [Support](/support): ${SUPPORT_EMAIL}`,

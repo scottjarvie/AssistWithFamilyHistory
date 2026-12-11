@@ -48,6 +48,7 @@ const tests = [
   "test-imports-library-settings-facelift.tsx",
   "test-atlas-year-lens-heirloom.tsx",
   "test-design-primitives.tsx",
+  "test-person-storage-render.tsx",
   "local-development.test.mjs",
 ];
 

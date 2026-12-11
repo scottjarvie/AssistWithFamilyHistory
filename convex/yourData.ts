@@ -5,7 +5,8 @@
  * Everything reads existing records; nothing here is a parallel store. Reads
  * are capped so one page view stays cheap even on a 5,000-person tree.
  */
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
+import { formatPersonName } from "./vaultCore";
 import type { FunctionReference } from "convex/server";
 import type { Doc, TableNames } from "./_generated/dataModel";
 import { action, internalQuery, type QueryCtx } from "./_generated/server";
@@ -310,5 +311,69 @@ export const getArchive = action({
     const decision = await authorizeTenantAction(ctx, "yourData.getArchive", args.vaultOwnerId, entry => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry));
     if (!decision.allowed) throw new Error("Archive not found");
     return ctx.runQuery(internal.yourData.getArchiveInternal, { vaultOwnerId: decision.owner });
+  },
+});
+
+const personStorageArgs = v.object({
+  vaultOwnerId: v.string(),
+  sort: v.optional(v.union(v.literal("largest"), v.literal("files"))),
+  limit: v.optional(v.number()),
+  cursor: v.optional(v.union(v.string(), v.null())),
+});
+
+export type PersonStorageStats = Awaited<ReturnType<typeof readPersonStorageStats>>;
+
+async function readPersonStorageStats(ctx: QueryCtx, args: Infer<typeof personStorageArgs>) {
+  const { vaultOwnerId } = args;
+  const limit = Number.isFinite(args.limit) ? Math.min(50, Math.max(1, Math.floor(args.limit!))) : 25;
+  const [totals, migration, page] = await Promise.all([
+    ctx.db.query("personStorageTotals").withIndex("by_owner_id", q => q.eq("vaultOwnerId", vaultOwnerId)).unique(),
+    ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "personStorageRows")).unique(),
+    ctx.db.query("personStorageRows").withIndex(args.sort === "files" ? "by_owner_files" : "by_owner_allocated",
+      q => q.eq("vaultOwnerId", vaultOwnerId)).order("desc").paginate({ numItems: limit, cursor: args.cursor ?? null }),
+  ]);
+  const rows = await Promise.all(page.page.map(async row => {
+    const person = await ctx.db.get(row.personId);
+    if (!person || person.vaultOwnerId !== vaultOwnerId || person.archivedAt !== undefined) return null;
+    const birth = person.birth?.date?.year;
+    const death = person.death?.date?.year;
+    return {
+      personId: row.personId, displayName: formatPersonName(person),
+      lifespanLabel: birth || death ? `${birth ?? "?"}–${death ?? ""}` : null,
+      fileCount: row.fileCount, originalBytes: row.originalBytes, viewingCopyBytes: row.viewingCopyBytes,
+      convexBytes: row.convexBytes, sharedFileCount: row.sharedFileCount, externalOriginalCount: row.externalOriginalCount,
+      externalOriginalSavedBytes: row.externalOriginalSavedBytes, allocatedBytes: row.allocatedBytes,
+    };
+  }));
+  const peopleWithMedia = totals?.peopleWithMedia ?? 0;
+  const allocatedBytes = totals?.allocatedBytes ?? 0;
+  const avgBytesPerPerson = peopleWithMedia ? allocatedBytes / peopleWithMedia : 0;
+  return {
+    preparing: !migration?.complete,
+    summary: {
+      peopleWithMedia, allocatedBytes, avgBytesPerPerson, projected1000PeopleBytes: avgBytesPerPerson * 1_000,
+      totalFiles: totals?.fileCount ?? 0,
+      originalBytes: totals?.physical.originalBytes ?? 0, viewingCopyBytes: totals?.physical.viewingCopyBytes ?? 0,
+      convexBytes: totals?.physical.convexBytes ?? 0, dedupeSavedBytes: totals?.dedupedSharedBytes ?? 0,
+      externalOriginalCount: totals?.physical.externalOriginalCount ?? 0,
+      externalOriginalSavedBytes: totals?.physical.externalOriginalSavedBytes ?? 0,
+    },
+    rows: rows.filter(row => row !== null),
+    nextCursor: page.isDone ? null : page.continueCursor,
+    totalCount: peopleWithMedia,
+  };
+}
+
+export const getPersonStorageStatsInternal = internalQuery({
+  args: personStorageArgs,
+  handler: readPersonStorageStats,
+});
+
+export const getPersonStorageStats = action({
+  args: personStorageArgs,
+  handler: async (ctx, args): Promise<PersonStorageStats> => {
+    await requireWebsitePerson(ctx);
+    const vaultOwnerId = await authorizedOwner(ctx, "yourData.getPersonStorageStats", args.vaultOwnerId);
+    return ctx.runQuery(internal.yourData.getPersonStorageStatsInternal, { ...args, vaultOwnerId });
   },
 });

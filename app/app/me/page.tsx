@@ -1,3 +1,5 @@
+import { PersonStorageTable } from "@/components/vault/PersonStorageTable";
+import { loadPersonStorage } from "./personStorageActions";
 import {QueueOverview} from "@/components/queue/QueueOverview";
 import type { Metadata } from "next";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -40,9 +42,13 @@ export default async function YourStatsPage() {
   }
 
   let stats;
+  let personStorage;
   try {
     const [client, { vaultOwnerId }] = await Promise.all([getAuthedConvexClient(), getVaultAccessContext()]);
-    stats = await client.action(api.yourData.getYourStats, { vaultOwnerId });
+    [stats, personStorage] = await Promise.all([
+      client.action(api.yourData.getYourStats, { vaultOwnerId }),
+      client.action(api.yourData.getPersonStorageStats, { vaultOwnerId }).catch(() => null),
+    ]);
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
     return (
@@ -128,6 +134,8 @@ export default async function YourStatsPage() {
           </section>
         </CardContent>
       </Card>
+
+      <PersonStorageTable initial={personStorage} load={loadPersonStorage} />
 
       <section aria-labelledby="ai-heading" className="grid gap-4 md:grid-cols-2">
         <Card>

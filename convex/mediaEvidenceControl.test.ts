@@ -308,3 +308,98 @@ test("attaches private Markdown transcription to its source once and gates MCP r
   await t.run(ctx => ctx.db.patch(personId, { living: true }));
   expect(await read()).toBeNull();
 });
+
+for (const reviewStatus of ["ai_accepted", "reviewed", "unreviewed"] as const) {
+  test(`vault-wide dedupe shares ${reviewStatus} evidence across independent sources`, async () => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const owner = principal().subject;
+    const grantId = await seedGrant(t, { vaultOwnerId: owner, clientId: principal().clientId });
+    const originals = { original: exact("original", false), tiny: exact("tiny", true), medium: exact("medium", true) };
+    const { left, right, leftSource, rightSource, mediaId } = await t.run(async ctx => {
+      const base = { vaultOwnerId: owner, createdAt: 1, updatedAt: 1 };
+      const left = await ctx.db.insert("persons", { ...base, name: { given: "Left", surname: "Fixture" }, sex: "unknown", living: false, researchStatus: "basic" });
+      const right = await ctx.db.insert("persons", { ...base, name: { given: "Right", surname: "Fixture" }, sex: "unknown", living: true, researchStatus: "basic" });
+      const leftSource = await ctx.db.insert("sources", { ...base, type: "census", title: "Left source" });
+      const rightSource = await ctx.db.insert("sources", { ...base, type: "census", title: "Right source" });
+      const mediaId = await ctx.db.insert("media", {
+        ...base, type: "scan", title: "Left scan", personIds: [left], sourceId: leftSource,
+        reviewStatus, privacyLevel: reviewStatus === "unreviewed" ? "private" : "family_review",
+        mediaState: "ready", b2Original: originals.original, b2Renditions: { tiny: originals.tiny, medium: originals.medium },
+      });
+      return { left, right, leftSource, rightSource, mediaId };
+    });
+    const args = {
+      principal: principal(), grantId, operationId: "household-fixture-002", requestHash: "household-fixture",
+      uploadRef: "synthetic-upload", relayTokenHash: "synthetic", objectKey: "other/original", expiresAt: Date.now() + 60_000,
+      input: { personId: right, sourceId: rightSource, title: "Right scan", fileName: "scan.jpg",
+        contentType: "image/jpeg", sizeBytes: 100, sha256: originals.original.sha256, confidenceScore: 10 },
+    };
+    const linked = await t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, args);
+    expect(linked).toMatchObject({ state: "deduplicated", sharedBlob: true, savedBytes: 300, linkedPersonIds: [right] });
+    if (linked.state !== "deduplicated") throw new Error("Expected shared evidence");
+    expect(linked.mediaId).not.toBe(mediaId);
+    expect(await t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, args))
+      .toMatchObject({ mediaId: linked.mediaId, replayed: true, sharedBlob: true });
+    const stored = await t.run(async ctx => ({
+      canonical: await ctx.db.get(mediaId), linked: await ctx.db.get(linked.mediaId),
+      reservations: await ctx.db.query("uploadReservations").collect(),
+      receipts: await ctx.db.query("mediaDeduplicationReceipts").collect(),
+      perPerson: await ctx.db.query("personStorageRows").collect(),
+    }));
+    expect(stored.canonical).toMatchObject({ sourceId: leftSource, personIds: [left], reviewStatus });
+    expect(stored.linked).toMatchObject({
+      sourceId: rightSource, personIds: [right], title: "Right scan", reviewStatus: "unreviewed",
+      privacyLevel: "private", aiUseAllowed: false, sharedBlobOfMediaId: mediaId, b2Original: { objectKey: originals.original.objectKey, versionId: originals.original.versionId },
+    });
+    expect(stored.reservations).toHaveLength(0);
+    expect(stored.receipts).toMatchObject([{ savedBytes: 300, mediaId: linked.mediaId }]);
+    expect(stored.perPerson).toHaveLength(2);
+    expect(stored.perPerson.map(row => row.allocatedBytes)).toEqual([150, 150]);
+    for (let step = 0; step < 2; step++) await t.mutation(internal.usageLimits.recomputeStep, { ownerId: owner });
+    expect(await t.query(internal.usageLimits.storageInternal, { ownerId: owner })).toMatchObject({ usedBytes: 300 });
+    const manifestRows = [];
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<typeof listManifest>> = await listManifest(cursor);
+      manifestRows.push(...page.rows);
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(manifestRows).toHaveLength(3);
+    function listManifest(cursor: string | null) {
+      return t.query(internal.storageCheck.manifestPage, { cursor, limit: 3 });
+    }
+  });
+}
+
+test("registers a non-image at its archive immediately and keeps a vault-original override", async () => {
+  const t = convexTest(schema, modules);
+  const base = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+  const { personId, sourceId } = await t.run(async ctx => ({
+    personId: await ctx.db.insert("persons", { ...base, name: { given: "External", surname: "Fixture" }, sex: "unknown", living: false, researchStatus: "basic" }),
+    sourceId: await ctx.db.insert("sources", {
+      ...base, type: "other", title: "External document", url: "https://archive.example.test/document", originalAvailability: "external_only",
+    }),
+  }));
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: principal().clientId });
+  const args = {
+    principal: principal(), grantId, operationId: "external-pdf-fixture", requestHash: "pdf-fixture",
+    input: { personId, sourceId, title: "External PDF", fileName: "scan.pdf", contentType: "application/pdf",
+      sizeBytes: 30 * 1024 * 1024, sha256: "c".repeat(64) },
+  };
+  const registered = await t.action(internal.mediaEvidenceStorage.beginMcpEvidenceUpload, args);
+  expect(registered).toMatchObject({ state: "registered_external", storageMode: "external_original", stored: { totalBytes: 0 } });
+  expect(registered).not.toHaveProperty("upload");
+  if (!("mediaId" in registered) || !registered.mediaId) throw new Error("Expected registered media");
+  const media = await t.run(ctx => ctx.db.get(ctx.db.normalizeId("media", registered.mediaId!)!));
+  expect(media?.externalOriginal).toMatchObject({ checksumSource: "client_declared", canonicalUrl: "https://archive.example.test/document" });
+  expect(media?.b2Original).toBeUndefined();
+  expect(await t.action(internal.mediaEvidenceStorage.beginMcpEvidenceUpload, args)).toMatchObject({ mediaId: registered.mediaId, replayed: true });
+  expect(await t.run(ctx => ctx.db.query("uploadReservations").first())).toBeNull();
+  await expect(t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, {
+    ...args, operationId: "vault-pdf-fixture", uploadRef: "vault-pdf-fixture", relayTokenHash: "synthetic",
+    objectKey: "synthetic/original", expiresAt: Date.now() + 60_000, input: { ...args.input, storageMode: "vault_original" },
+  })).resolves.toMatchObject({ state: "authorized", storageMode: "vault_original" });
+  await expect(t.action(internal.mediaEvidenceStorage.beginMcpEvidenceUpload, {
+    ...args, operationId: "external-pdf-dedupe",
+  })).resolves.toMatchObject({ status: "deduplicated", mediaId: registered.mediaId, savedBytes: 0 });
+});

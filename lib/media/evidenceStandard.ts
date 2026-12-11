@@ -28,8 +28,22 @@ export const EVIDENCE_RELAY_BODY_BYTES=20*1024*1024;
 export const EVIDENCE_LARGE_ORIGINAL_MAX_BYTES = siteDefaults.original;
 export const EVIDENCE_PART_BYTES = 16 * 1024 * 1024;
 export const EVIDENCE_LARGE_UPLOAD_TTL_SECONDS = 2 * 60 * 60;
-/** Generator output safety bound, not a settable upload policy. */
-export const EVIDENCE_RENDITION_MAX_BYTES = 3 * 1024 * 1024;
+
+export const EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES = 2 * 1024 * 1024;
+export const EVIDENCE_STORAGE_MODES = ["auto", "vault_original", "external_original"] as const;
+export const EXTERNAL_LOCATION_KINDS = ["familysearch", "archive_url", "local_disk", "cloud_drive", "other"] as const;
+export const EVIDENCE_VIEWING_COPIES = {
+  tiny: { edge: 256, quality: [72, 60, 48], bytes: 48 * 1024 },
+  medium: { edge: 1440, quality: [76, 66, 56, 46], bytes: 400 * 1024 },
+} as const;
+
+export function externalEvidenceUrl(value: string | undefined): string | undefined {
+  if (!value || value.length > 2_000) return;
+  try {
+    const url = new URL(value);
+    if ((url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password) return url.href;
+  } catch { /* Legacy source URLs need not be web URLs. */ }
+}
 
 export const EVIDENCE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type EvidenceImageType = (typeof EVIDENCE_IMAGE_TYPES)[number];

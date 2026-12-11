@@ -180,7 +180,7 @@ describe("replacement boundaries and provenance", () => {
     const file = await t.query(internal.vault.getOwnedMediaFile, { vaultOwnerId: OWNER, mediaId: String(mediaId) });
     expect(file).not.toHaveProperty("b2"); expect(file).toMatchObject({ mimeType: "application/pdf", sizeBytes: 1 });
     const row = await t.run(ctx => ctx.db.get(mediaId));
-    expect(row?.replacedB2Files?.[0].original.contentType).toBe(contentType);
+    expect(row?.replacedB2Files?.[0].original?.contentType).toBe(contentType);
     expect(row?.replacedB2Files?.[0].renditions).toBeUndefined();
   });
 

@@ -1,3 +1,4 @@
+import { EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES } from "../lib/media/evidenceStandard";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { isKnownDeceased } from "./lib/evidenceDecisions";
 import { lookupRecordsSchema } from "../lib/mcp/lookupRecords";
@@ -1867,6 +1868,12 @@ export const getBrief = internalQuery({
     return {
       storage,
       uploadFileCaps,
+      storagePolicy: {
+        externalOriginalAutoThresholdBytes: EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES,
+        viewingCopyFormat: "image/webp",
+        viewingCopies: ["tiny", "medium"],
+        dedupeScope: "vault_content_hash",
+      },
       batchLimits,
       ...(vaultCounts ? { vaultCounts } : {}),
       homePerson,

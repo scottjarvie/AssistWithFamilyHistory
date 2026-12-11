@@ -1,3 +1,4 @@
+import { mediaB2Objects, uniqueConvexFile, uniqueMediaObjects } from "./lib/mediaFootprint";
 import {audioDurationDefaults} from "../lib/media/siteDefaults";
 import { internal } from "./_generated/api";
 import { authorizeTenantAction, authorizeTenantMutation, requireWebsitePerson, requireTrustBoundarySuperAdmin } from "./access";
@@ -221,11 +222,11 @@ export async function reserveUpload(
 }
 
 /** The file was kept: count its actual size and return what was held. */
-export async function commitUpload(ctx: MutationCtx, ownerId: string, reservation: Reservation, actualBytes: number) {
+export async function commitUpload(ctx: MutationCtx, ownerId: string, reservation: Reservation, actualBytes: number, additionalBytes = 0) {
   const now = Date.now();
   const { row, counters } = await loadCounters(ctx, ownerId, now);
   const effective = await limitsFor(ctx, ownerId);
-  const refusal = checkCommit(counters, effective.limits, reservation.usageReservedBytes ?? 0, actualBytes);
+  const refusal = checkCommit(counters, effective.limits, reservation.usageReservedBytes ?? 0, actualBytes + additionalBytes);
   if (refusal) {
     const mode = await modeFor(ctx, effective.enforcement, row, ownerId);
     if (mode === "on") refuse(usageLimitError(refusal));
@@ -271,8 +272,12 @@ async function storedPage(ctx: Ctx, table: (typeof STORED_TABLES)[number], owner
   // Every retained original and display copy counts, including replacements.
   const page = await ctx.db.query(table).withIndex("by_owner", (q) => q.eq("vaultOwnerId", ownerId))
     .paginate({ numItems: RECOMPUTE_PAGE, cursor });
-  let missingObjects=0;
-  const sizes=await Promise.all(page.page.map(async row=>{const stored=row.storageId ? await ctx.db.system.get(row.storageId) : null;if(row.storageId&&!stored)missingObjects++;return mediaBytes(row) - (row.storageId ? row.sizeBytes ?? 0 : 0) + (stored?.size ?? 0);}));
+  let missingObjects = 0;
+  const sizes = await Promise.all(page.page.map(async row => {
+    if (row.storageId && !await ctx.db.system.get(row.storageId)) missingObjects++;
+    const [objects, file] = await Promise.all([uniqueMediaObjects(ctx, row), uniqueConvexFile(ctx, row)]);
+    return objects.reduce((bytes, entry) => bytes + entry.object.sizeBytes, file?.size ?? 0);
+  }));
   return {
     unknownSizeFiles:0,missingObjects,
     bytes: sizes.reduce((sum, bytes) => sum + bytes, 0),
@@ -495,8 +500,7 @@ export const adminSetPersonLimits = mutation({
 });
 
 export function mediaBytes(row: Doc<"media">): number {
-  const manifests = (x: {original: {sizeBytes:number}; renditions?: {tiny:{sizeBytes:number};medium:{sizeBytes:number};large:{sizeBytes:number}}}) => x.original.sizeBytes + Object.values(x.renditions ?? {}).reduce((n,r)=>n+r.sizeBytes,0);
-  return (row.storageId ? row.sizeBytes ?? 0 : 0) + (row.b2Original ? manifests({original:row.b2Original,renditions:row.b2Renditions}) : 0) + (row.replacedB2Files ?? []).reduce((n,x)=>n+manifests(x),0);
+  return mediaB2Objects(row).reduce((bytes, entry) => bytes + entry.object.sizeBytes, row.storageId ? row.sizeBytes ?? 0 : 0);
 }
 async function ownerStorageSummary(ctx: Ctx, ownerId: string) {
   const [row, limits, settings] = await Promise.all([counterRow(ctx, ownerId), limitsFor(ctx, ownerId), siteSettings(ctx)]);
@@ -537,11 +541,11 @@ export async function reserveOperation(ctx:MutationCtx,ownerId:string,operationI
   const id=await ctx.db.insert("uploadReservations",{ownerId,operationId,bytes,day:reservation.usageReservedDay,source,status:"reserved",expiresAt:Date.now()+2*60*60*1000});
   return (await ctx.db.get(id))!;
 }
-export async function commitOperation(ctx:MutationCtx,ownerId:string,operationId:string|undefined,bytes:number) {
+export async function commitOperation(ctx:MutationCtx,ownerId:string,operationId:string|undefined,bytes:number,additionalBytes=0) {
   const r=operationId ? await ctx.db.query("uploadReservations").withIndex("by_owner_operation",q=>q.eq("ownerId",ownerId).eq("operationId",operationId)).unique() : null;
   if(r?.status==="committed") return false;
   if(r && r.status!=="reserved") throw new ConvexError("Upload reservation expired");
-  await commitUpload(ctx,ownerId,r?{usageReservedBytes:r.bytes,usageReservedDay:r.day}:{},bytes);
+  await commitUpload(ctx,ownerId,r?{usageReservedBytes:r.bytes,usageReservedDay:r.day}:{},bytes,additionalBytes);
   if(r) await ctx.db.patch(r._id,{status:"committed"});
   return true;
 }

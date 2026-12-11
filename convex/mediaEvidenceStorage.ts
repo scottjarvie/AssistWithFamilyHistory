@@ -1,4 +1,6 @@
 "use node";
+import { evidenceStorageInput } from "./lib/evidenceStorageFields";
+import { storageReceipt } from "./lib/mediaFootprint";
 import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
 
@@ -8,10 +10,11 @@ import { anyApi } from "convex/server";
 import { v } from "convex/values";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import type { AiStorage } from "./lib/usageLimits/core";
-import { storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
+import { compactStorage, storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
 import type { UploadRefusal } from "../lib/media/uploadRefusal";
 import {
   EvidenceB2Store,
+  evidenceEnvironment,
   assertEvidenceBucketSeparation,
   isEvidenceB2AccessDenied,
   loadEvidenceB2Config,
@@ -43,6 +46,7 @@ const principalValidator = v.object({
 
 const uploadInputValidator = v.object({
   ...confidenceFields,
+  ...evidenceStorageInput,
   personId: v.string(),
   additionalPersonIds: v.optional(v.array(v.string())),
   sourceId: v.optional(v.string()),
@@ -138,19 +142,19 @@ function relayOrigin(): string {
 }
 
 const UPLOAD_STORAGE_NOTE =
-  "storage.usedBytes counts retained originals, cleaned viewing copies (tiny/medium/large for images), and active in-flight upload holds (so usedBytes can fluctuate while parallel uploads are in flight).";
+  "Vault usage includes held originals, tiny and medium WebP viewing copies, and in-flight upload holds. External originals retain only viewing copies. A deduplicated upload adds zero bytes.";
 
 async function uploadStorage(ctx: ActionCtx, ownerId: string): Promise<{
-  storage: AiStorage; storageWarning?: StorageWarning; storageNote: string;
+  storage: Pick<AiStorage, "line"> & ReturnType<typeof compactStorage>; storageWarning?: StorageWarning; storageNote: string;
 }> {
   const storage: AiStorage = await ctx.runQuery(internal.usageLimits.storageInternal, { ownerId });
   const storageWarning = storageWarningFor(storage);
-  return { storage, storageNote: UPLOAD_STORAGE_NOTE, ...(storageWarning ? { storageWarning } : {}) };
+  return { storage: { ...storage, ...compactStorage(storage) }, storageNote: UPLOAD_STORAGE_NOTE, ...(storageWarning ? { storageWarning } : {}) };
 }
 
 async function uploadRefused(ctx: ActionCtx, ownerId: string, uploadRefusal: UploadRefusal) {
-  const { storageWarning } = await uploadStorage(ctx, ownerId);
-  return { uploadRefusal, ...(storageWarning ? { storageWarning } : {}) };
+  const { storage, storageWarning } = await uploadStorage(ctx, ownerId);
+  return { uploadRefusal, storage, ...(storageWarning ? { storageWarning } : {}) };
 }
 
 export const beginMcpEvidenceUpload = internalAction({
@@ -167,7 +171,7 @@ export const beginMcpEvidenceUpload = internalAction({
     args.input.sha256 = assertSha256(args.input.sha256);
     if (!args.input.title.trim() || args.input.title.length > 200) throw new Error("Evidence title is invalid.");
     if (!args.input.fileName.trim() || args.input.fileName.length > 240) throw new Error("Evidence file name is invalid.");
-    const store = storage();
+    const environment = evidenceEnvironment();
     const uploadRef = `family_evidence_${randomUUID()}`;
     const relayToken = randomBytes(32).toString("base64url");
     const multipart = isMultipartEvidenceUpload(args.input.sizeBytes);
@@ -177,16 +181,27 @@ export const beginMcpEvidenceUpload = internalAction({
       ...args,
       uploadRef,
       relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
-      objectKey: privateEvidenceObjectKey(store.config.environment, uploadRef, "original"),
+      objectKey: privateEvidenceObjectKey(environment, uploadRef, "original"),
       expiresAt,
     });
     if ("refusal" in planned) return uploadRefused(ctx, args.principal.subject.trim(), planned.refusal);
+    if (planned.state === "registered_external") {
+      return {
+        status: "registered_external" as const, state: "registered_external" as const, mediaId: String(planned.mediaId),
+        storageMode: "external_original" as const, replayed: planned.replayed,
+        stored: storageReceipt(0, 0, args.input.sizeBytes),
+        ...await uploadStorage(ctx, args.principal.subject.trim()),
+      };
+    }
     if (planned.state === "deduplicated") {
       return {
         status: "deduplicated" as const,
         mediaId: String(planned.mediaId),
         deduplicated: true as const,
         linkedPersonIds: planned.linkedPersonIds,
+        ...(planned.sharedBlob ? { sharedBlob: true } : {}),
+        ...(planned.savedBytes !== undefined ? { savedBytes: planned.savedBytes } : {}),
+        stored: storageReceipt(0, 0, planned.externalOriginalBytes),
         replayed: planned.replayed,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
       };
@@ -201,6 +216,7 @@ export const beginMcpEvidenceUpload = internalAction({
         reviewAuthority: "person_only" as const,
       };
     }
+    const store = storage();
     if (planned.state === "recovery") {
       const recovery = planned;
       let visible = false;
@@ -245,6 +261,7 @@ export const beginMcpEvidenceUpload = internalAction({
       const parts = evidenceUploadParts(planned.sizeBytes, EVIDENCE_PART_BYTES);
       return {
         status: "pending_upload" as const,
+        storageMode: planned.storageMode ?? "vault_original",
         ...await uploadStorage(ctx, args.principal.subject.trim()),
         uploadRef: planned.uploadRef,
         upload: {
@@ -269,6 +286,7 @@ export const beginMcpEvidenceUpload = internalAction({
     }
     return {
       status: "pending_upload" as const,
+        storageMode: planned.storageMode ?? "vault_original",
       ...await uploadStorage(ctx, args.principal.subject.trim()),
       uploadRef: planned.uploadRef,
       upload: {
@@ -531,6 +549,7 @@ export const finishMcpEvidenceUpload = internalAction({
         uploadRef: session.ref,
         replayed: true,
         ...transcriptionReceipt(session),
+        stored: session.stored,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
       };
     }
@@ -587,6 +606,7 @@ export const finishMcpEvidenceUpload = internalAction({
           uploadRef: session.ref,
           replayed: committed.replayed,
           ...transcriptionReceipt(committed),
+          stored: committed.stored,
           ...await uploadStorage(ctx, session.vaultOwnerId),
           original: { contentType: file.original.contentType, sizeBytes: file.original.sizeBytes, keptExact: true },
         };
@@ -609,7 +629,6 @@ export const finishMcpEvidenceUpload = internalAction({
         original: verified.original,
         tiny: verified.renditions.tiny,
         medium: verified.renditions.medium,
-        large: verified.renditions.large,
         metadataProposal: verified.metadataProposal,
       });
       if("refusal" in committed) {
@@ -617,6 +636,10 @@ export const finishMcpEvidenceUpload = internalAction({
         await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed,{vaultOwnerId:session.vaultOwnerId,uploadRef:session.ref,failureCode:committed.refusal!.code});
         await ctx.scheduler.runAfter(0,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:session.ref});
         return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
+      }
+      if (session.resolvedStorageMode === "external_original") {
+        // The durable cleanup job can retry after a provider or network failure.
+        await removeStagedOriginal(ctx, store, session.ref, session.objectKey, verified.original.versionId).catch(() => undefined);
       }
       await ctx.scheduler.runAt(
         session.expiresAt + 5 * 60_000,
@@ -629,6 +652,7 @@ export const finishMcpEvidenceUpload = internalAction({
         uploadRef: session.ref,
         replayed: committed.replayed,
         ...await uploadStorage(ctx, session.vaultOwnerId),
+        stored: committed.stored,
         metadata: {
           cameraCaptureTime: verified.metadataProposal.temporal.cameraCaptureTime ?? null,
           hasPrivateGpsProposal: Boolean(verified.metadataProposal.location),
@@ -662,24 +686,47 @@ export const finishMcpEvidenceUpload = internalAction({
         internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,
         { uploadRef: session.ref },
       );
-      if ((error as {data?:{code?:string}})?.data?.code?.match(/^(INVALID_AUDIO_CONTAINER|UNSUPPORTED_AUDIO_TYPE|AUDIO_HAS_VIDEO|AUDIO_TOO_LONG)$/)) return {uploadRefusal:(error as {data:{code:string;message:string}}).data};
+      if ((error as {data?:{code?:string}})?.data?.code?.match(/^(INVALID_AUDIO_CONTAINER|UNSUPPORTED_AUDIO_TYPE|AUDIO_HAS_VIDEO|AUDIO_TOO_LONG)$/)) return uploadRefused(ctx, session.vaultOwnerId, (error as {data: UploadRefusal}).data);
       throw error;
     }
   },
 });
 
+async function removeStagedOriginal(ctx: ActionCtx, store: EvidenceB2Store, uploadRef: string, objectKey: string, versionId: string) {
+  if (await ctx.runQuery(internal.mediaEvidenceControl.hasProtectedObjectVersion, { bucketName: store.config.bucket, objectKey, versionId })) {
+    throw new Error("An evidence item still references the staged version.");
+  }
+  await store.deleteVersion(objectKey, versionId);
+  await ctx.runMutation(internal.mediaEvidenceControl.clearStagedOriginal, { uploadRef, versionId });
+}
+
 export const cleanupMcpEvidenceUpload = internalAction({
   args: { uploadRef: v.string(), attempt:v.optional(v.number()), dryRun:v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const state = await ctx.runQuery(internalApi.mediaEvidenceControl.sessionForCleanup, {uploadRef:args.uploadRef});
-    if (!state || (state.session.state!=="failed" && (!state.session.failureCode||state.session.failureCode==="retryable_finalize_failure") && state.session.expiresAt > Date.now())) return;
-    if(state.protectedHistory)return {candidates:[],referenced:true};
-    if(args.dryRun)return {candidates:state.manifests?[]:[state.session.objectKey,...(["tiny","medium","large"] as const).map(slot=>privateEvidenceObjectKey(storage().config.environment,state.session.ref,slot))],referenced:!!state.manifests};
+    if (!state || state.session.registeredExternal) return;
+    const stagedVersion = state.session.stagedOriginalVersionId;
+    const expired = state.session.expiresAt <= Date.now();
+    const failed = state.session.state === "failed" ||
+      Boolean(state.session.failureCode && state.session.failureCode !== "retryable_finalize_failure");
+    if (!stagedVersion && !expired && !failed) return;
+    if (args.dryRun) return {
+      candidates: stagedVersion ? [state.session.objectKey] : state.manifests || state.protectedHistory ? [] :
+        [state.session.objectKey, ...(["tiny", "medium", "large"] as const).map(slot =>
+          privateEvidenceObjectKey(evidenceEnvironment(), state.session.ref, slot))],
+      referenced: Boolean(state.manifests || state.protectedHistory),
+    };
     try {
     const store = storage();
+    if (stagedVersion) await removeStagedOriginal(ctx, store, state.session.ref, state.session.objectKey, stagedVersion);
+    if ((!expired && !failed) || state.protectedHistory) return;
     if (state.manifests) {
-      await Promise.all(Object.values(state.manifests).filter(Boolean).map((manifest: any) =>
-        store.deleteVersionsExcept(manifest.objectKey, manifest.versionId)));
+      await Promise.all(Object.values(state.manifests).filter(Boolean).map(async (manifest: any) => {
+        const { objectKey, versionId } = manifest;
+        if (!await ctx.runQuery(internal.mediaEvidenceControl.hasProtectedObjectVersion, {
+          bucketName: store.config.bucket, objectKey, exceptVersion: versionId,
+        })) await store.deleteVersionsExcept(objectKey, versionId);
+      }));
       await ctx.runMutation(internalApi.mediaEvidenceControl.clearOrphanedCopies,{uploadRef:state.session.ref});
       return;
     }
@@ -694,8 +741,11 @@ export const cleanupMcpEvidenceUpload = internalAction({
         privateEvidenceObjectKey(store.config.environment, state.session.ref, "tiny"),
         privateEvidenceObjectKey(store.config.environment, state.session.ref, "medium"),
         privateEvidenceObjectKey(store.config.environment, state.session.ref, "large"),
-      ].map(async (key) => {
-        await store.deleteAllVersions(key);
+      ].map(async (objectKey) => {
+        if (await ctx.runQuery(internal.mediaEvidenceControl.hasProtectedObjectVersion, { bucketName: store.config.bucket, objectKey })) {
+          throw new Error("An evidence item still references a version of this object.");
+        }
+        await store.deleteAllVersions(objectKey);
       }));
       await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed, {
         vaultOwnerId: state.session.vaultOwnerId,

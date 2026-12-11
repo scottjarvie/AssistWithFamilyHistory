@@ -50,6 +50,7 @@ const PUBLIC_UNSCOPED_ALLOWLIST: Record<string, string> = {
     "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
   "adminCommandCenter.ts:users":
     "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:storageBreakdown": "Anonymized storage metrics behind requireAdmin.",
   "adminCommandCenter.ts:usage":
     "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
   "adminCommandCenter.ts:ai":

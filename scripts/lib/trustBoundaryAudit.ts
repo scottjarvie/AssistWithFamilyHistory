@@ -60,6 +60,7 @@ const PUBLIC_QUERY_ALLOWLIST: Record<string, string> = {
     "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
   "adminCommandCenter.users":
     "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.storageBreakdown": "Anonymized storage metrics behind requireAdmin.",
   "adminCommandCenter.usage":
     "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
   "adminCommandCenter.ai":
