@@ -1,3 +1,4 @@
+import { evidenceContentVersion } from "../../lib/media/evidenceStandard";
 import type { externalOriginalForAi } from "../lib/mediaFootprint";
 import { confidenceDetails } from "../../lib/vault/confidence";
 import type { FunctionArgs } from "convex/server";
@@ -187,10 +188,10 @@ export async function deliverEvidence(
         ...(file.width && file.height ? { longEdge: Math.max(file.width, file.height) } : {}),
         read: async () => {
           const { url } = await actionCtx.runAction(internal.mediaEvidenceStorage.signMcpEvidenceRead, {
-            principal, grantId, mediaId: item.id, slot, expectedVersion: JSON.stringify(file),
+            principal, grantId, mediaId: item.id, slot, expectedVersion: evidenceContentVersion(file),
           });
           const current = (await currentMedia(item.id)).b2Stored[0]?.copies.find(copy => copy.slot === slot);
-          if (!current || JSON.stringify(current.file) !== JSON.stringify(file)) return null;
+          if (!current || evidenceContentVersion(current.file) !== evidenceContentVersion(file)) return null;
           const response = await fetch(url, { redirect: "error" });
           const bytes = await readExactResponse(response, file.sizeBytes);
           const digest = await crypto.subtle.digest("SHA-256", bytes);

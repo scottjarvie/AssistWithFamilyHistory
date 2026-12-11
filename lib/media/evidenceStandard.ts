@@ -314,6 +314,22 @@ export function remainingEvidenceUploadTtl(expiresAt: number, now = Date.now()):
 }
 
 /** Opaque keys disclose no person, title, place, relationship, or living status. */
+/** Delivery binds to verified bytes even when the same owner row moves providers. */
+export function evidenceContentVersion(object: ExactEvidenceObject) {
+  return JSON.stringify([object.sha256, object.sizeBytes, object.contentType, object.metadataClean]);
+}
+
+export const WEBSITE_EVIDENCE_FILE_PATH = "/website-evidence-file/";
+export const WEBSITE_EVIDENCE_CHUNK_BYTES = 32 * 1024 * 1024;
+
+export function sharedPoolEvidenceObjectKey(env: string, sha256: string, slot: "original" | "tiny" | "medium") {
+  return `private/v1/${env}/shared-pool/${sha256}/${slot}`;
+}
+
+export function isSharedPoolEvidenceKey(key: string) {
+  return /^private\/v1\/[^/]+\/shared-pool\/[a-f0-9]{64}\/(original|tiny|medium)$/.test(key);
+}
+
 export function privateEvidenceObjectKey(
   environment: "development" | "preview" | "production",
   uploadRef: string,

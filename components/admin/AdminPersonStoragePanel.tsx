@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatBytes } from "@/convex/lib/usageLimits/core";
 import type { PersonStorageStats } from "@/convex/yourData";
-import type { FleetStorage, StorageBreakdown } from "@/lib/admin/storageBreakdown";
+import type { FleetStorage, PoolingSavings, StorageBreakdown } from "@/lib/admin/storageBreakdown";
 
 type Props = {
   initial: FleetStorage | null;
@@ -25,11 +25,14 @@ const composition = [
   ["replacedHistoryBytes", "Replacement history", "bg-chart-4"],
 ] as const;
 
-function StorageMetrics({ totals, peopleReady }: { totals: StorageBreakdown; peopleReady: boolean }) {
+function StorageMetrics({ totals, peopleReady }: { totals: StorageBreakdown & Partial<PoolingSavings>; peopleReady: boolean }) {
   const stored = composition.reduce((sum, [key]) => sum + totals[key], 0);
   const savings = [
     ["External originals", totals.externalOriginalSavedBytes, `${number(totals.externalOriginalCount)} originals kept at the source`],
     ["Deduplication savings", totals.dedupeSavedBytes, "Stored bytes avoided by reusing files"],
+    ...(totals.pooledSavedBytes === undefined ? [] : [
+      ["Cross-user pooling savings", totals.pooledSavedBytes, `${number(totals.pooledBlobCount ?? 0)} blobs shared across vaults`] as const,
+    ]),
   ] as const;
   const distribution = [
     ["People with files", number(totals.peopleWithMedia)],

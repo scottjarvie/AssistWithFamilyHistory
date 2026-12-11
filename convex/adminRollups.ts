@@ -28,7 +28,7 @@ import { limitsFor } from "./usageLimits";
 import { uniqueConvexFile, uniqueMediaObjects } from "./lib/mediaFootprint";
 import {
   EMPTY_STORAGE_BREAKDOWN, STORAGE_ACCOUNT_METRIC, STORAGE_BREAKDOWN_METRIC, STORAGE_PERSON_METRIC,
-  idSuffix, storageRank, type StorageBreakdown,
+  idSuffix, storageRank, type PoolingSavings, type StorageBreakdown,
 } from "../lib/admin/storageBreakdown";
 import type { ActionCtx } from "./_generated/server";
 import { COUNT_TABLES } from "./vaultCounts";
@@ -249,6 +249,24 @@ export const mediaCompositionPage = internalQuery({
   },
 });
 
+export const pooledStoragePage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }): Promise<PoolingSavings & { next: string | null }> => {
+    const page = await ctx.db.query("sharedPoolBlobs").paginate({ cursor, numItems: PAGE });
+    let pooledBlobCount = 0;
+    let pooledSavedBytes = 0;
+    for (const pool of page.page) {
+      if (pool.ownerCount < 2) continue;
+      pooledBlobCount++;
+      const savings = (owners: number, bytes: number | undefined) => Math.max(0, owners - 1) * (bytes ?? 0);
+      pooledSavedBytes += savings(pool.originalOwnerCount, pool.b2Original?.sizeBytes) +
+        savings(pool.tinyOwnerCount, pool.b2Renditions?.tiny.sizeBytes) +
+        savings(pool.mediumOwnerCount, pool.b2Renditions?.medium.sizeBytes);
+    }
+    return { pooledBlobCount, pooledSavedBytes, next: page.isDone ? null : page.continueCursor };
+  },
+});
+
 export const storageTotalsPage = internalQuery({
   args: { cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { cursor }) => {
@@ -295,6 +313,15 @@ async function writeStorageSnapshot(
       account.allocatedBytes = allocatedBytes;
       account.avgAllocatedBytesPerPerson = peopleWithMedia ? allocatedBytes / peopleWithMedia : 0;
     }
+    if (!page.next) break;
+    cursor = page.next;
+  }
+
+  const pooling: PoolingSavings = { pooledBlobCount: 0, pooledSavedBytes: 0 };
+  for (let cursor: string | null = null;;) {
+    const page: PoolingSavings & { next: string | null } = await ctx.runQuery(internal.adminRollups.pooledStoragePage, { cursor });
+    pooling.pooledBlobCount += page.pooledBlobCount;
+    pooling.pooledSavedBytes += page.pooledSavedBytes;
     if (!page.next) break;
     cursor = page.next;
   }
@@ -361,7 +388,7 @@ async function writeStorageSnapshot(
   // Publish last so a failed or partial rollup never replaces the previous snapshot.
   await ctx.runMutation(internal.adminRollups.writeRows, { rows: [{
     metric: STORAGE_BREAKDOWN_METRIC, day, subject: "", value: now,
-    detail: { ...fleet, peopleReady: Number(peopleReady), totalAccounts: accounts.length },
+    detail: { ...fleet, ...pooling, peopleReady: Number(peopleReady), totalAccounts: accounts.length },
   }] });
 }
 

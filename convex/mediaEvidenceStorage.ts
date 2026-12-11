@@ -5,7 +5,7 @@ import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated internal references are runtime-validated by Convex. */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { anyApi } from "convex/server";
 import { v } from "convex/values";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
@@ -20,9 +20,11 @@ import {
   loadEvidenceB2Config,
   sha256Hex,
 } from "../lib/media/evidenceB2";
-import { finalizeEvidenceFile, finalizeEvidenceImage, makeWebsiteEvidenceCopies } from "../lib/media/evidenceFinalize";
+import { finalizeEvidenceFile, verifyEvidenceImage, prepareEvidenceRenditions, writeEvidenceRenditions, makeWebsiteEvidenceCopies } from "../lib/media/evidenceFinalize";
 import { AI_COPY_LONG_EDGE } from "./lib/mcpConnector/mediaRead";
 import { internal } from "./_generated/api";
+import type { PoolCandidate } from "./sharedPool";
+import { b2ObjectValidator } from "./lib/storageManagement";
 import {
   EVIDENCE_LARGE_UPLOAD_TTL_SECONDS,
   EVIDENCE_PART_BYTES,
@@ -33,6 +35,11 @@ import {
   isRenderedEvidenceImage,
   assertSha256,
   privateEvidenceObjectKey,
+  sharedPoolEvidenceObjectKey,
+  isSharedPoolEvidenceKey,
+  type ExactEvidenceObject,
+  WEBSITE_EVIDENCE_FILE_PATH,
+  evidenceContentVersion,
 } from "../lib/media/evidenceStandard";
 
 const internalApi = anyApi;
@@ -462,7 +469,7 @@ export const signMcpEvidenceRead = internalAction({
     });
     const item = batch.b2Stored.find(candidate => candidate.id === args.mediaId);
     const manifest = (args.slot ? item?.copies.find(copy => copy.slot === args.slot) : item?.copies[0])?.file;
-    if (!item || !manifest || (args.expectedVersion !== undefined && args.expectedVersion !== JSON.stringify(manifest))) {
+    if (!item || !manifest || (args.expectedVersion !== undefined && args.expectedVersion !== evidenceContentVersion(manifest))) {
       throw new Error("Evidence is not available to this connection.");
     }
     const store = storage();
@@ -526,6 +533,79 @@ function transcriptionReceipt(row: { sourceContentId?: string; textTruncated?: t
   } : {};
 }
 
+async function writePoolOriginal(
+  store: EvidenceB2Store, original: ExactEvidenceObject, originalBytes?: Uint8Array,
+): Promise<ExactEvidenceObject> {
+  const objectKey = sharedPoolEvidenceObjectKey(store.config.environment, original.sha256, "original");
+  if (originalBytes || !isMultipartEvidenceUpload(original.sizeBytes)) {
+    const bytes = originalBytes ?? await store.read(original.objectKey, original.versionId);
+    if (bytes.byteLength !== original.sizeBytes || sha256Hex(bytes) !== original.sha256) {
+      throw new Error("Evidence bytes changed after verification.");
+    }
+    const stored = await store.put({ objectKey, bytes, contentType: original.contentType });
+    if (stored.sha256 !== original.sha256) throw new Error("The shared original did not preserve its SHA-256.");
+    return { ...original, objectKey, versionId: stored.versionId };
+  }
+  // Large files are already stream-verified. Copy only this uploader's exact
+  // staged version without allocating the original's full size in Node.
+  const copied = await store.copyVerifiedVersion(original.objectKey, original.versionId, objectKey, original.contentType);
+  const head = await store.head(objectKey, copied.versionId);
+  if (head.versionId !== copied.versionId || head.sizeBytes !== original.sizeBytes ||
+      head.contentType.toLowerCase() !== original.contentType) throw new Error("The copied original did not match.");
+  if (!copied.sourceVersionConfirmed && (await store.digest(objectKey, copied.versionId)).sha256 !== original.sha256) {
+    throw new Error("The copied original did not preserve its SHA-256.");
+  }
+  return { ...original, objectKey, versionId: copied.versionId };
+}
+
+const POOL_SWEEP_DELAY = 30 * 60_000;
+const POOL_SAFE_AGE = 15 * 60_000;
+
+export const sweepUnattachedPoolVersions = internalAction({
+  args: {
+    sha256: v.string(), owner: v.string(), cutoff: v.number(),
+    keyMarker: v.optional(v.string()), versionMarker: v.optional(v.string()), attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    const store = storage();
+    const sha256 = assertSha256(args.sha256);
+    const prefix = sharedPoolEvidenceObjectKey(store.config.environment, sha256, "original").replace(/original$/, "");
+    try {
+      const page = await store.versionPage(prefix, args.keyMarker, args.versionMarker);
+      const objects = page.versions.filter(version => version.writtenAt < args.cutoff &&
+        version.objectKey.startsWith(prefix) && isSharedPoolEvidenceKey(version.objectKey)).map(version => ({
+        bucketName: store.config.bucket, bucketClass: "private" as const,
+        objectKey: version.objectKey, versionId: version.versionId,
+        sizeBytes: version.sizeBytes, sha256, contentType: "application/octet-stream",
+        metadataClean: false, verifiedAt: new Date(version.writtenAt).toISOString(),
+      }));
+      await ctx.runMutation(internal.sharedPool.discardUnattachedVersions, { owner: args.owner, objects });
+      if (page.next) await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, {
+        ...args, ...page.next, attempt: 0,
+      });
+    } catch {
+      if ((args.attempt ?? 0) < 7) await ctx.scheduler.runAfter(POOL_SAFE_AGE,
+        internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, { ...args, attempt: (args.attempt ?? 0) + 1 });
+    }
+  },
+});
+
+type FinishResponse = Awaited<ReturnType<typeof uploadRefused>> |
+  (ReturnType<typeof uploadReviewFields> & ReturnType<typeof transcriptionReceipt> &
+    Awaited<ReturnType<typeof uploadStorage>> & {
+      mediaId: string;
+      uploadRef: string;
+      replayed: boolean;
+      stored?: ReturnType<typeof storageReceipt>;
+      metadata?: {
+        cameraCaptureTime: string | null;
+        hasPrivateGpsProposal: boolean;
+        gpsAssociation: string | null;
+        gpsDisclosurePrecision: string | null;
+      };
+      original?: { contentType: string; sizeBytes: number; keptExact: true };
+    });
+
 export const finishMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -534,7 +614,7 @@ export const finishMcpEvidenceUpload = internalAction({
     requestHash: v.string(),
     input: v.object({ uploadRef: v.string() }),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<FinishResponse> => {
     void args.requestHash;
     const session = await ctx.runMutation(internalApi.mediaEvidenceControl.claimSessionForFinish, {
       principal: args.principal,
@@ -568,97 +648,122 @@ export const finishMcpEvidenceUpload = internalAction({
           if ((error as { name?: string })?.name !== "NoSuchUpload") throw error;
         }
       }
-      if (!isRenderedEvidenceImage(session.declaredContentType)) {
-        const file = await finalizeEvidenceFile({
-          store,
-          audioKind:session.audioKind,
-          maxVoiceNoteSeconds:(await ctx.runQuery(internalApi.usageLimits.audioPolicy,{ownerId:session.vaultOwnerId})).maxVoiceNoteSeconds,
-          objectKey: session.objectKey,
-          declaredContentType: session.declaredContentType,
-          declaredSizeBytes: session.declaredSizeBytes,
-          expectedSha256: session.expectedSha256,
-          fileModifiedTime: session.fileModifiedTime,
-          scanTime: session.scanTime,
-          inferredHistoricalEventDate: session.inferredHistoricalEventDate,
-        });
-        const committed = await ctx.runMutation(internalApi.mediaEvidenceControl.commitMcpEvidenceUpload, {
-          principal: args.principal,
-          grantId: args.grantId,
-          uploadRef: session.ref,
-          original: file.original,
-          decodedText: file.decodedText,
-          metadataProposal: file.metadataProposal,
-        });
-      if("refusal" in committed) {
-
-        await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed,{vaultOwnerId:session.vaultOwnerId,uploadRef:session.ref,failureCode:committed.refusal!.code});
-        await ctx.scheduler.runAfter(0,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:session.ref});
-          return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
-      }
-        await ctx.scheduler.runAt(
-          session.expiresAt + 5 * 60_000,
-          internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,
-          { uploadRef: session.ref },
-        );
-        return {
-          ...uploadReviewFields(committed.autoAccepted === true),
-          mediaId: String(committed.mediaId),
-          uploadRef: session.ref,
-          replayed: committed.replayed,
-          ...transcriptionReceipt(committed),
-          stored: committed.stored,
-          ...await uploadStorage(ctx, session.vaultOwnerId),
-          original: { contentType: file.original.contentType, sizeBytes: file.original.sizeBytes, keptExact: true },
-        };
-      }
-      const verified = await finalizeEvidenceImage({
-        store,
-        uploadRef: session.ref,
-        objectKey: session.objectKey,
-        declaredContentType: session.declaredContentType,
-        declaredSizeBytes: session.declaredSizeBytes,
-        expectedSha256: session.expectedSha256,
-        fileModifiedTime: session.fileModifiedTime,
-        scanTime: session.scanTime,
-        inferredHistoricalEventDate: session.inferredHistoricalEventDate,
+      const verificationInput = {
+        store, uploadRef: session.ref, objectKey: session.objectKey,
+        declaredContentType: session.declaredContentType, declaredSizeBytes: session.declaredSizeBytes,
+        expectedSha256: session.expectedSha256, fileModifiedTime: session.fileModifiedTime,
+        scanTime: session.scanTime, inferredHistoricalEventDate: session.inferredHistoricalEventDate,
+      };
+      const image = isRenderedEvidenceImage(session.declaredContentType) ? await verifyEvidenceImage(verificationInput) : null;
+      const file = image ? null : await finalizeEvidenceFile({
+        ...verificationInput, audioKind: session.audioKind,
+        maxVoiceNoteSeconds: (await ctx.runQuery(internalApi.usageLimits.audioPolicy, { ownerId: session.vaultOwnerId })).maxVoiceNoteSeconds,
       });
-      const committed = await ctx.runMutation(internalApi.mediaEvidenceControl.commitMcpEvidenceUpload, {
-        principal: args.principal,
-        grantId: args.grantId,
-        uploadRef: session.ref,
-        original: verified.original,
-        tiny: verified.renditions.tiny,
-        medium: verified.renditions.medium,
-        metadataProposal: verified.metadataProposal,
+      const verified = (image ?? file)!;
+      const { original, metadataProposal } = verified;
+      const needsOriginal = session.resolvedStorageMode !== "external_original";
+      const candidate: PoolCandidate = await ctx.runQuery(internal.sharedPool.lookupPoolCandidate, {
+        vaultOwnerId: session.vaultOwnerId, sha256: original.sha256, sizeBytes: original.sizeBytes,
+        contentType: original.contentType, needsOriginal, needsRenditions: !!image,
       });
-      if("refusal" in committed) {
-        await ctx.runMutation(internalApi.mediaEvidenceControl.recordOrphanedCopies,{uploadRef:session.ref,bytes:Object.values(verified.renditions).reduce((n,r)=>n+r.sizeBytes,0)});
-        await ctx.runMutation(internalApi.mediaEvidenceControl.markUploadFailed,{vaultOwnerId:session.vaultOwnerId,uploadRef:session.ref,failureCode:committed.refusal!.code});
-        await ctx.scheduler.runAfter(0,internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:session.ref});
+      // Rendering remains local to this upload even on hits. Matching the exact
+      // rendition bytes keeps quota receipts and delivered copies stable across encoder changes.
+      const prepared = image ? await prepareEvidenceRenditions(verificationInput, image.originalBytes) : undefined;
+      const renditionDigests = prepared ? {
+        tiny: sha256Hex(prepared.tiny.bytes), medium: sha256Hex(prepared.medium.bytes),
+      } : undefined;
+      const commitArgs = {
+        principal: args.principal, grantId: args.grantId, uploadRef: session.ref,
+        original, metadataProposal, decodedText: file?.decodedText,
+      };
+      const environment = store.config.environment;
+      async function tryPool(candidate: PoolCandidate, unused?: Awaited<ReturnType<typeof writeEvidenceRenditions>>) {
+        if (candidate.kind === "unique") return;
+        const fallback = { tiny: unused?.tiny, medium: unused?.medium };
+        if (candidate.kind === "pool_hit") {
+          return await ctx.runMutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload, {
+            ...commitArgs, ...fallback, pool: { environment, renditionDigests },
+          });
+        }
+        const written: ExactEvidenceObject[] = [];
+        try {
+          // Register a sweep before any provider write. It can recover both a
+          // lost write receipt and an action killed mid-promotion.
+          await ctx.scheduler.runAfter(POOL_SWEEP_DELAY, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, {
+            sha256: original.sha256, owner: session.vaultOwnerId, cutoff: Date.now() + POOL_SWEEP_DELAY - POOL_SAFE_AGE,
+          });
+          const poolOriginal = needsOriginal && !candidate.poolBlob?.b2Original
+            ? await writePoolOriginal(store, original, image?.originalBytes) : undefined;
+          if (poolOriginal) written.push(poolOriginal);
+          const renditions = prepared && !candidate.poolBlob?.b2Renditions
+            ? await writeEvidenceRenditions(verificationInput, original, prepared, slot => sharedPoolEvidenceObjectKey(environment, original.sha256, slot))
+            : undefined;
+          if (renditions) written.push(renditions.tiny, renditions.medium);
+          return await ctx.runMutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload, {
+            ...commitArgs, ...fallback, pool: { environment, peerMediaId: candidate.peerMediaId, original: poolOriginal, renditions, renditionDigests },
+          });
+        } catch {
+          // A pool optimization can fall back to the ordinary upload. The
+          // commit is replay-safe if a successful response was lost.
+          return undefined;
+        } finally {
+          if (written.length) {
+            await ctx.runMutation(internal.sharedPool.discardUnattachedVersions, {
+              owner: session.vaultOwnerId, objects: written,
+            }).catch(() => undefined);
+          }
+        }
+      }
+      let committed = await tryPool(candidate);
+      let renditions: Awaited<ReturnType<typeof writeEvidenceRenditions>> | undefined;
+      if (!committed || committed.poolUnavailable) {
+        renditions = prepared ? await writeEvidenceRenditions(verificationInput, original, prepared) : undefined;
+        const standard = { ...commitArgs, tiny: renditions?.tiny, medium: renditions?.medium };
+        committed = await ctx.runMutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload, {
+          ...standard, recheckPool: candidate.kind === "unique" ? true : undefined,
+        });
+        if (committed.retryPool) {
+          const pooled = await tryPool(committed.retryPool, renditions);
+          if (!pooled || pooled.poolUnavailable) {
+            committed = await ctx.runMutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload, standard);
+          } else {
+            committed = pooled;
+            if (!pooled.refusal) renditions = undefined;
+          }
+        }
+      }
+      if (committed.poolUnavailable || committed.retryPool) throw new Error("Unable to commit evidence.");
+      if (committed.refusal) {
+        if (renditions) await ctx.runMutation(internal.mediaEvidenceControl.recordOrphanedCopies, {
+          uploadRef: session.ref, bytes: renditions.tiny.sizeBytes + renditions.medium.sizeBytes,
+        });
+        await ctx.runMutation(internal.mediaEvidenceControl.markUploadFailed, {
+          vaultOwnerId: session.vaultOwnerId, uploadRef: session.ref, failureCode: committed.refusal.code,
+        });
+        await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
         return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
       }
-      if (session.resolvedStorageMode === "external_original") {
-        // The durable cleanup job can retry after a provider or network failure.
-        await removeStagedOriginal(ctx, store, session.ref, session.objectKey, verified.original.versionId).catch(() => undefined);
+      if (committed.stagedOriginalVersionId) {
+        await removeStagedOriginal(ctx, store, session.ref, session.objectKey, committed.stagedOriginalVersionId).catch(() => undefined);
       }
-      await ctx.scheduler.runAt(
-        session.expiresAt + 5 * 60_000,
-        internalApi.mediaEvidenceStorage.cleanupMcpEvidenceUpload,
-        { uploadRef: session.ref },
-      );
+      await ctx.scheduler.runAt(session.expiresAt + 5 * 60_000,
+        internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
       return {
         ...uploadReviewFields(committed.autoAccepted === true),
         mediaId: String(committed.mediaId),
         uploadRef: session.ref,
         replayed: committed.replayed,
-        ...await uploadStorage(ctx, session.vaultOwnerId),
+        ...transcriptionReceipt(committed),
         stored: committed.stored,
-        metadata: {
-          cameraCaptureTime: verified.metadataProposal.temporal.cameraCaptureTime ?? null,
-          hasPrivateGpsProposal: Boolean(verified.metadataProposal.location),
-          gpsAssociation: verified.metadataProposal.location?.association ?? null,
-          gpsDisclosurePrecision: verified.metadataProposal.location?.disclosurePrecision ?? null,
-        },
+        ...await uploadStorage(ctx, session.vaultOwnerId),
+        ...(image ? {
+          metadata: {
+            cameraCaptureTime: metadataProposal.temporal.cameraCaptureTime ?? null,
+            hasPrivateGpsProposal: Boolean(metadataProposal.location),
+            gpsAssociation: metadataProposal.location?.association ?? null,
+            gpsDisclosurePrecision: metadataProposal.location?.disclosurePrecision ?? null,
+          },
+        } : { original: { contentType: original.contentType, sizeBytes: original.sizeBytes, keptExact: true } }),
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("MCP_FAMILY_HISTORY_ERROR:")) throw error;
@@ -675,7 +780,7 @@ export const finishMcpEvidenceUpload = internalAction({
       } else {
         // Provider/network/rendition writes can be retried with the same
         // operation and object. Exact versions written by a partial rendition
-        // attempt were already removed by finalizeEvidenceImage.
+        // attempt were already handled by the rendition writer.
         await ctx.runMutation(internalApi.mediaEvidenceControl.releaseUploadForRetry, {
           vaultOwnerId: session.vaultOwnerId,
           uploadRef: session.ref,
@@ -723,7 +828,7 @@ export const cleanupMcpEvidenceUpload = internalAction({
     if (stagedVersion) await removeStagedOriginal(ctx, store, state.session.ref, state.session.objectKey, stagedVersion);
     if ((!expired && !failed) || state.protectedHistory) return;
     if (state.session.state === "ready" &&
-        state.session.resolvedStorageMode === "external_original" &&
+        !state.manifests?.original &&
         !await ctx.runQuery(internal.mediaEvidenceControl.hasProtectedObjectVersion, {
           bucketName: store.config.bucket, objectKey: state.session.objectKey,
         })) {
@@ -771,19 +876,56 @@ export const cleanupMcpEvidenceUpload = internalAction({
   },
 });
 
-/** Sign a private B2 evidence object so `vaultReads` stays on the fast V8 runtime. */
+const WEBSITE_TOKEN_BYTES = 768;
+const WEBSITE_TOKEN_TTL_SECONDS = 300;
+
+function websiteTokenKey(store: EvidenceB2Store) {
+  return createHash("sha256").update("family-history website evidence access v1\0").update(store.config.applicationKey).digest();
+}
+
+/** An owner-checked browser capability has the same shape for all B2 files. */
 export const signOwnedPrivateB2Object = internalAction({
   args: {
-    bucketClass: v.string(),
-    bucketName: v.string(),
-    objectKey: v.string(),
-    versionId: v.string(),
+    vaultOwnerId: v.string(), mediaId: v.string(), rendition: v.optional(v.literal("tiny")), manifest: b2ObjectValidator,
   },
-  handler: async (_ctx, args): Promise<string> => {
-    const config = loadEvidenceB2Config("private");
-    if (args.bucketClass !== "private" || args.bucketName !== config.bucket) {
+  handler: async (_ctx, { vaultOwnerId, mediaId, rendition, manifest }): Promise<string> => {
+    const store = new EvidenceB2Store(loadEvidenceB2Config("private"));
+    if (manifest.bucketClass !== "private" || manifest.bucketName !== store.config.bucket) {
       throw new Error("Evidence manifest does not match the configured private bucket.");
     }
-    return new EvidenceB2Store(config).signGet(args.objectKey, args.versionId);
+    const expiresAt = Date.now() + WEBSITE_TOKEN_TTL_SECONDS * 1000;
+    const data = JSON.stringify([vaultOwnerId, mediaId, rendition ?? null, evidenceContentVersion(manifest), expiresAt]);
+    const padded = Buffer.alloc(WEBSITE_TOKEN_BYTES, " ");
+    if (Buffer.byteLength(data) > padded.length) throw new Error("Evidence capability is unavailable.");
+    padded.write(data);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", websiteTokenKey(store), iv);
+    const token = Buffer.concat([iv, cipher.update(padded), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+    return `${relayOrigin()}${WEBSITE_EVIDENCE_FILE_PATH}${token}`;
+  },
+});
+
+export const resolveWebsiteEvidenceFile = internalAction({
+  args: { token: v.string() },
+  handler: async (ctx, { token }): Promise<{ url: string; sizeBytes: number } | null> => {
+    try {
+      const payload = Buffer.from(token, "base64url");
+      if (payload.length !== WEBSITE_TOKEN_BYTES + 28) return null;
+      const store = new EvidenceB2Store(loadEvidenceB2Config("private"));
+      const decipher = createDecipheriv("aes-256-gcm", websiteTokenKey(store), payload.subarray(0, 12));
+      decipher.setAuthTag(payload.subarray(-16));
+      const opened = Buffer.concat([decipher.update(payload.subarray(12, -16)), decipher.final()]);
+      const [vaultOwnerId, mediaId, rendition, version, expiresAt] = JSON.parse(opened.toString()) as
+        [string, string, "tiny" | null, string, number];
+      const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
+      if (ttl < 1 || ttl > WEBSITE_TOKEN_TTL_SECONDS) return null;
+      const file = await ctx.runQuery(internal.vault.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition: rendition ?? undefined });
+      const manifest = file && "b2" in file ? file.b2 : undefined;
+      if (!manifest || manifest.bucketClass !== "private" || manifest.bucketName !== store.config.bucket ||
+          evidenceContentVersion(manifest) !== version) return null;
+      return { url: await store.signGet(manifest.objectKey, manifest.versionId, ttl), sizeBytes: manifest.sizeBytes };
+    } catch {
+      return null;
+    }
   },
 });

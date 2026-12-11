@@ -4,11 +4,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { ExplorerChange } from "./peopleExplorer";
 import { syncMediaPeople } from "./peopleExplorer";
-import { b2ObjectIdentity, mediaB2Objects, syncMediaObjectRefs, viewingCopyBytes } from "./lib/mediaFootprint";
+import { b2ObjectIdentity, mediaB2Objects, syncMediaObjectRefs } from "./lib/mediaFootprint";
 import { blobStorageFields, personStorageFields } from "./lib/personStorageFields";
 
 const BATCH = 31;
 const BACKFILL = "personStorageRows";
+export const PERSON_STORAGE_OBJECT_BACKFILL = "personStorageObjects";
 type Metrics = { [K in keyof typeof personStorageFields]: number };
 type BlobMetrics = { [K in keyof typeof blobStorageFields]: number };
 type Blob = Doc<"personStorageBlobs">;
@@ -27,8 +28,9 @@ const zero: Metrics = {
 function adjust(base: Metrics | null, next: Metrics | undefined, prior: Metrics | undefined): Metrics {
   const result = { ...zero };
   for (const key of metricKeys) result[key] = (base?.[key] ?? 0) + (next?.[key] ?? 0) - (prior?.[key] ?? 0);
-  // Shares can be fractional. Close out sums when the last file leaves.
-  return result.fileCount > 0 ? result : { ...zero };
+  // Splitting an object across people can leave tiny rounding residuals.
+  for (const key of metricKeys) if (Math.abs(result[key]) < 1e-9) result[key] = 0;
+  return result;
 }
 
 async function applyPersonDelta(
@@ -38,8 +40,8 @@ async function applyPersonDelta(
   const current = await ctx.db.query("personStorageRows").withIndex("by_person", q => q.eq("personId", personId))
     .filter(q => q.eq(q.field("vaultOwnerId"), vaultOwnerId)).unique();
   const metrics = adjust(current, next, prior);
-  const peopleDelta = Number(metrics.fileCount > 0) - Number(Boolean(current));
-  if (metrics.fileCount > 0) {
+  const peopleDelta = Number(metrics.fileCount > 0) - Number((current?.fileCount ?? 0) > 0);
+  if (metricKeys.some(key => metrics[key] !== 0)) {
     const row = { ...metrics, vaultOwnerId, personId, updatedAt: Date.now() };
     if (current) await ctx.db.replace(current._id, row);
     else await ctx.db.insert("personStorageRows", row);
@@ -57,7 +59,8 @@ async function refreshLink(ctx: MutationCtx, blob: Blob, link: Doc<"personStorag
   const allocatedBytes = totalBytes / Math.max(1, blob.people);
   const next = link.files ? {
     originalBytes, viewingCopyBytes, convexBytes, externalOriginalCount, externalOriginalSavedBytes,
-    fileCount: link.files, sharedFileCount: blob.people > 1 || blob.media > 1 ? link.files : link.sharedFiles,
+    fileCount: blob.objectPart ? 0 : link.files,
+    sharedFileCount: blob.objectPart ? 0 : blob.people > 1 || blob.media > 1 ? link.files : link.sharedFiles,
     allocatedBytes, totalBytes, dedupedSharedBytes: Math.max(0, totalBytes * link.files - allocatedBytes),
   } : undefined;
   await applyPersonDelta(ctx, blob.vaultOwnerId, link.personId, next, link.applied);
@@ -139,40 +142,57 @@ function activeMedia(row: Media | null): row is Media & { vaultOwnerId: string }
     (row.b2Original || row.b2Renditions || row.storageId || row.externalOriginal));
 }
 
-async function describeBlob(ctx: MutationCtx, row: Media): Promise<{ identity: string; metrics: BlobMetrics } | null> {
+type StoragePart = { identity: string; metrics: BlobMetrics; objectPart?: true };
+
+async function describeParts(ctx: MutationCtx, row: Media): Promise<Map<string, StoragePart>> {
+  const parts = new Map<string, StoragePart>();
   const file = row.storageId ? await ctx.db.system.get(row.storageId) : null;
-  const physicalKeys = mediaB2Objects(row).filter(entry => entry.kind !== "retained")
-    .map(({ object }) => b2ObjectIdentity(object)).sort();
-  if (row.storageId && file) physicalKeys.push(String(row.storageId));
-  if (!physicalKeys.length && !row.externalOriginal) return null;
-  const identity = JSON.stringify(physicalKeys.length ? physicalKeys : ["external", row.sharedBlobOfMediaId ?? row._id]);
-  return { identity, metrics: {
-    originalBytes: row.b2Original?.sizeBytes ?? 0,
-    viewingCopyBytes: viewingCopyBytes(row),
-    convexBytes: file?.size ?? 0,
-    externalOriginalCount: row.externalOriginal ? 1 : 0,
-    externalOriginalSavedBytes: row.externalOriginal?.sizeBytes ?? 0,
-  } };
+  const addObject = (identity: string, metrics: Partial<BlobMetrics>) => {
+    const key = JSON.stringify(["object", identity]);
+    parts.set(key, { identity: key, objectPart: true, metrics: { ...emptyBlob, ...metrics } });
+  };
+  for (const { object, kind } of mediaB2Objects(row)) {
+    if (kind === "retained") continue;
+    addObject(b2ObjectIdentity(object), kind === "original"
+      ? { originalBytes: object.sizeBytes } : { viewingCopyBytes: object.sizeBytes });
+  }
+  if (file) addObject(file._id, { convexBytes: file.size });
+  if (parts.size || row.externalOriginal) {
+    const identity = JSON.stringify(["file", row.b2Renditions ? b2ObjectIdentity(row.b2Renditions.medium) :
+      row.b2Original ? b2ObjectIdentity(row.b2Original) : file?._id ?? row.sharedBlobOfMediaId ?? row._id]);
+    parts.set("file", { identity, metrics: {
+      ...emptyBlob, externalOriginalCount: row.externalOriginal ? 1 : 0,
+      externalOriginalSavedBytes: row.externalOriginal?.sizeBytes ?? 0,
+    } });
+  }
+  return parts;
 }
 
 async function syncMedia(ctx: MutationCtx, mediaId: Id<"media">, row: Media | null) {
-  const current = await ctx.db.query("personStorageMedia").withIndex("by_media", q => q.eq("mediaId", mediaId)).unique();
-  let blobId: Id<"personStorageBlobs"> | undefined;
-  let createBlob: Awaited<ReturnType<typeof describeBlob>> = null;
-  let personIds: Id<"persons">[] = [];
-  if (activeMedia(row)) {
-    const blob = await describeBlob(ctx, row);
-    if (blob) {
-      const owner = row.vaultOwnerId;
-      const existing = await ctx.db.query("personStorageBlobs").withIndex("by_owner_identity", q =>
-        q.eq("vaultOwnerId", owner).eq("identity", blob.identity)).unique();
-      blobId = existing?._id;
-      if (!existing) createBlob = blob;
-      const people = await Promise.all([...new Set(row.personIds)].map(id => ctx.db.get(id)));
-      personIds = people.filter(person => person?.vaultOwnerId === owner && person.archivedAt === undefined).map(person => person!._id);
-    }
+  const current = await ctx.db.query("personStorageMedia").withIndex("by_media", q => q.eq("mediaId", mediaId)).collect();
+  const owner = activeMedia(row) ? row.vaultOwnerId : undefined;
+  const parts = owner && row ? await describeParts(ctx, row) : new Map<string, StoragePart>();
+  const people = owner && row ? await Promise.all([...new Set(row.personIds)].map(id => ctx.db.get(id))) : [];
+  const personIds = people.filter(person => person?.vaultOwnerId === owner && person?.archivedAt === undefined).map(person => person!._id);
+  // Retire a legacy whole-file contribution before inserting its physical parts.
+  for (const membership of current) {
+    const part = membership.part ? parts.get(membership.part) : undefined;
+    if (membership.part) parts.delete(membership.part);
+    await syncMediaPart(ctx, mediaId, membership, owner, personIds, !!row?.sharedBlobOfMediaId, membership.part, part);
   }
-  const shared = Boolean(row?.sharedBlobOfMediaId);
+  for (const [key, part] of parts) {
+    await syncMediaPart(ctx, mediaId, undefined, owner, personIds, !!row?.sharedBlobOfMediaId, key, part);
+  }
+}
+
+async function syncMediaPart(
+  ctx: MutationCtx, mediaId: Id<"media">, current: Doc<"personStorageMedia"> | undefined,
+  owner: string | undefined, personIds: Id<"persons">[], shared: boolean, part: string | undefined, desired?: StoragePart,
+) {
+  const existing = owner && desired ? await ctx.db.query("personStorageBlobs").withIndex("by_owner_identity", q =>
+    q.eq("vaultOwnerId", owner).eq("identity", desired.identity)).unique() : null;
+  let blobId = existing?._id;
+  shared = part === "file" && shared;
   if (current?.blobId === blobId && current) {
     const before = new Set(current.personIds), after = new Set(personIds);
     const removed = current.personIds.filter(id => !after.has(id) || current.shared !== shared);
@@ -203,13 +223,13 @@ async function syncMedia(ctx: MutationCtx, mediaId: Id<"media">, row: Media | nu
     await changeLinks(ctx, current.blobId, -1, removed, [], current.shared);
     await ctx.db.delete(current._id);
   }
-  if (createBlob && row?.vaultOwnerId) blobId = await ctx.db.insert("personStorageBlobs", {
-    vaultOwnerId: row.vaultOwnerId, ...createBlob.metrics, identity: createBlob.identity, media: 0, people: 0,
+  if (!blobId && owner && desired) blobId = await ctx.db.insert("personStorageBlobs", {
+    vaultOwnerId: owner, ...desired.metrics, identity: desired.identity, objectPart: desired.objectPart, media: 0, people: 0,
   });
   if (blobId) {
     const added = personIds.slice(0, Math.max(0, BATCH - (current?.personIds.length ?? 0)));
     await changeLinks(ctx, blobId, 1, [], added, false, shared);
-    await ctx.db.insert("personStorageMedia", { mediaId, blobId, personIds: added, shared });
+    await ctx.db.insert("personStorageMedia", { mediaId, blobId, part, personIds: added, shared });
     if (personIds.length > added.length) await ctx.scheduler.runAfter(0, internal.personStorage.refreshMedia, { mediaIds: [mediaId] });
   }
 }
@@ -279,7 +299,17 @@ export const backfillPersonStorageRows = internalMutation({
   handler: async (ctx, { schedule }): Promise<{ done: boolean }> => {
     const read = (table: string) => ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", table)).unique();
     const state = await read(BACKFILL);
-    if (state?.complete) return { done: true };
+    if (state?.complete) {
+      const objects = await read(PERSON_STORAGE_OBJECT_BACKFILL);
+      if (objects?.complete) return { done: true };
+      const page = await ctx.db.query("media").paginate({ numItems: 4, cursor: objects?.cursor ?? null });
+      for (const row of page.page) await syncMedia(ctx, row._id, row);
+      const value = { table: PERSON_STORAGE_OBJECT_BACKFILL, cursor: page.continueCursor, complete: page.isDone };
+      if (objects) await ctx.db.replace(objects._id, value);
+      else await ctx.db.insert("searchBuildState", value);
+      if (schedule && !page.isDone) await ctx.scheduler.runAfter(0, internal.personStorage.backfillPersonStorageRows, { schedule });
+      return { done: page.isDone };
+    }
     const media = await read("personStorageMedia");
     if (!media?.complete) {
       const page = await ctx.db.query("media").paginate({ numItems: 4, cursor: media?.cursor ?? null });

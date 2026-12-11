@@ -111,10 +111,9 @@ export async function makeWebsiteEvidenceCopies(
 
 /**
  * Verify the provider's exact version, hash, length and decoded image before
- * writing two metadata-clean renditions. Partial rendition writes are
- * removed by exact version if any later step fails.
+ * any pooled lookup or provider write.
  */
-export async function finalizeEvidenceImage(input: {
+type ImageInput = {
   store: EvidenceVerificationStore;
   uploadRef: string;
   maxRenditionBytes?:number;
@@ -126,7 +125,9 @@ export async function finalizeEvidenceImage(input: {
   scanTime?: string;
   inferredHistoricalEventDate?: string;
   now?: string;
-}): Promise<FinalizedEvidenceImage> {
+};
+
+export async function verifyEvidenceImage(input: ImageInput) {
   const verifiedAt = input.now ?? new Date().toISOString();
   const head = await input.store.head(input.objectKey);
   if (head.sizeBytes !== input.declaredSizeBytes) throw new Error("Evidence byte length changed.");
@@ -159,14 +160,36 @@ export async function finalizeEvidenceImage(input: {
     verifiedAt,
   };
 
+  const metadataProposal = await extractEvidenceMetadata(originalBytes, sha256, verifiedAt, {
+    fileModifiedTime: input.fileModifiedTime,
+    scanTime: input.scanTime,
+    inferredHistoricalEventDate: input.inferredHistoricalEventDate,
+  });
+  return { original, originalBytes, metadataProposal };
+}
+
+export async function prepareEvidenceRenditions(input: ImageInput, originalBytes: Uint8Array) {
+  const prepare = (slot: ViewingSlot) => {
+    const profile = EVIDENCE_VIEWING_COPIES[slot];
+    return cleanRendition(originalBytes, slot, Math.min(input.maxRenditionBytes ?? Infinity, profile.bytes), profile.edge);
+  };
+  const [tiny, medium] = await Promise.all([prepare("tiny"), prepare("medium")]);
+  return { tiny, medium };
+}
+
+export async function writeEvidenceRenditions(
+  input: ImageInput,
+  original: ExactEvidenceObject,
+  renditions: Awaited<ReturnType<typeof prepareEvidenceRenditions>>,
+  keyForSlot = (slot: ViewingSlot) => privateEvidenceObjectKey(input.store.config.environment, input.uploadRef, slot),
+): Promise<FinalizedEvidenceImage["renditions"]> {
+  const { verifiedAt, sha256 } = original;
   const written: Array<{ objectKey: string; versionId: string; sizeBytes:number }> = [];
   let uncertainBytes=0;
   try {
-    const prepared = await Promise.all((Object.keys(EVIDENCE_VIEWING_COPIES) as ViewingSlot[]).map(async (slot) => ({
-      slot,
-      rendition: await cleanRendition(originalBytes, slot, Math.min(input.maxRenditionBytes ?? Infinity, EVIDENCE_VIEWING_COPIES[slot].bytes), EVIDENCE_VIEWING_COPIES[slot].edge),
-      objectKey: privateEvidenceObjectKey(input.store.config.environment, input.uploadRef, slot),
-    })));
+    const prepared = (["tiny", "medium"] as const).map(slot => ({
+      slot, rendition: renditions[slot], objectKey: keyForSlot(slot),
+    }));
     const settled = await Promise.allSettled(prepared.map(async ({ slot, rendition, objectKey }) => {
       const stored = await input.store.put({ objectKey, bytes: rendition.bytes, contentType: "image/webp" });
       return { slot, rendition, objectKey, stored };
@@ -199,15 +222,7 @@ export async function finalizeEvidenceImage(input: {
       } satisfies ExactEvidenceObject] as const;
     });
 
-    return {
-      original,
-      renditions: Object.fromEntries(entries) as Record<ViewingSlot, ExactEvidenceObject>,
-      metadataProposal: await extractEvidenceMetadata(originalBytes, sha256, verifiedAt, {
-        fileModifiedTime: input.fileModifiedTime,
-        scanTime: input.scanTime,
-        inferredHistoricalEventDate: input.inferredHistoricalEventDate,
-      }),
-    };
+    return Object.fromEntries(entries) as FinalizedEvidenceImage["renditions"];
   } catch (error) {
     let orphanedBytes=uncertainBytes;
     await Promise.all(written.map(async (part) => {
@@ -222,6 +237,16 @@ export async function finalizeEvidenceImage(input: {
     }
     throw error;
   }
+}
+
+export async function finalizeEvidenceImage(input: ImageInput): Promise<FinalizedEvidenceImage> {
+  const verified = await verifyEvidenceImage(input);
+  return {
+    original: verified.original,
+    metadataProposal: verified.metadataProposal,
+    renditions: await writeEvidenceRenditions(input, verified.original,
+      await prepareEvidenceRenditions(input, verified.originalBytes)),
+  };
 }
 
 export type FinalizedEvidenceFile = {

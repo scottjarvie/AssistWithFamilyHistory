@@ -9,6 +9,7 @@ import { canTrimB2Original, canTrimConvexOriginal, hasLegacyCopies, isActiveStor
   storageMediaArgs, type B2Object, type Media, type Renditions } from "./lib/storageManagement";
 import { addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
 import { formatPersonName } from "./vaultCore";
+import { isSharedPoolEvidenceKey } from "../lib/media/evidenceStandard";
 import { b2ObjectValidator } from "./lib/storageManagement";
 
 const ownerPageArgs = { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()) };
@@ -30,9 +31,9 @@ async function ownedMedia(
   return includeUnavailable || isActiveStorageMedia(row) ? row : null;
 }
 
-function refsFor(ctx: Pick<QueryCtx, "db">, object: B2Object) {
-  return ctx.db.query("mediaObjectRefs").withIndex("by_object_version", q =>
-    q.eq("bucketName", object.bucketName).eq("objectKey", object.objectKey).eq("versionId", object.versionId));
+function ownerRefsFor(ctx: Pick<QueryCtx, "db">, vaultOwnerId: string, object: B2Object) {
+  return ctx.db.query("mediaObjectRefs").withIndex("by_owner_identity", q =>
+    q.eq("vaultOwnerId", vaultOwnerId).eq("identity", b2ObjectIdentity(object)));
 }
 
 export const getOwnerMediaPage = internalQuery({
@@ -52,19 +53,20 @@ export const getOwnerMediaPage = internalQuery({
       const [file, people, peers] = await Promise.all([
         row.storageId ? ctx.db.system.get(row.storageId) : null,
         Promise.all(row.personIds.map(id => ctx.db.get(id))),
-        row.b2Original ? refsFor(ctx, row.b2Original).filter(q => q.and(
-          q.eq(q.field("vaultOwnerId"), vaultOwnerId), q.eq(q.field("retained"), false), q.neq(q.field("mediaId"), row._id))).collect()
+        row.b2Original ? ownerRefsFor(ctx, vaultOwnerId, row.b2Original).filter(q => q.and(
+          q.eq(q.field("retained"), false), q.neq(q.field("mediaId"), row._id))).collect()
           : row.storageId ? ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", row.storageId))
             .filter(q => q.and(q.eq(q.field("vaultOwnerId"), vaultOwnerId), q.eq(q.field("archivedAt"), undefined),
               q.neq(q.field("_id"), row._id))).collect()
-            : row.b2Renditions ? refsFor(ctx, row.b2Renditions.medium)
-              .filter(q => q.and(q.eq(q.field("vaultOwnerId"), vaultOwnerId), q.eq(q.field("retained"), false),
+            : row.b2Renditions ? ownerRefsFor(ctx, vaultOwnerId, row.b2Renditions.medium)
+              .filter(q => q.and(q.eq(q.field("retained"), false),
                 q.neq(q.field("mediaId"), row._id))).collect() : [],
       ]);
       const canTrimOriginal = canTrimB2Original(row) && row.b2Original?.bucketName === privateBucket ||
         canTrimConvexOriginal(row, file?.size ?? 0, !!privateBucket);
       const hasVaultOriginal = !!(row.b2Original || file);
-      const canPreview = !!row.b2Renditions || !!file && row.mimeType?.startsWith("image/");
+      const canPreview = row.mediaState === "ready" && (row.renditionState === undefined || row.renditionState === "ready") && !!row.b2Renditions?.tiny ||
+        !row.b2Renditions && !!file && file.size <= 256 * 1024 && row.mimeType?.startsWith("image/");
       return {
         mediaId: row._id, title: row.title, type: row.type, mimeType: row.mimeType ?? null,
         personLinks: people.flatMap(person => person?.vaultOwnerId === vaultOwnerId && person.archivedAt === undefined
@@ -83,13 +85,19 @@ export const getOwnerMediaPage = internalQuery({
 });
 
 export const countOwnerOriginalsPage = internalQuery({
-  args: ownerPageArgs,
-  handler: async (ctx, { vaultOwnerId, cursor }) => {
-    const page = await activeMedia(ctx, vaultOwnerId).filter(originalsFilter)
-      .paginate({ cursor, numItems: 200, maximumRowsRead: 1_000, maximumBytesRead: 2_000_000 });
-    const counts = await Promise.all(page.page.map(async row =>
-      Number(!!row.b2Original || !!(row.storageId && await ctx.db.system.get(row.storageId)))));
-    return { count: counts.reduce((a, b) => a + b, 0), nextCursor: page.isDone ? null : page.continueCursor };
+  args: { vaultOwnerId: v.string() },
+  handler: async (ctx, { vaultOwnerId }) => {
+    const [b2, convex] = await Promise.all([
+      ctx.db.query("media").withIndex("by_owner_b2_original", q =>
+        q.eq("vaultOwnerId", vaultOwnerId).eq("archivedAt", undefined).gt("b2Original.sizeBytes", undefined)).take(101),
+      ctx.db.query("media").withIndex("by_owner_convex_original", q =>
+        q.eq("vaultOwnerId", vaultOwnerId).eq("archivedAt", undefined).gt("storageId", undefined)).take(101),
+    ]);
+    const originals = new Set(b2.map(row => row._id));
+    const valid = await Promise.all(convex.map(async row => row.storageId && await ctx.db.system.get(row.storageId)));
+    for (const [index, row] of convex.entries()) if (valid[index]) originals.add(row._id);
+    return { totalWithOriginals: Math.min(100, originals.size),
+      ...(originals.size > 100 || convex.length > 100 ? { totalWithOriginalsCapped: true } : {}) };
   },
 });
 
@@ -131,9 +139,20 @@ async function queueUnreferencedB2(
 ) {
   const deletions: Id<"mediaObjectDeletions">[] = [];
   let sharedStillRetained = false;
+  let freedBytes = 0;
   const exact = new Map(objects.map(object => [b2ObjectIdentity(object), object]));
   for (const [identity, object] of exact) {
-    if (await refsFor(ctx, object).first()) {
+    const owned = await ownerRefsFor(ctx, owner, object).first();
+    if (isSharedPoolEvidenceKey(object.objectKey)) {
+      // Global retirement and owner accounting were handled during the unlink.
+      // Report only the caller's logical result.
+      if (owned) sharedStillRetained = true;
+      else freedBytes += object.sizeBytes;
+      continue;
+    }
+    const pinned = await ctx.db.query("mediaObjectRefs").withIndex("by_object_version", q =>
+      q.eq("bucketName", object.bucketName).eq("objectKey", object.objectKey).eq("versionId", object.versionId)).first();
+    if (pinned) {
       sharedStillRetained = true;
       continue;
     }
@@ -146,7 +165,7 @@ async function queueUnreferencedB2(
   // A recount already in progress must re-read changed reference ownership
   // even when the pending object leaves the physical byte total unchanged.
   if (objects.length) await addCopies(ctx, owner, 0);
-  return { deletions, sharedStillRetained };
+  return { deletions, sharedStillRetained, freedBytes };
 }
 
 export const pendingDeletion = internalQuery({
@@ -159,13 +178,13 @@ export const confirmObjectDeletion = internalMutation({
   handler: async (ctx, { deletionId }) => {
     const deletion = await ctx.db.get(deletionId);
     if (!deletion) return 0;
-    await removeStoredBytes(ctx, deletion.vaultOwnerId, deletion.object.sizeBytes);
+    if (!deletion.unbilled) await removeStoredBytes(ctx, deletion.vaultOwnerId, deletion.object.sizeBytes);
     if (deletion.receipt) {
       const receipt = await ctx.db.get(deletion.receipt);
       if (receipt) await ctx.db.patch(receipt._id, { savedBytes: (receipt.savedBytes ?? 0) + deletion.object.sizeBytes });
     }
     await ctx.db.delete(deletionId);
-    return deletion.object.sizeBytes;
+    return deletion.unbilled ? 0 : deletion.object.sizeBytes;
   },
 });
 
@@ -196,7 +215,7 @@ export const trimOriginal = internalMutation({
       await assertB2DeletionReady(ctx, args.privateBucket, [b2]);
       const { sha256, sizeBytes, contentType } = b2;
       await ctx.db.patch(row._id, { b2Original: undefined, trimmedOriginal: { sha256, sizeBytes, contentType, trimmedAt: Date.now() } });
-      return { ...await queueUnreferencedB2(ctx, args.vaultOwnerId, [b2]), freedBytes: 0 };
+      return await queueUnreferencedB2(ctx, args.vaultOwnerId, [b2]);
     }
     const storageId = row.storageId;
     const file = storageId ? await ctx.db.system.get(storageId) : null;
@@ -234,7 +253,7 @@ export const archiveMedia = internalMutation({
     if (convex.freedBytes) await removeStoredBytes(ctx, args.vaultOwnerId, convex.freedBytes);
     else if (row.storageId) await addCopies(ctx, args.vaultOwnerId, 0);
     const b2 = await queueUnreferencedB2(ctx, args.vaultOwnerId, objects);
-    return { ...convex, deletions: b2.deletions, sharedStillRetained: b2.sharedStillRetained || convex.sharedStillRetained };
+    return { ...convex, freedBytes: convex.freedBytes + b2.freedBytes, deletions: b2.deletions, sharedStillRetained: b2.sharedStillRetained || convex.sharedStillRetained };
   },
 });
 
@@ -307,8 +326,8 @@ export const publishWebpCopies = internalMutation({
     // Update the target and its co-located peers atomically. Later pages can
     // link additional peers to this same verified replacement when a scan has
     // more aliases than a single transaction can safely rewrite.
-    const refs = await refsFor(ctx, args.oldCopies.medium).filter(q => q.and(
-      q.eq(q.field("vaultOwnerId"), args.vaultOwnerId), q.eq(q.field("retained"), false),
+    const refs = await ownerRefsFor(ctx, args.vaultOwnerId, args.oldCopies.medium).filter(q => q.and(
+      q.eq(q.field("retained"), false),
       q.neq(q.field("mediaId"), row._id))).take(10);
     const originOf = (media: Media) => media.b2Original?.sha256 ?? media.trimmedOriginal?.sha256
       ?? media.externalOriginal?.sha256 ?? args.oldCopies.medium.sourceSha256;
@@ -414,7 +433,8 @@ export const deduplicateMedia = internalMutation({
       requestHash: b2Original?.sha256 ?? storageSha256!, mediaId: row._id, linkedPersonIds: row.personIds,
       sharedBlob: true, savedBytes: convex.freedBytes,
     });
-    const { deletions } = await queueUnreferencedB2(ctx, args.vaultOwnerId, objects, receipt);
-    return { count: 1, freedBytes: convex.freedBytes, deletions };
+    const { deletions, freedBytes } = await queueUnreferencedB2(ctx, args.vaultOwnerId, objects, receipt);
+    if (freedBytes) await ctx.db.patch(receipt, { savedBytes: convex.freedBytes + freedBytes });
+    return { count: 1, freedBytes: convex.freedBytes + freedBytes, deletions };
   },
 });

@@ -111,7 +111,7 @@ export function VaultStorageCleanupCard({ preview, runStep }: Props) {
         <CardDescription>Reclaim space from viewing copies and redundant copies of identical files.</CardDescription>
       </CardHeader>
       <CardContent className="min-w-0 space-y-4" aria-busy={busy}>
-        <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-800 dark:text-emerald-300">
+        <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
           <ShieldCheck size={18} className="shrink-0" aria-hidden="true" />
           0 originals will be deleted
         </p>

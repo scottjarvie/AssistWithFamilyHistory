@@ -140,7 +140,7 @@ describe("connected-AI family evidence sessions", () => {
       principal: principal(),
       grantId,
       uploadRef: "family_evidence_two",
-      original: exact("original", false),
+      original: { ...exact("original", false), objectKey: "private/v1/development/family-evidence/family_evidence_two/original" },
       tiny: exact("tiny", true),
       medium: exact("medium", true),
       large: exact("large", true),
@@ -516,4 +516,31 @@ test("archive scans reserve at most 512 KiB each and still validate the declared
   expect(await start("kept", 2_000_000, "vault_original")).toMatchObject({ refusal: { code: "USAGE_LIMIT_REACHED" } });
   const reservations = await t.run(ctx => ctx.db.query("uploadReservations").collect());
   expect(reservations.map(row => row.bytes)).toEqual([512 * 1024, 512 * 1024]);
+});
+
+test("large external-only documents and owner dedupe skip file caps, while upload reservations enforce them", async () => {
+  const t = convexTest(schema, modules);
+  const sizeBytes = 600 * 1024 * 1024;
+  const sha256 = "c".repeat(64);
+  const { personId, sourceId } = await t.run(async ctx => {
+    const base = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+    const personId = await ctx.db.insert("persons", { ...base, name: { given: "Archive", surname: "Fixture" },
+      sex: "unknown", living: false, researchStatus: "basic" });
+    const sourceId = await ctx.db.insert("sources", { ...base, title: "Archive fixture", type: "vital_record",
+      originalAvailability: "external_only", url: "https://archive.example.test/large.pdf" });
+    return { personId, sourceId };
+  });
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: principal().clientId, scopes: ["family_history:evidence:write"] });
+  const request = (operationId: string, input: { storageMode: "external_original" | "vault_original"; sha256?: string }) => t.mutation(plan, {
+    principal: principal(), grantId, operationId, requestHash: operationId, uploadRef: operationId,
+    relayTokenHash: operationId, objectKey: operationId, expiresAt: Date.now() + 60_000,
+    input: { personId, sourceId, title: "Archive document", fileName: "archive.pdf", contentType: "application/pdf",
+      sizeBytes, sha256, ...input },
+  });
+  expect(await request("fixture-register", { storageMode: "external_original" })).toMatchObject({ state: "registered_external" });
+  expect(await request("fixture-register", { storageMode: "external_original" })).toMatchObject({ state: "registered_external", replayed: true });
+  expect(await request("fixture-dedupe", { storageMode: "external_original" })).toMatchObject({ state: "deduplicated", savedBytes: 0 });
+  expect(await request("fixture-dedupe", { storageMode: "external_original" })).toMatchObject({ state: "deduplicated", replayed: true });
+  expect(await request("fixture-reserve", { storageMode: "vault_original" })).toMatchObject({ refusal: { code: "FILE_TOO_LARGE" } });
+  expect(await t.run(ctx => ctx.db.query("uploadReservations").collect())).toEqual([]);
 });

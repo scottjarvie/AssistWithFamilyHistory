@@ -1,3 +1,5 @@
+import { objectVersionRefs } from "./lib/sharedPoolRefs";
+import { isSharedPoolEvidenceKey } from "../lib/media/evidenceStandard";
 import { mediaB2Objects, uniqueMediaObjects } from "./lib/mediaFootprint";
 import { v } from "convex/values";
 import { internalQuery } from "./_generated/server";
@@ -21,7 +23,7 @@ type Row = {
   state: "live" | "archived" | "pending" | "deleting";
 };
 type Cursor = { phase: number; after: string | null; offset: number; revision: string };
-const tables = ["media", "mediaUploadSessions", "uploadReservations"] as const;
+const tables = ["media", "mediaUploadSessions", "uploadReservations", "mediaObjectDeletions"] as const;
 const args = { cursor: v.union(v.string(), v.null()), limit: v.number() };
 function limitOf(limit: number) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Limit must be 1–100");
@@ -47,7 +49,7 @@ function b2(object: B2, owner: string | undefined, recordRef: string, role: Row[
   const isPublic = object.bucketClass === "public";
   return { store: isPublic ? "b2-public" : "b2-private", bucketRole: object.bucketClass,
     key: object.objectKey, versionId: object.versionId, expectedBytes: object.sizeBytes,
-    ownerRef: isPublic ? null : owner ?? null, recordRef, role: isPublic ? "public" : role, state };
+    ownerRef: isPublic || isSharedPoolEvidenceKey(object.objectKey) ? null : owner ?? null, recordRef, role: isPublic ? "public" : role, state };
 }
 function mediaRows(m: Doc<"media">, objects = mediaB2Objects(m)): Row[] {
   const rows: Row[] = [];
@@ -62,7 +64,7 @@ function mediaRows(m: Doc<"media">, objects = mediaB2Objects(m)): Row[] {
 }
 async function sessionRows(ctx: QueryCtx, s: Doc<"mediaUploadSessions">): Promise<Row[]> {
   if (s.registeredExternal) return [];
-  if (s.state === "ready" && s.resolvedStorageMode === "external_original") {
+  if (s.state === "ready") {
     return s.stagedOriginalVersionId ? [{
       store: "b2-private", bucketRole: "private", key: s.objectKey, versionId: s.stagedOriginalVersionId,
       expectedBytes: s.declaredSizeBytes, ownerRef: s.vaultOwnerId, recordRef: s._id, role: "session", state: "deleting",
@@ -106,7 +108,16 @@ export const manifestPage = internalQuery({ args, handler: async (ctx, a) => {
   if (c.phase === 0) {
     const p = await ctx.db.query("media").order("asc").paginate(options);
     const media = p.page[0];
-    rows = media ? mediaRows(media, await uniqueMediaObjects(ctx, media)) : [];
+    const unique = media ? await uniqueMediaObjects(ctx, media) : [];
+    const pooled = media ? mediaB2Objects(media).filter(entry => isSharedPoolEvidenceKey(entry.object.objectKey)) : [];
+    const physical = await Promise.all(pooled.map(async entry => {
+      const ref = await objectVersionRefs(ctx, entry.object).first();
+      return ref?.mediaId === media?._id ? entry : null;
+    }));
+    rows = media ? mediaRows(media, [
+      ...unique.filter(entry => !isSharedPoolEvidenceKey(entry.object.objectKey)),
+      ...physical.filter(entry => entry !== null),
+    ]) : [];
     if (media?.storageId) {
       const first = await ctx.db.query("media").withIndex("by_storage", q => q.eq("storageId", media.storageId)).first();
       if (first?._id !== media._id) rows = rows.filter(row => row.storageId !== media.storageId);
@@ -115,9 +126,14 @@ export const manifestPage = internalQuery({ args, handler: async (ctx, a) => {
   } else if (c.phase === 1) {
     const p = await ctx.db.query("mediaUploadSessions").order("asc").paginate(options);
     rows = p.page[0] ? await sessionRows(ctx, p.page[0]) : []; next = p.continueCursor; done = p.isDone;
-  } else {
+  } else if (c.phase === 2) {
     const p = await ctx.db.query("uploadReservations").order("asc").paginate(options);
     rows = p.page[0] ? await reservationRows(ctx, p.page[0]) : []; next = p.continueCursor; done = p.isDone;
+  } else {
+    const p = await ctx.db.query("mediaObjectDeletions").order("asc").paginate(options);
+    const deletion = p.page[0];
+    rows = deletion ? [b2(deletion.object, deletion.vaultOwnerId, deletion._id, "generated", "deleting")] : [];
+    next = p.continueCursor; done = p.isDone;
   }
   // Fold a whole record once so changing the requested limit does not change revision.
   if (c.offset === 0) c.revision = await digest(c.revision, [c.phase, rows]);

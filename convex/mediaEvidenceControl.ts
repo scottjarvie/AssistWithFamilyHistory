@@ -1,3 +1,5 @@
+import { queueUnbilledObject } from "./lib/sharedPoolRefs";
+import { poolCandidate, poolUploadValidator, preparePoolCommit, publishPool } from "./sharedPool";
 import { evidenceStorageInput } from "./lib/evidenceStorageFields";
 import { activeEvidenceBytes, mediaStorageReceipt, storageReceipt } from "./lib/mediaFootprint";
 import { FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
@@ -270,8 +272,6 @@ export const planMcpEvidenceUpload = internalMutation({
     const externalOnlySourceUrl = source?.originalAvailability === "external_only"
       ? (sourceImageUrl ?? sourcePageUrl)
       : undefined;
-    await assertFileSize(ctx, owner, kind, args.input.sizeBytes);
-    if (normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx, owner, args.input.audioKind ?? "audio", args.input.sizeBytes);
     const personalSource = source && PERSONAL_MEDIA_SOURCE_TYPES.has(source.type);
     const archiveImageUrl = source?.originalAvailability !== "unavailable" &&
       source?.originalAvailability !== "pending_upload" ? sourceImageUrl : undefined;
@@ -394,6 +394,8 @@ export const planMcpEvidenceUpload = internalMutation({
       return { replayed: false as const, state: "registered_external" as const, mediaId };
     }
 
+    await assertFileSize(ctx, owner, kind, args.input.sizeBytes);
+    if (normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx, owner, args.input.audioKind ?? "audio", args.input.sizeBytes);
     const reservationBytes = rendered && resolvedStorageMode === "external_original"
       ? Math.min(args.input.sizeBytes, EXTERNAL_ORIGINAL_RESERVATION_BYTES) : args.input.sizeBytes;
     const reservation = await reserveOperation(ctx, owner, args.operationId, reservationBytes, "mcp", kind);
@@ -633,6 +635,8 @@ export const commitMcpEvidenceUpload = internalMutation({
     grantId: v.optional(v.string()),
     uploadRef: v.string(),
     original: exactObjectValidator,
+    pool: v.optional(poolUploadValidator),
+    recheckPool: v.optional(v.literal(true)),
     // Display copies exist only for JPEG, PNG and WebP. PDFs, TIFF scans,
     // HEIC photos, audio and text are kept as the exact original alone.
     tiny: v.optional(exactObjectValidator),
@@ -662,28 +666,56 @@ export const commitMcpEvidenceUpload = internalMutation({
 
     const now = Date.now();
     const rendered = isRenderedEvidenceImage(session.declaredContentType);
-    if (rendered ? (!args.tiny || !args.medium) : (args.tiny || args.medium || args.large)) {
+    const external = session.resolvedStorageMode === "external_original";
+    if (args.original.objectKey !== session.objectKey || args.original.sha256 !== session.expectedSha256 ||
+        args.original.sizeBytes !== session.declaredSizeBytes || args.original.contentType !== session.declaredContentType) {
+      machineError("VALIDATION_ERROR", "The verified file does not match the upload.", "Retry with the original upload.");
+    }
+    const needs = { needsOriginal: !external, needsRenditions: rendered };
+    if (args.recheckPool && !args.pool) {
+      // This transaction also commits the media row. If two first uploads
+      // verified simultaneously, the second commit sees the first ready row.
+      const candidate = await poolCandidate(ctx, {
+        sha256: args.original.sha256, sizeBytes: args.original.sizeBytes, contentType: args.original.contentType,
+        vaultOwnerId: owner, ...needs,
+      });
+      if (candidate.kind !== "unique") return { retryPool: candidate };
+    }
+    const pool = args.pool ? await preparePoolCommit(ctx, owner, args.original, needs, args.pool) : null;
+    if (args.pool && !pool) return { poolUnavailable: true as const };
+    const tiny = pool?.b2Renditions?.tiny ?? args.tiny;
+    const medium = pool?.b2Renditions?.medium ?? args.medium;
+    if (rendered ? (!tiny || !medium) : (tiny || medium || args.large)) {
       machineError("VALIDATION_ERROR", "Rendered images need tiny and medium viewing copies.", "Retry finish with the same operation ID.");
     }
-    const external = session.resolvedStorageMode === "external_original";
     const contentType = args.original.contentType.toLowerCase();
     const isText = contentType === "text/plain" || contentType === "text/markdown";
     await assertFileSize(ctx, owner, rendered ? "image" : "original", args.original.sizeBytes);
     if (normalizeAudioMime(contentType)) await assertFileSize(ctx, owner, session.audioKind ?? "audio", args.original.sizeBytes);
-    const viewingCopyBytes = [args.tiny, args.medium, args.large].reduce((n, r) => n + (r?.sizeBytes ?? 0), 0);
+    const viewingCopyBytes = [tiny, medium, args.large].reduce((n, r) => n + (r?.sizeBytes ?? 0), 0);
     await commitOperation(ctx, owner, session.operationId, external ? 0 : args.original.sizeBytes, viewingCopyBytes);
     if (viewingCopyBytes) await addCopies(ctx, owner, viewingCopyBytes);
+    const sharedPoolBlobId = pool ? await publishPool(ctx, args.original, pool) : undefined;
     const mediaId = await ctx.db.insert("media", {
       ...newEvidenceFields(session, now),
       mimeType: contentType,
       sizeBytes: args.original.sizeBytes,
       renditionState: rendered ? "ready" : undefined,
       uploadSessionRef: session.ref,
-      b2Original: external ? undefined : args.original,
+      sharedPoolBlobId,
+      b2Original: external ? undefined : pool?.b2Original ?? args.original,
       externalOriginal: external ? externalManifest(session, "server_verified", args.original.verifiedAt, args.original) : undefined,
-      b2Renditions: rendered ? { tiny: args.tiny!, medium: args.medium!, large: args.large } : undefined,
+      b2Renditions: rendered ? { tiny: tiny!, medium: medium!, large: args.large } : undefined,
       metadataProposal: args.metadataProposal,
     });
+    if (pool && rendered) {
+      for (const [slot, copy] of [["tiny", args.tiny], ["medium", args.medium]] as const) {
+        if (copy && copy.bucketName === args.original.bucketName && copy.bucketClass === "private" &&
+            copy.objectKey === session.objectKey.replace(/original$/, slot)) {
+          await queueUnbilledObject(ctx, owner, copy);
+        }
+      }
+    }
     let sourceContentId: Id<"sourceContents"> | undefined;
     const text = args.decodedText?.text;
     if (isText && session.sourceId && text?.trim()) {
@@ -706,11 +738,11 @@ export const commitMcpEvidenceUpload = internalMutation({
     }
     const textTruncated = sourceContentId && args.decodedText?.truncated ? true as const : undefined;
     const autoAccepted = await decideUploadedEvidence(ctx, mediaId, session);
-    const stagedOriginalVersionId = external ? args.original.versionId : undefined;
+    const stagedOriginalVersionId = external || sharedPoolBlobId ? args.original.versionId : undefined;
     const stored = storageReceipt(external ? 0 : args.original.sizeBytes, viewingCopyBytes, external ? args.original.sizeBytes : 0);
     await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now, sourceContentId, textTruncated, stagedOriginalVersionId, storedReceipt: stored });
-    if (external) await ctx.scheduler.runAfter(5 * 60_000, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
-    return { replayed: false as const, mediaId, autoAccepted, original: args.original, sourceContentId, textTruncated,
+    if (stagedOriginalVersionId) await ctx.scheduler.runAfter(5 * 60_000, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
+    return { replayed: false as const, mediaId, autoAccepted, original: args.original, sourceContentId, textTruncated, stagedOriginalVersionId,
       stored,
       storage: await summaryFor(ctx, owner) };
     } catch(error) {const refusal=uploadRefusalOf(error);if(refusal)return {refusal};throw error;}

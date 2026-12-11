@@ -47,6 +47,7 @@ export type OwnerStorageList = {
   }[];
   nextCursor: string | null;
   totalWithOriginals: number;
+  totalWithOriginalsCapped?: boolean;
 };
 type StorageSummary = Awaited<ReturnType<typeof summaryFor>>;
 export type MediaRemoval = { freedBytes: number; sharedStillRetained: boolean; storage: StorageSummary; deletionPending: boolean };
@@ -68,15 +69,11 @@ export const listOwnerMedia = internalAction({
   args: storageMediaArgs,
   handler: async (ctx, args): Promise<OwnerStorageList> => {
     const privateBucket = privateStore()?.config.bucket;
-    const result = await ctx.runQuery(data.getOwnerMediaPage, { ...args, privateBucket });
-    let totalWithOriginals = 0;
-    let cursor: string | null = null;
-    do {
-      const page: FunctionReturnType<typeof data.countOwnerOriginalsPage> = await ctx.runQuery(data.countOwnerOriginalsPage, { vaultOwnerId: args.vaultOwnerId, cursor });
-      totalWithOriginals += page.count;
-      cursor = page.nextCursor;
-    } while (cursor);
-    return { ...result, totalWithOriginals };
+    const [result, total] = await Promise.all([
+      ctx.runQuery(data.getOwnerMediaPage, { ...args, privateBucket }),
+      ctx.runQuery(data.countOwnerOriginalsPage, { vaultOwnerId: args.vaultOwnerId }),
+    ]);
+    return { ...result, ...total };
   },
 });
 
@@ -114,7 +111,7 @@ export const retryObjectDeletion = internalAction({
   args: { deletionId: v.id("mediaObjectDeletions"), attempt: v.optional(v.number()) },
   handler: async (ctx, { deletionId, attempt = 0 }): Promise<void> => {
     const result = await reclaimObject(ctx, privateStore(), deletionId);
-    if (result.pending) await ctx.scheduler.runAfter(Math.min(60, 2 ** Math.min(6, attempt)) * 60_000,
+    if (result.pending && attempt < 8) await ctx.scheduler.runAfter(Math.min(60, 2 ** Math.min(6, attempt)) * 60_000,
       internal.storageCleanup.retryObjectDeletion, { deletionId, attempt: attempt + 1 });
   },
 });

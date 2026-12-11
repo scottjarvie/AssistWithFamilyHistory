@@ -21,10 +21,12 @@ export type StoragePerson = {
   allocatedBytes: number;
 };
 
+export type PoolingSavings = { pooledBlobCount: number; pooledSavedBytes: number };
+
 export type FleetStorage = {
   generatedAt: number | null;
   peopleReady: boolean;
-  fleet: StorageBreakdown;
+  fleet: StorageBreakdown & Partial<PoolingSavings>;
   accounts: StorageAccount[];
   totalAccounts: number;
   nextCursor: number | null;

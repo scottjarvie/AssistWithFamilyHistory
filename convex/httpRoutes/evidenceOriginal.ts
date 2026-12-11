@@ -1,3 +1,5 @@
+import { WEBSITE_EVIDENCE_CHUNK_BYTES, WEBSITE_EVIDENCE_FILE_PATH } from "../../lib/media/evidenceStandard";
+import { parseAudioRange } from "../lib/media/audio";
 import type { HttpRouter } from "convex/server";
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
@@ -12,6 +14,40 @@ const privateHeaders = {
 const unavailable = () => new Response("Evidence is unavailable.", { status: 404, headers: privateHeaders });
 
 export function registerEvidenceOriginalRoutes(http: HttpRouter) {
+  http.route({
+    pathPrefix: WEBSITE_EVIDENCE_FILE_PATH,
+    method: "GET",
+    handler: httpAction(async (ctx, request) => {
+      const token = new URL(request.url).pathname.slice(WEBSITE_EVIDENCE_FILE_PATH.length);
+      if (!/^[A-Za-z0-9_-]{1,1100}$/.test(token)) return unavailable();
+      try {
+        const file = await ctx.runAction(internal.mediaEvidenceStorage.resolveWebsiteEvidenceFile, { token });
+        if (!file) return unavailable();
+        const part = parseAudioRange(request.headers.get("range"), file.sizeBytes);
+        const size = part.kind === "partial" ? part.end - part.start + 1 : file.sizeBytes;
+        if (part.kind === "refused" || size > WEBSITE_EVIDENCE_CHUNK_BYTES) {
+          return new Response(null, { status: 416, headers: { ...privateHeaders, "Content-Range": `bytes */${file.sizeBytes}` } });
+        }
+        const response = await fetch(file.url, {
+          redirect: "error",
+          headers: part.kind === "partial" ? { Range: `bytes=${part.start}-${part.end}` } : {},
+        });
+        if (!response.body || response.status !== (part.kind === "partial" ? 206 : 200)) return unavailable();
+        return new Response(response.body, {
+          status: response.status,
+          headers: {
+            ...privateHeaders,
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": "attachment",
+            "Content-Length": String(size),
+            ...(part.kind === "partial" ? { "Content-Range": `bytes ${part.start}-${part.end}/${file.sizeBytes}` } : {}),
+          },
+        });
+      } catch {
+        return unavailable();
+      }
+    }),
+  });
   http.route({
     pathPrefix: EVIDENCE_ORIGINAL_PATH,
     method: "GET",
