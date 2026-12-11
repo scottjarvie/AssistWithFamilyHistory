@@ -239,7 +239,7 @@ export const planMcpEvidenceUpload = internalMutation({
       };
     }
 
-    const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation", q =>
+    const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation_kind", q =>
       q.eq("vaultOwnerId", owner).eq("operationId", args.operationId).eq("kind", undefined)).unique();
     if (receipt) {
       if (receipt.grantId !== grant._id) {

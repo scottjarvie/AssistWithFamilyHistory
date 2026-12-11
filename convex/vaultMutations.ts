@@ -970,7 +970,7 @@ export const startMediaUpload = mutation({
       const requestHash = JSON.stringify([sha256, args.sizeBytes, args.mimeType]);
       await assertFileSize(ctx, args.vaultOwnerId, "web", args.sizeBytes);
       const upload = await ctx.db.query("mediaDeduplicationReceipts")
-        .withIndex("by_owner_operation", q => q.eq("vaultOwnerId", args.vaultOwnerId)
+        .withIndex("by_owner_operation_kind", q => q.eq("vaultOwnerId", args.vaultOwnerId)
           .eq("operationId", args.operationId!).eq("kind", "website_upload")).unique();
       if (upload) {
         if (upload.requestHash !== requestHash) throw new ConvexError("Operation conflict");
@@ -1088,7 +1088,7 @@ export const attachMediaFile = mutation({
       return {mediaId:args.mediaId,created:false,storage:await summaryFor(ctx,vaultOwnerId)};
     }
     if (args.operationId) {
-      const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation", q =>
+      const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation_kind", q =>
         q.eq("vaultOwnerId", vaultOwnerId).eq("operationId", args.operationId!).eq("kind", "website_upload")).unique();
       if (receipt) {
         if (receipt.requestHash !== requestHash) throw new ConvexError("Operation conflict");

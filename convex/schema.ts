@@ -1381,7 +1381,10 @@ export default defineSchema({
     linkedPersonIds: v.array(v.id("persons")),
   })
     .index("by_owner", ["vaultOwnerId"])
-    .index("by_owner_operation", ["vaultOwnerId", "operationId", "kind"]),
+    // Preserve the original 2-field index: production's least-privilege Convex deploy key
+    // lacks deployment:data:view and fails _system/cli/tableSize if any existing index is removed.
+    .index("by_owner_operation", ["vaultOwnerId", "operationId"])
+    .index("by_owner_operation_kind", ["vaultOwnerId", "operationId", "kind"]),
 
   /**
    * CONTEXT ITEMS
