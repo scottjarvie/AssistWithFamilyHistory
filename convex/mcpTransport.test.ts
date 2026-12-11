@@ -14,6 +14,7 @@ import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HIST
 import { seedGrant } from "../lib/mcp/testSupport";
 import { SITE_BRIEF } from "../lib/mcp/siteBrief";
 import { assertConnectorContract } from "./lib/mcpConnector/contract";
+import { QUEUE2_PULSE_TOOL } from "./lib/queue2Kit/contract";
 import { hasEmbeddedImageMetadata } from "../lib/media/evidenceStandard";
 import { AI_COPY_MAX_BYTES } from "./lib/mcpConnector/mediaRead";
 import { proPassAccountHash } from "./lib/proPassAccess";
@@ -286,6 +287,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_save_complete_result", false],
       ["family_history_add_queue", false],
       ["family_history_withdraw_suggestion", false],
+      ["queue_pulse", true],
       ["family_history_get_queue", true],
       ["family_history_update_queue_batch", false],
       ["family_history_update_queue", false],
@@ -303,6 +305,8 @@ describe("stateless Family History MCP transport", () => {
         destructiveHint: false,
         idempotentHint: tool.name !== sendFeedbackTool.name,
         ...((tool.name === "family_history_lookup_historical_place" || tool.name === sendFeedbackTool.name) && { openWorldHint: true }),
+        // The shared Queue 2.0 kit publishes its own closed-world annotation.
+        ...(tool.name === QUEUE2_PULSE_TOOL.name && { openWorldHint: false }),
       });
       const { $defs, ...root } = tool.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
@@ -333,7 +337,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("810ba853a65941bfc0f7c40f9bb7790139a2da6e4abec1ea7b63fcea1edaa636");
+      .toBe("9d91bc7fa2d932d97389e6b9f3aaec78036b4873eb68a4953f2f87d4819a1f25");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -364,9 +368,11 @@ describe("stateless Family History MCP transport", () => {
       const { tools } = await client.listTools();
       await client.close();
       const authorityMarkers = ["ACCESS.", "Only the person can give access back", "You can never widen", "Permanent deletion", "Living-person records", "reviewed, AI-allowed media", "rights that permit AI use", "media-review"];
-      const productTools = tools.filter(tool => tool.name !== sendFeedbackTool.name);
+      // send_feedback and queue_pulse are shared, unprefixed names on every Assist site.
+      const crossSite = new Set([sendFeedbackTool.name, QUEUE2_PULSE_TOOL.name]);
+      const productTools = tools.filter(tool => !crossSite.has(tool.name));
       assertConnectorContract(text ?? "", authorityMarkers, productTools, "family_history_");
-      expect(tools.length - productTools.length).toBe(state === "full" ? 1 : 0);
+      expect(tools.length - productTools.length).toBe(state === "full" ? 2 : 0);
       expect(text).toContain(`Actual connection: ${state === "full" || state === "limited" ? "active" : state}`);
       expect(tools.length).toBeGreaterThan(0);
       const descriptions = new Map([...FAMILY_HISTORY_TOOLS, ...FAMILY_HISTORY_CONTROL_TOOLS, ...FAMILY_HISTORY_DISCOVERY_TOOLS].map(tool => [tool.name, tool.description]));

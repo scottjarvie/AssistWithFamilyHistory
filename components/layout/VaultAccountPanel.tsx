@@ -1,7 +1,8 @@
 "use client";
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
-import { UserButton, useUser } from "@clerk/nextjs";
+import { useUser } from "@clerk/nextjs";
+import { ShellUserButton } from "@/components/layout/ShellUserButton";
 import { HardDriveDownload, LogIn, ShieldCheck, ShieldHalf, UserRound, UserRoundPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-1">
-        <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
+        <ShellUserButton elements={{ userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} />
         <AccountFeedback collapsed />
       </div>
     );
@@ -85,7 +86,7 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
             This research vault is tied to your account.
           </p>
         </div>
-        <UserButton afterSignOutUrl="/" appearance={{ elements: { userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" } }} />
+        <ShellUserButton elements={{ userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <AccountFeedback />

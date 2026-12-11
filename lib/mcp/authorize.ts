@@ -19,6 +19,7 @@
 
 import {
   FAMILY_HISTORY_TOOLS,
+  QUEUE_PULSE_TOOL_NAME,
   findTool,
   type CatalogTool,
   type FamilyHistoryScope,
@@ -442,6 +443,10 @@ export function decideToolAccess(params: {
   };
 
   if ((tool.name === "family_history_get_brief" || tool.wholeWorkspaceOnly) && !allowsWorkspaceBrief(grant.boundary)) {
+    return refusal("OUTSIDE_GRANT_BOUNDARY");
+  }
+  // The pulse totals every Queue item, so a connection narrowed to named items cannot watch them.
+  if (tool.name === QUEUE_PULSE_TOOL_NAME && (grant.boundary.queueItemIds?.length ?? 0) > 0) {
     return refusal("OUTSIDE_GRANT_BOUNDARY");
   }
 

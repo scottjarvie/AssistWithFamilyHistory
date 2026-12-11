@@ -37,6 +37,7 @@ import {
 import { VaultAccountPanel } from "@/components/layout/VaultAccountPanel";
 import { nestedDialogGuards } from "@/components/layout/nestedDialogGuards";
 import { SiteMark } from "@/components/layout/SiteMark";
+import { ShellQuickCapture } from "@/components/layout/queueCapture/ShellQuickCapture";
 import {
   Sheet,
   SheetClose,
@@ -191,6 +192,7 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
           ) : null}
         </div>
 
+        {accountMode === "user" ? <ShellQuickCapture variant="phone" /> : null}
         <Sheet open={navigationOpen} onOpenChange={open => {
           if (open || feedbackGuards.canClose()) setNavigationOpen(open);
         }}>

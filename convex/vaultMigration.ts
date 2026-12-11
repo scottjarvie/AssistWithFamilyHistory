@@ -28,6 +28,7 @@ import { v } from "convex/values";
 import { deferredExplorerMutation as mutation } from "./searchServer";
 import type { TableNames } from "./_generated/dataModel";
 import { authorizeTenantMutation, handlePolicyViolationMutation } from "./access";
+import { invalidateQueuePulse, pulseCounter } from "./queuePulseProjection";
 
 // All tables with a `by_owner` index in schema.ts. If a new owner-scoped table
 // is added, append it here.
@@ -57,6 +58,7 @@ const OWNED_TABLES = [
   "researchTasks",
   "researchLog",
   "queueCounters",
+  "queuePulseCounters",
   "evidenceDecisions", "evidenceDecisionEvents",
   "queueItems",
   "queueActivity",
@@ -191,11 +193,17 @@ export const migrateGuestVault = mutation({
 
     // ctx.db structurally satisfies RetagDb; the casts keep the index/table
     // names loose the same way the original inline loop did.
-    return retagGuestRows(
+    const result = await retagGuestRows(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ctx.db as any,
       fromVaultOwnerId,
       authenticatedDestination,
     );
+    // Moved Queue items bypass the pulse projection: recount it from scratch.
+    if ((result.perTable.queueItems ?? 0) > 0) {
+      const pulse = await pulseCounter(ctx.db, authenticatedDestination);
+      if (pulse) await invalidateQueuePulse(ctx, pulse);
+    }
+    return result;
   },
 });

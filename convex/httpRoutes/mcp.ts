@@ -36,7 +36,9 @@ import {
   GAP_RADAR_TOOL,
   hashMcpInput,
 } from "../../lib/mcp/contract";
-import { FAMILY_HISTORY_SCOPES, findTool } from "../../lib/mcp/catalog";
+import { FAMILY_HISTORY_SCOPES, QUEUE_PULSE_TOOL_NAME, findTool } from "../../lib/mcp/catalog";
+import { QUEUE2_PULSE_CACHE_CONTROL, QUEUE2_PULSE_TOOL } from "../lib/queue2Kit/contract";
+import { queuePulseBody, queuePulseFailure, validQueueWatchHandle, type QueuePulseReply } from "../../lib/queue/pulseWire";
 import {
   decideToolAccess,
   permittedTools,
@@ -1548,6 +1550,16 @@ export function createFamilyHistoryServer(
     z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), readyOnly: z.boolean().optional().describe("When true, skip retry_scheduled items whose nextRetryAt cooldown has not elapsed yet."), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
     z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
   ]);
+  // Listed for discovery. Calls are answered by the transport before this
+  // server exists; this handler is the same zero-write read for any other path.
+  registerTool("queue_pulse", {
+    inputSchema: queuePulseInput,
+    annotations: { ...QUEUE2_PULSE_TOOL.annotations },
+  }, async (input: { handle?: string }) => {
+    const reply = await readQueuePulse(actionCtx, identity, resolution, input?.handle);
+    return { content: [{ type: "text" as const, text: queuePulseBody(reply) }], isError: !reply.ok };
+  });
+
   registerTool("family_history_get_queue", {
     inputSchema: flattenActionUnion(getQueueUnion, {
       overrides: { limit: z.number().int().min(1).max(100).optional().describe("Page size (1-50 for list, default 25; 1-100 for detail, default 50).") },
@@ -1644,6 +1656,80 @@ export function createFamilyHistoryServer(
   return server;
 }
 
+/* ------------------------------------------------------------- Queue pulse */
+
+const queuePulseInput = z.object({
+  handle: z.string().min(1).max(100).optional().describe("Optional watch handle. Omit for this connection's current watch."),
+}).strict();
+
+/**
+ * The whole pulse read: one grant-resolution query and one pulse query.
+ * No mutation, no scheduled call, no touch, no activity row.
+ */
+async function readQueuePulse(
+  actionCtx: ActionCtx,
+  identity: { subject: string; issuer: string; clientId: string },
+  resolution: GrantResolution | null,
+  handle?: string,
+): Promise<QueuePulseReply> {
+  try {
+    let live = resolution;
+    if (!live) {
+      const fast = await actionCtx.runQuery(grants.resolveActiveReadOnly, identity);
+      // A connection that would still need a write to exist is not a watch connection.
+      live = fast.needsWrite ? { state: "absent" as const } as GrantResolution : fast.resolution;
+    }
+    if (live.state !== "active") return queuePulseFailure(live.state === "expired" ? "expired" : "unauthorized");
+    const access = decideToolAccess({ toolName: QUEUE_PULSE_TOOL_NAME, resolution: live, now: Date.now() });
+    if (!access.allowed) {
+      return queuePulseFailure(access.code === "OUTSIDE_GRANT_BOUNDARY" ? "lane_unavailable" : access.code === "GRANT_EXPIRED" ? "expired" : "unauthorized");
+    }
+    return await actionCtx.runQuery(internal.queuePulse.readForMcp, {
+      vaultOwnerId: identity.subject, grantId: String(live.grant.grantId), clientId: identity.clientId,
+      issuer: identity.issuer, nowMs: Date.now(), ...(handle === undefined ? {} : { handle }),
+    });
+  } catch {
+    return queuePulseFailure("not_ready");
+  }
+}
+
+function queuePulseCall(body: unknown): { id: unknown; args: unknown } | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const message = body as { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+  if (message.method !== "tools/call" || message.params?.name !== QUEUE_PULSE_TOOL_NAME) return null;
+  return { id: message.id, args: message.params.arguments };
+}
+
+const QUEUE_PULSE_HEADERS = {
+  "Content-Type": "application/json",
+  "Cache-Control": QUEUE2_PULSE_CACHE_CONTROL,
+  "X-Content-Type-Options": "nosniff",
+  Vary: "Authorization",
+} as const;
+
+/** Answer queue_pulse directly on the wire, before grant resolution could write. */
+async function serveQueuePulse(
+  actionCtx: ActionCtx,
+  call: { id: unknown; args: unknown },
+  identity: { subject: string; issuer: string; clientId: string },
+): Promise<Response> {
+  if (call.id === undefined || call.id === null) return new Response(null, { status: 202, headers: QUEUE_PULSE_HEADERS });
+  const args = call.args;
+  const handle = (args as { handle?: unknown } | undefined)?.handle;
+  // Only an optional handle is accepted. Anything else cannot name one of our
+  // leases, so it reads as a stopped watch without touching Convex.
+  const malformed = (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args)))
+    || Object.keys(args ?? {}).some(key => key !== "handle")
+    || (handle !== undefined && !validQueueWatchHandle(handle));
+  const reply = malformed
+    ? queuePulseFailure("stopped")
+    : await readQueuePulse(actionCtx, identity, null, handle as string | undefined);
+  return new Response(JSON.stringify({
+    jsonrpc: "2.0", id: call.id,
+    result: { resultType: "complete", content: [{ type: "text", text: queuePulseBody(reply) }], isError: !reply.ok },
+  }), { status: 200, headers: QUEUE_PULSE_HEADERS });
+}
+
 /* ------------------------------------------------------------ HTTP handling */
 
 function refusalResult(refusal: AccessRefusal) {
@@ -1704,7 +1790,8 @@ const MCP_CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
 function withMcpCors(response: Response, method: string) {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(MCP_CORS_HEADERS)) headers.set(name, value);
-  if (method === "POST") headers.set("Cache-Control", "no-store");
+  // The pulse sets its own private, no-store; every other POST is no-store.
+  if (method === "POST" && headers.get("Cache-Control") !== QUEUE2_PULSE_CACHE_CONTROL) headers.set("Cache-Control", "no-store");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -1744,6 +1831,13 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
     parsedBody = JSON.parse(new TextDecoder().decode(rawBody));
   } catch {
     parsedBody = null;
+  }
+
+  // queue_pulse is served before grant resolution can write and before any
+  // touch, activity row or scheduled call: zero mutations, zero scheduling.
+  const pulseCall = queuePulseCall(parsedBody);
+  if (pulseCall) {
+    return await serveQueuePulse(actionCtx, pulseCall, { subject, issuer: principalIssuer, clientId: auth.clientId });
   }
 
   // Resolve the product grant on EVERY request. The transport is stateless, so

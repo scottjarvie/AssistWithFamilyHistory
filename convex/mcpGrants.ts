@@ -24,6 +24,7 @@ import {
 import { authorizeTenantAction, authorizeTenantMutation, type TrustBoundaryShadowEntry } from "./access";
 import { internal } from "./_generated/api";
 import { isDeletedProPassAccount } from "./lib/proPassAccess";
+import { stopQueueWatchForGrants } from "./queuePulseProjection";
 import {
   FAMILY_HISTORY_SCOPES,
   FAMILY_HISTORY_TOOLS,
@@ -935,6 +936,8 @@ function accessSnapshot(row: Doc<"mcpGrants">) {
 }
 async function appendHistory(ctx: MutationCtx, after: Doc<"mcpGrants">, before: Doc<"mcpGrants"> | null,
   actor: "person" | "ai" | "system", sentence: string, opId: string, request: string) {
+  // Any change to a connection ends a Queue watch bound to that connection only.
+  if (before) await stopQueueWatchForGrants(ctx, after.vaultOwnerId, [before._id, after._id]);
   await ctx.db.insert("mcpGrantHistory", { vaultOwnerId: after.vaultOwnerId, grantId: after._id, actor,
     before: JSON.stringify(before ? accessSnapshot(before) : null), after: JSON.stringify(accessSnapshot(after)),
     sentence: safeSentence(sentence), at: Date.now(), opId, request, revision: after.revision ?? 0 });
@@ -1413,6 +1416,36 @@ async function syncCarriedRestrictions(ctx: MutationCtx, row: Doc<"mcpGrants">, 
     entries.push(carriedEntry(row));
   }
   await ctx.db.patch(carried._id, { entries, revision: carried.revision + 1 });
+}
+
+/**
+ * Queue watches bind to one recorded, client-bound connection that authorizes
+ * right now: the current authority for its client, explicitly active, not
+ * paused, ended, hidden, or an untouched first-contact row that a request would
+ * still have to write. Read-only, so the pulse reader can call it.
+ */
+export async function queueWatchAuthority(ctx: QueryCtx | MutationCtx, owner: string, grantId: Id<"mcpGrants">, now: number) {
+  const row = await ctx.db.get(grantId);
+  if (!row || row.vaultOwnerId !== owner || row.status !== "active" || row.hiddenAt !== undefined) return null;
+  if (!row.clientId.trim() || !row.issuer.trim() || row.clientId === "website" || row.issuer === "website") return null;
+  if (untouchedAutomaticGrant(row) || !authorizesNow(row, now)) return null;
+  const carried = await carriedForOwner(ctx, owner);
+  if (carried?.policyVersion !== 2 || !carried.ready) return null;
+  const current = await callingGrant(ctx, { subject: owner, issuer: row.issuer, clientId: row.clientId });
+  if (!current || current._id !== row._id) return null;
+  if (await isDeletedProPassAccount(ctx, owner)) return null;
+  return row;
+}
+
+/** Active connections a person could choose for a Queue watch, bounded. */
+export async function queueWatchCandidates(ctx: QueryCtx | MutationCtx, owner: string, now: number, limit = 32) {
+  const rows = await ctx.db.query("mcpGrants").withIndex("by_owner_status", q => q.eq("vaultOwnerId", owner).eq("status", "active")).take(limit);
+  const eligible: Doc<"mcpGrants">[] = [];
+  for (const row of rows) {
+    const authority = await queueWatchAuthority(ctx, owner, row._id, now);
+    if (authority) eligible.push(authority);
+  }
+  return eligible;
 }
 
 /** Compatibility APIs resolve the same indexed lineage as MCP. No grant-history
