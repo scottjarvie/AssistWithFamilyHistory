@@ -22,13 +22,34 @@ export function isQueuePulseError(value: unknown): value is QueuePulseError {
   return typeof value === "string" && (QUEUE2_PULSE_ERRORS as readonly string[]).includes(value);
 }
 
-/** The exact body for a reply. A malformed error code collapses to not_ready. */
+const NOT_READY_BODY = '{"v":2,"error":"not_ready"}';
+
+/**
+ * A reply that is safe to send: a pulse the kit refuses to serialize (a value
+ * out of range, or over the byte ceiling) becomes not_ready, so a success is
+ * never sent with an error body or an error flag that disagrees with it.
+ */
+export function settleQueuePulseReply(reply: QueuePulseReply): QueuePulseReply {
+  if (!reply.ok) return isQueuePulseError(reply.error) ? reply : queuePulseFailure("not_ready");
+  try {
+    assertQueuePulseByteCeiling(serializeQueuePulse(reply.pulse));
+    return reply;
+  } catch {
+    return queuePulseFailure("not_ready");
+  }
+}
+
+/** The exact body for a reply. It never throws: anything unsendable collapses to not_ready. */
 export function queuePulseBody(reply: QueuePulseReply): string {
-  const body = reply.ok
-    ? serializeQueuePulse(reply.pulse)
-    : `{"v":2,"error":"${isQueuePulseError(reply.error) ? reply.error : "not_ready"}"}`;
-  assertQueuePulseByteCeiling(body);
-  return body;
+  try {
+    const body = reply.ok
+      ? serializeQueuePulse(reply.pulse)
+      : `{"v":2,"error":"${isQueuePulseError(reply.error) ? reply.error : "not_ready"}"}`;
+    assertQueuePulseByteCeiling(body);
+    return body;
+  } catch {
+    return NOT_READY_BODY;
+  }
 }
 
 /** A watch handle is an opaque lease id; anything longer is never one of ours. */

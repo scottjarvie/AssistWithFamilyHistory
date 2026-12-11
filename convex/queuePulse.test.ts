@@ -440,3 +440,170 @@ describe("queue_pulse over MCP", () => {
     expect(mid.pulse).toEqual(before.pulse);
   }, 30_000);
 });
+
+/* ------------------------------------------- Audit R1 regressions (PR #246) */
+
+const GUEST = "guest_aaaaaaaa-1111-2222-3333-444444444444";
+
+async function pulseRows(t: T, owner = OWNER) {
+  return t.run(ctx => ctx.db.query("queuePulseCounters").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).collect());
+}
+
+/** A second counter for a vault that already has one, as a moved guest counter would be. */
+async function insertDuplicate(t: T, extra: Record<string, unknown> = {}, owner = OWNER) {
+  return t.run(ctx => ctx.db.insert("queuePulseCounters", {
+    vaultOwnerId: owner, seq: 40, p: 9, n: 9, changedAtSec: Math.floor(Date.now() / 1000), ready: true, updatedAt: Date.now(),
+    ...extra,
+  }));
+}
+
+describe("duplicate pulse counters", () => {
+  test("fail closed on every read, never fail a Queue write, and collapse on the next prepare", async () => {
+    const t = setup();
+    const a = await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    await create(t, "dup-1");
+    await prepare(t);
+    expect(await startWatch(t, { grantId: a as Id<"mcpGrants"> })).toMatchObject({ ok: true });
+    const original = (await pulseRow(t))!;
+    await insertDuplicate(t);
+
+    expect(await readMcp(t, a, "ai-a")).toEqual({ ok: false, error: "not_ready" });
+    expect(await person(t).action(api.queuePulse.readForWebsite, { vaultOwnerId: OWNER })).toEqual({ ok: false, error: "not_ready" });
+    const options = await person(t).action(api.queuePulse.watchOptions, { vaultOwnerId: OWNER });
+    expect(options).toMatchObject({ ready: false, active: null, generation: original.watch!.generation });
+    expect(await person(t).mutation(api.queuePulse.startWatch, {
+      vaultOwnerId: OWNER, minutes: 15, opKey: "op_duplicate_start", expectedGeneration: options.generation,
+    })).toEqual({ ok: false, reason: "not_ready" });
+
+    // The person's write lands; every duplicate advances and is marked not ready.
+    const before = await pulseRows(t);
+    await create(t, "dup-2");
+    const after = await pulseRows(t);
+    expect(after).toHaveLength(2);
+    for (const row of after) {
+      expect(row.ready).toBe(false);
+      expect(row.seq).toBeGreaterThan(before.find(old => old._id === row._id)!.seq);
+    }
+
+    // Prepare keeps the oldest row, stops its lease without rewinding the
+    // generation, moves the revision past every duplicate and recounts.
+    await prepare(t);
+    const rows = await pulseRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]._id).toBe(original._id);
+    expect(rows[0].watch).toMatchObject({ status: "stopped", generation: original.watch!.generation });
+    expect(rows[0].seq).toBeGreaterThan(41);
+    await expectProjectionExact(t);
+    expect(await startWatch(t, { grantId: a as Id<"mcpGrants"> })).toMatchObject({ ok: true });
+  }, 30_000);
+
+  test("stopping a watch, or changing its connection, reaches every duplicate row", async () => {
+    const t = setup();
+    const a = await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    await prepare(t);
+    expect(await startWatch(t, { grantId: a as Id<"mcpGrants"> })).toMatchObject({ ok: true });
+    const original = (await pulseRow(t))!;
+    const copy = {
+      watch: original.watch, watchGrantId: original.watchGrantId, watchClientId: original.watchClientId,
+      watchIssuer: original.watchIssuer, watchGrantRevision: original.watchGrantRevision,
+    };
+    await insertDuplicate(t, copy);
+
+    expect(await person(t).mutation(api.queuePulse.stopWatch, { vaultOwnerId: OWNER })).toEqual({ stopped: true });
+    expect((await pulseRows(t)).map(row => row.watch?.status)).toEqual(["stopped", "stopped"]);
+
+    for (const row of await pulseRows(t)) await t.run(ctx => ctx.db.patch(row._id, { watch: { ...row.watch!, status: "active" } }));
+    await person(t).mutation(api.mcpGrants.revokeGrant, { vaultOwnerId: OWNER, grantId: a as Id<"mcpGrants">, reason: "Done" });
+    expect((await pulseRows(t)).map(row => row.watch?.status)).toEqual(["stopped", "stopped"]);
+  }, 30_000);
+
+  test("guest migration never leaves two counters, ends a moved watch and recounts", async () => {
+    const t = setup();
+    const a = await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    await create(t, "migrate-1");
+    await prepare(t);
+    expect(await startWatch(t, { grantId: a as Id<"mcpGrants"> })).toMatchObject({ ok: true });
+    const original = (await pulseRow(t))!;
+    await insertDuplicate(t, { watch: { ...original.watch!, generation: 7 }, watchGrantId: a as Id<"mcpGrants">, watchClientId: "ai-a" }, GUEST);
+
+    // The legacy guest path is a shadow-mode policy exception.
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
+    const moved = await person(t).mutation(api.vaultMigration.migrateGuestVault, { fromVaultOwnerId: GUEST, toVaultOwnerId: OWNER });
+    expect(moved.perTable.queuePulseCounters).toBe(1);
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
+
+    const rows = await pulseRows(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ready: false, watch: { status: "stopped", generation: 7 } });
+    expect(await pulseRows(t, GUEST)).toHaveLength(0);
+    // The moved lease ended with the migration: its AI is told to stop polling.
+    expect(await readMcp(t, a, "ai-a")).toEqual({ ok: false, error: "stopped" });
+    await prepare(t);
+    await expectProjectionExact(t);
+  }, 30_000);
+});
+
+describe("pulse reads stay zero-write and fail closed", () => {
+  test("the website read records no audit row, even in shadow mode", async () => {
+    const t = setup();
+    vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
+    const shadowRows = () => t.run(async ctx => (await ctx.db.query("trustBoundaryShadowLog").collect()).length);
+    const before = await shadowRows();
+    expect(await person(t, OTHER).action(api.queuePulse.readForWebsite, { vaultOwnerId: OWNER })).toEqual({ ok: false, error: "unauthorized" });
+    expect(await shadowRows()).toBe(before);
+  });
+
+  test("a stored total the kit cannot serialize reads as not ready, never as a thrown error", async () => {
+    const t = setup();
+    const a = await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    await prepare(t);
+    expect(await startWatch(t, { grantId: a as Id<"mcpGrants"> })).toMatchObject({ ok: true });
+    const row = (await pulseRow(t))!;
+    await t.run(ctx => ctx.db.patch(row._id, { p: -1 }));
+    expect(await readMcp(t, a, "ai-a")).toEqual({ ok: false, error: "not_ready" });
+    expect(await person(t).action(api.queuePulse.readForWebsite, { vaultOwnerId: OWNER })).toEqual({ ok: false, error: "not_ready" });
+    const wire = await (await callPulse(t, "ai-a")).json();
+    expect(wire.result).toMatchObject({ isError: true, content: [{ text: '{"v":2,"error":"not_ready"}' }] });
+  }, 30_000);
+
+  test("a batch naming queue_pulse is refused before any grant work, with zero writes", async () => {
+    const t = setup();
+    await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    const before = await writeSnapshot(t);
+    const pulse = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "queue_pulse" } };
+    const other = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "family_history_get_queue", arguments: {} } };
+    for (const batch of [[pulse], [other, pulse]]) {
+      const response = await t.fetch("/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json", accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2026-07-28", authorization: `Bearer ${await token("a-brand-new-client")}`,
+        },
+        body: JSON.stringify(batch),
+      });
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    }
+    expect(await writeSnapshot(t)).toEqual(before);
+  }, 30_000);
+
+  test("a malformed call never masks the connection's own refusal", async () => {
+    const t = setup();
+    await seedGrant(t, { vaultOwnerId: OWNER, clientId: "narrow-ai", issuer: ISSUER, boundary: { kind: "whole_workspace", queueItemIds: ["synthetic"] } as never });
+    const bad = { handle: "x".repeat(101), extra: true };
+    expect((await (await callPulse(t, "never-connected-ai", bad)).json()).result.content[0].text).toBe('{"v":2,"error":"unauthorized"}');
+    expect((await (await callPulse(t, "narrow-ai", bad)).json()).result.content[0].text).toBe('{"v":2,"error":"lane_unavailable"}');
+    expect((await (await callPulse(t, "narrow-ai", "not-an-object")).json()).result.content[0].text).toBe('{"v":2,"error":"lane_unavailable"}');
+  }, 30_000);
+
+  test("a connection narrowed to named Queue items is not offered queue_pulse", async () => {
+    const t = setup();
+    await seedGrant(t, { vaultOwnerId: OWNER, clientId: "narrow-ai", issuer: ISSUER, boundary: { kind: "whole_workspace", queueItemIds: ["synthetic"] } as never });
+    await seedGrant(t, { vaultOwnerId: OWNER, clientId: "ai-a", issuer: ISSUER });
+    const narrow = await t.query(internal.mcpGrants.describeCallingConnection, { subject: OWNER, issuer: ISSUER, clientId: "narrow-ai" });
+    expect(narrow.tools).not.toContain("queue_pulse");
+    expect(narrow.heldBack.map(held => held.tool)).toContain("queue_pulse");
+    const whole = await t.query(internal.mcpGrants.describeCallingConnection, { subject: OWNER, issuer: ISSUER, clientId: "ai-a" });
+    expect(whole.tools).toContain("queue_pulse");
+  });
+});

@@ -13,18 +13,20 @@ import { internal } from "./_generated/api";
 import {
   action, internalMutation, internalQuery, mutation, type ActionCtx, type MutationCtx, type QueryCtx,
 } from "./_generated/server";
-import { authorizeTenantAction, authorizeTenantMutation, requireWebsitePerson, type TenantAccessDecision } from "./access";
+import {
+  authorizeTenantAction, authorizeTenantMutation, requireWebsitePerson, type TenantAccessDecision, type TrustBoundaryShadowEntry,
+} from "./access";
 import { queueWatchAuthority, queueWatchCandidates } from "./mcpGrants";
 import { effectiveScopes } from "../lib/mcp/grantDefaults";
-import { queuePulseFailure, validQueueWatchHandle, type QueuePulseReply } from "../lib/queue/pulseWire";
+import { queuePulseFailure, settleQueuePulseReply, validQueueWatchHandle, type QueuePulseReply } from "../lib/queue/pulseWire";
 import { canPublishBackfill, computeQueueItemContribution } from "./lib/queue2Kit/projection";
 import {
   activateQueueWatch, expireQueueWatch, IDLE_QUEUE_WATCH, openQueueWatch, queueWatchReadError,
   stopQueueWatch, type QueueWatch,
 } from "./lib/queue2Kit/watch";
 import {
-  counterPulse, nowSeconds, pulseCounter, queueWatchItem, QUEUE_PULSE_BACKFILL_PAGE,
-  QUEUE_PULSE_MAX_SCHEDULED_STEPS, type PulseCounter,
+  collapsePulseCounters, counterPulse, highestWatchGeneration, nowSeconds, pulseCounterRows, queueWatchItem,
+  readPulseCounter, QUEUE_PULSE_BACKFILL_PAGE, QUEUE_PULSE_MAX_SCHEDULED_STEPS, type PulseCounter,
 } from "./queuePulseProjection";
 
 type Grant = Doc<"mcpGrants">;
@@ -44,11 +46,22 @@ function allowedOwner(decision: TenantAccessDecision): string {
   return decision.owner;
 }
 
-async function websiteActionOwner(ctx: ActionCtx, functionName: string, suppliedOwner: string): Promise<string> {
+type ShadowRecorder = (entry: TrustBoundaryShadowEntry) => Promise<unknown>;
+
+/**
+ * The pulse read must stay zero-write in every trust-boundary mode, so a
+ * shadow denial there goes to the function log instead of the audit table.
+ */
+const logShadowDenial: ShadowRecorder = async entry => {
+  console.warn("Trust boundary shadow denial", entry);
+};
+
+async function websiteActionOwner(
+  ctx: ActionCtx, functionName: string, suppliedOwner: string,
+  recordShadowEntry: ShadowRecorder = entry => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry),
+): Promise<string> {
   await requireWebsitePerson(ctx);
-  const decision = await authorizeTenantAction(ctx, functionName, suppliedOwner,
-    entry => ctx.runMutation(internal.trustBoundary.recordShadowDenial, entry));
-  return allowedOwner(decision);
+  return allowedOwner(await authorizeTenantAction(ctx, functionName, suppliedOwner, recordShadowEntry));
 }
 
 /** Whether the connection a stored lease was started for still authorizes it unchanged. */
@@ -67,7 +80,8 @@ function readLease(row: PulseCounter | null, nowMs: number, handle?: string): Qu
   if (!row?.watch) return fail(row && !row.ready ? "not_ready" : "stopped");
   const error = queueWatchReadError(row.watch, handle ?? row.watch.handle, nowMs, true, true);
   if (error) return fail(error);
-  return row.ready ? { ok: true, pulse: counterPulse(row) } : fail("not_ready");
+  // A stored total the kit cannot serialize is never sent: it reads as not ready.
+  return row.ready ? settleQueuePulseReply({ ok: true, pulse: counterPulse(row) }) : fail("not_ready");
 }
 
 /** Website-session read. One internal query, zero writes; the bound connection is rechecked every time. */
@@ -75,7 +89,11 @@ export const readForWebsite = action({
   args: { vaultOwnerId: v.string(), handle: v.optional(v.string()) },
   handler: async (ctx, { vaultOwnerId, handle }): Promise<QueuePulseReply> => {
     let owner: string;
-    try { owner = await websiteActionOwner(ctx, "queuePulse.readForWebsite", vaultOwnerId); } catch { return fail("unauthorized"); }
+    try {
+      owner = await websiteActionOwner(ctx, "queuePulse.readForWebsite", vaultOwnerId, logShadowDenial);
+    } catch {
+      return fail("unauthorized");
+    }
     if (handle !== undefined && !validQueueWatchHandle(handle)) return fail("stopped");
     return ctx.runQuery(internal.queuePulse.readOwnerLease, { vaultOwnerId: owner, ...(handle === undefined ? {} : { handle }) });
   },
@@ -86,7 +104,9 @@ export const readOwnerLease = internalQuery({
   args: { vaultOwnerId: v.string(), handle: v.optional(v.string()) },
   handler: async (ctx, { vaultOwnerId: owner, handle }): Promise<QueuePulseReply> => {
     const nowMs = Date.now();
-    const row = await pulseCounter(ctx.db, owner);
+    const read = await readPulseCounter(ctx.db, owner);
+    if (read.status === "duplicate") return fail("not_ready");
+    const row = read.status === "ok" ? read.row : null;
     if (row?.watch && expireQueueWatch(row.watch, nowMs).status === "active") {
       const bound = await boundConnection(ctx, row, nowMs);
       if (bound.error) return fail(bound.error);
@@ -108,13 +128,16 @@ export const readForMcp = internalQuery({
     const owner = args.vaultOwnerId.trim();
     const grantId = ctx.db.normalizeId("mcpGrants", args.grantId);
     if (!owner || !grantId || !args.clientId.trim() || !args.issuer.trim()) return fail("unauthorized");
-    if (args.handle !== undefined && !validQueueWatchHandle(args.handle)) return fail("stopped");
     // The caller cannot backdate a lease: Convex's own clock is the floor.
     const nowMs = Math.max(Number.isSafeInteger(args.nowMs) ? args.nowMs : 0, Date.now());
     const grant = await queueWatchAuthority(ctx, owner, grantId, nowMs);
     if (!grant || grant.clientId !== args.clientId || grant.issuer !== args.issuer) return fail("unauthorized");
     if (!coversWholeQueue(grant)) return fail("lane_unavailable");
-    const row = await pulseCounter(ctx.db, owner);
+    // Authority is settled first, so a malformed handle never masks a refusal.
+    if (args.handle !== undefined && !validQueueWatchHandle(args.handle)) return fail("stopped");
+    const read = await readPulseCounter(ctx.db, owner);
+    if (read.status === "duplicate") return fail("not_ready");
+    const row = read.status === "ok" ? read.row : null;
     if (!row || row.watchGrantId !== args.grantId || row.watchClientId !== args.clientId) return fail("stopped");
     if (row.watchIssuer !== grant.issuer || row.watchGrantRevision !== (grant.revision ?? 0)) return fail("stopped");
     return readLease(row, nowMs, args.handle);
@@ -124,7 +147,8 @@ export const readForMcp = internalQuery({
 /** One bounded page of the from-scratch recount. Publishes only if the revision held. */
 async function rebuildPage(ctx: MutationCtx, owner: string): Promise<{ ready: boolean }> {
   const nowMs = Date.now();
-  let row = await pulseCounter(ctx.db, owner);
+  // Duplicates collapse into one invalidated row before anything is counted.
+  let row = await collapsePulseCounters(ctx, owner, nowMs);
   if (row?.ready) return { ready: true };
   if (!row) {
     const id = await ctx.db.insert("queuePulseCounters", {
@@ -170,8 +194,14 @@ export const prepare = mutation({
 export const backfillStep = internalMutation({
   args: { vaultOwnerId: v.string() },
   handler: async (ctx, { vaultOwnerId }) => {
-    const row = await pulseCounter(ctx.db, vaultOwnerId);
-    if (!row) return { ready: false, scheduled: false };
+    const read = await readPulseCounter(ctx.db, vaultOwnerId);
+    if (read.status === "missing") return { ready: false, scheduled: false };
+    if (read.status === "duplicate") {
+      // Collapsing stops every watch, so the chain ends here; the next prepare recounts.
+      await collapsePulseCounters(ctx, vaultOwnerId);
+      return { ready: false, scheduled: false };
+    }
+    const row = read.row;
     const nowMs = Date.now();
     const watching = row.watch?.status === "active" && row.watch.expiresAtMs > nowMs;
     if (row.ready || !watching) {
@@ -221,7 +251,11 @@ export const ownerWatchOptions = internalQuery({
   args: { vaultOwnerId: v.string() },
   handler: async (ctx, { vaultOwnerId: owner }): Promise<WatchOptions> => {
     const nowMs = Date.now();
-    const [row, candidates] = await Promise.all([pulseCounter(ctx.db, owner), queueWatchCandidates(ctx, owner, nowMs)]);
+    const [rows, candidates] = await Promise.all([pulseCounterRows(ctx.db, owner), queueWatchCandidates(ctx, owner, nowMs)]);
+    const connections = candidates.filter(coversWholeQueue).map(connectionChoice);
+    // Duplicates are not ready and hold no lease; report the generation their collapse keeps.
+    if (rows.length > 1) return { ready: false, generation: highestWatchGeneration(rows), active: null, connections };
+    const row = rows[0] ?? null;
     const watch = await currentLease(ctx, row, nowMs);
     return {
       ready: row?.ready === true,
@@ -229,7 +263,7 @@ export const ownerWatchOptions = internalQuery({
       active: watch.status === "active" && row?.watchGrantId ? {
         handle: watch.handle, expiresAtMs: watch.expiresAtMs, minutes: watch.minutes, grantId: row.watchGrantId,
       } : null,
-      connections: candidates.filter(coversWholeQueue).map(connectionChoice),
+      connections,
     };
   },
 });
@@ -263,8 +297,9 @@ export const startWatch = mutation({
     else return { ok: false, reason: candidates.length ? "choose_connection" : "no_connection" };
     if (!grant) return { ok: false, reason: "connection_unavailable" };
 
-    const row = await pulseCounter(ctx.db, owner);
-    if (!row?.ready) return { ok: false, reason: "not_ready" };
+    const read = await readPulseCounter(ctx.db, owner);
+    if (read.status !== "ok" || !read.row.ready) return { ok: false, reason: "not_ready" };
+    const row = read.row;
     const previous = await currentLease(ctx, row, nowMs);
     if (previous.status !== "idle" && previous.opKey === args.opKey) {
       if (previous.status === "active" && previous.generation === args.expectedGeneration + 1
@@ -298,13 +333,18 @@ export const stopWatch = mutation({
   handler: async (ctx, { vaultOwnerId, handle }) => {
     await requireWebsitePerson(ctx);
     const owner = allowedOwner(await authorizeTenantMutation(ctx, "queuePulse.stopWatch", vaultOwnerId));
-    const row = await pulseCounter(ctx.db, owner);
-    const watch = row?.watch;
-    if (!row || !watch || (handle !== undefined && watch.handle !== handle)) return { stopped: false };
-    const next = stopQueueWatch(watch, watch.handle, Date.now());
-    if (next.status === "stopped" && watch.status !== "stopped") {
-      await ctx.db.patch(row._id, { watch: { ...watch, status: "stopped" }, updatedAt: Date.now() });
+    const nowMs = Date.now();
+    let stopped = false;
+    // Every matching row, so a duplicate can never keep a watch alive.
+    for (const row of await pulseCounterRows(ctx.db, owner)) {
+      const watch = row.watch;
+      if (!watch || (handle !== undefined && watch.handle !== handle)) continue;
+      const next = stopQueueWatch(watch, watch.handle, nowMs);
+      if (next.status === "stopped" && watch.status !== "stopped") {
+        await ctx.db.patch(row._id, { watch: { ...watch, status: "stopped" }, updatedAt: nowMs });
+      }
+      stopped ||= next.status === "stopped" || next.status === "expired";
     }
-    return { stopped: next.status === "stopped" || next.status === "expired" };
+    return { stopped };
   },
 });

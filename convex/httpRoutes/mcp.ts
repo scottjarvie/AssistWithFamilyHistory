@@ -38,7 +38,9 @@ import {
 } from "../../lib/mcp/contract";
 import { FAMILY_HISTORY_SCOPES, QUEUE_PULSE_TOOL_NAME, findTool } from "../../lib/mcp/catalog";
 import { QUEUE2_PULSE_CACHE_CONTROL, QUEUE2_PULSE_TOOL } from "../lib/queue2Kit/contract";
-import { queuePulseBody, queuePulseFailure, validQueueWatchHandle, type QueuePulseReply } from "../../lib/queue/pulseWire";
+import {
+  queuePulseBody, queuePulseFailure, settleQueuePulseReply, validQueueWatchHandle, type QueuePulseReply,
+} from "../../lib/queue/pulseWire";
 import {
   decideToolAccess,
   permittedTools,
@@ -1556,7 +1558,7 @@ export function createFamilyHistoryServer(
     inputSchema: queuePulseInput,
     annotations: { ...QUEUE2_PULSE_TOOL.annotations },
   }, async (input: { handle?: string }) => {
-    const reply = await readQueuePulse(actionCtx, identity, resolution, input?.handle);
+    const reply = await readQueuePulse(actionCtx, identity, resolution, input?.handle, false);
     return { content: [{ type: "text" as const, text: queuePulseBody(reply) }], isError: !reply.ok };
   });
 
@@ -1664,13 +1666,16 @@ const queuePulseInput = z.object({
 
 /**
  * The whole pulse read: one grant-resolution query and one pulse query.
- * No mutation, no scheduled call, no touch, no activity row.
+ * No mutation, no scheduled call, no touch, no activity row. The connection's
+ * authority is settled before the arguments are judged, so a malformed call
+ * from a revoked, expired or narrowed connection still reads as that refusal.
  */
 async function readQueuePulse(
   actionCtx: ActionCtx,
   identity: { subject: string; issuer: string; clientId: string },
   resolution: GrantResolution | null,
-  handle?: string,
+  handle: string | undefined,
+  malformed: boolean,
 ): Promise<QueuePulseReply> {
   try {
     let live = resolution;
@@ -1684,10 +1689,12 @@ async function readQueuePulse(
     if (!access.allowed) {
       return queuePulseFailure(access.code === "OUTSIDE_GRANT_BOUNDARY" ? "lane_unavailable" : access.code === "GRANT_EXPIRED" ? "expired" : "unauthorized");
     }
-    return await actionCtx.runQuery(internal.queuePulse.readForMcp, {
+    // Arguments that cannot name one of our leases read as a stopped watch.
+    if (malformed) return queuePulseFailure("stopped");
+    return settleQueuePulseReply(await actionCtx.runQuery(internal.queuePulse.readForMcp, {
       vaultOwnerId: identity.subject, grantId: String(live.grant.grantId), clientId: identity.clientId,
       issuer: identity.issuer, nowMs: Date.now(), ...(handle === undefined ? {} : { handle }),
-    });
+    }));
   } catch {
     return queuePulseFailure("not_ready");
   }
@@ -1698,6 +1705,11 @@ function queuePulseCall(body: unknown): { id: unknown; args: unknown } | null {
   const message = body as { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown } };
   if (message.method !== "tools/call" || message.params?.name !== QUEUE_PULSE_TOOL_NAME) return null;
   return { id: message.id, args: message.params.arguments };
+}
+
+/** A JSON-RPC batch naming queue_pulse anywhere. It is refused whole, before any grant work. */
+function batchesQueuePulse(body: unknown): boolean {
+  return Array.isArray(body) && body.some(message => queuePulseCall(message) !== null);
 }
 
 const QUEUE_PULSE_HEADERS = {
@@ -1715,15 +1727,13 @@ async function serveQueuePulse(
 ): Promise<Response> {
   if (call.id === undefined || call.id === null) return new Response(null, { status: 202, headers: QUEUE_PULSE_HEADERS });
   const args = call.args;
-  const handle = (args as { handle?: unknown } | undefined)?.handle;
-  // Only an optional handle is accepted. Anything else cannot name one of our
-  // leases, so it reads as a stopped watch without touching Convex.
-  const malformed = (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args)))
+  const shapeless = args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args));
+  const handle = shapeless ? undefined : (args as { handle?: unknown } | undefined)?.handle;
+  // Only an optional handle is accepted. Anything else cannot name one of our leases.
+  const malformed = shapeless
     || Object.keys(args ?? {}).some(key => key !== "handle")
     || (handle !== undefined && !validQueueWatchHandle(handle));
-  const reply = malformed
-    ? queuePulseFailure("stopped")
-    : await readQueuePulse(actionCtx, identity, null, handle as string | undefined);
+  const reply = await readQueuePulse(actionCtx, identity, null, malformed ? undefined : handle as string | undefined, malformed);
   return new Response(JSON.stringify({
     jsonrpc: "2.0", id: call.id,
     result: { resultType: "complete", content: [{ type: "text", text: queuePulseBody(reply) }], isError: !reply.ok },
@@ -1835,6 +1845,11 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
 
   // queue_pulse is served before grant resolution can write and before any
   // touch, activity row or scheduled call: zero mutations, zero scheduling.
+  if (batchesQueuePulse(parsedBody)) {
+    return new Response(JSON.stringify({
+      error: "invalid_request", error_description: "Send queue_pulse as a single call, not in a batch.",
+    }), { status: 400, headers: QUEUE_PULSE_HEADERS });
+  }
   const pulseCall = queuePulseCall(parsedBody);
   if (pulseCall) {
     return await serveQueuePulse(actionCtx, pulseCall, { subject, issuer: principalIssuer, clientId: auth.clientId });

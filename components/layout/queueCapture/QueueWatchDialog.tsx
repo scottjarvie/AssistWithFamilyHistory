@@ -4,11 +4,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import type { QueueWatchMinutes } from "@/components/queue2Kit/contract";
 import { readQueueWatchOptions, startQueueWatch, stopQueueWatch, type QueueWatchOptions } from "@/lib/queue/watchClient";
+import { watchOptionsAfterStop } from "@/lib/queue/quickCapture";
 
 export type WatchDialogRequest = {
   /** Absent when the person only wants to see or stop the current watch. */
   minutes?: QueueWatchMinutes;
+  /** Closes the dialog; the opener puts focus back once its control is enabled again. */
   finish(started: boolean): void;
+  /** The person followed a link out of the dialog: close it and the sheet behind it. */
+  leave(): void;
 };
 
 const REFUSALS: Record<string, string> = {
@@ -43,17 +47,13 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const opKey = useRef<string | null>(null);
-  const { minutes, finish } = request;
+  const { minutes, finish, leave } = request;
 
   useLayoutEffect(() => {
     const modal = dialog.current;
     if (!modal) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     modal.showModal();
-    return () => {
-      modal.close();
-      opener?.focus({ preventScroll: true });
-    };
+    return () => modal.close();
   }, []);
 
   useEffect(() => {
@@ -101,9 +101,13 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
     if (!options?.active || busy) return;
     setBusy(true);
     try {
-      await stopQueueWatch(options.active.handle);
+      const stopped = await stopQueueWatch(options.active.handle);
+      if (!stopped) {
+        setMessage("Could not stop the watch. Try again.");
+        return;
+      }
       opKey.current = null;
-      setOptions({ ...options, active: null, generation: options.generation + 1 });
+      setOptions(watchOptionsAfterStop(options, true));
       setMessage("Queue watch stopped.");
     } catch {
       setMessage("Could not stop the watch. Try again.");
@@ -138,7 +142,7 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
         ) : options && !minutes ? <p>No Queue watch is running.</p> : null}
         {minutes && options && (connections.length === 0 ? (
           <p>
-            {REFUSALS.no_connection} <Link href="/app/settings/ai">Connect an AI</Link> with access to your whole Queue, then try again.
+            {REFUSALS.no_connection} <Link href="/app/settings/ai" onClick={leave}>Connect an AI</Link> with access to your whole Queue, then try again.
           </p>
         ) : (
           <form className="queue2-form" onSubmit={start}>

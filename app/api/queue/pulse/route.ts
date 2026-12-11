@@ -2,12 +2,15 @@ import type { NextRequest } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { QUEUE2_PULSE_CACHE_CONTROL } from "@/convex/lib/queue2Kit/contract";
 import { isConvexConfigured } from "@/lib/convex/server";
-import { queuePulseBody, queuePulseFailure, QUEUE_PULSE_HTTP_STATUS, type QueuePulseReply } from "@/lib/queue/pulseWire";
+import {
+  queuePulseBody, queuePulseFailure, settleQueuePulseReply, QUEUE_PULSE_HTTP_STATUS, type QueuePulseReply,
+} from "@/lib/queue/pulseWire";
 import { activeQueueWebsiteSession } from "@/lib/queue/websiteSession";
 
 export const dynamic = "force-dynamic";
 
-function reply(result: QueuePulseReply, status?: number): Response {
+function reply(raw: QueuePulseReply, status?: number): Response {
+  const result = settleQueuePulseReply(raw);
   return new Response(queuePulseBody(result), {
     status: status ?? (result.ok ? 200 : QUEUE_PULSE_HTTP_STATUS[result.error]),
     headers: {

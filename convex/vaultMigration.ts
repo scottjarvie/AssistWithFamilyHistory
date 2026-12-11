@@ -28,7 +28,7 @@ import { v } from "convex/values";
 import { deferredExplorerMutation as mutation } from "./searchServer";
 import type { TableNames } from "./_generated/dataModel";
 import { authorizeTenantMutation, handlePolicyViolationMutation } from "./access";
-import { invalidateQueuePulse, pulseCounter } from "./queuePulseProjection";
+import { collapsePulseCounters, invalidateQueuePulse } from "./queuePulseProjection";
 
 // All tables with a `by_owner` index in schema.ts. If a new owner-scoped table
 // is added, append it here.
@@ -199,10 +199,18 @@ export const migrateGuestVault = mutation({
       fromVaultOwnerId,
       authenticatedDestination,
     );
-    // Moved Queue items bypass the pulse projection: recount it from scratch.
-    if ((result.perTable.queueItems ?? 0) > 0) {
-      const pulse = await pulseCounter(ctx.db, authenticatedDestination);
-      if (pulse) await invalidateQueuePulse(ctx, pulse);
+    // Moved Queue items and moved pulse counters both bypass the projection.
+    // The guest's own counter may now sit beside the destination's, so collapse
+    // any duplicate, end any watch it carried, and recount from scratch.
+    if ((result.perTable.queueItems ?? 0) + (result.perTable.queuePulseCounters ?? 0) > 0) {
+      const pulse = await collapsePulseCounters(ctx, authenticatedDestination);
+      if (pulse) {
+        if (pulse.watch?.status === "active"
+          && (result.perTable.queuePulseCounters ?? 0) > 0) {
+          await ctx.db.patch(pulse._id, { watch: { ...pulse.watch, status: "stopped" } });
+        }
+        await invalidateQueuePulse(ctx, (await ctx.db.get(pulse._id))!);
+      }
     }
     return result;
   },

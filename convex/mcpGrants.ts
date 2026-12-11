@@ -38,7 +38,7 @@ import {
   type FamilyHistoryScope,
 } from "../lib/mcp/catalog";
 import {
-  allowsWorkspaceBrief,
+  toolOutsideBoundary,
   decideToolAccess,
   isGrantExpired,
   type GrantResolution,
@@ -1033,7 +1033,7 @@ function describeConnection(row: Doc<"mcpGrants"> | null) {
     || state !== "active"
     || !scopes.includes(tool.requiredScope)
     || (row.boundary.kind === "queue_only" && !tool.requiredScope.includes(":queue:"))
-    || (tool.name === "family_history_get_brief" && !allowsWorkspaceBrief(row.boundary)),
+    || toolOutsideBoundary(tool, row.boundary),
   )
     .map(t => ({ tool: t.name, missingPower: t.requiredScope, reason: state === "active" ? "Power removed or outside the record boundary" : `Connection ${state}`, restore: `Only the person can restore access at ${AI_SETTINGS_URL}` }));
   const available = FAMILY_HISTORY_TOOLS.filter(t => !heldBack.some(h => h.tool === t.name)).map(t => t.name);

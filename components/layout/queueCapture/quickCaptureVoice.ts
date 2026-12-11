@@ -3,11 +3,6 @@ import type { Queue2VoiceRecording } from "@/components/queue2Kit/QuickCaptureSh
 
 const EXTENSIONS: Record<string, string> = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg" };
 
-export function voiceRecordingSupported(): boolean {
-  return typeof window !== "undefined" && typeof MediaRecorder !== "undefined"
-    && typeof navigator.mediaDevices?.getUserMedia === "function";
-}
-
 function mixToMono(buffer: AudioBuffer, rate: number): Float32Array {
   const ratio = buffer.sampleRate / rate;
   const length = Math.floor(buffer.length / ratio);
