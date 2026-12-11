@@ -283,7 +283,7 @@ export default function ExtensionPage() {
                 </a>
               </Button>
               <Button asChild size="lg" variant="outline" className="h-12 rounded-full border-border-strong bg-transparent px-7">
-                <Link href="/app/imports">
+                <Link href="/app/imports" prefetch={false}>
                   Open Imports workspace
                   <ArrowRight aria-hidden="true" className="ml-2 h-5 w-5" />
                 </Link>

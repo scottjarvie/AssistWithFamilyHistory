@@ -1,5 +1,4 @@
 import { HomeTheme } from "@/components/marketing/drawn/HomeTheme";
-import { isClerkEnabled } from "@/lib/clerk/config";
 import { Footer } from "./Footer";
 import { MarketingNav } from "./MarketingNav";
 
@@ -10,7 +9,7 @@ export function MarketingPage({ children, folio, footer = true }: {
 }) {
   return (
     <HomeTheme folio={folio}>
-      <MarketingNav clerkEnabled={isClerkEnabled()} />
+      <MarketingNav />
       {children}
       {footer && <Footer />}
     </HomeTheme>

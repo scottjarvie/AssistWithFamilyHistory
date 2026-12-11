@@ -29,7 +29,7 @@ export default function DeleteAccountPage() {
           <h2 className="text-2xl font-semibold text-foreground">Today</h2>
           <ol className="list-decimal space-y-2 pl-6">
             <li>
-              Sign in and open <strong>Your data</strong> (<Link className="underline" href="/app/settings/data">/app/settings/data</Link>).
+              Sign in and open <strong>Your data</strong> (<Link className="underline" href="/app/settings/data" prefetch={false}>/app/settings/data</Link>).
             </li>
             <li>
               Download your export. It holds workspace records, with who made them and when.

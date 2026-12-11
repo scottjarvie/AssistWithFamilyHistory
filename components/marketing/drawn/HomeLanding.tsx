@@ -89,7 +89,7 @@ export function HomeLanding() {
             proposes and decide what stays.
           </p>
           <div className="fh-actions">
-            <SafeLink className="fh-button" href="/sign-up">
+            <SafeLink className="fh-button" href="/sign-up" prefetch={false}>
               Start your private vault
             </SafeLink>
             <SafeLink className="fh-button fh-secondary" href="#connect">
