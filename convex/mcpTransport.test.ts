@@ -1622,6 +1622,36 @@ test("website WebM and UTF-16 evidence keeps its exact bytes after type checks",
   expect(denied.content.every((block: { type: string }) => block.type === "text")).toBe(true);
 });
 
+test("website-uploaded Markdown evidence delivers exact bytes and refuses spoofed binary bytes", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const files = [
+    { mimeType: "text/markdown", bytes: new TextEncoder().encode("# Synthetic heading\n\nBorn 1871.\n"), allowed: true },
+    { mimeType: "text/markdown", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), allowed: false },
+  ] as const;
+  const items = await t.run(async ctx => Promise.all(files.map(async file => ({
+    kind: "media",
+    id: await ctx.db.insert("media", {
+      vaultOwnerId: SUBJECT, type: "document", title: "Synthetic Markdown upload", personIds: [],
+      storageId: await ctx.storage.store(new Blob([file.bytes], { type: file.mimeType })),
+      mimeType: file.mimeType, reviewStatus: "reviewed", aiUseAllowed: true, rightsStatus: "owned", createdAt: 1, updatedAt: 1,
+    }),
+  }))));
+  const token = await accessToken();
+  const { result } = await (await t.fetch("/mcp", modernRequest("tools/call", token, {
+    name: "family_history_get_evidence", arguments: { items },
+  }, "family_history_get_evidence"))).json();
+  expect(result.content.filter((block: { type: string }) => block.type === "resource")).toEqual([{
+    type: "resource",
+    resource: {
+      uri: `familyhistory://media/${items[0].id}`,
+      mimeType: "text/markdown",
+      blob: Buffer.from(files[0].bytes).toString("base64"),
+    },
+  }]);
+  expect(result.structuredContent.skipped).toMatchObject([{ id: items[1].id, reason: "BYTES_NOT_AVAILABLE" }]);
+});
+
 test("an invalid website image returns no bytes, and a reviewed replacement can retry", async () => {
   const t = convexTest(schema, modules);
   await approvedConnection(t);
@@ -3640,5 +3670,63 @@ test("upload batches enforce each item's person boundary and retain begin indice
   });
   expect(runAction.mock.calls.map(([, args]) => [args.operationId, args.input])).toEqual([
     [`${operationId}:0`, item], [`${operationId}:14`, { uploadRef }],
+  ]);
+});
+
+test("shared collection URLs do not merge sources with distinct FamilySearch IDs or titles", async () => {
+  const t = convexTest({ schema, modules });
+  await approvedConnection(t);
+  const collectionUrl = "https://www.familysearch.org/search/collection/1417683";
+  const client = await connectOfficialClient(t, await accessToken());
+  try {
+    const save = (operationId: string, createKey: string, title: string, fsId?: string, url = collectionUrl) =>
+      client.callTool({
+        name: "family_history_save_source_evidence",
+        arguments: {
+          operationId,
+          source: { mode: "create", createKey, title, type: "census", url, ...(fsId ? { fsId } : {}) },
+          citation: { mode: "create", createKey: `${createKey}-cit`, isEvidence: true, confidence: "medium" },
+          links: [],
+        },
+      });
+    const first = await save("collection-op-a", "col-a", "1900 US Census", "FSA-111");
+    const second = await save("collection-op-b", "col-b", "1900 US Census", "FSB-222");
+    const reused = await save("collection-op-c", "col-c", "1900 US Census", undefined, `${collectionUrl}?lang=en`);
+    const firstId = (first.structuredContent as { evidence: { sourceId: string } }).evidence.sourceId;
+    const secondId = (second.structuredContent as { evidence: { sourceId: string } }).evidence.sourceId;
+    expect(firstId).toBeTruthy();
+    expect(secondId).toBeTruthy();
+    expect(secondId).not.toBe(firstId);
+    expect(second.structuredContent).toMatchObject({ evidence: { sourceCreated: true, sourceReused: false } });
+    expect(reused.structuredContent).toMatchObject({ evidence: { sourceId: firstId, sourceReused: true } });
+  } finally {
+    await client.close();
+  }
+
+  const personClient = t.withIdentity({ subject: SUBJECT, issuer: ISSUER });
+  const upA = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census A household", type: "census", url: collectionUrl, fsId: "FSA-UPSERT-1",
+  });
+  const upB = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census B household", type: "census", url: collectionUrl, fsId: "FSB-UPSERT-2",
+  });
+  const upSameTitleDiffFs = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census A household", type: "census", url: collectionUrl, fsId: "FSC-UPSERT-3",
+  });
+  const upPlainDiffTitle = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census C household", type: "census", url: collectionUrl,
+  });
+  const upPlainSameTitle = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census C household", type: "census", url: `${collectionUrl}?lang=en`,
+  });
+  expect(new Set([upA.sourceId, upB.sourceId, upSameTitleDiffFs.sourceId, upPlainDiffTitle.sourceId]).size).toBe(4);
+  expect(upB.created).toBe(true);
+  expect(upSameTitleDiffFs.created).toBe(true);
+  expect(upPlainDiffTitle.created).toBe(true);
+  expect(upPlainSameTitle).toMatchObject({ sourceId: upPlainDiffTitle.sourceId, created: false, reused: true });
+
+  const allSources = await t.run(ctx => ctx.db.query("sources").collect());
+  expect(allSources.map(row => row.fsId).filter(Boolean).sort()).toEqual([
+    "FSA-111", "FSA-UPSERT-1", "FSB-222", "FSB-UPSERT-2", "FSC-UPSERT-3",
   ]);
 });

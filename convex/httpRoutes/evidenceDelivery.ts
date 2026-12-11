@@ -95,7 +95,7 @@ function matchesStoredFileType(bytes: Uint8Array, mimeType: string) {
   const baseMimeType = mimeType.split(";", 1)[0].trim().toLowerCase();
   if (baseMimeType === "video/webm") return hasStoredWebmVideo(bytes);
   const sniffed = sniffEvidenceFile(bytes);
-  if (baseMimeType === "text/plain") {
+  if (baseMimeType === "text/plain" || baseMimeType === "text/markdown") {
     return sniffed === "text/plain" || (sniffed === null && isBomMarkedUtf16Text(bytes));
   }
   if (!baseMimeType.startsWith("video/")) {

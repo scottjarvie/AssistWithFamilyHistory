@@ -235,8 +235,8 @@ export function treeEvidenceWriter(
     const effectiveFsId = existingPreview?.fsId ?? existing?.fsId;
     const effectiveImportKey = existingPreview?.importKey ?? existing?.importKey;
     const effectiveAvailability = existingPreview?.originalAvailability ?? existing?.originalAvailability;
-    if (!matchedByLocation && ((effectiveFsId && input.fsId && effectiveFsId !== input.fsId) ||
-        (!byMapping && effectiveImportKey && input.importKey && effectiveImportKey !== input.importKey))) {
+    if ((effectiveFsId && input.fsId && effectiveFsId !== input.fsId) ||
+        (!matchedByLocation && !byMapping && effectiveImportKey && input.importKey && effectiveImportKey !== input.importKey)) {
       return failed("SOURCE_KEY_CONFLICT");
     }
     const normalize = (text?: string) => (text ?? "").replace(/\r\n/g, "\n").trim();

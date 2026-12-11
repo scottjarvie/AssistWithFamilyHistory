@@ -9,25 +9,60 @@ export function sourcesByImportKey(ctx: QueryCtx, owner: string | undefined, imp
   return ctx.db.query("sources").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", importKey));
 }
 
-export async function findSourceByLocation(ctx: QueryCtx, owner: string | undefined, input: SourceIdentityInput) {
+export type SourceLocationLookupOptions = {
+  requireTitleForUrl?: boolean;
+};
+
+type SourceLookupInput = SourceIdentityInput & { title?: string };
+
+export function hasConflictingFsId(existingFsId?: string, incomingFsId?: string) {
+  const existing = existingFsId?.trim();
+  const incoming = incomingFsId?.trim();
+  return Boolean(existing && incoming && existing !== incoming);
+}
+
+function titleMatches(existingTitle: string, incomingTitle?: string, required?: boolean) {
+  return !required || incomingTitle === undefined || existingTitle.trim() === incomingTitle.trim();
+}
+
+export async function findSourceByLocation(
+  ctx: QueryCtx,
+  owner: string | undefined,
+  input: SourceLookupInput,
+  options?: SourceLocationLookupOptions,
+) {
   const { normalizedUrl, arkKey } = sourceIdentityFields(input);
   if (arkKey) {
-    const match = await ctx.db.query("sources")
+    const matches = ctx.db.query("sources")
       .withIndex("by_owner_ark", q => q.eq("vaultOwnerId", owner).eq("arkKey", arkKey))
-      .filter(q => q.eq(q.field("archivedAt"), undefined)).first();
-    if (match) return match;
+      .filter(q => q.eq(q.field("archivedAt"), undefined));
+    for await (const match of matches) {
+      if (!hasConflictingFsId(match.fsId, input.fsId)) return match;
+    }
   }
   if (normalizedUrl) {
-    const match = await ctx.db.query("sources")
+    const matches = ctx.db.query("sources")
       .withIndex("by_owner_normalized_url", q => q.eq("vaultOwnerId", owner).eq("normalizedUrl", normalizedUrl))
-      .filter(q => q.eq(q.field("archivedAt"), undefined)).first();
-    if (match) return match;
+      .filter(q => q.eq(q.field("archivedAt"), undefined));
+    for await (const match of matches) {
+      if (!hasConflictingFsId(match.fsId, input.fsId) &&
+          titleMatches(match.title, input.title, options?.requireTitleForUrl)) {
+        return match;
+      }
+    }
   }
   const url = input.url;
   if (!url) return null;
-  return ctx.db.query("sources")
+  const legacyMatches = ctx.db.query("sources")
     .withIndex("by_owner_url_title", q => q.eq("vaultOwnerId", owner).eq("url", url))
-    .filter(q => q.eq(q.field("archivedAt"), undefined)).first();
+    .filter(q => q.eq(q.field("archivedAt"), undefined));
+  for await (const match of legacyMatches) {
+    if (!hasConflictingFsId(match.fsId, input.fsId) &&
+        titleMatches(match.title, input.title, options?.requireTitleForUrl)) {
+      return match;
+    }
+  }
+  return null;
 }
 
 export async function sourceByMcpImportKey(ctx: QueryCtx, owner?: string, importKey?: string) {
@@ -40,7 +75,12 @@ export async function sourceByMcpImportKey(ctx: QueryCtx, owner?: string, import
   return row?.vaultOwnerId === owner && row.archivedAt === undefined ? row : null;
 }
 
-export async function findSourceByIdentity(ctx: QueryCtx, owner: string | undefined, input: SourceIdentityInput) {
+export async function findSourceByIdentity(
+  ctx: QueryCtx,
+  owner: string | undefined,
+  input: SourceLookupInput,
+  options?: SourceLocationLookupOptions,
+) {
   const mapped = await sourceByMcpImportKey(ctx, owner, input.importKey);
   if (mapped) return mapped;
   if (input.fsId) {
@@ -53,5 +93,5 @@ export async function findSourceByIdentity(ctx: QueryCtx, owner: string | undefi
       .filter(q => q.eq(q.field("archivedAt"), undefined)).first();
     if (match) return match;
   }
-  return findSourceByLocation(ctx, owner, input);
+  return findSourceByLocation(ctx, owner, input, options);
 }

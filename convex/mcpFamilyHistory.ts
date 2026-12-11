@@ -5,7 +5,7 @@ import { lookupRecords as resolveRecordLookup } from "./lib/lookupRecords";
 import { normalizeMadeBy } from "../lib/mcp/madeBy";
 import { hasPersonName, mergeDuplicateCandidatePids } from "../lib/mcp/personNames";
 import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
-import { findSourceByIdentity } from "./lib/sourceIdentity";
+import { findSourceByIdentity, hasConflictingFsId } from "./lib/sourceIdentity";
 import { assessClaim, assessRelationship, conflictingRelationships, linkRelationshipEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
 import {
   normalizeCaptureCoverage,
@@ -924,6 +924,10 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
       ? await owned(ctx, "sources", mapping.recordId, owner, "Source")
       : boundary?.kind === "selected_people" ? null : await findSourceByIdentity(ctx, owner, identityInput);
     if (row) {
+      if (hasConflictingFsId(row.fsId, sourceInput.fsId)) {
+        machineError("SOURCE_KEY_CONFLICT", "This source key already belongs to a different FamilySearch source ID.",
+          "Use a distinct createKey for each FamilySearch source ID.");
+      }
       const url = row.url ?? sourceInput.url ?? undefined;
       const fsId = row.fsId ?? sourceInput.fsId;
       const identity = sourceIdentityFields({ ...row, url, fsId });
@@ -1608,7 +1612,12 @@ async function appendSourceContents(
       fields,
       language: content.language,
       location: cleanText(content.location, "content location", FAMILY_HISTORY_MCP_LIMITS.shortText),
-      madeBy,
+      madeBy: {
+        kind: madeBy.kind,
+        ...(cleanText(madeBy.name, "madeBy.name (self-reported)", 160)
+          ? { name: cleanText(madeBy.name, "madeBy.name (self-reported)", 160) }
+          : {}),
+      },
       method: cleanText(content.method, "content method", FAMILY_HISTORY_MCP_LIMITS.shortText),
       fromMediaId,
       supersedesId,

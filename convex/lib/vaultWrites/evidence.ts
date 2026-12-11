@@ -19,7 +19,7 @@ export async function writeSource(
   const { overwrite, vaultOwnerId: providedOwner, ...source } = args;
   void providedOwner;
   const owners = vaultOwnerId === DEFAULT_LOCAL_VAULT_OWNER ? [vaultOwnerId, undefined] : [vaultOwnerId];
-  const matches = await Promise.all(owners.map(owner => findSourceByIdentity(ctx, owner, source)));
+  const matches = await Promise.all(owners.map(owner => findSourceByIdentity(ctx, owner, source, { requireTitleForUrl: true })));
   const existing = matches.find(row => row !== null);
   const payload = { ...source, ...sourceIdentityFields(source), vaultOwnerId, updatedAt: now };
 

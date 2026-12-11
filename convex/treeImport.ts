@@ -479,17 +479,41 @@ async function processRows(
 
   const evidence = treeEvidenceWriter(ctx, owner, findPerson, write, resolvePlace, carry?.evidence);
   const outcomes: Outcome[] = [];
-  const seenLocations = new Set(rows.slice(0, start).flatMap(sourceLocationKeys));
+  const seenLocations = new Map<string, Set<string | null>>();
+  const recordSeenLocations = (row: Row) => {
+    if (row.kind !== "source") return;
+    const fsId = row.input.fsId?.trim() || null;
+    for (const key of sourceLocationKeys(row)) {
+      let bucket = seenLocations.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        seenLocations.set(key, bucket);
+      }
+      bucket.add(fsId);
+    }
+  };
+  const conflictsWithSeenLocation = (row: Row) => {
+    if (row.kind !== "source") return false;
+    const fsId = row.input.fsId?.trim() || null;
+    return sourceLocationKeys(row).some(key => {
+      const bucket = seenLocations.get(key);
+      if (!bucket) return false;
+      for (const priorFsId of bucket) {
+        if (priorFsId === null || fsId === null || priorFsId === fsId) return true;
+      }
+      return false;
+    });
+  };
+  for (const priorRow of rows.slice(0, start)) recordSeenLocations(priorRow);
   for (const row of rows.slice(start, end)) {
     if (sourceKeys(row).some(key => duplicates.has(key))) outcomes.push(failed("DUPLICATE_BATCH_ID"));
     else if (row.kind === "person") outcomes.push(await savePerson(row.input));
     else if (row.kind === "relationship") outcomes.push(await saveRelationship(row.input));
     else if (row.kind === "event") outcomes.push(await evidence.saveEvent(row.input));
     else {
-      const locations = sourceLocationKeys(row);
-      if (locations.some(key => seenLocations.has(key))) outcomes.push(failed("DUPLICATE_BATCH_SOURCE"));
+      if (conflictsWithSeenLocation(row)) outcomes.push(failed("DUPLICATE_BATCH_SOURCE"));
       else outcomes.push(await evidence.saveSource(row.input));
-      for (const key of locations) seenLocations.add(key);
+      recordSeenLocations(row);
     }
   }
   return {

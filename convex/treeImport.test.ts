@@ -1099,3 +1099,23 @@ test("MCP summary treats death without a recorded date as distinct from unknown 
   });
   expect((await query(person(3).fsId))?.person).not.toHaveProperty("deathDateUnknown");
 });
+
+test("harvest keeps distinct FamilySearch source IDs separate when they share a collection URL", async () => {
+  const { t, send } = await setup();
+  const collectionUrl = "https://www.familysearch.org/search/collection/1417683";
+  const batch0 = await send({ importKey: "harvest-shared-collection", batchIndex: 0, sources: [
+    { fsId: "FSA-111", title: "1900 US Census", type: "census", url: collectionUrl },
+  ] });
+  const batch1 = await send({ importKey: "harvest-shared-collection", batchIndex: 1, sources: [
+    { fsId: "FSB-222", title: "1900 US Census", type: "census", url: collectionUrl },
+    { fsId: "FSC-333", title: "1900 US Census (household 2)", type: "census", url: `${collectionUrl}?lang=en` },
+  ] });
+  expect(batch0.results.map(r => [r.status, r.code])).toEqual([["created", undefined]]);
+  expect(batch1.results.map(r => [r.status, r.code])).toEqual([
+    ["created", undefined],
+    ["created", undefined],
+  ]);
+  expect(new Set([batch0.results[0].recordId, batch1.results[0].recordId, batch1.results[1].recordId]).size).toBe(3);
+  const sources = await t.run(ctx => ctx.db.query("sources").collect());
+  expect(sources.map(row => row.fsId).sort()).toEqual(["FSA-111", "FSB-222", "FSC-333"]);
+});
