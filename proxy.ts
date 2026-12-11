@@ -6,9 +6,16 @@ import { canonicalizeProductionUrl } from "@/lib/site/canonicalProductionUrl";
 import { VAULT_PREVIEW_COOKIE } from "@/lib/vault/constants";
 import { PROTECTED_ROUTE_PATTERNS } from "@/lib/vault/protectedRoutes";
 import {
+  isSignedOutQueuePulseRead,
   isVaultPageRead,
   signedOutVaultSignInLocation,
 } from "@/lib/vault/signedOutVaultRedirect";
+import { QUEUE2_PULSE_CACHE_CONTROL } from "@/convex/lib/queue2Kit/contract";
+import {
+  queuePulseBody,
+  queuePulseFailure,
+  QUEUE_PULSE_HTTP_STATUS,
+} from "@/lib/queue/pulseWire";
 
 const isProtectedRoute = createRouteMatcher([...PROTECTED_ROUTE_PATTERNS]);
 
@@ -38,6 +45,23 @@ const authMiddleware = clerkMiddleware(
       // Signed-out reads of vault pages redirect to sign-in for every Accept
       // value. auth.protect() alone rewrites non-document requests to 404.
       // Signed-in visitors, writes, and credentialed calls still use protect().
+      if (
+        !authState.userId &&
+        isSignedOutQueuePulseRead(req.nextUrl.pathname, req.method)
+      ) {
+        return new NextResponse(
+          queuePulseBody(queuePulseFailure("unauthorized")),
+          {
+            status: QUEUE_PULSE_HTTP_STATUS.unauthorized,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": QUEUE2_PULSE_CACHE_CONTROL,
+              "X-Content-Type-Options": "nosniff",
+            },
+          },
+        );
+      }
+
       if (
         !authState.userId &&
         !req.headers.get("authorization") &&
