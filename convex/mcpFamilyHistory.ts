@@ -1,4 +1,4 @@
-import { EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES } from "../lib/media/evidenceStandard";
+import { EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES, EXTERNAL_ORIGINAL_RESERVATION_BYTES, PERSONAL_MEDIA_SOURCE_TYPES } from "../lib/media/evidenceStandard";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { isKnownDeceased } from "./lib/evidenceDecisions";
 import { lookupRecordsSchema } from "../lib/mcp/lookupRecords";
@@ -1869,7 +1869,10 @@ export const getBrief = internalQuery({
       storage,
       uploadFileCaps,
       storagePolicy: {
-        externalOriginalAutoThresholdBytes: EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES,
+        externalOriginalAutoThresholdBytes: EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES,
+        externalOriginalReservationBytes: EXTERNAL_ORIGINAL_RESERVATION_BYTES,
+        personalMediaSourceTypes: [...PERSONAL_MEDIA_SOURCE_TYPES],
+        autoMode: "Keep exact bytes unless the source is external-only with a link, or a rendered archive image exceeds the threshold and has an image URL or explicit external URL.",
         viewingCopyFormat: "image/webp",
         viewingCopies: ["tiny", "medium"],
         dedupeScope: "vault_content_hash",

@@ -1166,7 +1166,7 @@ export const getOwnedMediaFile = internalQuery({
     const row = id ? await ctx.db.get(id) : null;
     // One shape for "no such item" and "someone else's item" — a media route
     // must never work as an existence oracle for another person's vault.
-    if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) return null;
+    if (!row || row.archivedAt !== undefined || !matchesVaultOwner(row.vaultOwnerId, owner)) return null;
     if (row.mediaState === "ready" && row.b2Renditions?.medium) {
       const rendition = args.rendition === "tiny" ? row.b2Renditions.tiny ?? row.b2Renditions.medium
         : row.b2Renditions.medium;

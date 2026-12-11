@@ -282,3 +282,20 @@ test("external scans verify the staged original and charge only two WebP copies"
     deletion.mockRestore();
   }
 });
+
+test("the public guide explains the archive default inside its byte budget", async () => {
+  const guide = await aiGuide().text();
+  expect(new TextEncoder().encode(guide).length).toBeLessThan(6_000);
+  expect(guide).toContain("scans over 250 KiB");
+  expect(guide).toContain("plain citations");
+});
+
+test("archive upload admission holds room for viewing copies near the vault cap", async () => {
+  const t = setup();
+  await settings(t, { planStoredBytes: { free: 530_000 } });
+  const { planned } = await aiSession(t, "archive-viewing-copy-hold", 1_500_000, "a".repeat(64), {
+    externalOriginalUrl: "https://archive.example.test/scan",
+  });
+  expect(planned).toMatchObject({ state: "authorized", storageMode: "external_original" });
+  expect(await numbers(t)).toMatchObject({ reservedBytes: 512 * 1024, storedBytes: 0, inFlight: 1 });
+});

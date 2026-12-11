@@ -1,5 +1,6 @@
+import { VaultStorageCleanupCard } from "@/components/vault/VaultStorageCleanupCard";
 import { AdminPersonStoragePanel } from "@/components/admin/AdminPersonStoragePanel";
-import { loadPersonStorage } from "@/app/app/me/personStorageActions";
+import { loadPersonStorage, previewVaultCleanup, runVaultCleanupStep } from "@/app/app/me/personStorageActions";
 import { loadStorageAccounts } from "./actions";
 import { api } from "@/convex/_generated/api";
 import { AdminUnavailable } from "@/components/admin/AdminUnavailable";
@@ -18,7 +19,8 @@ export default async function AdminUsagePage() {
   return (
     <>
       <AdminUsageView data={data} now={data.generatedAt} />
-      <AdminPersonStoragePanel initial={storage} owner={owner} loadOwner={loadPersonStorage} loadAccounts={loadStorageAccounts} />
+      <AdminPersonStoragePanel initial={storage} owner={owner} loadOwner={loadPersonStorage} loadAccounts={loadStorageAccounts}
+        ownerTools={<VaultStorageCleanupCard preview={previewVaultCleanup} runStep={runVaultCleanupStep} />} />
     </>
   );
 }

@@ -283,7 +283,7 @@ export const getEvidenceBatch = internalQuery({
               const file = row.b2Renditions[slot];
               if (file.metadataClean && file.bucketClass === "private" &&
                   isRenderedEvidenceImage(file.contentType) &&
-                  ((!auto && !row.externalOriginal && !file.sourceSha256) || file.sourceSha256 === (row.b2Original?.sha256 ?? row.externalOriginal?.sha256)) &&
+                  ((!auto && !row.externalOriginal && !file.sourceSha256) || file.sourceSha256 === (row.b2Original?.sha256 ?? row.trimmedOriginal?.sha256 ?? row.externalOriginal?.sha256)) &&
                   Number.isSafeInteger(file.sizeBytes) && file.sizeBytes > 0) copies.push({ slot, file });
             }
             if (!copies.length) skipped.push(skip(item.id, item.kind, "CLEAN_COPY_UNAVAILABLE"));
@@ -300,7 +300,7 @@ export const getEvidenceBatch = internalQuery({
               skipped.push(skip(item.id, item.kind, "BYTES_NOT_AVAILABLE"));
             }
           }
-          const originalSizeBytes = (row.b2Original ?? row.externalOriginal)?.sizeBytes;
+          const originalSizeBytes = (row.b2Original ?? row.trimmedOriginal ?? row.externalOriginal)?.sizeBytes;
           if (copies.length) b2Stored.push({ ...common, copies, originalSizeBytes,
             ...(row.externalOriginal ? { externalOriginal: externalOriginalForAi(row.externalOriginal, !auto) } : {}),
           });

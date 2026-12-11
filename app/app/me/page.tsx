@@ -1,5 +1,7 @@
+import { ManageOriginalsPanel } from "@/components/vault/ManageOriginalsPanel";
+import { VaultStorageCleanupCard } from "@/components/vault/VaultStorageCleanupCard";
 import { PersonStorageTable } from "@/components/vault/PersonStorageTable";
-import { loadPersonStorage } from "./personStorageActions";
+import { listOwnerStorageMedia, loadPersonStorage, manageOwnerMedia, previewVaultCleanup, runVaultCleanupStep } from "./personStorageActions";
 import {QueueOverview} from "@/components/queue/QueueOverview";
 import type { Metadata } from "next";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -43,11 +45,13 @@ export default async function YourStatsPage() {
 
   let stats;
   let personStorage;
+  let media;
   try {
     const [client, { vaultOwnerId }] = await Promise.all([getAuthedConvexClient(), getVaultAccessContext()]);
-    [stats, personStorage] = await Promise.all([
+    [stats, personStorage, media] = await Promise.all([
       client.action(api.yourData.getYourStats, { vaultOwnerId }),
       client.action(api.yourData.getPersonStorageStats, { vaultOwnerId }).catch(() => null),
+      client.action(api.yourData.listOwnerStorageMedia, { vaultOwnerId }).catch(() => null),
     ]);
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
@@ -135,7 +139,9 @@ export default async function YourStatsPage() {
         </CardContent>
       </Card>
 
-      <PersonStorageTable initial={personStorage} load={loadPersonStorage} />
+      <PersonStorageTable key={JSON.stringify(personStorage?.summary)} initial={personStorage} load={loadPersonStorage} />
+      <ManageOriginalsPanel initial={media} load={listOwnerStorageMedia} updateFile={manageOwnerMedia} />
+      <VaultStorageCleanupCard preview={previewVaultCleanup} runStep={runVaultCleanupStep} />
 
       <section aria-labelledby="ai-heading" className="grid gap-4 md:grid-cols-2">
         <Card>

@@ -356,3 +356,15 @@ export async function finalizeEvidenceFile(input: {
     },
   };
 }
+
+/** Generate the same bounded WebP copies for an existing, verified image. */
+export async function makeManagedWebpCopies(bytes: Uint8Array, contentType: string) {
+  const metadata = await sharp(Buffer.from(bytes), { failOn: "warning", limitInputPixels: 32_000_000 }).metadata();
+  if (sniffEvidenceImage(bytes)?.contentType !== contentType || (metadata.pages ?? 1) !== 1 ||
+      !metadata.width || !metadata.height || metadata.width * metadata.height > 32_000_000) {
+    throw new Error("This image could not be converted safely.");
+  }
+  const tiny = await cleanRendition(bytes, "tiny", EVIDENCE_VIEWING_COPIES.tiny.bytes, EVIDENCE_VIEWING_COPIES.tiny.edge);
+  const medium = await cleanRendition(bytes, "medium", EVIDENCE_VIEWING_COPIES.medium.bytes, EVIDENCE_VIEWING_COPIES.medium.edge);
+  return { tiny, medium };
+}

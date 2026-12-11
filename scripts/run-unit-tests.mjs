@@ -50,6 +50,7 @@ const tests = [
   "test-atlas-year-lens-heirloom.tsx",
   "test-design-primitives.tsx",
   "test-person-storage-render.tsx",
+  "test-storage-management-render.tsx",
   "local-development.test.mjs",
 ];
 

@@ -411,14 +411,15 @@ test("auto storageMode keeps personal photos in the vault unless an external ori
     ...base, name: { given: "Personal", surname: "Photo" }, sex: "unknown", living: false, researchStatus: "basic",
   }));
   const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: principal().clientId });
-  const largeBytes = 3 * 1024 * 1024;
+  const largeBytes = 512 * 1024;
   const planWithSource = async (
     tag: string,
     sourceFields: { url?: string; imageUrl?: string; originalAvailability?: "attached" | "pending_upload" | "external_only" | "unavailable" },
-    extraInput: { externalOriginalUrl?: string; storageMode?: "auto" | "vault_original" | "external_original" } = {},
+    extraInput: { externalOriginalUrl?: string; storageMode?: "auto" | "vault_original" | "external_original"; sizeBytes?: number } = {},
+    type: "headstone" | "family_memory" | "family_bible" | "oral_history" | "journal" = "headstone",
   ) => {
     const sourceId = await t.run(ctx => ctx.db.insert("sources", {
-      ...base, type: "headstone", title: `Source ${tag}`, ...sourceFields,
+      ...base, type, title: `Source ${tag}`, ...sourceFields,
     }));
     return t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, {
       principal: principal(), grantId, operationId: `auto-mode-${tag}`, requestHash: `hash-${tag}`,
@@ -470,4 +471,49 @@ test("auto storageMode keeps personal photos in the vault unless an external ori
   }, { externalOriginalUrl: "https://familysearch.org/ark:/61903/3:1:fixture" })).toMatchObject({
     state: "authorized", storageMode: "external_original",
   });
+  const imageUrl = "https://archive.example.test/scan.jpg";
+  for (const type of ["family_memory", "journal", "family_bible", "oral_history"] as const) {
+    expect(await planWithSource(type, { imageUrl }, {}, type)).toMatchObject({ storageMode: "vault_original" });
+    expect(await planWithSource(`${type}-linked`, { imageUrl, originalAvailability: "external_only" },
+      { externalOriginalUrl: imageUrl }, type)).toMatchObject({ storageMode: "vault_original" });
+  }
+  expect(await planWithSource("4-at-threshold", { imageUrl }, { sizeBytes: 250 * 1024 }))
+    .toMatchObject({ storageMode: "vault_original" });
+  expect(await planWithSource("5-explicit-vault", { imageUrl }, { storageMode: "vault_original", externalOriginalUrl: imageUrl }))
+    .toMatchObject({ storageMode: "vault_original" });
+  expect(await planWithSource("6-external-small", { url: imageUrl, originalAvailability: "external_only" }, { sizeBytes: 50 }))
+    .toMatchObject({ storageMode: "external_original" });
+});
+
+test("archive scans reserve at most 512 KiB each and still validate the declared original size", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await t.run(async ctx => {
+    await ctx.db.insert("usageLimitSettings", {
+      key: "site", enforcement: "on", backfillCompletedAt: 1, planStoredBytes: { free: 1_150_000 },
+      maxFileBytes: { image: 3_000_000 }, updatedAt: 0, updatedBy: "synthetic",
+    });
+    await ctx.db.insert("usageCounters", {
+      ownerId: OWNER, dayKey: new Date().toISOString().slice(0, 10), storedBytes: 100_000,
+      reservedBytes: 0, inFlight: 0, hourKey: "", hourUploads: 0, dayUploads: 0,
+      dayUploadBytes: 0, dayDownloadBytes: 0, ready: true, revision: 1, updatedAt: 0,
+    });
+    return ctx.db.insert("persons", {
+      vaultOwnerId: OWNER, name: { given: "Synthetic", surname: "Ancestor" },
+      sex: "unknown", living: false, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+    });
+  });
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: principal().clientId });
+  const start = (id: string, sizeBytes: number, storageMode: "auto" | "vault_original" = "auto") =>
+    t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, {
+      principal: principal(), grantId, operationId: id, requestHash: id, uploadRef: id, relayTokenHash: id,
+      objectKey: `synthetic/${id}/original`, expiresAt: Date.now() + 60_000,
+      input: { personId, title: "Archive scan", fileName: "archive.jpg", contentType: "image/jpeg",
+        sizeBytes, storageMode, sha256: "a".repeat(64), externalOriginalUrl: "https://archive.example.test/scan.jpg" },
+    });
+  expect(await start("external-1", 2_000_000)).toMatchObject({ storageMode: "external_original" });
+  expect(await start("external-2", 2_000_000)).toMatchObject({ storageMode: "external_original" });
+  expect(await start("too-big", 3_000_001)).toMatchObject({ refusal: { code: "FILE_TOO_LARGE" } });
+  expect(await start("kept", 2_000_000, "vault_original")).toMatchObject({ refusal: { code: "USAGE_LIMIT_REACHED" } });
+  const reservations = await t.run(ctx => ctx.db.query("uploadReservations").collect());
+  expect(reservations.map(row => row.bytes)).toEqual([512 * 1024, 512 * 1024]);
 });

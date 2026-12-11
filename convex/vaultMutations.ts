@@ -1,3 +1,5 @@
+import { matchingConvexMedia, matchesConvexMedia, storageSha256Hex } from "./lib/convexMediaStorage";
+import { assertSha256 } from "../lib/media/evidenceStandard";
 import { DEFAULT_LOCAL_VAULT_OWNER } from "../lib/vault/constants";
 import { invalidAudioFileError, checkVoiceNoteDuration, voiceNoteTooLongError, normalizeAudioMime } from "./lib/media/audio";
 import { appendPersonHistory, changedPersonFields, verifiedWebsiteOwner } from "./personHistory";
@@ -951,7 +953,7 @@ export const upsertSourceFact = mutation({
  * protected evidence delivery needs.
  */
 export const startMediaUpload = mutation({
-  args: { vaultOwnerId: v.string(), mimeType:v.optional(v.string()), audioKind:v.optional(v.union(v.literal("audio"),v.literal("voicenote"))), sizeBytes:v.optional(v.number()), operationId:v.optional(v.string()), attemptId:v.optional(v.string()) },
+  args: { vaultOwnerId: v.string(), mimeType:v.optional(v.string()), sha256:v.optional(v.string()), audioKind:v.optional(v.union(v.literal("audio"),v.literal("voicenote"))), sizeBytes:v.optional(v.number()), operationId:v.optional(v.string()), attemptId:v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireWebsitePerson(ctx);
     const identity=await ctx.auth.getUserIdentity();
@@ -962,11 +964,38 @@ export const startMediaUpload = mutation({
     if(prior?.status==="reserved" && prior.expiresAt<=Date.now())await releaseExpiredWeb(ctx,prior);
 
     if(args.sizeBytes !== undefined && args.mimeType && !args.mimeType.startsWith("video/") && normalizeAudioMime(args.mimeType)) await assertFileSize(ctx,args.vaultOwnerId,args.audioKind ?? "audio",args.sizeBytes);
+    const policy = { audioCaps: await fileCapsFor(ctx, args.vaultOwnerId), ...await audioPolicyFor(ctx, args.vaultOwnerId) };
+    if (args.operationId && args.sha256 && args.mimeType && args.sizeBytes !== undefined) {
+      const sha256 = assertSha256(args.sha256);
+      const requestHash = JSON.stringify([sha256, args.sizeBytes, args.mimeType]);
+      await assertFileSize(ctx, args.vaultOwnerId, "web", args.sizeBytes);
+      const upload = await ctx.db.query("mediaDeduplicationReceipts")
+        .withIndex("by_owner_operation", q => q.eq("vaultOwnerId", args.vaultOwnerId)
+          .eq("operationId", args.operationId!).eq("kind", "website_upload")).unique();
+      if (upload) {
+        if (upload.requestHash !== requestHash) throw new ConvexError("Operation conflict");
+        const row = await ctx.db.get(upload.mediaId);
+        if (!row || row.vaultOwnerId !== args.vaultOwnerId || row.archivedAt !== undefined) {
+          throw new ConvexError("This upload is no longer in the vault. Start a new upload.");
+        }
+        return { ...policy, created: false, busy: false, uploadUrl: "", mediaId: upload.mediaId,
+          storage: await summaryFor(ctx, args.vaultOwnerId) };
+      }
+      if (!prior || prior.status === "released") {
+        const match = await matchingConvexMedia(ctx, args.vaultOwnerId, { sha256, sizeBytes: args.sizeBytes, mimeType: args.mimeType });
+        if (match) {
+          // The matched row must stay an active witness even if an earlier canonical row was trimmed.
+          return { ...policy, created: false, busy: false, uploadUrl: "", deduplicated: true,
+            existingStorageId: match.storageId, canonicalMediaId: match._id, savedBytes: args.sizeBytes,
+            storage: await summaryFor(ctx, args.vaultOwnerId) };
+        }
+      }
+    }
     const r=args.sizeBytes !== undefined && args.operationId ? await reserveOperation(ctx,args.vaultOwnerId,args.operationId,args.sizeBytes,"web","web") : null;
     const created=!!r&&(!prior||prior.status==="released"||prior.expiresAt<=Date.now());
     if(r && created)await ctx.db.patch(r._id,{attemptId:args.attemptId});
     const busy=!!r&&!created&&!r.mediaId&&!r.storageId;
-    return { audioCaps:await fileCapsFor(ctx,args.vaultOwnerId), ...await audioPolicyFor(ctx,args.vaultOwnerId), created, busy, uploadUrl: busy ? "" : r?.mediaId || r?.storageId ? "" : await ctx.storage.generateUploadUrl(), mediaId:r?.mediaId, storageId:r?.storageId, storage:await summaryFor(ctx,args.vaultOwnerId) };
+    return { ...policy, created, busy, uploadUrl: busy ? "" : r?.mediaId || r?.storageId ? "" : await ctx.storage.generateUploadUrl(), mediaId:r?.mediaId, storageId:r?.storageId, storage:await summaryFor(ctx,args.vaultOwnerId) };
   },
 });
 
@@ -987,6 +1016,9 @@ export const attachMediaFile = mutation({
     operationId:v.optional(v.string()),
     mediaId: v.optional(v.id("media")),
     storageId: v.id("_storage"),
+    storageSha256: v.optional(v.string()),
+    deduplicatedFromMediaId: v.optional(v.id("media")),
+    audioKind: v.optional(v.union(v.literal("audio"), v.literal("voicenote"))),
     title: v.string(),
     type: v.union(
       v.literal("photo"),
@@ -1024,12 +1056,29 @@ export const attachMediaFile = mutation({
     }
 
     const another=await ctx.db.query("media").withIndex("by_storage",q=>q.eq("storageId",args.storageId)).filter(q=>q.neq(q.field("_id"),args.mediaId)).first();
-    if(another)throw new Error("This stored file is already attached to another media item");
+    if (another && !args.deduplicatedFromMediaId) throw new Error("This stored file is already attached to another media item");
     const metadata=await ctx.db.system.get(args.storageId);
     if(!metadata) throw new Error("Stored file not found");
     await assertFileSize(ctx,vaultOwnerId,"web",metadata.size);
     if(!args.mimeType.startsWith("video/") && normalizeAudioMime(args.mimeType)) await assertFileSize(ctx,vaultOwnerId,"audio",metadata.size);
     const reservation=args.operationId ? await ctx.db.query("uploadReservations").withIndex("by_owner_operation",q=>q.eq("ownerId",vaultOwnerId).eq("operationId",args.operationId!)).unique() : null;
+    const sha256 = storageSha256Hex(metadata.sha256);
+    if (args.storageSha256 !== undefined && assertSha256(args.storageSha256) !== sha256) {
+      throw new ConvexError("The stored file checksum did not match the upload.");
+    }
+    const file = { sha256, sizeBytes: metadata.size, mimeType: args.mimeType };
+    const requestHash = JSON.stringify([sha256, metadata.size, args.mimeType]);
+    let canonical: Doc<"media"> | null = null;
+    if (args.deduplicatedFromMediaId) {
+      if (args.mediaId || !args.operationId || !args.storageSha256 || args.sizeBytes !== metadata.size) {
+        throw new ConvexError("A shared upload needs a new media item and matching file details.");
+      }
+      canonical = await authorizeOwnedReferenceMutation(ctx, "vaultMutations.attachMediaFile", vaultOwnerId,
+        await ctx.db.get(args.deduplicatedFromMediaId), "Shared media item");
+      if (canonical.storageId !== args.storageId || !await matchesConvexMedia(ctx, canonical, file)) {
+        throw new ConvexError("The shared file is no longer available. Retry the upload.");
+      }
+    }
     const competing=await ctx.db.query("uploadReservations").withIndex("by_storage",q=>q.eq("storageId",args.storageId)).filter(q=>q.and(q.eq(q.field("status"),"reserved"),q.neq(q.field("_id"),reservation?._id))).first();
     if(competing)throw new Error("This file belongs to another pending upload");
     if(reservation?.storageId && reservation.storageId!==args.storageId) throw new Error("Operation conflict");
@@ -1038,24 +1087,54 @@ export const attachMediaFile = mutation({
       if(reservation?.status==="reserved")await releaseExpiredWeb(ctx,reservation);
       return {mediaId:args.mediaId,created:false,storage:await summaryFor(ctx,vaultOwnerId)};
     }
-    const storedAudio = metadata.contentType && !metadata.contentType.startsWith("video/") && normalizeAudioMime(metadata.contentType);
-    if(args.type === "audio" || (!args.mimeType.startsWith("video/") && normalizeAudioMime(args.mimeType)) || storedAudio) {
-      const proof=reservation?.audioValidation;
-      const contentType=normalizeAudioMime(args.mimeType);
-      if(!proof || reservation?.status!=="reserved" || reservation.expiresAt<=Date.now() ||
-        proof.storageId!==args.storageId || proof.sizeBytes!==metadata.size || proof.sha256!==metadata.sha256 ||
-        !contentType || proof.contentType!==contentType || (storedAudio && storedAudio!==proof.contentType))
-        throw new ConvexError(invalidAudioFileError());
-      await assertFileSize(ctx,vaultOwnerId,proof.audioKind,metadata.size);
-      if(proof.audioKind==="voicenote" && proof.durationSeconds!==null) {
-        const {maxVoiceNoteSeconds}=await audioPolicyFor(ctx,vaultOwnerId);
-        if(checkVoiceNoteDuration(proof.durationSeconds,maxVoiceNoteSeconds)) throw new ConvexError(voiceNoteTooLongError(proof.durationSeconds,maxVoiceNoteSeconds));
+    if (args.operationId) {
+      const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation", q =>
+        q.eq("vaultOwnerId", vaultOwnerId).eq("operationId", args.operationId!).eq("kind", "website_upload")).unique();
+      if (receipt) {
+        if (receipt.requestHash !== requestHash) throw new ConvexError("Operation conflict");
+        return { mediaId: receipt.mediaId, created: false, deduplicated: true, savedBytes: receipt.savedBytes,
+          storage: await summaryFor(ctx, vaultOwnerId) };
       }
     }
-    await commitOperation(ctx,vaultOwnerId,args.operationId,metadata.size);
+    let durationSeconds: number | null | undefined;
+    const storedAudio = metadata.contentType && !metadata.contentType.startsWith("video/") && normalizeAudioMime(metadata.contentType);
+    if(args.type === "audio" || (!args.mimeType.startsWith("video/") && normalizeAudioMime(args.mimeType)) || storedAudio) {
+      if (canonical) {
+        durationSeconds = canonical.storageAudioDurationSeconds;
+        if (durationSeconds === undefined || !normalizeAudioMime(args.mimeType)) throw new ConvexError(invalidAudioFileError());
+        await assertFileSize(ctx, vaultOwnerId, args.audioKind ?? "audio", metadata.size);
+        if (args.audioKind === "voicenote" && durationSeconds !== null) {
+          const { maxVoiceNoteSeconds } = await audioPolicyFor(ctx, vaultOwnerId);
+          if (checkVoiceNoteDuration(durationSeconds, maxVoiceNoteSeconds)) throw new ConvexError(voiceNoteTooLongError(durationSeconds, maxVoiceNoteSeconds));
+        }
+      } else {
+        const proof=reservation?.audioValidation;
+        const contentType=normalizeAudioMime(args.mimeType);
+        if(!proof || reservation?.status!=="reserved" || reservation.expiresAt<=Date.now() ||
+          proof.storageId!==args.storageId || proof.sizeBytes!==metadata.size || proof.sha256!==metadata.sha256 ||
+          !contentType || proof.contentType!==contentType || (storedAudio && storedAudio!==proof.contentType))
+          throw new ConvexError(invalidAudioFileError());
+        await assertFileSize(ctx,vaultOwnerId,proof.audioKind,metadata.size);
+        if(proof.audioKind==="voicenote" && proof.durationSeconds!==null) {
+          const {maxVoiceNoteSeconds}=await audioPolicyFor(ctx,vaultOwnerId);
+          if(checkVoiceNoteDuration(proof.durationSeconds,maxVoiceNoteSeconds)) throw new ConvexError(voiceNoteTooLongError(proof.durationSeconds,maxVoiceNoteSeconds));
+        }
+        durationSeconds = proof.durationSeconds;
+      }
+    }
+    // Two concurrent uploads can both miss at start. Reuse the first attached
+    // file at commit and release the second staged object and quota hold.
+    if (!canonical && !args.mediaId && args.operationId && args.storageSha256 && reservation?.storageId === args.storageId) {
+      canonical = await matchingConvexMedia(ctx, vaultOwnerId, file);
+      if (canonical) await releaseExpiredWeb(ctx, reservation);
+    }
+    if (!canonical) await commitOperation(ctx,vaultOwnerId,args.operationId,metadata.size);
+    else if (args.deduplicatedFromMediaId && reservation?.status === "reserved") await releaseExpiredWeb(ctx, reservation);
     const now = Date.now();
     const shared = {
-      storageId: args.storageId,
+      storageId: canonical?.storageId ?? args.storageId,
+      storageSha256: sha256,
+      storageAudioDurationSeconds: durationSeconds,
       transcript: undefined,
       title: args.title,
       type: args.type,
@@ -1111,6 +1190,7 @@ export const attachMediaFile = mutation({
         b2Original: undefined,
         b2Renditions: undefined,
         externalOriginal: undefined,
+        trimmedOriginal: undefined,
         sharedBlobOfMediaId: undefined,
         metadataProposal: undefined,
         replacedB2Files,
@@ -1128,6 +1208,7 @@ export const attachMediaFile = mutation({
 
     const mediaId = await ctx.db.insert("media", {
       ...shared,
+      sharedBlobOfMediaId: canonical?.sharedBlobOfMediaId ?? canonical?._id,
       vaultOwnerId,
       rightsStatus: "unknown",
       personIds: args.personIds ?? [],
@@ -1135,6 +1216,13 @@ export const attachMediaFile = mutation({
         "Uploaded to the vault. Set its rights and review it before an AI may read it.",
       createdAt: now,
     });
+    if (canonical && args.operationId) {
+      await ctx.db.insert("mediaDeduplicationReceipts", {
+        kind: "website_upload", vaultOwnerId, operationId: args.operationId, requestHash, mediaId,
+        linkedPersonIds: args.personIds ?? [], sharedBlob: true, savedBytes: metadata.size,
+      });
+      return { mediaId, created: true, deduplicated: true, savedBytes: metadata.size, storage: await summaryFor(ctx, vaultOwnerId) };
+    }
     if(reservation) await ctx.db.patch(reservation._id,{mediaId});
     return { mediaId, created: true, storage:await summaryFor(ctx,vaultOwnerId) };
   },

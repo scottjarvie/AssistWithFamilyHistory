@@ -8,7 +8,7 @@ import { canReadAutoAcceptedCopy, mediaAcceptanceEvidence, recordEvidenceDecisio
 import { normalizeAudioMime } from "./lib/media/audio";
 import { uploadAttemptRefusal, uploadRefusalOf } from "../lib/media/uploadRefusal";
 import { assertFileSize, reserveOperation, commitOperation, releaseOperation, addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
-import { EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES, externalEvidenceUrl, isRenderedEvidenceImage } from "../lib/media/evidenceStandard";
+import { EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES, EXTERNAL_ORIGINAL_RESERVATION_BYTES, PERSONAL_MEDIA_SOURCE_TYPES, externalEvidenceUrl, isRenderedEvidenceImage } from "../lib/media/evidenceStandard";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Exact manifests are runtime-validated at this internal boundary. */
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -240,7 +240,7 @@ export const planMcpEvidenceUpload = internalMutation({
     }
 
     const receipt = await ctx.db.query("mediaDeduplicationReceipts").withIndex("by_owner_operation", q =>
-      q.eq("vaultOwnerId", owner).eq("operationId", args.operationId)).unique();
+      q.eq("vaultOwnerId", owner).eq("operationId", args.operationId).eq("kind", undefined)).unique();
     if (receipt) {
       if (receipt.grantId !== grant._id) {
         machineError("NOT_FOUND", "The evidence upload was not found.", "Use the original connection and upload reference.");
@@ -270,17 +270,15 @@ export const planMcpEvidenceUpload = internalMutation({
     const externalOnlySourceUrl = source?.originalAvailability === "external_only"
       ? (sourceImageUrl ?? sourcePageUrl)
       : undefined;
-    const autoImageExternalUrl = sourceImageUrl &&
-      source?.originalAvailability !== "unavailable" &&
-      source?.originalAvailability !== "pending_upload"
-      ? sourceImageUrl
-      : undefined;
-    const autoExternalUrl = declaredUrl ?? externalOnlySourceUrl ?? autoImageExternalUrl;
+    await assertFileSize(ctx, owner, kind, args.input.sizeBytes);
+    if (normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx, owner, args.input.audioKind ?? "audio", args.input.sizeBytes);
+    const personalSource = source && PERSONAL_MEDIA_SOURCE_TYPES.has(source.type);
+    const archiveImageUrl = source?.originalAvailability !== "unavailable" &&
+      source?.originalAvailability !== "pending_upload" ? sourceImageUrl : undefined;
+    const autoExternalUrl = personalSource ? undefined : externalOnlySourceUrl ?? (rendered &&
+      args.input.sizeBytes > EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES ? declaredUrl ?? archiveImageUrl : undefined);
     const storageMode = args.input.storageMode ?? "auto";
-    const resolvedStorageMode = storageMode === "external_original" ||
-      (storageMode === "auto" && Boolean(autoExternalUrl) &&
-        (source?.originalAvailability === "external_only" ||
-          (rendered && args.input.sizeBytes > EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES)))
+    const resolvedStorageMode = storageMode === "external_original" || (storageMode === "auto" && autoExternalUrl)
       ? "external_original" as const : "vault_original" as const;
     const externalOriginalUrl = resolvedStorageMode === "external_original"
       ? (storageMode === "external_original"
@@ -396,8 +394,9 @@ export const planMcpEvidenceUpload = internalMutation({
       return { replayed: false as const, state: "registered_external" as const, mediaId };
     }
 
-    if (normalizeAudioMime(args.input.contentType)) await assertFileSize(ctx, owner, args.input.audioKind ?? "audio", args.input.sizeBytes);
-    const reservation=await reserveOperation(ctx,owner,args.operationId,args.input.sizeBytes,"mcp",kind);
+    const reservationBytes = rendered && resolvedStorageMode === "external_original"
+      ? Math.min(args.input.sizeBytes, EXTERNAL_ORIGINAL_RESERVATION_BYTES) : args.input.sizeBytes;
+    const reservation = await reserveOperation(ctx, owner, args.operationId, reservationBytes, "mcp", kind);
     await ctx.db.patch(reservation._id,{expiresAt:args.expiresAt});
     await ctx.db.insert("mediaUploadSessions", {
       ...session,

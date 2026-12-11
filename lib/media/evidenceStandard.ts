@@ -29,7 +29,9 @@ export const EVIDENCE_LARGE_ORIGINAL_MAX_BYTES = siteDefaults.original;
 export const EVIDENCE_PART_BYTES = 16 * 1024 * 1024;
 export const EVIDENCE_LARGE_UPLOAD_TTL_SECONDS = 2 * 60 * 60;
 
-export const EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES = 2 * 1024 * 1024;
+export const PERSONAL_MEDIA_SOURCE_TYPES = new Set(["family_memory", "journal", "family_bible", "oral_history"]);
+export const EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES = 250 * 1024;
+export const EXTERNAL_ORIGINAL_RESERVATION_BYTES = 512 * 1024;
 export const EVIDENCE_STORAGE_MODES = ["auto", "vault_original", "external_original"] as const;
 export const EXTERNAL_LOCATION_KINDS = ["familysearch", "archive_url", "local_disk", "cloud_drive", "other"] as const;
 export const EVIDENCE_VIEWING_COPIES = {

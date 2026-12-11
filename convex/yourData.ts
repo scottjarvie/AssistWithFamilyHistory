@@ -1,3 +1,5 @@
+import { mediaTarget, storageMediaArgs } from "./lib/storageManagement";
+import type { MediaRemoval, OwnerStorageList } from "./storageCleanup";
 /**
  * The person's own view of their workspace: stats (`/app/me`), the Library
  * shelves (`/app/library`) and the export (`/app/settings/data`).
@@ -375,5 +377,32 @@ export const getPersonStorageStats = action({
     await requireWebsitePerson(ctx);
     const vaultOwnerId = await authorizedOwner(ctx, "yourData.getPersonStorageStats", args.vaultOwnerId);
     return ctx.runQuery(internal.yourData.getPersonStorageStatsInternal, { ...args, vaultOwnerId });
+  },
+});
+
+export const listOwnerStorageMedia = action({
+  args: storageMediaArgs,
+  handler: async (ctx, args): Promise<OwnerStorageList> => {
+    await requireWebsitePerson(ctx);
+    const vaultOwnerId = await authorizedOwner(ctx, "yourData.listOwnerStorageMedia", args.vaultOwnerId);
+    return ctx.runAction(internal.storageCleanup.listOwnerMedia, { ...args, vaultOwnerId });
+  },
+});
+
+export const trimMediaOriginal = action({
+  args: mediaTarget,
+  handler: async (ctx, args): Promise<MediaRemoval> => {
+    await requireWebsitePerson(ctx);
+    const vaultOwnerId = await authorizedOwner(ctx, "yourData.trimMediaOriginal", args.vaultOwnerId);
+    return ctx.runAction(internal.storageCleanup.trimOwnerOriginal, { ...args, vaultOwnerId });
+  },
+});
+
+export const deleteOwnerMedia = action({
+  args: mediaTarget,
+  handler: async (ctx, args): Promise<MediaRemoval> => {
+    await requireWebsitePerson(ctx);
+    const vaultOwnerId = await authorizedOwner(ctx, "yourData.deleteOwnerMedia", args.vaultOwnerId);
+    return ctx.runAction(internal.storageCleanup.deleteManagedMedia, { ...args, vaultOwnerId });
   },
 });

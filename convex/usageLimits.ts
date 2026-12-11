@@ -262,9 +262,15 @@ export async function removeStoredBytes(ctx: MutationCtx, ownerId: string, bytes
 /* Recompute and dry run (backfill is a separate, reviewed step)              */
 /* -------------------------------------------------------------------------- */
 
-const STORED_TABLES = ["media", "mediaUploadSessions"] as const;
+const STORED_TABLES = ["media", "mediaUploadSessions", "mediaObjectDeletions"] as const;
 
 async function storedPage(ctx: Ctx, table: (typeof STORED_TABLES)[number], ownerId: string, cursor: string | null) {
+  if (table === "mediaObjectDeletions") {
+    const page = await ctx.db.query(table).withIndex("by_owner", q => q.eq("vaultOwnerId", ownerId))
+      .paginate({ numItems: RECOMPUTE_PAGE, cursor });
+    return { bytes: page.page.reduce((sum, row) => sum + row.object.sizeBytes, 0), files: page.page.length,
+      unknownSizeFiles: 0, missingObjects: 0, cursor: page.continueCursor, isDone: page.isDone };
+  }
   if(table==="mediaUploadSessions") {
     const page=await ctx.db.query("mediaUploadSessions").withIndex("by_owner",q=>q.eq("vaultOwnerId",ownerId)).paginate({numItems:RECOMPUTE_PAGE,cursor});
     return {bytes:page.page.reduce((n,r)=>n+(r.orphanedBytes ?? 0),0),files:page.page.length,unknownSizeFiles:0,missingObjects:0,cursor:page.continueCursor,isDone:page.isDone};
@@ -289,7 +295,7 @@ async function storedPage(ctx: Ctx, table: (typeof STORED_TABLES)[number], owner
 
 /** Read-only preflight: page each table and sum what a recompute would count. */
 export const dryRunPage = internalQuery({
-  args: { ownerId: v.string(), table: v.union(v.literal("media"),v.literal("mediaUploadSessions")), cursor: v.union(v.string(), v.null()) },
+  args: { ownerId: v.string(), table: v.union(...STORED_TABLES.map(table => v.literal(table))), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, args) => await storedPage(ctx, args.table, args.ownerId, args.cursor),
 });
 
@@ -318,7 +324,9 @@ export async function recomputeOwner(ctx:MutationCtx,ownerId:string):Promise<{do
       await ctx.db.patch(row._id, { repair: { ...repair, cursor: page.cursor, bytes, unknownSizeFiles, missingObjects } });
       return { done: false, restarts: repair.restarts };
     }
-    if (repair.phase + 1 < STORED_TABLES.length) {
+    const hasNextPhase = repair.phase === 0 || (repair.phase === 1 &&
+      await ctx.db.query("mediaObjectDeletions").withIndex("by_owner", q => q.eq("vaultOwnerId", ownerId)).first());
+    if (hasNextPhase) {
       await ctx.db.patch(row._id, { repair: { ...repair, phase: repair.phase + 1, cursor: null, bytes, unknownSizeFiles, missingObjects } });
       return { done: false, restarts: repair.restarts };
     }
