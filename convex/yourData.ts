@@ -20,6 +20,7 @@ import { readConnections } from "./mcpGrants";
 import { countsReady, ownerTableCounter } from "./vaultCounts";
 import { storageTotalsFor } from "./usageLimits";
 import { INSTRUCTION_LIMITS, normalizeHomePersonFsId } from "../lib/vault/instructions";
+import { sanitizeMediaForClient } from "../lib/media/sanitizeMedia";
 
 const self = (internal as unknown as {
   yourData: {
@@ -206,6 +207,7 @@ export const exportPageInternal = internalQuery({
       // Bound full source text pages by bytes as well as record count.
       .paginate({ numItems: args.table === "personHistory" ? 12 : 200, maximumBytesRead: 1_000_000, cursor: args.cursor });
     const cursor = page.isDone ? null : (page.continueCursor as string);
+    if (args.table === "media") return { rows: (page.page as Doc<"media">[]).map(sanitizeMediaForClient), cursor };
     if (args.table !== "personHistory") return { rows: page.page as unknown[], cursor };
 
     // History follows current Person ownership even if an older row's owner

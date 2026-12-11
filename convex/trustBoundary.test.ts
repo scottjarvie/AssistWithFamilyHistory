@@ -130,9 +130,11 @@ describe("TRUST_BOUNDARY_MODE", () => {
     }));
     const args = { vaultOwnerId: OWNER_A, mediaId };
     const read = api.vaultReads.getOwnedMediaFile;
+    vi.stubEnv("CONVEX_SITE_URL", "https://backend.example.test");
     const file = await t.withIdentity({ subject: OWNER_A }).action(read, args);
     expect(file?.title).toBe("Synthetic B2 file");
-    expect(new URL(file!.url).hostname).toMatch(/media\.example\.test$/);
+    expect(new URL(file!.url).hostname).toBe("backend.example.test");
+    expect(file!.url).not.toContain("synthetic-object");
     await expect(t.withIdentity({ subject: OWNER_B }).action(read, args)).rejects.toThrow(/owner_mismatch/);
     await expect(t.action(read, args)).rejects.toThrow(/missing_identity/);
   });

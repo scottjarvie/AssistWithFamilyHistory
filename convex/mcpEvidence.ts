@@ -1,3 +1,4 @@
+import { evidenceContentVersion } from "../lib/media/evidenceStandard";
 import { canReadAutoAcceptedCopy } from "./lib/evidenceDecisions";
 import { externalOriginalForAi } from "./lib/mediaFootprint";
 import { confidenceDetails } from "../lib/vault/confidence";
@@ -156,7 +157,7 @@ async function originalForGrant(ctx: QueryCtx, grant: Doc<"mcpGrants">, mediaId:
   if (row.mediaState === "ready" && row.b2Renditions) return null;
   if (row.mediaState === "ready" && row.b2Original) {
     if (row.b2Original.bucketClass !== "private") return null;
-    return { original: row.b2Original, version: JSON.stringify([row.b2Original.bucketName, row.b2Original.objectKey, row.b2Original.versionId]), mimeType: row.b2Original.contentType };
+    return { original: row.b2Original, version: evidenceContentVersion(row.b2Original), mimeType: row.b2Original.contentType };
   }
   if (row.storageId) return { storageId: row.storageId, version: row.storageId, mimeType: row.mimeType ?? "application/octet-stream" };
   return null;
@@ -196,7 +197,11 @@ export const resolveOriginalLink = internalQuery({
       toolName: "family_history_get_evidence", input: { items: [{ kind: "media", id: link.mediaId }] },
     });
     const file = grant ? await originalForGrant(ctx, grant, link.mediaId) : null;
-    return file?.version === link.fileVersion ? file : null;
+    if (file?.version === link.fileVersion) return file;
+    // Links issued just before a release still have the former exact-version form.
+    const original = file?.original;
+    return original && link.fileVersion === JSON.stringify([original.bucketName, original.objectKey, original.versionId])
+      ? file : null;
   },
 });
 

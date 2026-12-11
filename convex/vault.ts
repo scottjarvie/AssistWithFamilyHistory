@@ -13,6 +13,8 @@ import { canonicalJson } from "../lib/mcp/contract";
 import { PERSON_STORY_PAGE_SIZE } from "../lib/records/personStories";
 import { redactPublicText } from "../lib/privacy/publicTextRedaction";
 import { buildContextPack } from "./contextPackBuilder";
+import { sanitizeMediaForClient } from "../lib/media/sanitizeMedia";
+import { CONVEX_THUMBNAIL_MAX_BYTES } from "../lib/media/cardPreview";
 import {
   buildOperationSummary,
   findPersonByIdentifier,
@@ -631,7 +633,7 @@ export function buildStoryBundle(
       options.publicView
         ? (operations?.relatedMedia ?? []).filter(isPublicStoryMedia)
         : (operations?.relatedMedia ?? [])
-    ).slice(0, 6),
+    ).slice(0, 6).map(sanitizeMediaForClient),
     relationships: operations?.relatedRelationships.map((relationship) => {
       if (!person || (options.publicView && (relationship.reviewStatus === "proposed" || relationship.reviewStatus === "ai_accepted" || relationship.reviewStatus === "rejected" || relationship.privateEvidenceReview))) return null;
       const relatedId = relationship.person1 === person._id ? relationship.person2 : relationship.person1;
@@ -1076,10 +1078,13 @@ export const getPersonWorkspace = internalQuery({
       normalizeVaultOwnerId(args.vaultOwnerId),
       args.personIdentifier
     );
-    if (!workspace || !args.documentsMetadataOnly) return workspace;
+    if (!workspace) return null;
     return {
       ...workspace,
-      documents: workspace.documents.map(doc => ({ ...doc, contentMarkdown: "", contentText: "" })),
+      media: workspace.media.map(sanitizeMediaForClient),
+      documents: args.documentsMetadataOnly
+        ? workspace.documents.map(doc => ({ ...doc, contentMarkdown: "", contentText: "" }))
+        : workspace.documents,
     };
   },
 });
@@ -1104,7 +1109,7 @@ export const getPersonOverview = internalQuery({
       contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
       places, researchTasks,
       // The scoped loader has already checked owner and person membership.
-      media: media.map(({ personIds, ...card }) => {
+      media: media.map(sanitizeMediaForClient).map(({ personIds, ...card }) => {
         void personIds;
         return card;
       }),
@@ -1177,15 +1182,22 @@ export const getOwnedMediaFile = internalQuery({
         sizeBytes: rendition.sizeBytes,
       };
     }
-    if (row.mediaState === "ready" && row.b2Original && !row.b2Renditions) return {b2:row.b2Original, mimeType:row.b2Original.contentType, title:row.title, sizeBytes:row.b2Original.sizeBytes};
+    if (row.mediaState === "ready" && row.b2Original && !row.b2Renditions) {
+      if (args.rendition === "tiny") return null;
+      return { b2: row.b2Original, mimeType: row.b2Original.contentType, title: row.title, sizeBytes: row.b2Original.sizeBytes };
+    }
     if (!row.storageId) return null;
+    const sizeBytes = args.rendition === "tiny"
+      ? (await ctx.db.system.get(row.storageId))?.size ?? row.sizeBytes ?? null
+      : row.sizeBytes ?? null;
+    if (args.rendition === "tiny" && (sizeBytes === null || sizeBytes > CONVEX_THUMBNAIL_MAX_BYTES)) return null;
     const url = await ctx.storage.getUrl(row.storageId);
     if (!url) return null;
     return {
       url,
       mimeType: row.mimeType ?? "application/octet-stream",
       title: row.title,
-      sizeBytes: row.sizeBytes ?? null,
+      sizeBytes,
     };
   },
 });
@@ -1808,7 +1820,7 @@ export async function readLegacyPlaceWorkspace(ctx:QueryCtx,args:{vaultOwnerId:s
       ),
       media: media.filter(
         (item) => item.description?.includes(place.name) || item.title.includes(place.name)
-      ),
+      ).map(sanitizeMediaForClient),
       researchLog: sortByTimestampDesc(
         log.filter(
           (entry) => entry.entityType === "place" && String(entry.entityId) === String(args.placeId)

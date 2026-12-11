@@ -358,20 +358,20 @@
     }
   ],
   "lifecycle": {
-    "cleanupMcpEvidenceUpload": "78b318f596dd928b82a6e6eaf43259de5e7271404550ddd3fe2fb352f8c88e5f",
-    "markUploadFailed": "c4bb1243d1683d74dfa600a0859db5f905e0fdad5f3f2910f184a000953073af",
+    "cleanupMcpEvidenceUpload": "a60052e925aa10eb4c61dbecfb5e11a7c8b6ff2b492bc2a0c95d471977d56d4f",
+    "markUploadFailed": "d5eccd0a121e9e9ee7a0f4247c640f006b1f30e21c15df2fdeb37284811f4162",
     "releaseUploadForRetry": "39ae6ba9d0b35af520d3aef008c61a74684706088632498237f88d0433251c8c",
     "sessionForCleanup": "73cf75cc4561d22dc996ebb9b86eaf765f5df2db70597de90a9401c0d696da19",
     "mediaUploadRef": "8b918e126ceb8cd21ffa4c2948e93f6625a2a08a8d331ffd280290e4511a6c20",
     "recordOrphanedCopies": "e244be39fe9b0fba13babd847c2752a961d0bd48f9d56a26b9112fb4ae77c019",
     "clearOrphanedCopies": "e23c169a7d28d2c361e69478289696a5a1581d733bf9cbce8612ca19ab18fa61",
-    "removeStoredBytes": "a7d9e4fd6aab3e24acec1ac3877736b7b5738828f681b0214074b979d9601d3e",
+    "removeStoredBytes": "6d20544e6540506efc2fda29694fb6aa5f09881284a0e2c130f8b7dbc828fb03",
     "releaseOperation": "3539d946792acad38cc1450563185fdd1b558849b9dd234a47dfb5178a4726f2",
     "expireReservations": "d65c52f4e63998d24f0fe4af46301a39fea034cc7137b56be2bcf4a154bbe810",
-    "convex/media.ts": "a83c3be3080b291b1a78b039108bfee75f768fa644b0046029cfad984942ae9a",
+    "convex/media.ts": "30a6ef5a276a988f4ba1527901dd4a5a38c2fdc60ba93a3de4a0469a45b0f134",
     "convex/vaultMutations.ts": "a2542f8a8b6c581360aeeba5260413657653ba96af0b1088e9dc9af816550c76",
-    "convex/vaultReads.ts": "a3d84749966bf0c1eb53016f1843cc6481a37930f2053cc7ffdd3efde7a4eaec",
-    "lib/media/evidenceB2.ts": "1ddab7fcaf68f429075ad1187cc9df678057ca68ec9fa85657866fbab7b88819",
-    "convex/crons.ts": "01516f82571b0ec55c8c09f2712f47c9fb8af9072caa8b87ab1169c2a09d7298"
+    "convex/vaultReads.ts": "d1f0203afbecb3180f3df6437edd72fe7460935312592c3cd1451f2c4b2a0fbf",
+    "lib/media/evidenceB2.ts": "ad33152105a4a9acce65950337458ea169f0621c2fb66457a36d6ecd9f0a8d83",
+    "convex/crons.ts": "1c9e3e7d1c56bc18bf3e6e00536d234de6d72b5b0e90b9192d3c8c67cc5aec43"
   }
 }

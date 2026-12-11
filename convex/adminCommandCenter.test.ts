@@ -207,6 +207,17 @@ describe("the admin sees real numbers, masked keys and no private content", () =
         vaultOwnerId: member, grantId, operationId: "fixture", requestHash: "fixture", mediaId: media._id,
         linkedPersonIds: [personId], savedBytes: 75,
       });
+      const sha256 = "d".repeat(64);
+      const pooled = {
+        bucketClass: "private" as const, bucketName: "synthetic-private-bucket", sha256,
+        objectKey: `private/v1/development/shared-pool/${sha256}/original`, versionId: "private-provider-version",
+        sizeBytes: 250, contentType: "application/pdf", verifiedAt: "2026-01-01T00:00:00Z", metadataClean: false,
+      };
+      await ctx.db.insert("sharedPoolBlobs", {
+        sha256, sizeBytes: pooled.sizeBytes, contentType: pooled.contentType, b2Original: pooled,
+        createdAt: 1, updatedAt: 1, refCount: 3, ownerCount: 2,
+        originalOwnerCount: 2, tinyOwnerCount: 0, mediumOwnerCount: 0,
+      });
       return personId;
     });
     for (let step = 0; step < 5; step++) {
@@ -217,10 +228,12 @@ describe("the admin sees real numbers, masked keys and no private content", () =
     const summary = { convexBytes: 400, peopleWithMedia: 1, dedupeSavedBytes: 75, avgAllocatedBytesPerPerson: 400,
       p95AllocatedBytesPerPerson: 400, maxAllocatedBytesPerPerson: 400 };
     expect(result).toMatchObject({
-      peopleReady: true, fleet: summary, accounts: [{ ...summary, accountLabel: "Account …0002" }],
+      peopleReady: true, fleet: { ...summary, pooledBlobCount: 1, pooledSavedBytes: 250 }, accounts: [{ ...summary, accountLabel: "Account …0002" }],
       topPeople: [{ accountLabel: "Account …0002", personLabel: `Person …${person.slice(-4)}`, allocatedBytes: 400, fileCount: 1 }],
     });
-    for (const secret of [PRIVATE, "synthetic@example.test", "Private notes", member, person]) {
+    expect(result.accounts[0]).not.toHaveProperty("pooledSavedBytes");
+    for (const secret of [PRIVATE, "synthetic@example.test", "Private notes", member, person,
+      "d".repeat(64), "shared-pool", "private-provider-version", "synthetic-private-bucket"]) {
       expect(JSON.stringify(result)).not.toContain(secret);
     }
   });

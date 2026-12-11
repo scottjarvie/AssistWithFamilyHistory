@@ -313,12 +313,14 @@ export default defineSchema({
     vaultOwnerId: v.string(),
     identity: v.string(),
     ...blobStorageFields,
+    objectPart: v.optional(v.literal(true)),
     people: v.number(),
     media: v.number(),
   }).index("by_owner_identity", ["vaultOwnerId", "identity"]),
   personStorageMedia: defineTable({
     mediaId: v.id("media"),
     blobId: v.id("personStorageBlobs"),
+    part: v.optional(v.string()),
     shared: v.boolean(),
     personIds: v.array(v.id("persons")),
   }).index("by_media", ["mediaId"]),
@@ -1155,40 +1157,10 @@ export default defineSchema({
     uploadSessionRef: v.optional(v.string()),
     sharedBlobOfMediaId: v.optional(v.id("media")),
     externalOriginal: v.optional(externalOriginalValidator),
-    b2Original: v.optional(v.object({
-      bucketClass: v.union(v.literal("private"), v.literal("public")),
-      bucketName: v.string(),
-      objectKey: v.string(),
-      versionId: v.string(),
-      sha256: v.string(),
-      contentType: v.string(),
-      sizeBytes: v.number(),
-      width: v.optional(v.number()),
-      height: v.optional(v.number()),
-      metadataClean: v.boolean(),
-      verifiedAt: v.string(),
-      transformation: v.optional(v.string()),
-      sourceSha256: v.optional(v.string()),
-    })),
+    sharedPoolBlobId: v.optional(v.id("sharedPoolBlobs")),
+    b2Original: v.optional(b2ObjectValidator),
     b2Renditions: v.optional(v.object({
-      tiny: v.object({
-        bucketClass: v.union(v.literal("private"), v.literal("public")),
-        bucketName: v.string(), objectKey: v.string(), versionId: v.string(), sha256: v.string(),
-        contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
-        metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
-      }),
-      medium: v.object({
-        bucketClass: v.union(v.literal("private"), v.literal("public")),
-        bucketName: v.string(), objectKey: v.string(), versionId: v.string(), sha256: v.string(),
-        contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
-        metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
-      }),
-      large: v.optional(v.object({
-        bucketClass: v.union(v.literal("private"), v.literal("public")),
-        bucketName: v.string(), objectKey: v.string(), versionId: v.string(), sha256: v.string(),
-        contentType: v.string(), sizeBytes: v.number(), width: v.optional(v.number()), height: v.optional(v.number()),
-        metadataClean: v.boolean(), verifiedAt: v.string(), transformation: v.optional(v.string()), sourceSha256: v.optional(v.string()),
-      })),
+      tiny: b2ObjectValidator, medium: b2ObjectValidator, large: v.optional(b2ObjectValidator),
     })),
     /**
      * B2 files this item served before the person replaced its bytes. Kept as
@@ -1264,6 +1236,10 @@ export default defineSchema({
     .searchIndex("search_description",{searchField:"description",filterFields:["vaultOwnerId","archivedAt"]})
     .index("by_owner_external_hash", ["vaultOwnerId", "externalOriginal.sha256", "archivedAt", "mediaState"])
     .index("by_owner_original_hash", ["vaultOwnerId", "b2Original.sha256", "archivedAt", "mediaState"])
+    .index("by_original_hash_global", ["b2Original.sha256", "archivedAt", "mediaState", "b2Original.sizeBytes", "b2Original.contentType", "vaultOwnerId"])
+    .index("by_external_hash_global", ["externalOriginal.sha256", "archivedAt", "mediaState", "externalOriginal.sizeBytes", "externalOriginal.contentType", "externalOriginal.checksumSource", "vaultOwnerId"])
+    .index("by_owner_b2_original", ["vaultOwnerId", "archivedAt", "b2Original.sizeBytes"])
+    .index("by_owner_convex_original", ["vaultOwnerId", "archivedAt", "storageId"])
     .index("by_owner_size", ["vaultOwnerId", "archivedAt", "sizeBytes"])
     .index("by_owner_active", ["vaultOwnerId", "archivedAt", "createdAt"])
     .index("by_owner_storage_sha256", ["vaultOwnerId", "storageSha256", "archivedAt"])
@@ -1280,6 +1256,39 @@ export default defineSchema({
    * The row contains no bearer URL and no provider credential. Its opaque key
    * and token hash let the same-origin relay re-resolve every authority fact.
    */
+  sharedPoolBlobs: defineTable({
+    sha256: v.string(),
+    sizeBytes: v.number(),
+    contentType: v.string(),
+    b2Original: v.optional(b2ObjectValidator),
+    b2Renditions: v.optional(v.object({ tiny: b2ObjectValidator, medium: b2ObjectValidator })),
+    refCount: v.number(),
+    ownerCount: v.number(),
+    originalOwnerCount: v.number(),
+    tinyOwnerCount: v.number(),
+    mediumOwnerCount: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_content_identity", ["sha256", "sizeBytes", "contentType"])
+    .index("by_updated", ["updatedAt"]),
+
+  sharedPoolOwners: defineTable({
+    poolBlobId: v.id("sharedPoolBlobs"),
+    vaultOwnerId: v.string(),
+    refCount: v.number(),
+    original: v.number(),
+    tiny: v.number(),
+    medium: v.number(),
+  }).index("by_blob_owner", ["poolBlobId", "vaultOwnerId"]),
+
+  poolVersionSweeps: defineTable({
+    sha256: v.string(),
+    owner: v.string(),
+    cutoff: v.number(),
+    retryAt: v.number(),
+  }).index("by_retry_at", ["retryAt"]),
+
   mediaObjectRefs: defineTable({
     vaultOwnerId: v.optional(v.string()),
     mediaId: v.id("media"),
@@ -1288,6 +1297,8 @@ export default defineSchema({
     objectKey: v.string(),
     versionId: v.string(),
     retained: v.boolean(),
+    sharedPoolBlobId: v.optional(v.id("sharedPoolBlobs")),
+    slot: v.optional(v.union(v.literal("original"), v.literal("tiny"), v.literal("medium"), v.literal("large"))),
   })
     .index("by_media", ["mediaId"])
     .index("by_owner_identity", ["vaultOwnerId", "identity", "retained"])
@@ -1365,6 +1376,7 @@ export default defineSchema({
     identity: v.string(),
     object: b2ObjectValidator,
     receipt: v.optional(v.id("mediaDeduplicationReceipts")),
+    unbilled: v.optional(v.literal(true)),
   })
     .index("by_identity", ["identity"])
     .index("by_owner", ["vaultOwnerId"]),

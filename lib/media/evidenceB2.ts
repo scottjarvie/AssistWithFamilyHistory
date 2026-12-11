@@ -1,6 +1,7 @@
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
+  CopyObjectCommand,
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -284,6 +285,37 @@ export class EvidenceB2Store {
     }));
     if (!result.VersionId) throw new Error("B2 did not return the rendition's exact version.");
     return { versionId: result.VersionId, sha256: sha256Hex(input.bytes) };
+  }
+
+  async copyVerifiedVersion(sourceKey: string, sourceVersion: string, destinationKey: string, contentType: string) {
+    const source = [this.config.bucket, ...sourceKey.split("/")].map(encodeURIComponent).join("/");
+    const result = await this.client.send(new CopyObjectCommand({
+      Bucket: this.config.bucket,
+      Key: destinationKey,
+      CopySource: `${source}?versionId=${encodeURIComponent(sourceVersion)}`,
+      MetadataDirective: "REPLACE",
+      ContentType: contentType,
+      CacheControl: "private, no-store",
+    }));
+    if (!result.VersionId || !result.CopyObjectResult?.ETag) throw new Error("B2 did not confirm the exact copy version.");
+    if (result.CopySourceVersionId && result.CopySourceVersionId !== sourceVersion) {
+      throw new Error("B2 copied an unexpected original version.");
+    }
+    return { versionId: result.VersionId, sourceVersionConfirmed: result.CopySourceVersionId === sourceVersion };
+  }
+
+  async versionPage(prefix: string, keyMarker?: string, versionMarker?: string) {
+    const result = await this.client.send(new ListObjectVersionsCommand({
+      Bucket: this.config.bucket, Prefix: prefix, MaxKeys: 50, KeyMarker: keyMarker, VersionIdMarker: versionMarker,
+    }));
+    return {
+      versions: (result.Versions ?? []).flatMap(entry =>
+        entry.Key && entry.VersionId && entry.LastModified && entry.Size !== undefined ?
+          [{ objectKey: entry.Key, versionId: entry.VersionId, writtenAt: entry.LastModified.getTime(), sizeBytes: entry.Size }] : []),
+      next: result.IsTruncated && result.NextKeyMarker ? {
+        keyMarker: result.NextKeyMarker, versionMarker: result.NextVersionIdMarker,
+      } : null,
+    };
   }
 
   async deleteVersion(objectKey: string, versionId: string): Promise<void> {

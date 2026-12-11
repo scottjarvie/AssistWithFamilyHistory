@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", issuer);
   vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
   vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT", "development");
+  vi.stubEnv("CONVEX_SITE_URL", "https://backend.example.test");
   for (const [name, value] of Object.entries({ ENDPOINT: "https://b2.example.test", REGION: "synthetic",
     BUCKET: bucket, KEY_ID: "invented-key", APPLICATION_KEY: "invented-secret" })) vi.stubEnv(`B2_PRIVATE_${name}`, value);
 });
@@ -113,6 +114,21 @@ test("lists owner media by indexed size and date with filters and bounded cursor
     .toMatchObject({ rows: [{ mediaId: external, externalOriginalBytes: 200, hasVaultOriginal: false }], nextCursor: null });
 });
 
+test("Manage Originals caps the count and only previews small Convex images", async () => {
+  const t = setup();
+  const { large, small } = await t.run(async ctx => {
+    const smallId = await ctx.storage.store(new Blob(["a".repeat(42)], { type: "image/jpeg" }));
+    const largeId = await ctx.storage.store(new Blob([new Uint8Array(256 * 1024 + 1)], { type: "image/jpeg" }));
+    const large = await seedMedia(ctx, { sizeBytes: 256 * 1024 + 1, storageId: largeId });
+    const small = await seedMedia(ctx, { sizeBytes: 42, storageId: smallId });
+    for (let index = 0; index < 100; index++) await seedMedia(ctx, { sizeBytes: 1, storageId: smallId });
+    return { large, small };
+  });
+  const page = await person(t).action(api.yourData.listOwnerStorageMedia, { ...ownerArgs, limit: 2, filter: "with_originals" });
+  expect(page).toMatchObject({ totalWithOriginals: 100, totalWithOriginalsCapped: true,
+    rows: [{ mediaId: large, previewUrl: null }, { mediaId: small, previewUrl: `/api/media/${small}/file?rendition=tiny` }] });
+});
+
 test.each(["enforce", "shadow", "off"])("all storage-management actions require this vault's website owner in %s mode", async mode => {
   vi.stubEnv("TRUST_BOUNDARY_MODE", mode);
   const t = setup();
@@ -158,7 +174,7 @@ test("trimming preserves owner and approved AI image delivery, including when an
   expect(row?.trimmedOriginal).toMatchObject({ sha256: original.sha256, sizeBytes: original.sizeBytes });
   expect(row?.b2Original).toBeUndefined();
   expect(await client.action(api.vaultReads.getOwnedMediaFile, { ...ownerArgs, mediaId: first }))
-    .toMatchObject({ mimeType: "image/webp", url: "https://evidence.example.test/medium" });
+    .toMatchObject({ mimeType: "image/webp", url: expect.stringMatching(/^https:\/\/backend\.example\.test\/website-evidence-file\/[A-Za-z0-9_-]+$/) });
   const evidence = await t.query(internal.mcpEvidence.getEvidenceBatch, {
     principal, grantId, items: [{ id: String(first), kind: "media" }],
   });

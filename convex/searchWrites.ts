@@ -42,7 +42,7 @@ export function searchFields(table: SearchTable, row: any) {
   return { searchText: searchText(table, row), ...(table === "persons" ? { nameGivenKey: row.name.given.trim().toLowerCase() } : {}) };
 }
 /** Called with the underlying writer so derived metadata never re-enters the adapter. */
-export async function syncSourceCount(ctx: {db: MutationCtx["db"]}, table: CountTable, id: string, row: any, touch = false) {
+export async function syncSourceCount(ctx: Pick<MutationCtx, "db" | "scheduler">, table: CountTable, id: string, row: any, touch = false) {
   if (row && (table === "researchTasks" || table === "researchLog")) {
     const key = researchOrderTime(row);
     const cursorKey=researchCursorKey(row);
@@ -111,7 +111,7 @@ export async function refreshSearchFields(ctx: Pick<MutationCtx, "db">, table: S
 }
 
 /** Keep the source-table index in the same transaction as every normal write. */
-export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, changes?: ExplorerChange[], personsOnly = false): T {
+export function withSearchWrites<T extends Pick<MutationCtx, "db" | "scheduler">>(ctx: T, changes?: ExplorerChange[], personsOnly = false): T {
   const db = ctx.db;
   let pending: Promise<unknown> = Promise.resolve();
   let maintenanceError: unknown;
@@ -121,7 +121,7 @@ export function withSearchWrites<T extends { db: MutationCtx["db"] }>(ctx: T, ch
     return result;
   };
   const maintain = async (table: CountTable, id: string, row: any) => {
-    try { await syncSourceCount({db}, table, id, row, true); }
+    try { await syncSourceCount({db, scheduler: ctx.scheduler}, table, id, row, true); }
     catch (error) { maintenanceError = error; throw error; }
   };
   const wrapped = new Proxy(db, { get(target, key) {

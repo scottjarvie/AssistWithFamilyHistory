@@ -23,10 +23,12 @@ type Props = {
 };
 
 function Preview({ row }: { row: Row }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
   const Icon = row.type === "audio" ? AudioLines : row.type === "video" ? Video :
     row.type === "photo" || row.type === "scan" ? ImageIcon : FileText;
   return <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
-    {row.previewUrl ? <Image src={row.previewUrl} alt="" width={48} height={48} unoptimized className="size-full object-cover" />
+    {row.previewUrl && row.previewUrl !== failedUrl ? <Image src={row.previewUrl} alt="" width={48} height={48}
+      onError={() => setFailedUrl(row.previewUrl ?? undefined)} unoptimized className="size-full object-cover" />
       : <Icon size={19} aria-hidden="true" />}
   </div>;
 }
@@ -77,7 +79,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
         // Reflect the change even if refreshing the list fails.
         setPage(current => current ? { ...current,
           rows: current.rows.filter(item => item.mediaId !== row.mediaId),
-          totalWithOriginals: Math.max(0, current.totalWithOriginals - Number(row.hasVaultOriginal)),
+          totalWithOriginals: current.totalWithOriginalsCapped ? current.totalWithOriginals : Math.max(0, current.totalWithOriginals - Number(row.hasVaultOriginal)),
         } : null);
         setPage(await load(filter, sort, null));
       } catch {
@@ -109,7 +111,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
             ))}
           </div>
         </div>
-        {page && <p className="text-sm tabular-nums text-muted-foreground">{page.totalWithOriginals.toLocaleString("en-US")} files with originals</p>}
+        {page && <p className="text-sm tabular-nums text-muted-foreground">{page.totalWithOriginals.toLocaleString("en-US")}{page.totalWithOriginalsCapped && "+"} files with originals</p>}
         {message && <p role="status" className="break-words rounded-md bg-muted p-3 text-sm">{message}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!page && <Button type="button" variant="outline" disabled={busy} className="min-h-11"

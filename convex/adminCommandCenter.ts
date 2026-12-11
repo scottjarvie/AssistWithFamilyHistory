@@ -520,7 +520,7 @@ export const storageBreakdown = query({
         ? range.eq("day", new Date(args.snapshotAt).toISOString()) : range;
     }).order("desc").first();
     if (!snapshot) return {
-      generatedAt: null, peopleReady: false, fleet: readStorageBreakdown(undefined),
+      generatedAt: null, peopleReady: false, fleet: { ...readStorageBreakdown(undefined), pooledBlobCount: 0, pooledSavedBytes: 0 },
       accounts: [], totalAccounts: 0, nextCursor: null, topPeople: [],
     };
     const cursor = Number.isSafeInteger(args.cursor) ? Math.max(0, args.cursor!) : 0;
@@ -534,7 +534,11 @@ export const storageBreakdown = query({
     ]);
     return {
       generatedAt: snapshot.value, peopleReady: snapshot.detail?.peopleReady === 1,
-      fleet: readStorageBreakdown(snapshot.detail), totalAccounts: snapshot.detail?.totalAccounts ?? 0,
+      fleet: {
+        ...readStorageBreakdown(snapshot.detail),
+        pooledBlobCount: snapshot.detail?.pooledBlobCount ?? 0,
+        pooledSavedBytes: snapshot.detail?.pooledSavedBytes ?? 0,
+      }, totalAccounts: snapshot.detail?.totalAccounts ?? 0,
       accounts: accounts.slice(0, limit).map(row => ({
         accountLabel: `Account …${idSuffix(row.subject?.split("|")[1] ?? "")}`, ...readStorageBreakdown(row.detail),
       })),

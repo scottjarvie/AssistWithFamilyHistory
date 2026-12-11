@@ -1,3 +1,4 @@
+import { poolForObject, syncSharedPoolRefs } from "./sharedPoolRefs";
 import type { Doc } from "../_generated/dataModel";
 
 type Media = Doc<"media">;
@@ -8,15 +9,16 @@ export function b2ObjectIdentity(object: B2Object) {
 }
 
 export function mediaB2Objects(row: Media) {
-  const objects = new Map<string, { object: B2Object; kind: "original" | "copy" | "retained" }>();
-  const add = (object: B2Object | undefined, kind: "original" | "copy" | "retained") => {
-    if (object && !objects.has(b2ObjectIdentity(object))) objects.set(b2ObjectIdentity(object), { object, kind });
+  type Slot = "original" | "tiny" | "medium" | "large";
+  const objects = new Map<string, { object: B2Object; kind: "original" | "copy" | "retained"; slot: Slot }>();
+  const add = (object: B2Object | undefined, kind: "original" | "copy" | "retained", slot: Slot) => {
+    if (object && !objects.has(b2ObjectIdentity(object))) objects.set(b2ObjectIdentity(object), { object, kind, slot });
   };
-  add(row.b2Original, "original");
-  for (const copy of Object.values(row.b2Renditions ?? {})) add(copy, "copy");
+  add(row.b2Original, "original", "original");
+  for (const slot of ["tiny", "medium", "large"] as const) add(row.b2Renditions?.[slot], "copy", slot);
   for (const history of row.replacedB2Files ?? []) {
-    add(history.original, "retained");
-    for (const copy of Object.values(history.renditions ?? {})) add(copy, "retained");
+    add(history.original, "retained", "original");
+    for (const slot of ["tiny", "medium", "large"] as const) add(history.renditions?.[slot], "retained", slot);
   }
   return [...objects.values()];
 }
@@ -50,7 +52,7 @@ export function externalOriginalForAi(original: NonNullable<Media["externalOrigi
 }
 
 type ReadCtx = Pick<import("../_generated/server").QueryCtx, "db">;
-type WriteCtx = Pick<import("../_generated/server").MutationCtx, "db">;
+type WriteCtx = Pick<import("../_generated/server").MutationCtx, "db" | "scheduler">;
 
 export async function uniqueMediaObjects(ctx: ReadCtx, row: Media) {
   const primary = row.sharedBlobOfMediaId ? await ctx.db.get(row.sharedBlobOfMediaId) : null;
@@ -69,26 +71,37 @@ export async function uniqueMediaObjects(ctx: ReadCtx, row: Media) {
 
 export async function syncMediaObjectRefs(ctx: WriteCtx, mediaId: Media["_id"], row: Media | null) {
   const desired = new Map((row ? mediaB2Objects(row) : []).map(entry => [b2ObjectIdentity(entry.object), entry]));
-  for (const ref of await ctx.db.query("mediaObjectRefs").withIndex("by_media", q => q.eq("mediaId", mediaId)).collect()) {
+  const before = await ctx.db.query("mediaObjectRefs").withIndex("by_media", q => q.eq("mediaId", mediaId)).collect();
+  const after: Omit<Doc<"mediaObjectRefs">, "_id" | "_creationTime">[] = [];
+  const inactive = row?.archivedAt !== undefined || (row?.mediaState !== undefined && row.mediaState !== "ready");
+  for (const ref of before) {
     const entry = desired.get(ref.identity);
     if (row && entry) {
-      const retained = entry.kind === "retained";
+      const retained = entry.kind === "retained" || inactive;
       desired.delete(ref.identity);
-      if (ref.vaultOwnerId !== row.vaultOwnerId || ref.retained !== retained) {
-        await ctx.db.patch(ref._id, { vaultOwnerId: row.vaultOwnerId, retained });
+      const fields = { vaultOwnerId: row.vaultOwnerId, retained, slot: entry.slot };
+      if (ref.vaultOwnerId !== fields.vaultOwnerId || ref.retained !== fields.retained || ref.slot !== fields.slot) {
+        await ctx.db.patch(ref._id, fields);
       }
+      after.push({ ...ref, ...fields });
     } else await ctx.db.delete(ref._id);
   }
-  for (const [identity, { object, kind }] of desired) {
+  for (const [identity, { object, kind, slot }] of desired) {
     // The transaction that detached the final reference reserved the exact
     // version for deletion. Refuse any stale attempt to link it again.
     if (await ctx.db.query("mediaObjectDeletions").withIndex("by_identity", q => q.eq("identity", identity)).first()) {
       throw new Error("That evidence version is being removed. Retry with the current file.");
     }
     const { bucketName, objectKey, versionId } = object;
-    await ctx.db.insert("mediaObjectRefs", { vaultOwnerId: row?.vaultOwnerId, mediaId, identity,
-      bucketName, objectKey, versionId, retained: kind === "retained" });
+    const ref = { vaultOwnerId: row?.vaultOwnerId, mediaId, identity, bucketName, objectKey, versionId,
+      retained: kind === "retained" || inactive, slot, sharedPoolBlobId: await poolForObject(ctx, object) };
+    await ctx.db.insert("mediaObjectRefs", ref);
+    after.push(ref);
   }
+  await syncSharedPoolRefs(ctx, before, after);
+  // History protects provider versions without claiming an active pool membership.
+  const poolId = after.find(ref => ref.sharedPoolBlobId && !ref.retained)?.sharedPoolBlobId;
+  if (row && row.sharedPoolBlobId !== poolId) await ctx.db.patch(mediaId, { sharedPoolBlobId: poolId });
 }
 
 export async function uniqueConvexFile(ctx: ReadCtx, row: Media) {

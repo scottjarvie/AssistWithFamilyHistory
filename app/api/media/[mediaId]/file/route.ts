@@ -1,5 +1,7 @@
 import { mintPlaybackCapability, permitsPlayback } from "@/lib/media/playbackCapability";
+import { WEBSITE_EVIDENCE_CHUNK_BYTES, WEBSITE_EVIDENCE_FILE_PATH } from "@/lib/media/evidenceStandard";
 import { parseAudioRange } from "@/convex/lib/media/audio";
+import { CONVEX_THUMBNAIL_MAX_BYTES } from "@/lib/media/cardPreview";
 /**
  * Serve a stored media file to the person who owns it.
  *
@@ -36,13 +38,23 @@ export async function GET(
     const client = await getAuthedConvexClient();
     const rendition = _request.nextUrl.searchParams.get("rendition") === "tiny" ? "tiny" : undefined;
     const file = await client.action(api.vaultReads.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition });
-    if (!file) {
+    const usesOpaqueB2Url = !!file && new URL(file.url).pathname.startsWith(WEBSITE_EVIDENCE_FILE_PATH);
+    if (!file || (rendition === "tiny" && !usesOpaqueB2Url &&
+      (file.sizeBytes === null || file.sizeBytes > CONVEX_THUMBNAIL_MAX_BYTES))) {
       return NextResponse.json({ error: "That media item is not available." }, { status: 404 });
     }
 
     const range = file.sizeBytes !== null ? parseAudioRange(_request.headers.get("range"),file.sizeBytes) : null;
     if(range?.kind === "refused") return new NextResponse(null,{status:416,headers:{"Content-Range":`bytes */${file.sizeBytes}`,"Cache-Control":"private, no-store"}});
-    const upstream = await fetch(file.url, {headers:range?.kind === "partial" ? {Range:`bytes=${range.start}-${range.end}`} : {}});
+    const start = range?.kind === "partial" ? range.start : 0;
+    const end = range?.kind === "partial" ? range.end : (file.sizeBytes ?? 0) - 1;
+    const size = end - start + 1;
+    const upstream = usesOpaqueB2Url && size > WEBSITE_EVIDENCE_CHUNK_BYTES
+      ? await readEvidenceChunks(file.url, start, end, file.sizeBytes!, range?.kind === "partial", _request.signal)
+      : await fetch(file.url, {
+        headers: range?.kind === "partial" ? { Range: `bytes=${start}-${end}` } : {},
+        signal: _request.signal,
+      });
     if (!upstream.ok || !upstream.body) {
       return NextResponse.json({ error: "That media item could not be read." }, { status: 502 });
     }
@@ -66,6 +78,41 @@ export async function GET(
     const issue = getConvexRuntimeIssue(error);
     return NextResponse.json({ error: issue.title, details: issue.description }, { status: issue.statusCode });
   }
+}
+
+/** Keep a single website response while each provider request stays below the relay ceiling. */
+async function readEvidenceChunks(url: string, start: number, end: number, total: number, partial: boolean, signal: AbortSignal) {
+  let offset = start;
+  const fetchChunk = async () => {
+    const chunkEnd = Math.min(end, offset + WEBSITE_EVIDENCE_CHUNK_BYTES - 1);
+    const response = await fetch(url, { headers: { Range: `bytes=${offset}-${chunkEnd}` }, signal });
+    if (response.status !== 206 || !response.body || response.headers.get("content-range") !== `bytes ${offset}-${chunkEnd}/${total}`) {
+      await response.body?.cancel();
+      throw new Error("Evidence range is unavailable.");
+    }
+    offset = chunkEnd + 1;
+    return response.body.getReader();
+  };
+  let reader = await fetchChunk();
+  return new Response(new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let chunk = await reader.read();
+      if (chunk.done && offset <= end) {
+        reader.releaseLock();
+        reader = await fetchChunk();
+        chunk = await reader.read();
+      }
+      if (chunk.done) controller.close();
+      else controller.enqueue(chunk.value);
+    },
+    cancel: reason => reader.cancel(reason),
+  }), {
+    status: partial ? 206 : 200,
+    headers: {
+      "Content-Length": String(end - start + 1),
+      ...(partial ? { "Content-Range": `bytes ${start}-${end}/${total}` } : {}),
+    },
+  });
 }
 
 /** Mint only after the same owner read check used by playback itself. */

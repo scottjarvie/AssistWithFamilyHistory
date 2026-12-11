@@ -98,16 +98,11 @@ export const getOwnedMediaFile = action({
     ctx,
     args,
   ): Promise<OwnedMediaFileResponse> => {
-    const file = await ctx.runQuery(vaultInternal.getOwnedMediaFile, {
-      ...args,
-      vaultOwnerId: await authorizedOwner(ctx, "vault.getOwnedMediaFile", args.vaultOwnerId),
-    });
+    const vaultOwnerId = await authorizedOwner(ctx, "vault.getOwnedMediaFile", args.vaultOwnerId);
+    const file = await ctx.runQuery(vaultInternal.getOwnedMediaFile, { ...args, vaultOwnerId });
     if (!file || !("b2" in file) || !file.b2) return file;
     const url = await ctx.runAction(internal.mediaEvidenceStorage.signOwnedPrivateB2Object, {
-      bucketClass: file.b2.bucketClass,
-      bucketName: file.b2.bucketName,
-      objectKey: file.b2.objectKey,
-      versionId: file.b2.versionId,
+      vaultOwnerId, mediaId: args.mediaId, rendition: args.rendition, manifest: file.b2,
     });
     return {
       url,

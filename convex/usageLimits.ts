@@ -67,7 +67,7 @@ const ADMIN_ROW_LIMIT = 500;
 const EVENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PRO_PLAN_DEFAULTS = defineProPlanConfig();
 
-type Ctx = QueryCtx | MutationCtx;
+type Ctx = Pick<QueryCtx, "db">;
 
 async function siteSettings(ctx: Ctx) {
   return normalizedUploadSettings(await ctx.db.query("usageLimitSettings").withIndex("by_key", (q) => q.eq("key", "site")).unique());
@@ -140,13 +140,13 @@ const countersOf = (row: Doc<"usageCounters">): UsageCounters => ({
 });
 
 /** Whether this owner already has files that a fresh counter would not know about. */
-async function loadCounters(ctx: MutationCtx, ownerId: string, now: number) {
+async function loadCounters(ctx: Ctx, ownerId: string, now: number) {
   const row = await counterRow(ctx, ownerId);
   return { row, counters: rollBuckets(row ? countersOf(row) : emptyCounters(now), now) };
 }
 
 async function saveCounters(
-  ctx: MutationCtx,
+  ctx: Pick<MutationCtx, "db">,
   ownerId: string,
   row: Doc<"usageCounters"> | null,
   counters: UsageCounters,
@@ -250,7 +250,7 @@ export async function releaseUpload(ctx: MutationCtx, ownerId: string, reservati
 }
 
 /** Stored originals were deleted from storage. */
-export async function removeStoredBytes(ctx: MutationCtx, ownerId: string, bytes: number) {
+export async function removeStoredBytes(ctx: Pick<MutationCtx, "db">, ownerId: string, bytes: number) {
   if (bytes <= 0) return;
   const now = Date.now();
   const { row, counters } = await loadCounters(ctx, ownerId, now);
@@ -268,7 +268,7 @@ async function storedPage(ctx: Ctx, table: (typeof STORED_TABLES)[number], owner
   if (table === "mediaObjectDeletions") {
     const page = await ctx.db.query(table).withIndex("by_owner", q => q.eq("vaultOwnerId", ownerId))
       .paginate({ numItems: RECOMPUTE_PAGE, cursor });
-    return { bytes: page.page.reduce((sum, row) => sum + row.object.sizeBytes, 0), files: page.page.length,
+    return { bytes: page.page.reduce((sum, row) => sum + (row.unbilled ? 0 : row.object.sizeBytes), 0), files: page.page.length,
       unknownSizeFiles: 0, missingObjects: 0, cursor: page.continueCursor, isDone: page.isDone };
   }
   if(table==="mediaUploadSessions") {
