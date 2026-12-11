@@ -18,8 +18,7 @@ export default function SupportPage() {
         </p>
         <h2 className="text-2xl font-semibold">What to include</h2>
         <p className="text-muted-foreground">
-          Tell us which page you were on, what happened, and what you expected. Leave out passwords,
-          recovery codes, and private details about living people.
+          The page, what happened, and what you expected are enough to start a support request.
         </p>
         <FamilyHistoryFeedbackForm source="support" />
       </main>

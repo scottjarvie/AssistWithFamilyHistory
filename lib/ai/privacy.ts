@@ -5,7 +5,7 @@ export function getAiPrivacyDisclosure(mode: AiRedactionMode) {
     case "redacted":
       return "External AI request uses redacted data. Review output before saving it to the vault.";
     case "original_reviewed":
-      return "External AI request uses original data after explicit human review. Do not include living-person or private details unless approved.";
+      return "In this mode, Family History sends the reviewed original evidence to the configured AI provider.";
     case "not_applicable":
       return "External AI request does not include a structured evidence payload.";
   }
