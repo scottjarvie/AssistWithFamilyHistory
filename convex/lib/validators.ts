@@ -1,3 +1,4 @@
+import { SOURCE_TYPES } from "../../lib/vault/sourceTypes";
 import { v } from "convex/values";
 
 const genealogyDateFields = {
@@ -98,3 +99,20 @@ export const sourceFactFields = {
   ),
   conflictReason: v.optional(v.string()),
 };
+
+export const sourceTypeValidator = v.union(...SOURCE_TYPES.map(type => v.literal(type)));
+export const personNameFields = {
+  given: v.string(),
+  surname: v.string(),
+  inferred: v.optional(v.boolean()),
+};
+export const alternatePersonNameValidator = v.object({
+  type: v.string(),
+  ...personNameFields,
+  suffix: v.optional(v.string()),
+  prefix: v.optional(v.string()),
+});
+export const duplicateCandidatePidsValidator = v.array(v.object({
+  fsId: v.string(),
+  note: v.optional(v.string()),
+}));

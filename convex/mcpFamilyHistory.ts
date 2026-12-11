@@ -1,3 +1,11 @@
+import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
+import { isKnownDeceased } from "./lib/evidenceDecisions";
+import { lookupRecordsSchema } from "../lib/mcp/lookupRecords";
+import { lookupRecords as resolveRecordLookup } from "./lib/lookupRecords";
+import { normalizeMadeBy } from "../lib/mcp/madeBy";
+import { hasPersonName, mergeDuplicateCandidatePids } from "../lib/mcp/personNames";
+import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
+import { findSourceByIdentity, hasConflictingFsId } from "./lib/sourceIdentity";
 import { assessClaim, assessRelationship, conflictingRelationships, linkRelationshipEvidence, recordEvidenceDecision } from "./lib/evidenceDecisions";
 import {
   normalizeCaptureCoverage,
@@ -243,7 +251,7 @@ function assertFresh(row: { updatedAt?: number }, expectedUpdatedAt: unknown, la
 }
 
 async function mappedRecord(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   owner: string,
   recordType: RecordType,
   recordKey: string,
@@ -415,7 +423,7 @@ function mcpProvenance(principal: McpPrincipal, operationId: string): McpProvena
 
 /** Resolve only records this write changes and public stories depending on
  * them. Indexed reverse links avoid scanning/hydrating the owner's other stories. */
-async function affectedStoryIds(ctx: MutationCtx, owner: string, toolName: string, input: any, result?: Record<string, any>) {
+async function affectedStoryIds(ctx: QueryCtx, owner: string, toolName: string, input: any, result?: Record<string, any>) {
   const stories = new Set<string>(), anchors = new Set<string>();
   const queue: Array<{ kind: string; id: string }> = [], seen = new Set<string>();
   const tables: Record<string, TableNames> = { person: "persons", anchor: "persons", relationship: "relationships", event: "events", source: "sources", citation: "citations", story: "stories", place: "places", media: "media" };
@@ -437,6 +445,13 @@ async function affectedStoryIds(ctx: MutationCtx, owner: string, toolName: strin
   const evidence = async (item: any) => {
     if (!item) return;
     if (item.source?.mode === "update" && item.source.title !== undefined) add("source", item.source.sourceId);
+    if (item.source?.mode === "create" && item.source.overwrite) {
+      const source = item.source;
+      const createKey = cleanKey(source.createKey, "source.createKey");
+      const mapping = await mappedRecord(ctx, owner, "source", createKey);
+      const row = mapping ? null : await findSourceByIdentity(ctx, owner, { ...source, importKey: `mcp:${createKey}` });
+      add("source", mapping?.recordId ?? row?._id);
+    }
     for (const link of item.links ?? []) {
       if (link.targetType === "person") await ref("anchor", link.targetId, link.targetCreateKey, "person");
       if (link.targetType === "event") add("event", link.targetId);
@@ -499,6 +514,11 @@ async function affectedStoryIds(ctx: MutationCtx, owner: string, toolName: strin
   return stories;
 }
 
+export async function hasPublishedSourceDependents(ctx: QueryCtx, owner: string, sourceId: Id<"sources">) {
+  const ids = await affectedStoryIds(ctx, owner, "save_source_evidence", { source: { mode: "update", sourceId, title: "" } });
+  return ids.size > 0;
+}
+
 async function publicExposures(ctx: MutationCtx, owner: string, storyIds: Iterable<string>) {
   const rows: Doc<"stories">[] = [];
   for(const id of storyIds) { const normalized=ctx.db.normalizeId("stories",id); const row=normalized ? await ctx.db.get(normalized) : null; if(row && matchesVaultOwner(row.vaultOwnerId,owner))rows.push(row); }
@@ -539,7 +559,7 @@ async function operation(
     requestHash: string;
     input: any;
   },
-  work: (owner: string, provenance: McpProvenance, personSaveGrantId?: Id<"mcpGrants">) => Promise<{ result: Record<string, unknown>; detail: string }>,
+  work: (owner: string, provenance: McpProvenance, personSaveGrantId?: Id<"mcpGrants">, grant?: Doc<"mcpGrants"> | null) => Promise<{ result: Record<string, unknown>; detail: string }>,
 ) {
   const owner = ownerFromPrincipal(args.principal);
   // Defense in depth. The transport already resolved and checked this grant;
@@ -577,7 +597,7 @@ async function operation(
 
     }
   }
-  const completed = await work(owner, mcpProvenance(args.principal, operationId), personSaveGrantId);
+  const completed = await work(owner, mcpProvenance(args.principal, operationId), personSaveGrantId, grant);
   const afterIds = await affectedStoryIds(ctx,owner,args.toolName,args.input,completed.result);
   const afterExposure = await publicExposures(ctx, owner, new Set([...beforeIds,...afterIds]));
   const direct = new Set(storyInputs.flatMap((item: any) => item.storyId ? [String(item.storyId)] : []));
@@ -629,6 +649,9 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   if (!grantId) machineError("GRANT_REQUIRED", "This Person save requires a verified connection.", "Reconnect the MCP server.");
   const now = Date.now();
   await assertOwnedPlaceRefs(ctx, owner, input, "Person place");
+  if ((input.name && !hasPersonName(input.name)) || input.alternateNames?.some((name: Doc<"persons">["name"]) => !hasPersonName(name))) {
+    machineError("VALIDATION_ERROR", "A person needs a given name or surname.", "Supply at least one name in each name entry.");
+  }
   if (input.mode === "create") {
     const createKey = cleanKey(input.createKey, "createKey");
     const mapping = await mappedRecord(ctx, owner, "person", createKey);
@@ -636,8 +659,8 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       const row = await ownedGrantedPerson(ctx, owner, mapping.recordId, await ctx.db.get(grantId));
       return { id: row._id, created: false, updatedAt: row.updatedAt, createKey };
     }
-    if (!input.name || typeof input.name.given !== "string" || typeof input.name.surname !== "string") {
-      machineError("VALIDATION_ERROR", "A person requires given and surname fields.", "Provide the person's name and retry.");
+    if (!input.name || typeof input.name.given !== "string" || typeof input.name.surname !== "string" || !hasPersonName(input.name)) {
+      machineError("VALIDATION_ERROR", "A person needs a given name or surname.", "Provide the person's name and retry.");
     }
     const grantRow = await ctx.db.get(grantId);
     const proofUpdate = cleanAiProofLevel(input.proofLevel, input.proofAuditNote);
@@ -647,6 +670,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       vaultOwnerId: owner,
       name: input.name,
       alternateNames: input.alternateNames,
+      duplicateCandidatePids: input.duplicateCandidatePids && mergeDuplicateCandidatePids([], input.duplicateCandidatePids),
       sex: input.sex,
       living: input.living,
       birth: input.birth,
@@ -713,6 +737,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     "name", "alternateNames", "sex", "living", "birth", "death", "researchStatus", "researchPriority", "notes", "tags",
   ]);
   if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes);
+  if (input.duplicateCandidatePids !== undefined) patch.duplicateCandidatePids = mergeDuplicateCandidatePids(row.duplicateCandidatePids ?? [], input.duplicateCandidatePids);
   if (input.spellingVariants !== undefined) patch.spellingVariants = cleanSpellingVariants(input.spellingVariants);
   if (input.captureCoverage !== undefined) patch.captureCoverage = cleanCaptureCoverageInput(input.captureCoverage, now);
   if (input.proofLevel !== undefined || input.proofAuditNote !== undefined) {
@@ -882,7 +907,7 @@ async function assertFactsAreProposals(ctx: MutationCtx, owner: string, facts: a
 /** Identity fields an AI may change only on a person it created itself. */
 const PERSON_IDENTITY_FIELDS = ["name", "alternateNames", "sex", "living", "birth", "death"] as const;
 
-async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: any, provenance?: McpProvenance) {
+async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: any, provenance?: McpProvenance, boundary?: Doc<"mcpGrants">["boundary"]) {
   const now = Date.now();
   const sourceInput = input.source;
   const actor = provenance ? { clientId: provenance.actorId, operationId: provenance.operationId } : undefined;
@@ -890,18 +915,45 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   await assertOwnedPlaceRefs(ctx, owner, sourceInput, "Source coverage place");
   let sourceId: Id<"sources">;
   let sourceCreated = false;
+  let sourceReused = false;
   if (sourceInput.mode === "create") {
     const key = cleanKey(sourceInput.createKey, "source.createKey");
     const mapping = await mappedRecord(ctx, owner, "source", key);
-    if (mapping) {
-      const row = await owned(ctx, "sources", mapping.recordId, owner, "Source");
-      if (sourceInput.title.trim() !== row.title.trim() ||
-          (sourceInput.notes !== undefined && cleanText(sourceInput.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes) !==
-            (row.notes?.replace(/\r\n/g, "\n").trim() || undefined))) {
-        machineError("SOURCE_METADATA_DIFFERS", "This source createKey already has a different title or notes.",
-          "Check the existing source. Omit the differing notes or use its sourceId and expectedUpdatedAt for an intentional correction.");
+    const identityInput = { ...sourceInput, importKey: `mcp:${key}` };
+    const row = mapping
+      ? await owned(ctx, "sources", mapping.recordId, owner, "Source")
+      : boundary?.kind === "selected_people" ? null : await findSourceByIdentity(ctx, owner, identityInput);
+    if (row) {
+      if (hasConflictingFsId(row.fsId, sourceInput.fsId)) {
+        machineError("SOURCE_KEY_CONFLICT", "This source key already belongs to a different FamilySearch source ID.",
+          "Use a distinct createKey for each FamilySearch source ID.");
+      }
+      const url = row.url ?? sourceInput.url ?? undefined;
+      const fsId = row.fsId ?? sourceInput.fsId;
+      const identity = sourceIdentityFields({ ...row, url, fsId });
+      const notes = cleanText(sourceInput.notes, "source notes", FAMILY_HISTORY_MCP_LIMITS.notes);
+      const differs = sourceInput.title.trim() !== row.title.trim() ||
+        (sourceInput.notes !== undefined && notes !== (row.notes?.replace(/\r\n/g, "\n").trim() || undefined));
+      if (differs && !sourceInput.overwrite) {
+        machineError("SOURCE_METADATA_DIFFERS", "The existing source has a different title or notes.",
+          "Use the existing title and notes, or update the source explicitly with its sourceId and expectedUpdatedAt.");
+      }
+      if (differs) {
+        await ctx.db.insert("sourceMetadataHistory", {
+          vaultOwnerId: owner, sourceId: row._id, title: row.title, notes: row.notes,
+          previousUpdatedAt: row.updatedAt, changedAt: now, operationId: provenance?.operationId,
+        });
+      }
+      if (differs || identity.normalizedUrl !== row.normalizedUrl || identity.arkKey !== row.arkKey ||
+          url !== row.url || fsId !== row.fsId) {
+        await ctx.db.patch(row._id, {
+          url, fsId, ...identity, updatedAt: now,
+          ...(differs ? { title: sourceInput.title, ...(sourceInput.notes !== undefined ? { notes } : {}) } : {}),
+        });
       }
       sourceId = row._id;
+      sourceReused = true;
+      await rememberRecord(ctx, owner, "source", key, String(sourceId));
     } else {
       sourceId = await ctx.db.insert("sources", {
         vaultOwnerId: owner,
@@ -910,7 +962,8 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
         repository: sourceInput.repository ?? undefined,
         url: sourceInput.url ?? undefined,
         fsId: sourceInput.fsId,
-        importKey: `mcp:${key}`,
+        importKey: identityInput.importKey,
+        ...sourceIdentityFields(identityInput),
         author: sourceInput.author ?? undefined,
         publicationDate: sourceInput.publicationDate ?? undefined,
         coverage: sourceInput.coverage,
@@ -951,7 +1004,7 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
         previousUpdatedAt: row.updatedAt, changedAt: now, operationId: provenance?.operationId,
       });
     }
-    await ctx.db.patch(row._id, { ...patch, updatedAt: now });
+    await ctx.db.patch(row._id, { ...patch, ...sourceIdentityFields({ ...row, ...patch }), updatedAt: now });
     sourceId = row._id;
   }
 
@@ -1093,7 +1146,7 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     const row = await ctx.db.get(id);
     if (row) await assessRelationship(ctx, owner, row, actor);
   }
-  return { sourceId, citationId, sourceCreated, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
+  return { sourceId, citationId, sourceCreated, sourceReused, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
 }
 
 async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, provenance: McpProvenance) {
@@ -1490,6 +1543,9 @@ async function saveConnectionRecord(
   }
   const from = await resolveConnectionEnd(ctx, owner, batch, input.from, "from");
   const to = await resolveConnectionEnd(ctx, owner, batch, input.to, "to");
+  if (input.relation === "spelling_variant" && (from.kind !== "person" || to.kind !== "person")) {
+    machineError("VALIDATION_ERROR", "A spelling variant links two people.", "Use person endpoints for the spelling_variant relation.");
+  }
   if (from.kind === to.kind && from.id === to.id) machineError("VALIDATION_ERROR", "A record cannot be connected to itself.", "Choose two different records.");
   const id = await ctx.db.insert("connections", {
     vaultOwnerId: owner,
@@ -1528,7 +1584,8 @@ async function appendSourceContents(
     const text = cleanVerbatimText(content.text, "content text", FAMILY_HISTORY_MCP_LIMITS.sourceContentText);
     const fields = Array.isArray(content.fields) && content.fields.length ? content.fields : undefined;
     if (!text && !fields) machineError("VALIDATION_ERROR", "A source content needs text, fields, or both.", "Send the original wording as text or the indexed values as fields.");
-    if (content.kind === "ai_reading" && content.madeBy?.kind !== "chosen_ai") {
+    const madeBy = normalizeMadeBy(content.madeBy);
+    if (content.kind === "ai_reading" && madeBy.kind !== "chosen_ai") {
       machineError("VALIDATION_ERROR", "An ai_reading must be marked as made by chosen_ai.", "Set madeBy.kind to chosen_ai, or use transcription or extract for the record's own words.");
     }
     const mapping = await mappedRecord(ctx, owner, "source_content", contentKey);
@@ -1556,8 +1613,10 @@ async function appendSourceContents(
       language: content.language,
       location: cleanText(content.location, "content location", FAMILY_HISTORY_MCP_LIMITS.shortText),
       madeBy: {
-        kind: content.madeBy.kind,
-        name: cleanText(content.madeBy.name, "madeBy.name (self-reported)", 160),
+        kind: madeBy.kind,
+        ...(cleanText(madeBy.name, "madeBy.name (self-reported)", 160)
+          ? { name: cleanText(madeBy.name, "madeBy.name (self-reported)", 160) }
+          : {}),
       },
       method: cleanText(content.method, "content method", FAMILY_HISTORY_MCP_LIMITS.shortText),
       fromMediaId,
@@ -2077,6 +2136,21 @@ export const search = internalQuery({
   },
 });
 
+// A transcript extracted from an uploaded file inherits the file's review gate.
+async function mayReadSourceContent(
+  ctx: QueryCtx, owner: string, row: Doc<"sourceContents">, grant?: Doc<"mcpGrants"> | null,
+) {
+  if (row.vaultOwnerId !== owner) return false;
+  if (!row.importKey?.startsWith("media-text:")) return true;
+  if (!row.fromMediaId || !grant || !effectiveScopes(grant).includes("family_history:evidence:read")) return false;
+  const media = await ctx.db.get(row.fromMediaId);
+  if (!media || media.vaultOwnerId !== owner || media.archivedAt !== undefined ||
+      media.reviewStatus !== "reviewed" || media.aiUseAllowed !== true || media.rightsStatus === "restricted") return false;
+  if (!media.personIds.every(id => personWithinGrantBoundary(grant.boundary, String(id)))) return false;
+  const people = await Promise.all(media.personIds.map(id => ctx.db.get(id)));
+  return people.length > 0 && people.every(person => isKnownDeceased(person, owner));
+}
+
 export const getRecordContext = internalQuery({
   args: { principal: principalValidator, grantId: v.optional(v.string()), kind: v.string(), id: v.string() },
   handler: async (ctx, args) => {
@@ -2109,7 +2183,9 @@ export const getRecordContext = internalQuery({
         .filter((row): row is Doc<"sources"> => Boolean(row && matchesVaultOwner(row.vaultOwnerId, owner)));
       const livingOrUnknown = person.living !== false || person.livingStatusUnknown === true;
       const safePerson = livingOrUnknown
-        ? { ...person, notes: undefined, captureCoverage: redactCaptureCoverageNote(person.captureCoverage) }
+        ? { ...person, notes: undefined, deceasedEvidenceNote: undefined,
+          duplicateCandidatePids: person.duplicateCandidatePids?.map(({ fsId }) => ({ fsId })),
+          captureCoverage: redactCaptureCoverageNote(person.captureCoverage) }
         : person;
       return {
         kind: "person",
@@ -2162,7 +2238,12 @@ export const getRecordContext = internalQuery({
         ctx.db.query("sourceFacts").withIndex("by_source", (q) => q.eq("sourceId", source._id)).take(max + 1),
         connectionsFor(ctx, owner, "source", String(source._id), max),
       ]);
-      const ownedContents = contents.filter((row) => row.vaultOwnerId === owner).slice(0, max);
+      const grant = contents.some(row => row.importKey?.startsWith("media-text:")) ? await assertGrantPermits(ctx, {
+        owner, grantId: args.grantId, principal: args.principal, toolName: "family_history_get_context", input: args,
+      }) : undefined;
+      const ownedContents = (await Promise.all(contents.map(async row =>
+        await mayReadSourceContent(ctx, owner, row, grant) ? row : null,
+      ))).filter(row => row !== null).slice(0, max);
       return {
         kind: "source",
         source,
@@ -2179,6 +2260,12 @@ export const getRecordContext = internalQuery({
     }
     if (args.kind === "source_content") {
       const content = await owned(ctx, "sourceContents", args.id, owner, "Source content");
+      if (content.importKey?.startsWith("media-text:")) {
+        const grant = await assertGrantPermits(ctx, {
+          owner, grantId: args.grantId, principal: args.principal, toolName: "family_history_get_context", input: args,
+        });
+        if (!await mayReadSourceContent(ctx, owner, content, grant)) return null;
+      }
       return { kind: "source_content", content: contentForRead(content, FAMILY_HISTORY_MCP_LIMITS.sourceContentText) };
     }
     if (args.kind === "place") {
@@ -2244,7 +2331,7 @@ export const saveEvent = internalMutation({
 
 export const saveSourceEvidence = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_source_evidence" }, async (owner, provenance) => ({ result: { evidence: await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance) }, detail: "Saved source, citation, evidence links, and source facts through MCP." })),
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_source_evidence" }, async (owner, provenance, _personGrantId, grant) => ({ result: { evidence: await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance, grant?.boundary) }, detail: "Saved source, citation, evidence links, and source facts through MCP." })),
 });
 
 export const saveResearchWork = internalMutation({
@@ -2276,7 +2363,7 @@ export const unpublishStory = internalMutation({
 
 export const saveCompleteResult = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_complete_result" }, async (owner, provenance, grantId) => {
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_complete_result" }, async (owner, provenance, grantId, grant) => {
     const cap = FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind;
     for (const [kind, rows] of Object.entries({ events: args.input.events ?? [], relationships: args.input.relationships ?? [], evidence: args.input.evidence ?? [], stories: args.input.stories ?? [] })) {
       if (!Array.isArray(rows) || rows.length > cap) machineError("VALIDATION_ERROR", `Complete result ${kind} exceed the safe batch limit.`, `Use at most ${cap} ${kind} per complete result or split the work.`);
@@ -2293,7 +2380,7 @@ export const saveCompleteResult = internalMutation({
     for (const item of args.input.events ?? []) events.push(await saveEventRecord(ctx, owner, item));
     results.events = events;
     const evidence = [];
-    for (const item of args.input.evidence ?? []) evidence.push(await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), item), provenance));
+    for (const item of args.input.evidence ?? []) evidence.push(await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), item), provenance, grant?.boundary));
     results.evidence = evidence;
     if (args.input.research) results.research = await saveResearchRecord(ctx, owner, args.input.research, provenance);
     const stories = [];
@@ -2349,6 +2436,7 @@ type BatchItemResult = {
   sourceId?: string;
   citationId?: string;
   status: "created" | "updated" | "skipped" | "failed";
+  sourceReused?: boolean;
   reason?: string;
   whatToDo?: string;
 };
@@ -2407,7 +2495,7 @@ const BATCH_KEYS_NEEDED: Record<BatchItemKind, BatchKeyKind[]> = {
   connections: ["people", "places", "topics", "events", "sources", "stories"],
 };
 
-type BatchItemOutcome = Pick<BatchItemResult, "sourceId" | "citationId"> & {
+type BatchItemOutcome = Pick<BatchItemResult, "sourceId" | "citationId" | "sourceReused"> & {
   id: string;
   status: "created" | "updated" | "skipped";
   reason?: string;
@@ -2510,11 +2598,12 @@ async function saveOneBatchItem(
           resolved.personas.push(copy);
         }
       }
-      const saved = await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance);
+      const boundary = grantId ? (await ctx.db.get(grantId))?.boundary : undefined;
+      const saved = await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance, boundary);
       const sourceKey = typeof item?.source?.createKey === "string" ? item.source.createKey : undefined;
       if (sourceKey) maps.sources.set(sourceKey, String(saved.sourceId));
       return {
-        id: saved.citationId, sourceId: saved.sourceId, citationId: saved.citationId,
+        id: saved.citationId, sourceId: saved.sourceId, citationId: saved.citationId, sourceReused: saved.sourceReused,
         status: saved.sourceCreated || saved.citationCreated ? "created" : "updated",
       };
     }
@@ -2849,9 +2938,17 @@ export const getPersonSummary = internalQuery({
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
         ...(person.livingStatusUnknown ? { livingStatusUnknown: true } : {}),
         ...(redactCaptureCoverageNote(person.captureCoverage) ? { captureCoverage: redactCaptureCoverageNote(person.captureCoverage) } : {}),
+        alternateNames: person.alternateNames,
+        ...(person.duplicateCandidatePids ? { duplicateCandidatePids: person.duplicateCandidatePids.map(({ fsId }) => ({ fsId })) } : {}),
         researchStatus: person.researchStatus, researchPriority: person.researchPriority, updatedAt: person.updatedAt,
       } : {
         _id: person._id, fsId: person.fsId, name: person.name, sex: person.sex, living: person.living,
+        alternateNames: person.alternateNames, duplicateCandidatePids: person.duplicateCandidatePids,
+        deceasedEvidenceNote: person.deceasedEvidenceNote,
+        ...(!person.death?.date?.original?.trim() && person.death?.date?.year == null ? {
+          deathDateUnknown: true as const,
+          lifespanLabel: deceasedDateUnknownLabel(person.birth?.date?.year ?? qualifiedYear(person.birth?.date?.original)),
+        } : {}),
         birth: person.birth, death: person.death, researchStatus: person.researchStatus,
         researchPriority: person.researchPriority, tags: person.tags,
         ...(person.captureCoverage ? { captureCoverage: person.captureCoverage } : {}),
@@ -3139,5 +3236,22 @@ export const getGapRadar = internalQuery({
       ...(found.length > RADAR_CANDIDATE_SCAN || (selected?.length ?? 0) > SELECTED_PEOPLE_SCAN ? { candidatesCapped: true as const } : {}),
       ...emptyHint,
     });
+  },
+});
+
+export const lookupRecords = internalQuery({
+  args: { principal: principalValidator, grantId: v.optional(v.string()), input: v.any() },
+  handler: async (ctx, args) => {
+    const owner = ownerFromPrincipal(args.principal);
+    await assertGrantPermits(ctx, {
+      owner, principal: args.principal, grantId: args.grantId,
+      toolName: "family_history_lookup_records", input: args.input,
+    });
+    const { queries } = lookupRecordsSchema.parse(args.input);
+    const results = await Promise.all(queries.map(async (query, index) => {
+      const matches = await resolveRecordLookup(ctx, owner, query);
+      return { index, found: matches.length > 0, matches };
+    }));
+    return { results };
   },
 });

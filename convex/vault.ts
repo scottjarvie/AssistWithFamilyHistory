@@ -1,3 +1,5 @@
+import { isKnownDeceased } from "./lib/evidenceDecisions";
+import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { claimExcerpt } from "../lib/atlas/snapshot";
 import { countsReady } from "./vaultCounts";
 import { readDashboard, dashboardFromSnapshot, withFirstAiSetup, type DashboardSummary } from "./dashboard";
@@ -62,10 +64,16 @@ export function getPersonByIdentifier(snapshot: VaultSnapshot, personIdentifier:
   );
 }
 
-function getPersonLifespan(person: Doc<"persons"> | null) {
+export function getPersonLifespan(
+  person: Pick<Doc<"persons">, "living" | "livingStatusUnknown" | "birth" | "death"> | null,
+  yearsOnly = false,
+) {
   if (!person) return "Unknown lifespan";
-  const birth = person.birth?.date?.year ?? person.birth?.date?.original ?? "?";
-  const death = person.death?.date?.year ?? person.death?.date?.original ?? "?";
+  if (person.living === false && !person.livingStatusUnknown && !person.death?.date?.original?.trim() && person.death?.date?.year == null) {
+    return deceasedDateUnknownLabel(person.birth?.date?.year ?? qualifiedYear(person.birth?.date?.original));
+  }
+  const birth = person.birth?.date?.year ?? (yearsOnly ? undefined : person.birth?.date?.original) ?? "?";
+  const death = person.death?.date?.year ?? (yearsOnly ? undefined : person.death?.date?.original) ?? "?";
   return `${birth} to ${death}`;
 }
 
@@ -990,7 +998,27 @@ async function assemblePersonWorkspaceScoped(
 ) {
   const snapshot = await loadPersonScopedSnapshot(ctx, vaultOwnerId, personIdentifier);
   if (!snapshot) return null;
-  return assemblePersonWorkspaceFromSnapshot(snapshot, personIdentifier);
+  const workspace = assemblePersonWorkspaceFromSnapshot(snapshot, personIdentifier);
+  if (!workspace) return null;
+  const person = workspace.person;
+  const variants = (await Promise.all([
+    ctx.db.query("connections").withIndex("by_from_to",
+      q => q.eq("from.kind", "person").eq("from.id", person._id).eq("to.kind", "person"))
+      .filter(q => q.and(q.eq(q.field("vaultOwnerId"), vaultOwnerId), q.eq(q.field("relation"), "spelling_variant"), q.neq(q.field("state"), "rejected"))).take(30),
+    ctx.db.query("connections").withIndex("by_to_from",
+      q => q.eq("to.kind", "person").eq("to.id", person._id).eq("from.kind", "person"))
+      .filter(q => q.and(q.eq(q.field("vaultOwnerId"), vaultOwnerId), q.eq(q.field("relation"), "spelling_variant"), q.neq(q.field("state"), "rejected"))).take(30),
+  ])).flat();
+  const variantIds = new Set(variants.map(row => row.from.id === person._id ? row.to.id : row.from.id));
+  const spellingVariantPeople = !person.living && !person.livingStatusUnknown
+    ? (await Promise.all([...variantIds].map(raw => {
+        const id = ctx.db.normalizeId("persons", raw);
+        return id ? ctx.db.get(id) : null;
+      }))).flatMap(related => related && isKnownDeceased(related, vaultOwnerId)
+        ? [{ id: String(related._id), name: formatPersonName(related), routeId: related.fsId || String(related._id) }]
+        : [])
+    : [];
+  return { ...workspace, spellingVariantPeople };
 }
 
 export const getPeopleExplorer = internalQuery({
@@ -1064,7 +1092,7 @@ export const getPersonOverview = internalQuery({
     );
     if (!workspace) return null;
     const { person, stats, operations, importRuns, researchLog, researchChecks,
-      contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives,
+      contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
       places, media, researchTasks, contextItems, stories, documents } = workspace;
     const latestUpdate = (rows: { updatedAt: number }[]) => rows.reduce(
       (latest, row) => Number.isFinite(row.updatedAt) ? Math.max(latest, row.updatedAt) : latest, 0
@@ -1073,7 +1101,7 @@ export const getPersonOverview = internalQuery({
     // for these two tabs, and reuse the workspace's exact order and readiness.
     return {
       person, stats, operations, importRuns, researchLog, researchChecks,
-      contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives,
+      contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
       places, researchTasks,
       // The scoped loader has already checked owner and person membership.
       media: media.map(({ personIds, ...card }) => {
@@ -1403,7 +1431,7 @@ export const getOperationsQueue = internalQuery({
       personIdentifier: row.routeId,
       displayName: row.displayName,
       relationshipHint: undefined,
-      lifespan: `${row.birth?.date?.year || "?"} to ${row.death?.date?.year || "?"}`,
+      lifespan: getPersonLifespan(row, true),
       keyPlaces: row.keyPlaces,
       completionPercent: row.operations.completionPercent,
       sourceCount: row.stats.sources,

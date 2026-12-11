@@ -330,3 +330,12 @@ test("dossier contrast and touch targets: no translucent danger fills, a 3:1 men
   assert.match(fact, /<a[^>]*class="mt-3 inline-flex min-h-11[^"]*md:pointer-fine:min-h-8"/);
   assert.doesNotMatch(fact, /pointer-coarse:min-h-11/);
 });
+
+test("inferred names and undated deaths are labeled without exposing an inferred flag on redacted headers", () => {
+  const person = { ...deceased, death: undefined, name: { given: "", surname: "Fixture", inferred: true } };
+  const markup = header(person);
+  assert.match(markup, /Inferred name/);
+  assert.match(markup, /Deceased, date unknown/);
+  assert.doesNotMatch(header(person, { redacted: true }), /Inferred name/);
+  assert.doesNotMatch(header({ ...person, livingStatusUnknown: true }), /Deceased, date unknown/);
+});

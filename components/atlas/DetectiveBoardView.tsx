@@ -49,7 +49,16 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
             </article>
           ))}
         </Column>
-        <Column title="Possible duplicates" count={board.totals.duplicates} shown={board.duplicates.length} empty="No possible duplicates are recorded or suggested.">
+        <Column title="Possible duplicates" count={board.totals.duplicates + board.totals.candidatePids} shown={board.duplicates.length + board.candidatePids.length} empty="No possible duplicates are recorded or suggested.">
+          {board.candidatePids.map(({ person, fsId, note }) => (
+            <article key={`${person.id}-candidate-${fsId}`} className={card(person.id)}>
+              <button type="button" onClick={() => onSelect(person.id)} className="min-h-11 text-left font-medium text-foreground hover:underline">
+                {personName(person)}
+              </button>
+              <p className="text-xs text-muted-foreground">Candidate FamilySearch ID <span className="font-mono">{fsId}</span></p>
+              {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+            </article>
+          ))}
           {board.duplicates.map((row) => (
             <article key={`${row.a.id}-${row.b.id}`} className={card(row.a.id)}>
               <p className="font-mono text-[11px] text-muted-foreground">{row.state === "suggested" ? "Suggested by name and birth year" : `Recorded link · ${row.state}`}</p>

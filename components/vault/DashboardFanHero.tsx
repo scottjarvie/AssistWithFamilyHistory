@@ -142,8 +142,8 @@ export function DashboardFanHero({ snapshot }: { snapshot: AtlasSnapshot | null 
               />
               {arc.generation === 0 ? (
                 <text x={cx} y={cy - 30} textAnchor="middle" fill="var(--foreground)" className="pointer-events-none font-sans" fontSize={11.5} fontWeight={600}>
-                  <tspan x={cx}>{clip(person.given || "Unnamed", 13)}</tspan>
-                  <tspan x={cx} dy={13}>{clip(person.surname, 13)}</tspan>
+                  <tspan x={cx}>{clip(person.given || person.surname || "Unnamed", 13)}</tspan>
+                  <tspan x={cx} dy={13}>{person.given && clip(person.surname, 13)}</tspan>
                 </text>
               ) : arc.generation === 1 ? (
                 <text x={label.x} y={label.y + 4} textAnchor="middle" fontSize={fontSize} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">

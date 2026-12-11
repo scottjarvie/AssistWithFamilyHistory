@@ -285,8 +285,8 @@ describe("Family History MCP wire budgets and write-free reads", () => {
 
     const index = await ok(t, "family_history_list_tools");
     expect(index.result.structuredContent.count).toBe(FAMILY_HISTORY_TOOLS.length);
-    // 8,400 B before queue_pulse joined the catalog; one more tool row.
-    expect(index.bytes).toBeLessThanOrEqual(8_600);
+    // Four harvest tool rows add less than 1 KiB to the compact index.
+    expect(index.bytes).toBeLessThanOrEqual(9_600);
     const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
     const [records, alias, invented] = described.result.structuredContent.tools;
     expect(records.inputSchema.properties).toHaveProperty("atomic");

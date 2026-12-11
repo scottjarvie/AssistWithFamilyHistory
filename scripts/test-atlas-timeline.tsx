@@ -20,7 +20,7 @@ import {
   type TimelineEventKind,
 } from "../components/atlas/TimelineView";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
-import { indexAtlas } from "../lib/atlas/graph";
+import { indexAtlas, lifespanLabel } from "../lib/atlas/graph";
 import { assembleAtlasSnapshot, emptyAtlasSnapshot } from "../lib/atlas/snapshot";
 import { buildComparativeTimeline, type TimelineEventMark } from "../lib/atlas/timeline";
 import type { AtlasEvent } from "../lib/atlas/types";
@@ -484,4 +484,11 @@ describe("living-person privacy and TimelineWorkspace integration", () => {
     // Standalone timeline and view both apply min-w-0 grid-cols-[minmax(0,1fr)] so 390px viewports never clip Add or Help.
     assert.match(defaultMarkup, /grid min-w-0 grid-cols-\[minmax\(0,1fr\)\]/);
   });
+});
+
+test("timeline lifespan labels distinguish undated death from unknown status", () => {
+  const undated = { birthYear: 1852, deathYear: null, living: false };
+  assert.equal(lifespanLabel(undated), "1852 · deceased, date unknown");
+  assert.equal(lifespanLabel({ ...undated, birthYear: null }), "Deceased, date unknown");
+  assert.equal(lifespanLabel({ ...undated, livingStatusUnknown: true }), "b. 1852 · status unknown");
 });

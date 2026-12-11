@@ -1,3 +1,6 @@
+import { madeBySchema } from "./madeBy";
+import { duplicateCandidatePidsSchema, hasPersonName } from "./personNames";
+import { SOURCE_TYPES } from "../vault/sourceTypes";
 import { confidenceSchemaFields } from "./confidenceSchema";
 import { z } from "zod";
 import {
@@ -20,7 +23,8 @@ const personFsId = z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9-]+$/).toU
 const placeIdRef = z.string().trim().min(1).max(120)
   .describe("Optional existing vault place ID to link directly.");
 const namePart = z.string().trim().max(100);
-const name = z.object({ given: namePart, surname: namePart }).strict();
+const name = z.object({ given: namePart, surname: namePart, inferred: z.boolean().optional() }).strict();
+const nonBlankName = { message: "Supply a given name or surname." };
 const note = z.string().trim().min(1).max(4_000);
 const detail = z.string().trim().min(1).max(500);
 const modelHint = z.string().trim().min(1).max(100);
@@ -53,7 +57,8 @@ export const treePersonSchema = z.object({
   death: vital.optional(),
   alternateNames: z.array(name.extend({
     type: detail, suffix: namePart.optional(), prefix: namePart.optional(),
-  })).max(24).optional(),
+  }).refine(hasPersonName, nonBlankName)).max(24).optional(),
+  duplicateCandidatePids: duplicateCandidatePidsSchema.optional(),
   spellingVariants: z.array(z.object({ variant: detail, note: detail.optional() }).strict()).max(24).optional(),
   captureCoverage: captureCoverage.optional(),
   notes: note.optional(),
@@ -128,7 +133,7 @@ const sourceContent = z.object({
   fields: z.array(z.object({ label: detail, value: z.string().max(8_000) }).strict()).min(1).max(32).optional(),
   language: detail.optional(),
   location: detail.optional(),
-  madeBy: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]).optional(),
+  madeBy: madeBySchema.optional(),
 }).strict().refine(
   item => (item.text === undefined || item.text.trim().length > 0) && Boolean(item.text?.trim() || item.fields?.length),
   { message: "Supply non-blank verbatim text or indexed fields." },
@@ -155,7 +160,8 @@ export const treeSourceSchema = z.object({
   fsId: z.string().trim().min(1).max(100).optional(),
   importKey: importKey.optional(),
   title: detail,
-  type: z.enum(["census", "vital_record", "church_record", "military", "immigration", "newspaper", "obituary", "photograph", "letter", "book", "website", "repository", "collection", "headstone", "journal", "family_bible", "family_memory", "oral_history", "probate", "land", "court", "directory", "school", "employment", "map", "other"]).optional(),
+  overwrite: z.boolean().optional(),
+  type: z.enum(SOURCE_TYPES).optional(),
   repository: detail.optional(),
   author: detail.optional(),
   publicationDate: detail.optional(),
@@ -168,7 +174,7 @@ export const treeSourceSchema = z.object({
   citations: z.array(citation).max(24).optional(),
   sourceContents: z.array(sourceContent).max(12).optional(),
   sourceFacts: z.array(sourceFact).max(24).optional(),
-}).strict().refine(item => Boolean(item.fsId || item.importKey), { message: "Supply fsId or importKey." });
+}).strict().refine(item => Boolean(item.fsId || item.importKey || item.url), { message: "Supply fsId, importKey, or URL." });
 
 export const treeImportStatusSchema = z.object({ importKey }).strict();
 export const treeImportBatchSchema = z.object({

@@ -1,3 +1,4 @@
+import { FAMILY_HISTORY_MCP_LIMITS } from "../lib/mcp/contract";
 import { confidenceFields } from "./lib/validators";
 import { confidenceDetails } from "../lib/vault/confidence";
 import { evaluateAutoAccept } from "../lib/vault/autoAccept";
@@ -542,6 +543,7 @@ export const commitMcpEvidenceUpload = internalMutation({
     medium: v.optional(exactObjectValidator),
     large: v.optional(exactObjectValidator),
     metadataProposal: metadataProposalValidator,
+    decodedText: v.optional(v.object({ text: v.string(), truncated: v.boolean() })),
   },
   handler: async (ctx, args) => {
     try {
@@ -551,7 +553,8 @@ export const commitMcpEvidenceUpload = internalMutation({
     if (session.state === "ready" && session.mediaId) {
       const media = await ctx.db.get(session.mediaId);
       return { replayed: true as const, mediaId: session.mediaId, original: media?.b2Original,
-        autoAccepted: await canReadAutoAcceptedCopy(ctx, media, grant), storage: await summaryFor(ctx, owner) };
+        autoAccepted: await canReadAutoAcceptedCopy(ctx, media, grant), storage: await summaryFor(ctx, owner),
+        sourceContentId: session.sourceContentId, textTruncated: session.textTruncated };
     }
     if (session.state !== "uploaded" || session.expiresAt <= Date.now()) {
       machineError("UPLOAD_EXPIRED", "That evidence upload is no longer active.", "Begin again with a new operation ID.");
@@ -566,9 +569,10 @@ export const commitMcpEvidenceUpload = internalMutation({
       machineError("VALIDATION_ERROR", "An image needs all three display copies or none.", "Retry the finish call with the same operation ID.");
     }
     const contentType = args.original.contentType.toLowerCase();
+    const isText = contentType === "text/plain" || contentType === "text/markdown";
     const mediaType = contentType.startsWith("audio/")
       ? "audio" as const
-      : contentType === "application/pdf" || contentType === "text/plain"
+      : contentType === "application/pdf" || isText
         ? "document" as const
         : contentType === "image/tiff"
           ? "scan" as const
@@ -603,22 +607,44 @@ export const commitMcpEvidenceUpload = internalMutation({
       createdAt: now,
       updatedAt: now,
     });
+    let sourceContentId: Id<"sourceContents"> | undefined;
+    const text = args.decodedText?.text;
+    if (isText && session.sourceId && text?.trim()) {
+      if (text.length > FAMILY_HISTORY_MCP_LIMITS.sourceContentText) throw new Error("Evidence text exceeds the source content limit.");
+      const source = await ctx.db.get(session.sourceId);
+      if (source?.vaultOwnerId === owner && source.archivedAt === undefined) {
+        const importKey = `media-text:${session.ref}`;
+        const existing = await ctx.db.query("sourceContents").withIndex("by_source_import_key",
+          q => q.eq("sourceId", source._id).eq("importKey", importKey)).unique();
+        sourceContentId = existing?.vaultOwnerId === owner ? existing._id : await ctx.db.insert("sourceContents", {
+          vaultOwnerId: owner, sourceId: source._id, fromMediaId: mediaId, kind: "transcription",
+          text, madeBy: { kind: "chosen_ai" }, importKey,
+          creationProvenance: {
+            actorKind: "chosen_ai", actorId: args.principal.clientId, method: "mcp",
+            evidenceStatus: "source_linked", operationId: session.operationId, recordedAt: now,
+          },
+          createdAt: now,
+        });
+      }
+    }
+    const textTruncated = sourceContentId && args.decodedText?.truncated ? true as const : undefined;
     const media = (await ctx.db.get(mediaId))!;
     const { evidenceIds, privacyRisk, livingOrUnknown } = await mediaAcceptanceEvidence(ctx, owner, media);
     const verdict = evaluateAutoAccept({
       kind: "media", confidenceScore: session.confidenceScore, hasLinkedEvidence: evidenceIds.length > 0,
       livingOrUnknown, privacyRisk,
     });
-    if (verdict.accepted) await ctx.db.patch(mediaId, {
+    const autoAccepted = !isText && verdict.accepted;
+    if (autoAccepted) await ctx.db.patch(mediaId, {
       reviewStatus: "ai_accepted",
       privacyLevel: "family_review",
       privacyReviewNote: "Automatic read-back is limited to cleaned images and the connection that uploaded this evidence.",
     });
-    await recordEvidenceDecision(ctx, owner, "media", mediaId, verdict.accepted ? "supported" : verdict.reason, {
+    await recordEvidenceDecision(ctx, owner, "media", mediaId, verdict.accepted ? (isText ? "privacy" : "supported") : verdict.reason, {
       evidenceIds, record: media, actor: { grantId: session.grantId, operationId: session.operationId, clientId: session.clientId },
     });
-    await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now });
-    return { replayed: false as const, mediaId, autoAccepted: verdict.accepted, original: args.original, storage:await summaryFor(ctx,owner) };
+    await ctx.db.patch(session._id, { state: "ready", mediaId, finalizedAt: now, sourceContentId, textTruncated });
+    return { replayed: false as const, mediaId, autoAccepted, original: args.original, sourceContentId, textTruncated, storage:await summaryFor(ctx,owner) };
     } catch(error) {const refusal=uploadRefusalOf(error);if(refusal)return {refusal};throw error;}
   },
 });

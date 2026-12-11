@@ -38,11 +38,16 @@ export function qualifiedYear(value?: string | null): string | undefined {
 
 /**
  * "1852–1921" when both ends are exact years. A qualified or ranged end is
- * spelled out and the dash gets room ("about 1888 – before 1921"). An unknown
- * end stays "?" so the span still reads at a glance.
+ * spelled out and the dash gets room ("about 1888 – before 1921").
  */
-export function lifespanLabel(birth?: string | null, death?: string | null, living?: boolean): string {
-  const start = qualifiedYear(birth) ?? "?";
+export function deceasedDateUnknownLabel(birth?: string | number | null) {
+  return birth ? `${birth} · deceased, date unknown` : "Deceased, date unknown";
+}
+
+export function lifespanLabel(birth?: string | null, death?: string | null, living?: boolean, livingStatusUnknown?: boolean): string {
+  const year = qualifiedYear(birth);
+  if (living === false && !livingStatusUnknown && !death?.trim()) return deceasedDateUnknownLabel(year);
+  const start = year ?? "?";
   const end = living ? "living" : qualifiedYear(death) ?? "?";
   const exact = (part: string) => /^(?:\d{3,4}|\?|living)$/.test(part);
   return exact(start) && exact(end) ? `${start}–${end}` : `${start} – ${end}`;

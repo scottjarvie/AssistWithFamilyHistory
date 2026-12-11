@@ -1,3 +1,7 @@
+import { hasPublishedSourceDependents } from "../mcpFamilyHistory";
+import { sourceIdentityFields } from "../../lib/vault/sourceIdentity";
+import { normalizeMadeBy } from "../../lib/mcp/madeBy";
+import { findSourceByLocation, sourceByMcpImportKey, sourcesByFsId, sourcesByImportKey } from "./sourceIdentity";
 import { assessClaim } from "./evidenceDecisions";
 import type { SourceOriginalAvailability } from "../../lib/vault/captureCompleteness";
 import { confidenceBand, confidenceDetails } from "../../lib/vault/confidence";
@@ -206,13 +210,15 @@ export function treeEvidenceWriter(
   }
 
   async function saveSource(input: HarvestSource): Promise<HarvestOutcome> {
-    const [byFs, byKey] = await Promise.all([
-      input.fsId ? ctx.db.query("sources").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", input.fsId)).take(2) : [],
-      input.importKey ? ctx.db.query("sources").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", input.importKey)).take(2) : [],
+    const [byMapping, byFs, byKey] = await Promise.all([
+      sourceByMcpImportKey(ctx, owner, input.importKey),
+      input.fsId ? sourcesByFsId(ctx, owner, input.fsId).take(2) : [],
+      input.importKey ? sourcesByImportKey(ctx, owner, input.importKey).take(2) : [],
     ]);
     if (byFs.length > 1 || byKey.length > 1) return failed("AMBIGUOUS_SOURCE_KEY");
-    if (byFs[0] && byKey[0] && byFs[0]._id !== byKey[0]._id) return failed("SOURCE_KEY_CONFLICT");
-    let existing = byFs[0] ?? byKey[0];
+    const ids = new Set([byMapping, byFs[0], byKey[0]].flatMap(row => row ? [row._id] : []));
+    if (ids.size > 1) return failed("SOURCE_KEY_CONFLICT");
+    let existing = byMapping ?? byFs[0] ?? byKey[0];
     if (!existing && !write) {
       const matchedId = [...previewSources.entries()].find(([, state]) =>
         (input.fsId && state.fsId === input.fsId) || (input.importKey && state.importKey === input.importKey),
@@ -222,18 +228,24 @@ export function treeEvidenceWriter(
         if (doc && doc.vaultOwnerId === owner) existing = doc;
       }
     }
+    const matchedByLocation = !existing && await findSourceByLocation(ctx, owner, input);
+    if (matchedByLocation) existing = matchedByLocation;
     if (existing?.archivedAt !== undefined) return failed("ARCHIVED_SOURCE");
     const existingPreview = existing ? previewSources.get(String(existing._id)) : undefined;
     const effectiveFsId = existingPreview?.fsId ?? existing?.fsId;
     const effectiveImportKey = existingPreview?.importKey ?? existing?.importKey;
     const effectiveAvailability = existingPreview?.originalAvailability ?? existing?.originalAvailability;
     if ((effectiveFsId && input.fsId && effectiveFsId !== input.fsId) ||
-        (effectiveImportKey && input.importKey && effectiveImportKey !== input.importKey)) return failed("SOURCE_KEY_CONFLICT");
+        (!matchedByLocation && !byMapping && effectiveImportKey && input.importKey && effectiveImportKey !== input.importKey)) {
+      return failed("SOURCE_KEY_CONFLICT");
+    }
     const normalize = (text?: string) => (text ?? "").replace(/\r\n/g, "\n").trim();
-    if (existing && (
+    const metadataDiffers = Boolean(existing && (
       normalize(input.title) !== normalize(existing.title) ||
       (input.notes !== undefined && normalize(input.notes) !== normalize(existing.notes))
-    )) {
+    ));
+    if (existing && metadataDiffers && (!input.overwrite ||
+        (normalize(input.title) !== normalize(existing.title) && await hasPublishedSourceDependents(ctx, owner, existing._id)))) {
       return { status: "failed", code: "SOURCE_METADATA_DIFFERS", recordId: existing._id };
     }
 
@@ -273,7 +285,17 @@ export function treeEvidenceWriter(
       if (!known) return failed("UNRESOLVED_CITATION");
       knownCitations.set(key, known._id);
     }
-    const newIdentity = existing && ((!effectiveFsId && input.fsId) || (!effectiveImportKey && input.importKey));
+    const effectiveIdentity = {
+      fsId: effectiveFsId ?? input.fsId,
+      importKey: effectiveImportKey ?? input.importKey,
+      url: existing?.url ?? input.url,
+      externalIds: existing?.externalIds,
+    };
+    const identity = sourceIdentityFields(effectiveIdentity);
+    identity.arkKey ??= sourceIdentityFields(input).arkKey;
+    const newIdentity = existing && (effectiveIdentity.fsId !== existing.fsId ||
+      effectiveIdentity.importKey !== existing.importKey || effectiveIdentity.url !== existing.url ||
+      identity.normalizedUrl !== existing.normalizedUrl || identity.arkKey !== existing.arkKey);
     const availabilityChanged = Boolean(
       existing && input.originalAvailability !== undefined && input.originalAvailability !== effectiveAvailability,
     );
@@ -293,7 +315,7 @@ export function treeEvidenceWriter(
       const previewLinks = new Set(existingPreview?.links ?? []);
       const previewContents = new Set(existingPreview?.contents ?? []);
       const previewFacts = new Set(existingPreview?.facts ?? []);
-      let changed = Boolean(newIdentity || availabilityChanged);
+      let changed = Boolean(newIdentity || availabilityChanged || metadataDiffers);
 
       for (const row of citations) {
         const alreadyInPreview = previewCitations.has(row.importKey);
@@ -351,6 +373,7 @@ export function treeEvidenceWriter(
     const sourceId = existing?._id ?? await db.insert("sources", {
       vaultOwnerId: owner, title: input.title, type: input.type ?? "other", fsId: input.fsId,
       importKey: input.importKey, repository: input.repository, author: input.author, url: input.url,
+      ...identity,
       publicationDate: input.publicationDate, recordDate: input.recordDate, recordPlace: importPlace(input.recordPlace),
       citationText: input.citationText, notes: input.notes,
       ...(input.originalAvailability ? { originalAvailability: input.originalAvailability } : {}),
@@ -359,9 +382,16 @@ export function treeEvidenceWriter(
       creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
       createdAt: now, updatedAt: now,
     });
-    if (existing && (newIdentity || availabilityChanged)) {
+    if (existing && (newIdentity || availabilityChanged || metadataDiffers)) {
+      if (metadataDiffers) {
+        await db.insert("sourceMetadataHistory", {
+          vaultOwnerId: owner, sourceId, title: existing.title, notes: existing.notes,
+          previousUpdatedAt: existing.updatedAt, changedAt: now, operationId: write.provenance.operationId,
+        });
+      }
       await db.patch(sourceId, {
-        ...(newIdentity ? { fsId: existing.fsId ?? input.fsId, importKey: existing.importKey ?? input.importKey } : {}),
+        ...(newIdentity ? { fsId: effectiveIdentity.fsId, importKey: effectiveIdentity.importKey, url: effectiveIdentity.url, ...identity } : {}),
+        ...(metadataDiffers ? { title: input.title, notes: input.notes ?? existing.notes } : {}),
         ...(availabilityChanged ? { originalAvailability: input.originalAvailability } : {}),
         updatedAt: now,
       });
@@ -391,7 +421,7 @@ export function treeEvidenceWriter(
       const { kind, fields, text, language, location } = row;
       await db.insert("sourceContents", {
         vaultOwnerId: owner, sourceId, importKey, kind, fields, text, language, location,
-        madeBy: { kind: row.madeBy ?? "other" }, creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
+        madeBy: normalizeMadeBy(row.madeBy), creationProvenance: { ...write.provenance, evidenceStatus: "source_linked" },
         createdAt: now,
       });
       changed = true;

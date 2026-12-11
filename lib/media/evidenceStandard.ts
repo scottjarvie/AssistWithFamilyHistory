@@ -45,6 +45,7 @@ export const EVIDENCE_FILE_TYPES = [
   "image/tiff",
   ...AUDIO_TYPES,
   "text/plain",
+  "text/markdown",
 ] as const;
 export type EvidenceFileType = (typeof EVIDENCE_FILE_TYPES)[number];
 

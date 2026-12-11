@@ -1,3 +1,5 @@
+import { deceasedDateUnknownLabel } from "../vault/lifespan";
+import type { AtlasConnection } from "./types";
 /**
  * Ancestral Origins, Surname & Spelling-Variant Explorer, and Deceased Lifespan
  * & Era Distribution builders over an allowlisted AtlasSnapshot.
@@ -170,12 +172,12 @@ export function generationLabel(gen1Based: number): string {
 
 /** Privacy-safe lifespan string that NEVER exposes a living or unknown-status person's birth year. */
 export function privacySafeLifespan(
-  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living" | "livingStatusUnknown">,
+  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living" | "livingStatusUnknown"> & Partial<Pick<AtlasPerson, "deathDate">>,
 ): string {
   if (person.livingStatusUnknown) return "Living status unknown";
   if (person.living) return "Living";
-  if (person.birthYear === null && person.deathYear === null) return "Dates unknown";
-  return `${person.birthYear ?? "?"}–${person.deathYear ?? "?"}`;
+  if (person.deathYear === null && !person.deathDate) return deceasedDateUnknownLabel(person.birthYear);
+  return `${person.birthYear ?? "?"}–${person.deathYear ?? person.deathDate ?? "?"}`;
 }
 
 const SURNAME_PARTICLES = new Set([
@@ -469,7 +471,7 @@ function buildLifespanDistribution(entries: OriginPersonRef[]): LifespanDistribu
   };
 }
 
-function buildSurnameClusters(entries: OriginPersonRef[]): {
+export function buildSurnameClusters(entries: OriginPersonRef[], connections: readonly AtlasConnection[] = []): {
   clusters: SurnameCluster[];
   unnamedCount: number;
 } {
@@ -519,6 +521,14 @@ function buildSurnameClusters(entries: OriginPersonRef[]): {
       const vKey = normalizeSurnameKey(extracted);
       if (vKey) union(row.key, vKey);
     }
+  }
+
+  const byPerson = new Map(namedEntries.map(row => [row.entry.person.id, row.key]));
+  for (const connection of connections) {
+    if (connection.relation !== "spelling_variant" || connection.fromKind !== "person" || connection.toKind !== "person") continue;
+    const from = byPerson.get(connection.fromId);
+    const to = byPerson.get(connection.toId);
+    if (from && to) union(from, to);
   }
 
   type Acc = {
@@ -848,7 +858,7 @@ export function buildOriginsReport(
   const regions = buildOriginBuckets(allScoped, "region");
   const unknownOriginPeople = allScoped.filter((entry) => entry.originCountry === null);
   const knownOriginCount = allScoped.length - unknownOriginPeople.length;
-  const { clusters: surnames, unnamedCount: unnamedSurnameCount } = buildSurnameClusters(allScoped);
+  const { clusters: surnames, unnamedCount: unnamedSurnameCount } = buildSurnameClusters(allScoped, snapshot.connections);
   const lifespans = buildLifespanDistribution(allScoped);
 
   return {

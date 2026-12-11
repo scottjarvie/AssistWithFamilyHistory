@@ -59,8 +59,8 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
                 );
               })}
               <circle cx={CENTER} cy={CENTER} r={34} fill="var(--secondary)" stroke="var(--accent)" strokeWidth={2} />
-              <text x={CENTER} y={CENTER - 2} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--foreground)" className="font-sans">{clip(network.focus.given || "Unnamed", 12)}</text>
-              <text x={CENTER} y={CENTER + 13} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)" className="font-sans">{clip(network.focus.surname, 12)}</text>
+              <text x={CENTER} y={CENTER - 2} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--foreground)" className="font-sans">{clip(network.focus.given || network.focus.surname || "Unnamed", 12)}</text>
+              <text x={CENTER} y={CENTER + 13} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)" className="font-sans">{network.focus.given && clip(network.focus.surname, 12)}</text>
               {nodes.map((node) => {
                 const point = polar(CENTER, CENTER, OUTER * node.radius, node.angle + 90);
                 const active = node.person.id === selectedId || node.person.id === hovered;

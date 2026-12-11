@@ -420,6 +420,7 @@ export function PersonDossier({
   const birthPlace = placeLabel(index, person.birthPlaceId, person.birthPlaceName);
   const deathPlace = placeLabel(index, person.deathPlaceId, person.deathPlaceName);
   const livingTag = person.livingStatusUnknown ? " · Living status unknown" : person.living ? " · Living" : "";
+  const deathDateUnknown = !person.living && !person.livingStatusUnknown && !person.deathDate && person.deathYear === null;
   const deathRecorded = [person.deathDate ?? (person.deathYear !== null ? String(person.deathYear) : null), deathPlace].filter(Boolean).join(" · ");
   return (
     <aside aria-label={`Dossier for ${personName(person)}`} className="folio-tray p-3 sm:p-4">
@@ -442,7 +443,7 @@ export function PersonDossier({
         {!person.living ? (
           <div className="flex gap-2">
             <dt className="w-12 shrink-0 text-xs leading-5 text-muted-foreground">Died</dt>
-            <dd className="min-w-0 text-foreground">{deathRecorded || "Not recorded"}</dd>
+            <dd className="min-w-0 text-foreground">{deathDateUnknown ? ["Deceased, date unknown", deathPlace].filter(Boolean).join(" · ") : deathRecorded || "Not recorded"}</dd>
           </div>
         ) : deathRecorded ? (
           <div>

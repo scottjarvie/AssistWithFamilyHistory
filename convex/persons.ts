@@ -1,3 +1,5 @@
+import { hasPersonName } from "../lib/mcp/personNames";
+import { alternatePersonNameValidator, personNameFields } from "./lib/validators";
 import { purgePersonHistory } from "./personHistory";
 import { v } from "convex/values";
 import { internalMutation as mutation, internalQuery as query } from "./searchServer";
@@ -8,23 +10,12 @@ export const create = mutation({
   args: {
     fsId: v.optional(v.string()),
     name: v.object({
-      given: v.string(),
-      surname: v.string(),
+      ...personNameFields,
       suffix: v.optional(v.string()),
       prefix: v.optional(v.string()),
       nickname: v.optional(v.string()),
     }),
-    alternateNames: v.optional(
-      v.array(
-        v.object({
-          type: v.string(),
-          given: v.string(),
-          surname: v.string(),
-          suffix: v.optional(v.string()),
-          prefix: v.optional(v.string()),
-        })
-      )
-    ),
+    alternateNames: v.optional(v.array(alternatePersonNameValidator)),
     sex: v.union(v.literal("male"), v.literal("female"), v.literal("unknown")),
     living: v.boolean(),
     birth: v.optional(
@@ -83,6 +74,9 @@ export const create = mutation({
     tags: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
+    if (!hasPersonName(args.name) || args.alternateNames?.some(name => !hasPersonName(name))) {
+      throw new Error("Each name needs a given name or surname.");
+    }
     const now = Date.now();
     const personId = await ctx.db.insert("persons", {
       ...args,
@@ -201,24 +195,13 @@ export const update = mutation({
     fsId: v.optional(v.string()),
     name: v.optional(
       v.object({
-        given: v.string(),
-        surname: v.string(),
+        ...personNameFields,
         suffix: v.optional(v.string()),
         prefix: v.optional(v.string()),
         nickname: v.optional(v.string()),
       })
     ),
-    alternateNames: v.optional(
-      v.array(
-        v.object({
-          type: v.string(),
-          given: v.string(),
-          surname: v.string(),
-          suffix: v.optional(v.string()),
-          prefix: v.optional(v.string()),
-        })
-      )
-    ),
+    alternateNames: v.optional(v.array(alternatePersonNameValidator)),
     sex: v.optional(v.union(v.literal("male"), v.literal("female"), v.literal("unknown"))),
     living: v.optional(v.boolean()),
     birth: v.optional(
@@ -278,6 +261,9 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args;
+    if ((updates.name && !hasPersonName(updates.name)) || updates.alternateNames?.some(name => !hasPersonName(name))) {
+      throw new Error("Each name needs a given name or surname.");
+    }
     
     await ctx.db.patch(id, {
       ...updates,

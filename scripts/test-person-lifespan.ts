@@ -46,6 +46,9 @@ test("a date with no year is unknown, never invented", () => {
 test("the lifespan line never presents an estimate as an exact year", () => {
   assert.equal(lifespanLabel("1852", "1921"), "1852–1921");
   assert.equal(lifespanLabel("12 Mar 1852", undefined), "1852–?");
+  assert.equal(lifespanLabel("12 Mar 1852", undefined, false), "1852 · deceased, date unknown");
+  assert.equal(lifespanLabel(undefined, undefined, false), "Deceased, date unknown");
+  assert.equal(lifespanLabel(undefined, undefined, false, true), "?–?");
   assert.equal(lifespanLabel(undefined, "1921"), "?–1921");
   assert.equal(lifespanLabel("1950", undefined, true), "1950–living");
   assert.equal(lifespanLabel("ABT 1888", "1921"), "about 1888 – 1921");
@@ -56,6 +59,6 @@ test("the lifespan line never presents an estimate as an exact year", () => {
 
 test("the dossier header uses the qualifier-preserving lifespan with tabular numerals", () => {
   const header = readFileSync("components/vault/PersonHeader.tsx", "utf8");
-  assert.match(header, /<p className="figure [^"]*">\{lifespanLabel\(person\.birth\?\.date\?\.original, person\.death\?\.date\?\.original, /);
+  assert.match(header, /<p className="figure [^"]*">\{lifespanLabel\(\s*person\.birth\?\.date\?\.original[^,]*,\s*person\.death\?\.date\?\.original[^,]*,/);
   assert.doesNotMatch(header, /function lifespan\(/);
 });

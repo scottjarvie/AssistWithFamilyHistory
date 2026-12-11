@@ -35,6 +35,10 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
   relationshipActions?:PromoteRelationshipActions}) {
   const routeId = workspace.person.routeId || personId;
   const atlasPersonId = String(workspace.person._id);
+  const candidates = workspace.person.living === false && !workspace.person.livingStatusUnknown
+    ? workspace.person.duplicateCandidatePids ?? []
+    : [];
+  const spellingVariantPeople = workspace.spellingVariantPeople ?? [];
   const validRels = workspace.relationships.filter((row): row is NonNullable<typeof row> => row !== null);
   const relatives: Relative[] = describeRelatives(atlasPersonId, validRels satisfies readonly RelationshipRow[]);
   const pendingRelatives = relatives.filter(relative => relative.role.needsReview).length;
@@ -205,7 +209,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               )}
           </WorkspaceSection>
         </div>},
-{id:"relationships",label:"Relationships",count:workspace.relationships.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
+{id:"relationships",label:"Relationships",count:workspace.relationships.length + spellingVariantPeople.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
           <WorkspaceSection title="Family" description="Each relative with their role from this person's point of view. Links waiting for review stay pencilled in.">
             {relationshipActions && !readonlyPreview ? <div className="mb-4"><PromoteRelationshipsBanner personId={routeId} pendingCount={pendingRelatives} actions={relationshipActions}/></div> : null}
             {validRels.length === 0 ? (
@@ -227,6 +231,17 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               </ul>
             )}
           </WorkspaceSection>
+          {spellingVariantPeople.length > 0 ? (
+            <WorkspaceSection className="mt-8" title="Linked spelling variants">
+              <ul className="divide-y divide-border">
+                {spellingVariantPeople.map(person => (
+                  <li key={person.id}>
+                    <SafeLink href={`/app/people/${encodeURIComponent(person.routeId)}`} className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">{person.name}</SafeLink>
+                  </li>
+                ))}
+              </ul>
+            </WorkspaceSection>
+          ) : null}
           {workspace.provisionalRelatives.length > 0 ? (
             <WorkspaceSection className="mt-8" title="Provisional relatives" description="Named relatives discovered in sources that still need promotion or merge review.">
               <ul className="divide-y divide-border border-y border-border">
@@ -341,7 +356,15 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">{priorities}{importNotice}<EvidenceStream entries={stream}/>
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
+    {candidates.length > 0 ? (
+      <WorkspaceSection title="Duplicate candidates">
+        <ul aria-label="Candidate FamilySearch IDs" className="flex flex-wrap gap-2">
+          {candidates.map(({ fsId, note }) => <li key={fsId}><Badge variant="outline" className="font-mono" title={note}>{fsId}</Badge></li>)}
+        </ul>
+      </WorkspaceSection>
+    ) : null}
+    {priorities}{importNotice}<EvidenceStream entries={stream}/>
           {/* What's next leads; readiness and actions follow; the detailed numbers come last. */}
           <WorkspaceSection title="Story readiness" description="Research coverage helps plan a draft. Review, privacy, and publication checks happen on the saved story.">
                 <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>

@@ -67,7 +67,7 @@ export function buildVital(kind: VitalKind, person: Pick<Person,"living"|"living
       ...(status === "hearsay" ? { note: "Recorded from family memory. Look for a record that confirms it." } : {}),
     };
   };
-  const date = stored?.date?.original ?? (kind === "burial" ? first?.date ?? first?.value : undefined);
+  const date = stored?.date?.original || stored?.date?.year?.toString() || (kind === "burial" ? first?.date ?? first?.value : undefined);
   const place = stored?.place?.original ?? (kind === "burial" ? first?.place : undefined);
   return { kind, label: kind === "birth" ? "Born" : kind === "death" ? "Died" : "Buried", date: fieldFact("date", date), place: fieldFact("place", place), candidateCount: candidates.length, target };
 }
@@ -137,8 +137,8 @@ function provenanceDetail(person: { fsId?: string; creationProvenance?: Provenan
   </>;
 }
 
-function VitalRow({ vital }: { vital: Vital }) {
-  const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? "Unknown death" : "Not recorded";
+function VitalRow({ vital, deceased }: { vital: Vital; deceased: boolean }) {
+  const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? (deceased ? "Deceased, date unknown" : "Unknown death") : "Not recorded";
   return <div className="flex min-w-0 flex-col gap-0.5 py-2">
     <dt className="text-xs text-muted-foreground">{vital.label}</dt>
     <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} /> : <span className="text-muted-foreground">{missing}</span>}</dd>
@@ -148,10 +148,12 @@ function VitalRow({ vital }: { vital: Vital }) {
 }
 
 /** The identity dossier. Canonical details are never represented as proven source claims. */
-export function PersonHeader({person,stats,operations,routeId,researchTaskCount=0,sourceFacts=[],sources=[],relatives=[],showHistory=false,includeProposedAtlas=false}:{
-  person:Person;stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;
+export function PersonHeader({person,stats,operations,routeId,redacted=false,researchTaskCount=0,sourceFacts=[],sources=[],relatives=[],showHistory=false,includeProposedAtlas=false}:{
+  person:Person;stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;redacted?:boolean;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;
   sourceFacts?:readonly VitalSourceFact[];sources?:readonly VitalSource[];relatives?:readonly Relative[];
 }) {
+  const deceased = person.living === false && !person.livingStatusUnknown;
+  const deathDateUnknown = deceased && !person.death?.date?.original?.trim() && person.death?.date?.year == null;
   const critical=operations.requiredMissingCount;
   const vitals=(["birth","death","burial"] as const).map(kind=>buildVital(kind,person,sourceFacts,sources)).filter((vital):vital is Vital=>vital!==null);
   const claims=sourceFacts.filter(fact=>fact.status!=="rejected");
@@ -170,14 +172,19 @@ export function PersonHeader({person,stats,operations,routeId,researchTaskCount=
         <h1 className="min-w-0 flex-1 text-4xl leading-[1.1] [overflow-wrap:anywhere]">{person.displayName}</h1>
         {showHistory && <PersonHistory key={person._id} personId={person._id} />}
       </div>
-      <p className="figure mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(person.birth?.date?.original, person.death?.date?.original, !person.livingStatusUnknown && person.living)}
-        <span aria-hidden="true">·</span>
-        <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span>
+      {!redacted && person.name?.inferred === true ? <p className="mt-1 text-xs text-muted-foreground">Inferred name</p> : null}
+      <p className="figure mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(
+        person.birth?.date?.original || person.birth?.date?.year?.toString(),
+        person.death?.date?.original || person.death?.date?.year?.toString(),
+        person.living, person.livingStatusUnknown,
+      )}
+        {!deathDateUnknown ? <><span aria-hidden="true">·</span>
+          <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span></> : null}
         {person.fsId ? <><span aria-hidden="true">·</span><span className="figure">{person.fsId}</span></> : null}
         {origin ? <ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /> : null}
       </p>
 
-      <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital}/>)}</dl>
+      <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital} deceased={deceased}/>)}</dl>
 
       <details className="group border-b border-border">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">

@@ -107,3 +107,36 @@ describe("non-image evidence originals", () => {
     })).rejects.toThrow(/SHA-256/);
   });
 });
+
+describe("text evidence", () => {
+  it("streams Markdown through a split code point and truncates on a valid boundary", async () => {
+    const prefix = "# Transcript\n" + "a".repeat(99_986);
+    expect(prefix).toHaveLength(99_999);
+    const bytes = text(prefix + "𐐀 end");
+    const store = storeFor(bytes, "text/markdown");
+    store.digest = async (_key, _version, onChunk) => {
+      onChunk?.(bytes.subarray(0, 100_001));
+      onChunk?.(bytes.subarray(100_001));
+      return { sha256: sha256Hex(bytes), sizeBytes: bytes.length, head: bytes.subarray(0, 64 * 1024) };
+    };
+    store.read = vi.fn(async () => { throw new Error("Text should stream with the hash"); });
+    const result = await finalizeEvidenceFile({
+      store, objectKey: "k", declaredContentType: "text/markdown",
+      declaredSizeBytes: bytes.length, expectedSha256: sha256Hex(bytes),
+    });
+    expect(result.decodedText).toEqual({ text: prefix, truncated: true });
+    expect(result.original).toMatchObject({ contentType: "text/markdown", sizeBytes: bytes.length });
+    expect(store.read).not.toHaveBeenCalled();
+  });
+
+  it("reads text beyond a digest-only sample and rejects invalid UTF-8 in the full file", async () => {
+    const original = "x".repeat(70_000) + " exact final line\r\n";
+    const bytes = text(original);
+    const store = storeFor(bytes, "text/plain");
+    store.digest = async () => ({ sha256: sha256Hex(bytes), sizeBytes: bytes.length, head: bytes.subarray(0, 64 * 1024) });
+    const args = { store, objectKey: "k", declaredContentType: "text/plain", declaredSizeBytes: bytes.length, expectedSha256: sha256Hex(bytes) };
+    expect((await finalizeEvidenceFile(args)).decodedText).toEqual({ text: original, truncated: false });
+    bytes[bytes.length - 1] = 255;
+    await expect(finalizeEvidenceFile({ ...args, expectedSha256: sha256Hex(bytes) })).rejects.toThrow();
+  });
+});

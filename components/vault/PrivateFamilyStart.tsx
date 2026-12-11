@@ -53,6 +53,7 @@ function PersonFields({
       <legend className="px-2 font-display text-2xl font-semibold text-foreground">
         {heading}
       </legend>
+      <p className="mt-1 text-sm text-muted-foreground">Enter a given name, a family name, or both.</p>
       <div className="mt-2 grid gap-5 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={`${fieldPrefix}-given`}>Given name</Label>
@@ -63,11 +64,10 @@ function PersonFields({
             autoComplete="off"
             maxLength={100}
             className="min-h-11 bg-card"
-            required
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${fieldPrefix}-surname`}>Family or last name <span className="text-muted-foreground">(optional)</span></Label>
+          <Label htmlFor={`${fieldPrefix}-surname`}>Family or last name</Label>
           <Input
             id={`${fieldPrefix}-surname`}
             value={person.surname}
@@ -215,8 +215,8 @@ export function PrivateFamilyStart() {
   const firstName = displayName(startingPerson) || "the first person";
   const secondName = displayName(relatedPerson) || "the related person";
   const detailsComplete =
-    Boolean(startingPerson.given.trim()) &&
-    Boolean(relatedPerson.given.trim()) &&
+    Boolean(startingPerson.given.trim() || startingPerson.surname.trim()) &&
+    Boolean(relatedPerson.given.trim() || relatedPerson.surname.trim()) &&
     Boolean(startingPerson.living) &&
     Boolean(relatedPerson.living) &&
     (!createHandoff || Boolean(directive.trim()));

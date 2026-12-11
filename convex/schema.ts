@@ -21,6 +21,7 @@ import {
   sourceOriginalAvailabilityValidator,
   confidenceFields,
   acceptanceTarget,
+  sourceTypeValidator, personNameFields, alternatePersonNameValidator, duplicateCandidatePidsValidator,
 } from "./lib/validators";
 
 /**
@@ -325,26 +326,15 @@ export default defineSchema({
     
     // Name structure (primary name)
     name: v.object({
-      given: v.string(),
-      surname: v.string(),
+      ...personNameFields,
       suffix: v.optional(v.string()),
       prefix: v.optional(v.string()),
       nickname: v.optional(v.string()),
     }),
     
     // Alternate names (married names, nicknames, spelling variations)
-    alternateNames: v.optional(
-      v.array(
-        v.object({
-          type: v.string(),                     // "BirthName", "MarriedName", "Nickname", "AlsoKnownAs", etc.
-          given: v.string(),
-          surname: v.string(),
-          suffix: v.optional(v.string()),
-          prefix: v.optional(v.string()),
-        })
-      )
-    ),
-    
+    alternateNames: v.optional(v.array(alternatePersonNameValidator)),
+
     // Basic attributes
     sex: v.union(v.literal("male"), v.literal("female"), v.literal("unknown")),
     living: v.boolean(),
@@ -354,6 +344,7 @@ export default defineSchema({
     gedcomImportKey: v.optional(v.string()),
     deceasedEvidenceNote: v.optional(v.string()),
     spellingVariants: v.optional(v.array(spellingVariantValidator)),
+    duplicateCandidatePids: v.optional(duplicateCandidatePidsValidator),
     
     // Embedded common facts for fast reads (GEDCOM X: Facts)
     // These are duplicated in the events table for complex queries
@@ -713,36 +704,11 @@ export default defineSchema({
     archivedAt: v.optional(v.number()), archivedBy: v.optional(v.string()),
     vaultOwnerId: v.optional(v.string()),
     title: v.string(),
-    type: v.union(
-      v.literal("census"),
-      v.literal("vital_record"),
-      v.literal("church_record"),
-      v.literal("military"),
-      v.literal("immigration"),
-      v.literal("newspaper"),
-      v.literal("obituary"),
-      v.literal("photograph"),
-      v.literal("letter"),
-      v.literal("book"),
-      v.literal("website"),
-      v.literal("repository"),
-      v.literal("collection"),
-      v.literal("headstone"),
-      v.literal("journal"),
-      v.literal("family_bible"),
-      v.literal("family_memory"),
-      v.literal("oral_history"),
-      v.literal("probate"),
-      v.literal("land"),
-      v.literal("court"),
-      v.literal("directory"),
-      v.literal("school"),
-      v.literal("employment"),
-      v.literal("map"),
-      v.literal("other")
-    ),
+    type: sourceTypeValidator,
     
     // Source details
+    normalizedUrl: v.optional(v.string()),
+    arkKey: v.optional(v.string()),
     repository: v.optional(v.string()),
     url: v.optional(v.string()),
     fsId: v.optional(v.string()),
@@ -789,6 +755,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["vaultOwnerId", "archivedAt"] })
+    .index("by_owner_normalized_url", ["vaultOwnerId", "normalizedUrl"])
+    .index("by_owner_ark", ["vaultOwnerId", "arkKey"])
     .index("by_owner_url_title", ["vaultOwnerId", "url", "title"])
     .index("by_owner_fsId", ["vaultOwnerId", "fsId"])
     .index("by_owner_import_key", ["vaultOwnerId", "importKey"])
@@ -1075,6 +1043,7 @@ export default defineSchema({
       v.literal("supports"),
       v.literal("contradicts"),
       v.literal("possibly_same_as"),
+      v.literal("spelling_variant"),
       v.literal("related"),
     ),
     reason: v.optional(v.string()),
@@ -1315,6 +1284,8 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
     finalizedAt: v.optional(v.number()),
+    sourceContentId: v.optional(v.id("sourceContents")),
+    textTruncated: v.optional(v.literal(true)),
     failedAt: v.optional(v.number()),
     failureCode: v.optional(v.string()),
     mediaId: v.optional(v.id("media")),

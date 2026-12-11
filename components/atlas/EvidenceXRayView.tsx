@@ -1,5 +1,7 @@
 "use client";
 
+import { statusLabel } from "@/components/records/WorkspaceSection";
+
 import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
 import { useMemo, useState } from "react";
 import { buildEvidenceXRay } from "@/lib/atlas/research";
@@ -92,7 +94,7 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
                   >
                     <span className="line-clamp-2 text-sm font-medium text-foreground">{row.source.title}</span>
                     <span className="font-mono text-[11px] text-muted-foreground">
-                      {row.source.type.replaceAll("_", " ")} · {row.personCount} people · {row.claimCount} claims{row.conflictCount ? ` · ${row.conflictCount} conflict` : ""}
+                      {statusLabel(row.source.type)} · {row.personCount} people · {row.claimCount} claims{row.conflictCount ? ` · ${row.conflictCount} conflict` : ""}
                     </span>
                   </button>
                 </li>
@@ -104,7 +106,7 @@ export function EvidenceXRayView({ snapshot, selectedId, initialSourceId = null,
         {selected && (
           <div className="grid content-start gap-3">
             <div className="folio-tray p-4">
-              <p className="font-mono text-[11px] text-muted-foreground">{selected.source.type.replaceAll("_", " ")}{selected.source.recordDate ? ` · ${selected.source.recordDate}` : ""}{selected.source.repository ? ` · ${selected.source.repository}` : ""}</p>
+              <p className="font-mono text-[11px] text-muted-foreground">{statusLabel(selected.source.type)}{selected.source.recordDate ? ` · ${selected.source.recordDate}` : ""}{selected.source.repository ? ` · ${selected.source.repository}` : ""}</p>
               <h3 className="font-display text-2xl font-semibold text-foreground">{selected.source.title}</h3>
               <div className="mt-2 flex flex-wrap gap-2">
                 {(Object.keys(selected.claimsByStatus) as AtlasClaim["status"][]).map((status) => (

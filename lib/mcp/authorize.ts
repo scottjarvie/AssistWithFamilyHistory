@@ -234,6 +234,10 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       }
       break;
     }
+    case "family_history_begin_evidence_uploads_batch":
+    case "family_history_finish_evidence_uploads_batch":
+      // Each item is authorized using the corresponding single-upload tool.
+      break;
     case "family_history_finish_evidence_upload": {
       // The opaque upload reference is re-resolved to the grant and person in
       // Convex. Treating it as a person id here would make selected-person
@@ -259,6 +263,7 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       break;
     }
     case "family_history_save_source_evidence": {
+      if (args.source?.overwrite === true) found.unattributable = true;
       for (const link of Array.isArray(args.links) ? args.links : []) {
         if (link?.targetType === "person") pushId(found.personIds, link?.targetId);
         else found.unattributable = true;
@@ -291,6 +296,7 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
         if (Array.isArray(args[key]) && args[key].length > 0) found.unattributable = true;
       }
       for (const evidence of Array.isArray(args.evidence) ? args.evidence : []) {
+        if (evidence?.source?.overwrite === true) found.unattributable = true;
         for (const persona of Array.isArray(evidence?.personas) ? evidence.personas : []) {
           pushId(found.personIds, persona?.personId);
         }

@@ -262,6 +262,7 @@ describe("stateless Family History MCP transport", () => {
       ["send_feedback", false],
       ["family_history_archive_record", false],
       ["family_history_archive_records_batch", false],
+      ["family_history_lookup_records", true],
       ["family_history_get_brief", true],
       ["family_history_get_gap_radar", true],
       ["family_history_lookup_historical_place", true],
@@ -272,6 +273,8 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_get_evidence", true],
       ["family_history_begin_evidence_upload", false],
       ["family_history_finish_evidence_upload", false],
+      ["family_history_begin_evidence_uploads_batch", false],
+      ["family_history_finish_evidence_uploads_batch", false],
       ["family_history_save_person", false],
       ["family_history_save_relationship", false],
       ["family_history_save_event", false],
@@ -284,6 +287,7 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_get_tree_import", true],
       ["family_history_import_gedcom", false],
       ["family_history_add_source_content", false],
+      ["family_history_add_source_contents_batch", false],
       ["family_history_save_complete_result", false],
       ["family_history_add_queue", false],
       ["family_history_withdraw_suggestion", false],
@@ -324,7 +328,8 @@ describe("stateless Family History MCP transport", () => {
     // The largest write tools publish an outline; pin their full schemas from
     // family_history_describe_tools so every constraint stays fingerprinted.
     const outlined = tools.filter(tool => typeof tool.inputSchema.description === "string" && tool.inputSchema.description.startsWith("Outline:")).map(tool => tool.name);
-    expect(outlined.sort()).toEqual(["family_history_import_tree_batch", "family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
+    expect(outlined.sort()).toEqual(["family_history_add_source_content", "family_history_add_source_contents_batch",
+      "family_history_begin_evidence_uploads_batch", "family_history_import_tree_batch", "family_history_lookup_records", "family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
     const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined } }, "family_history_describe_tools"));
     for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
       const { $defs, ...root } = full.inputSchema;
@@ -337,7 +342,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("9d91bc7fa2d932d97389e6b9f3aaec78036b4873eb68a4953f2f87d4819a1f25");
+      .toBe("2a5ea99b0899fe98af191876d643b97b2cbee37ad3051cc739d7fd4bb322db47");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -1615,6 +1620,36 @@ test("website WebM and UTF-16 evidence keeps its exact bytes after type checks",
     file.allowed ? [expect.objectContaining({ id: items[index].id, reason: "AI_USE_NOT_ALLOWED" })] : [],
   )));
   expect(denied.content.every((block: { type: string }) => block.type === "text")).toBe(true);
+});
+
+test("website-uploaded Markdown evidence delivers exact bytes and refuses spoofed binary bytes", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const files = [
+    { mimeType: "text/markdown", bytes: new TextEncoder().encode("# Synthetic heading\n\nBorn 1871.\n"), allowed: true },
+    { mimeType: "text/markdown", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), allowed: false },
+  ] as const;
+  const items = await t.run(async ctx => Promise.all(files.map(async file => ({
+    kind: "media",
+    id: await ctx.db.insert("media", {
+      vaultOwnerId: SUBJECT, type: "document", title: "Synthetic Markdown upload", personIds: [],
+      storageId: await ctx.storage.store(new Blob([file.bytes], { type: file.mimeType })),
+      mimeType: file.mimeType, reviewStatus: "reviewed", aiUseAllowed: true, rightsStatus: "owned", createdAt: 1, updatedAt: 1,
+    }),
+  }))));
+  const token = await accessToken();
+  const { result } = await (await t.fetch("/mcp", modernRequest("tools/call", token, {
+    name: "family_history_get_evidence", arguments: { items },
+  }, "family_history_get_evidence"))).json();
+  expect(result.content.filter((block: { type: string }) => block.type === "resource")).toEqual([{
+    type: "resource",
+    resource: {
+      uri: `familyhistory://media/${items[0].id}`,
+      mimeType: "text/markdown",
+      blob: Buffer.from(files[0].bytes).toString("base64"),
+    },
+  }]);
+  expect(result.structuredContent.skipped).toMatchObject([{ id: items[1].id, reason: "BYTES_NOT_AVAILABLE" }]);
 });
 
 test("an invalid website image returns no bytes, and a reviewed replacement can retry", async () => {
@@ -3508,4 +3543,190 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
   } finally {
     await client.close();
   }
+});
+
+test("person, records, and harvest calls accept surname-only names and refuse blank names", async () => {
+  const t = convexTest({ schema, modules });
+  await approvedConnection(t);
+  const client = await connectOfficialClient(t, await accessToken());
+  const name = { given: "", surname: "Bargery", inferred: true };
+  const argsFor = (kind: string, surname: string) => {
+    const suffix = surname || "blank";
+    const person = { mode: "create" as const, createKey: `${kind}-${suffix}`, name: { ...name, surname }, sex: "unknown", living: false };
+    if (kind === "save_person") return { operationId: `surname-${kind}-${suffix}`, ...person };
+    if (kind === "save_records") return { operationId: `surname-${kind}-${suffix}`, summary: "Surname-only synthetic person", people: [person] };
+    return { importKey: `surname-${kind}-${suffix}`, batchIndex: 0, people: [{ fsId: "SURNAME-PID", name: person.name }] };
+  };
+  try {
+    for (const kind of ["save_person", "save_records", "import_tree_batch"]) {
+      const tool = `family_history_${kind}`;
+      const created = await client.callTool({ name: tool, arguments: argsFor(kind, "Bargery") });
+      expect(created.isError).not.toBe(true);
+      const blank = await client.callTool({ name: tool, arguments: argsFor(kind, "") });
+      if (kind === "import_tree_batch") {
+        expect(blank.structuredContent).toMatchObject({ results: [{ status: "failed", code: "NAME_REQUIRED" }] });
+      } else expect(blank.isError).toBe(true);
+    }
+    const rows = await t.run(ctx => ctx.db.query("persons").collect());
+    expect(rows.map(row => row.name)).toEqual([name, name, name]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("lookup resolves owned identifiers, redacts unknown people, and refuses selected-person grants", async () => {
+  const t = convexTest({ schema, modules });
+  await approvedConnection(t);
+  const { sourceId, privateId } = await t.run(async ctx => {
+    const source = { title: "Synthetic register", type: "online_tree" as const, importKey: "lookup-source",
+      url: "https://familysearch.org/ark:/61903/1:1:synth-1",
+      normalizedUrl: "https://familysearch.org/ark:/61903/1:1:synth-1",
+      arkKey: "ark:/61903/1:1:synth-1", createdAt: 1, updatedAt: 1 };
+    const sourceId = await ctx.db.insert("sources", { ...source, vaultOwnerId: SUBJECT });
+    await ctx.db.insert("sources", { ...source, vaultOwnerId: "foreign-lookup" });
+    await ctx.db.insert("sources", { ...source, vaultOwnerId: SUBJECT, archivedAt: 2 });
+    const privateId = await ctx.db.insert("persons", {
+      vaultOwnerId: SUBJECT, fsId: "PRIVATE-PID", name: { given: "Hidden", surname: "Fixture" },
+      living: true, livingStatusUnknown: true, sex: "unknown", researchStatus: "basic", createdAt: 1, updatedAt: 1,
+    });
+    return { sourceId, privateId };
+  });
+  await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: "selected-lookup", issuer: ISSUER,
+    boundary: { kind: "selected_people", personIds: [privateId] } });
+  const client = await connectOfficialClient(t, await accessToken());
+  const limited = await connectOfficialClient(t, await accessToken("selected-lookup"));
+  try {
+    const name = "family_history_lookup_records";
+    const arguments_ = { queries: [{ ark: "ARK:/61903/1:1:SYNTH-1" }, { importKey: "lookup-source", recordType: "person" }, { fsId: "private-pid" }] };
+    expect((await client.callTool({ name, arguments: arguments_ })).structuredContent).toMatchObject({
+      results: [
+        { index: 0, found: true, matches: [{ recordType: "source", recordId: sourceId, label: "Synthetic register", ark: "ark:/61903/1:1:synth-1" }] },
+        { index: 1, found: false, matches: [] },
+        { index: 2, found: true, matches: [{ recordType: "person", recordId: privateId, label: "Private person" }] },
+      ],
+    });
+    expect((await client.callTool({ name, arguments: { queries: [{}] } })).isError).toBe(true);
+    expect((await limited.callTool({ name, arguments: arguments_ })).structuredContent).toMatchObject({
+      error: { code: "OUTSIDE_GRANT_BOUNDARY" },
+    });
+  } finally {
+    await Promise.all([client.close(), limited.close()]);
+  }
+});
+
+test("source contents batch authorizes and retries each item independently", async () => {
+  const t = convexTest({ schema, modules });
+  await approvedConnection(t);
+  const sourceId = await t.run(ctx => ctx.db.insert("sources", {
+    vaultOwnerId: SUBJECT, title: "Synthetic text source", type: "compiled_tree", createdAt: 1, updatedAt: 1,
+  }));
+  const client = await connectOfficialClient(t, await accessToken());
+  const input = { operationId: "source-text-batch", items: [
+    { sourceId, contents: [{ contentKey: "batch-ai-reading", kind: "ai_reading", text: "Synthetic reading", madeBy: "chosen_ai" }] },
+    { sourceId, contents: [{ contentKey: "batch-invalid-reading", kind: "ai_reading", text: "Synthetic reading", madeBy: "indexer" }] },
+  ] };
+  try {
+    const call = () => client.callTool({ name: "family_history_add_source_contents_batch", arguments: input });
+    expect((await call()).structuredContent).toMatchObject({ counts: { ok: 1, failed: 1 }, results: [
+      { ok: true, operationId: "source-text-batch:0" },
+      { ok: false, operationId: "source-text-batch:1", error: { code: "VALIDATION_ERROR" } },
+    ] });
+    expect((await call()).structuredContent).toMatchObject({ counts: { ok: 1, failed: 1 } });
+    expect(await t.run(ctx => ctx.db.query("sourceContents").collect())).toEqual([
+      expect.objectContaining({ sourceId, madeBy: { kind: "chosen_ai" } }),
+    ]);
+  } finally { await client.close(); }
+});
+
+test("upload batches enforce each item's person boundary and retain begin indices on finish", async () => {
+  const allowed = "synthetic-allowed-person";
+  const uploadRef = "synthetic-upload-reference-15";
+  const runAction = vi.fn().mockResolvedValueOnce({ status: "deduplicated", deduplicated: true, mediaId: "prior-media" })
+    .mockResolvedValueOnce({ status: "pending_person_review", mediaId: "finished-media" });
+  const runQuery = vi.fn().mockResolvedValue({ ready: true, usedBytes: 80, capBytes: 100, remainingBytes: 20, plan: "free" });
+  const ctx = { runAction, runQuery, scheduler: { runAfter: vi.fn() } } as unknown as ActionCtx;
+  const handler = createMcpHandler(() => createFamilyHistoryServer(
+    ctx, { subject: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: [] },
+    { state: "active", grant: {
+      grantId: "synthetic-harvest-grant", clientId: CLIENT_ID, issuer: ISSUER,
+      scopes: ["family_history:evidence:write"], boundary: { kind: "selected_people", personIds: [allowed] },
+    } },
+  ), { legacy: "stateless", responseMode: "json" });
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await (await handler.fetch(new Request(RESOURCE, modernRequest("tools/call", undefined, { name, arguments: args }, name)))).json()).result;
+  const operationId = "harvest-batch-test";
+  const item = { personId: allowed, title: "Synthetic Markdown", fileName: "test.md", contentType: "text/markdown", sizeBytes: 10, sha256: "a".repeat(64) };
+  expect((await call("family_history_begin_evidence_uploads_batch", {
+    operationId, items: [item, { ...item, personId: "outside-boundary" }],
+  })).structuredContent).toMatchObject({
+    counts: { ok: 0, deduplicated: 1, failed: 1 },
+    results: [{ ok: true, operationId: `${operationId}:0` }, { ok: false, error: { code: "OUTSIDE_GRANT_BOUNDARY" } }],
+    storageWarning: { level: "warning" },
+  });
+  expect((await call("family_history_finish_evidence_uploads_batch", {
+    operationId, items: [{ uploadRef, beginIndex: 14 }],
+  })).structuredContent).toMatchObject({
+    counts: { ok: 1, failed: 0 }, results: [{ ok: true, operationId: `${operationId}:14` }],
+  });
+  expect(runAction.mock.calls.map(([, args]) => [args.operationId, args.input])).toEqual([
+    [`${operationId}:0`, item], [`${operationId}:14`, { uploadRef }],
+  ]);
+});
+
+test("shared collection URLs do not merge sources with distinct FamilySearch IDs or titles", async () => {
+  const t = convexTest({ schema, modules });
+  await approvedConnection(t);
+  const collectionUrl = "https://www.familysearch.org/search/collection/1417683";
+  const client = await connectOfficialClient(t, await accessToken());
+  try {
+    const save = (operationId: string, createKey: string, title: string, fsId?: string, url = collectionUrl) =>
+      client.callTool({
+        name: "family_history_save_source_evidence",
+        arguments: {
+          operationId,
+          source: { mode: "create", createKey, title, type: "census", url, ...(fsId ? { fsId } : {}) },
+          citation: { mode: "create", createKey: `${createKey}-cit`, isEvidence: true, confidence: "medium" },
+          links: [],
+        },
+      });
+    const first = await save("collection-op-a", "col-a", "1900 US Census", "FSA-111");
+    const second = await save("collection-op-b", "col-b", "1900 US Census", "FSB-222");
+    const reused = await save("collection-op-c", "col-c", "1900 US Census", undefined, `${collectionUrl}?lang=en`);
+    const firstId = (first.structuredContent as { evidence: { sourceId: string } }).evidence.sourceId;
+    const secondId = (second.structuredContent as { evidence: { sourceId: string } }).evidence.sourceId;
+    expect(firstId).toBeTruthy();
+    expect(secondId).toBeTruthy();
+    expect(secondId).not.toBe(firstId);
+    expect(second.structuredContent).toMatchObject({ evidence: { sourceCreated: true, sourceReused: false } });
+    expect(reused.structuredContent).toMatchObject({ evidence: { sourceId: firstId, sourceReused: true } });
+  } finally {
+    await client.close();
+  }
+
+  const personClient = t.withIdentity({ subject: SUBJECT, issuer: ISSUER });
+  const upA = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census A household", type: "census", url: collectionUrl, fsId: "FSA-UPSERT-1",
+  });
+  const upB = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census B household", type: "census", url: collectionUrl, fsId: "FSB-UPSERT-2",
+  });
+  const upSameTitleDiffFs = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census A household", type: "census", url: collectionUrl, fsId: "FSC-UPSERT-3",
+  });
+  const upPlainDiffTitle = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census C household", type: "census", url: collectionUrl,
+  });
+  const upPlainSameTitle = await personClient.mutation(api.vaultMutations.upsertSource, {
+    vaultOwnerId: SUBJECT, title: "Census C household", type: "census", url: `${collectionUrl}?lang=en`,
+  });
+  expect(new Set([upA.sourceId, upB.sourceId, upSameTitleDiffFs.sourceId, upPlainDiffTitle.sourceId]).size).toBe(4);
+  expect(upB.created).toBe(true);
+  expect(upSameTitleDiffFs.created).toBe(true);
+  expect(upPlainDiffTitle.created).toBe(true);
+  expect(upPlainSameTitle).toMatchObject({ sourceId: upPlainDiffTitle.sourceId, created: false, reused: true });
+
+  const allSources = await t.run(ctx => ctx.db.query("sources").collect());
+  expect(allSources.map(row => row.fsId).filter(Boolean).sort()).toEqual([
+    "FSA-111", "FSA-UPSERT-1", "FSB-222", "FSB-UPSERT-2", "FSC-UPSERT-3",
+  ]);
 });

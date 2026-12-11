@@ -31,6 +31,8 @@ export type AtlasPerson = {
   fsId: string | null;
   given: string;
   surname: string;
+  nameInferred?: true;
+  duplicateCandidatePids?: { fsId: string; note?: string }[];
   alternateNames: string[];
   spellingVariants: string[];
   sex: AtlasSex;

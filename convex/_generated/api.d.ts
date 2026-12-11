@@ -37,6 +37,7 @@ import type * as lib_evidenceDecisionQueue from "../lib/evidenceDecisionQueue.js
 import type * as lib_evidenceDecisions from "../lib/evidenceDecisions.js";
 import type * as lib_feedbackKit_contract from "../lib/feedbackKit/contract.js";
 import type * as lib_feedbackKit_feedbackMcp from "../lib/feedbackKit/feedbackMcp.js";
+import type * as lib_lookupRecords from "../lib/lookupRecords.js";
 import type * as lib_mcpConnector_contract from "../lib/mcpConnector/contract.js";
 import type * as lib_mcpConnector_mediaRead from "../lib/mcpConnector/mediaRead.js";
 import type * as lib_media_audio from "../lib/media/audio.js";
@@ -48,6 +49,7 @@ import type * as lib_proPassAccess from "../lib/proPassAccess.js";
 import type * as lib_queue2Kit_contract from "../lib/queue2Kit/contract.js";
 import type * as lib_queue2Kit_projection from "../lib/queue2Kit/projection.js";
 import type * as lib_queue2Kit_watch from "../lib/queue2Kit/watch.js";
+import type * as lib_sourceIdentity from "../lib/sourceIdentity.js";
 import type * as lib_treeHarvest from "../lib/treeHarvest.js";
 import type * as lib_usageLimits_core from "../lib/usageLimits/core.js";
 import type * as lib_usageLimits_index from "../lib/usageLimits/index.js";
@@ -140,6 +142,7 @@ declare const fullApi: ApiFromModules<{
   "lib/evidenceDecisions": typeof lib_evidenceDecisions;
   "lib/feedbackKit/contract": typeof lib_feedbackKit_contract;
   "lib/feedbackKit/feedbackMcp": typeof lib_feedbackKit_feedbackMcp;
+  "lib/lookupRecords": typeof lib_lookupRecords;
   "lib/mcpConnector/contract": typeof lib_mcpConnector_contract;
   "lib/mcpConnector/mediaRead": typeof lib_mcpConnector_mediaRead;
   "lib/media/audio": typeof lib_media_audio;
@@ -151,6 +154,7 @@ declare const fullApi: ApiFromModules<{
   "lib/queue2Kit/contract": typeof lib_queue2Kit_contract;
   "lib/queue2Kit/projection": typeof lib_queue2Kit_projection;
   "lib/queue2Kit/watch": typeof lib_queue2Kit_watch;
+  "lib/sourceIdentity": typeof lib_sourceIdentity;
   "lib/treeHarvest": typeof lib_treeHarvest;
   "lib/usageLimits/core": typeof lib_usageLimits_core;
   "lib/usageLimits/index": typeof lib_usageLimits_index;
