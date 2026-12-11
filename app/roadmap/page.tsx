@@ -84,7 +84,7 @@ export default function RoadmapPage() {
                 Make the private app excellent at research readiness and make public stories clear, grounded, and beautiful.
               </p>
             </div>
-            <SafeLink href="/sign-in" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-annotation">
+            <SafeLink href="/sign-in" prefetch={false} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-annotation">
               Sign in to your workspace
               <ArrowRight className="h-4 w-4" />
             </SafeLink>

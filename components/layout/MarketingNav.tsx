@@ -1,11 +1,11 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
+import { MarketingSessionContext } from "@/components/layout/PublicAccountScope";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { SiteMark } from "@/components/layout/SiteMark";
 import { ThemeSwitch } from "@/components/marketing/drawn/HomeTheme";
 import { Menu, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 
 const navLinks = [
   { href: "/features", label: "Features" },
@@ -18,15 +18,15 @@ const navLinks = [
 
 const textLink = "inline-flex min-h-11 items-center rounded-md px-2 hover:bg-muted";
 
-type AccountLinkProps = { closeMenu?: () => void; signedIn?: boolean };
-
-function AccountLinks({ closeMenu, signedIn }: AccountLinkProps) {
+function AccountLinks({ closeMenu }: { closeMenu?: () => void }) {
+  const signedIn = useContext(MarketingSessionContext);
   return (
     <>
-      {!signedIn && <SafeLink className={textLink} href="/sign-in" onClick={closeMenu}>Sign in</SafeLink>}
+      {!signedIn && <SafeLink className={textLink} href="/sign-in" prefetch={false} onClick={closeMenu}>Sign in</SafeLink>}
       <SafeLink
         className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-4 font-semibold text-primary-foreground hover:opacity-90"
         href={signedIn ? "/app" : "/sign-up"}
+        prefetch={false}
         onClick={closeMenu}
       >
         {signedIn ? "Open workspace" : "Get started"}
@@ -35,16 +35,10 @@ function AccountLinks({ closeMenu, signedIn }: AccountLinkProps) {
   );
 }
 
-function ClerkAccountLinks({ closeMenu }: AccountLinkProps) {
-  const { isSignedIn } = useAuth();
-  return <AccountLinks closeMenu={closeMenu} signedIn={isSignedIn} />;
-}
-
-export function MarketingNav({ clerkEnabled = false }: { clerkEnabled?: boolean }) {
+export function MarketingNav() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuId = useId();
   const menuToggleRef = useRef<HTMLButtonElement>(null);
-  const EntryLinks = clerkEnabled ? ClerkAccountLinks : AccountLinks;
   const closeMenu = () => setMobileMenuOpen(false);
 
   return (
@@ -86,7 +80,7 @@ export function MarketingNav({ clerkEnabled = false }: { clerkEnabled?: boolean 
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <ThemeSwitch />
-              <div className="hidden items-center gap-1 text-sm lg:flex"><EntryLinks /></div>
+              <div className="hidden items-center gap-1 text-sm lg:flex"><AccountLinks /></div>
               <button
                 ref={menuToggleRef}
                 type="button"
@@ -103,7 +97,7 @@ export function MarketingNav({ clerkEnabled = false }: { clerkEnabled?: boolean 
           <div id={mobileMenuId} hidden={!mobileMenuOpen} className="max-h-[calc(100dvh-4.5rem)] overflow-y-auto overscroll-contain border-t py-3 lg:hidden">
             <div className="flex flex-col gap-1">
               {navLinks.map(link => <SafeLink key={link.href} className={textLink} href={link.href} onClick={closeMenu}>{link.label}</SafeLink>)}
-              <EntryLinks closeMenu={closeMenu} />
+              <AccountLinks closeMenu={closeMenu} />
             </div>
           </div>
         </div>

@@ -211,7 +211,7 @@ export default function SourceDocsFeaturePage() {
                 asChild
                 className="h-12 w-full rounded-full bg-[#234d5e] px-7 text-[#f7f3e8] hover:bg-[#1f4554] sm:w-auto"
               >
-                <Link href="/app/imports" className="flex items-center gap-2">
+                <Link href="/app/imports" prefetch={false} className="flex items-center gap-2">
                   Open the imports workspace
                   <ArrowRight className="h-4 w-4" />
                 </Link>

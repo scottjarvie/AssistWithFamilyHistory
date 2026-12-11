@@ -1,6 +1,3 @@
-import {LocalDevelopmentBanner} from "@/components/LocalDevelopmentBanner";
-import {LocalSessionBridge} from "@/components/LocalSessionBridge";
-import {localPublicAuthEnabled} from "@/lib/localLiveAuth";
 /**
  * Root Layout - Assist With Family History
  * 
@@ -10,12 +7,10 @@ import {localPublicAuthEnabled} from "@/lib/localLiveAuth";
  * - Font configuration (Instrument Sans, Newsreader display, IBM Plex Mono)
  * - Pre-paint theme script so a saved or device Dark theme never flashes light
  * - Global CSS imports
- * - Toaster for notifications
  * - HTML lang and body setup
  * 
  * Dependencies:
  * - next/font/google (custom brand fonts)
- * - sonner (toast notifications)
  * - ./globals.css (global styles)
  * 
  * Last Updated: Initial setup
@@ -23,9 +18,10 @@ import {localPublicAuthEnabled} from "@/lib/localLiveAuth";
 
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Instrument_Sans, Newsreader } from "next/font/google";
-import { ClerkProvider } from "@clerk/nextjs";
-import { Toaster } from "@/components/ui/sonner";
+import { LocalDevelopmentBanner } from "@/components/LocalDevelopmentBanner";
+import { RouteAccountBoundary } from "@/components/layout/RouteAccountBoundary";
 import { getClerkPublishableKey } from "@/lib/clerk/config";
+import { localPublicAuthEnabled } from "@/lib/localLiveAuth";
 import { defaultMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site";
 import "./globals.css";
@@ -83,12 +79,9 @@ export default function RootLayout({
         className={`${instrumentSans.variable} ${newsreader.variable} ${ibmPlexMono.variable} antialiased`}
       >
         <LocalDevelopmentBanner />
-        {clerkPublishableKey ? (
-          <ClerkProvider publishableKey={clerkPublishableKey}>{localPublicAuthEnabled()?<LocalSessionBridge />:null}{children}</ClerkProvider>
-        ) : (
-          children
-        )}
-        <Toaster />
+        <RouteAccountBoundary publishableKey={clerkPublishableKey} localAuth={localPublicAuthEnabled()}>
+          {children}
+        </RouteAccountBoundary>
       </body>
     </html>
   );
