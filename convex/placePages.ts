@@ -12,7 +12,7 @@ export type PlaceMention=MediaRow&{linked:boolean};
 export type PlaceSection="events"|"people"|"sources"|"context"|"research"|"media";
 export type PlaceRow={_id:Id<"places">;name:string;fullName:string;type:string;stats:{events:number;citations:number;media:number}};
 export type EventRow={id:string;type:string;date?:{original:string;year?:number};description?:string};
-export type PersonRow={id:string;routeId:string;name:string;birthYear?:number;deathYear?:number};
+export type PersonRow={id:string;routeId:string;name:string;birthYear?:number;deathYear?:number;deathDate?:string;living?:boolean;livingStatusUnknown?:true};
 export type SourceRow={id:string;sourceId:string;title:string;type:string};
 export type MediaRow={id:string;title:string;type:string};
 export type ContextRow={id:string;title:string;topic:string;timePeriod:{startYear:number;endYear:number};content:string;sourcesCount:number};
@@ -24,7 +24,7 @@ export type PlaceHeader={place:Pick<PlaceRow,"_id"|"name"|"fullName"|"type">&{la
 export type PlaceWorkspace={header:PlaceHeader;pages:Partial<WorkspacePages>};
 const visible=<T extends {vaultOwnerId?:string}>(row:T|null,owner:string):row is T=>!!row&&row.vaultOwnerId===owner&&(!("archivedAt"in row)||row.archivedAt===undefined);
 const eventRow=(e:Doc<"events">):EventRow=>({id:String(e._id),type:e.type,date:e.date?{original:e.date.original,year:e.date.year}:undefined,description:e.description});
-const personRow=(p:Doc<"persons">):PersonRow=>({id:String(p._id),routeId:p.fsId||String(p._id),name:[p.name.prefix,p.name.given,p.name.surname,p.name.suffix].filter(Boolean).join(" "),birthYear:p.birth?.date?.year,deathYear:p.death?.date?.year});
+const personRow=(p:Doc<"persons">):PersonRow=>({id:String(p._id),routeId:p.fsId||String(p._id),name:[p.name.prefix,p.name.given,p.name.surname,p.name.suffix].filter(Boolean).join(" "),birthYear:p.birth?.date?.year,deathYear:p.death?.date?.year,deathDate:p.death?.date?.original,living:p.living,livingStatusUnknown:p.livingStatusUnknown});
 const mediaRow=(m:Doc<"media">):MediaRow=>({id:String(m._id),title:m.title,type:m.type});
 const contextRow=(c:Doc<"historicalContext">):ContextRow=>({id:String(c._id),title:c.title,topic:c.topic,timePeriod:c.timePeriod,content:c.content,sourcesCount:c.sources.length});
 const logRow=(r:Doc<"researchLog">):LogRow=>({id:String(r._id),summary:r.summary,details:r.details,activityType:r.activityType,updatedAt:r.updatedAt,model:r.model,creationProvenance:r.creationProvenance?{actorKind:r.creationProvenance.actorKind,method:r.creationProvenance.method}:undefined});

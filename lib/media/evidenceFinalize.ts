@@ -1,3 +1,4 @@
+import { FAMILY_HISTORY_MCP_LIMITS } from "../mcp/contract";
 import { ConvexError } from "convex/values";
 import { normalizeAudioMime, validateAudioContainer, audioContainerError, checkVoiceNoteDuration, voiceNoteTooLongError } from "../../convex/lib/media/audio";
 import sharp, { type Raw } from "sharp";
@@ -26,7 +27,7 @@ export type EvidenceVerificationStore = {
   readRange?(objectKey: string, versionId: string, offset: number, length: number): Promise<Uint8Array>;
   read(objectKey: string, versionId: string): Promise<Uint8Array>;
   /** Streaming hash for originals too large to hold in memory. */
-  digest?(objectKey: string, versionId: string): Promise<{ sha256: string; sizeBytes: number; head: Uint8Array }>;
+  digest?(objectKey: string, versionId: string, onChunk?: (bytes: Uint8Array) => void): Promise<{ sha256: string; sizeBytes: number; head: Uint8Array }>;
   put(input: { objectKey: string; bytes: Uint8Array; contentType: string }): Promise<{
     versionId: string;
     sha256: string;
@@ -225,8 +226,39 @@ export async function finalizeEvidenceImage(input: {
 
 export type FinalizedEvidenceFile = {
   original: ExactEvidenceObject;
+  decodedText?: { text: string; truncated: boolean };
   metadataProposal: EvidenceMetadataProposal;
 };
+
+/** Validate every UTF-8 byte while retaining only the shared source-text limit. */
+function evidenceTextDecoder() {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let text = "";
+  let truncated = false;
+  let bytesRead = 0;
+  const append = (decoded: string) => {
+    if (/[\u0000-\u0008\u000E-\u001F]/.test(decoded)) throw new Error("Evidence text contains invalid control characters.");
+    if (truncated) return;
+    let take = Math.min(decoded.length, FAMILY_HISTORY_MCP_LIMITS.sourceContentText - text.length);
+    if (take < decoded.length) {
+      truncated = true;
+      // Storage and MCP count UTF-16 code units. Leave room for a complete code point.
+      if (take > 0 && /[\uD800-\uDBFF]/.test(decoded[take - 1])) take--;
+    }
+    text += decoded.slice(0, take);
+  };
+  return {
+    get bytesRead() { return bytesRead; },
+    push(bytes: Uint8Array) {
+      bytesRead += bytes.byteLength;
+      append(decoder.decode(bytes, { stream: true }));
+    },
+    finish() {
+      append(decoder.decode());
+      return { text, truncated };
+    },
+  };
+}
 
 /**
  * Verify a non-rendered original (PDF, TIFF, HEIC, audio, text) exactly as the
@@ -252,8 +284,10 @@ export async function finalizeEvidenceFile(input: {
   const head = await input.store.head(input.objectKey);
   if (head.sizeBytes !== input.declaredSizeBytes) throw new Error("Evidence byte length changed.");
   if (head.contentType.toLowerCase() !== declared) throw new Error("Evidence stored content type changed.");
+  const isText = declared === "text/plain" || declared === "text/markdown";
+  const text = isText ? evidenceTextDecoder() : undefined;
   const read = input.store.digest
-    ? await input.store.digest(input.objectKey, head.versionId)
+    ? await input.store.digest(input.objectKey, head.versionId, text?.push)
     : await input.store.read(input.objectKey, head.versionId).then((bytes) => ({
       sha256: sha256Hex(bytes),
       sizeBytes: bytes.byteLength,
@@ -278,10 +312,25 @@ export async function finalizeEvidenceFile(input: {
   const sniffed = audioType ?? sniffEvidenceFile(read.head, read.head.byteLength < read.sizeBytes);
   // HEIC and HEIF share a container; either brand satisfies either label.
   const heifFamily = new Set(["image/heic", "image/heif"]);
-  if (!sniffed || (sniffed !== declared && !(heifFamily.has(sniffed) && heifFamily.has(declared)))) {
+  const markdown = declared === "text/markdown" && sniffed === "text/plain";
+  if (!sniffed || (sniffed !== declared && !markdown && !(heifFamily.has(sniffed) && heifFamily.has(declared)))) {
     throw new Error("Evidence bytes do not match the declared file type.");
   }
+  let decodedText: FinalizedEvidenceFile["decodedText"];
+  if (text) {
+    if (text.bytesRead === read.sizeBytes) {
+      decodedText = text.finish();
+    } else {
+      // Digest adapters may return only a prefix without streaming chunks.
+      const full = read.head.byteLength === read.sizeBytes ? read.head : await input.store.read(input.objectKey, head.versionId);
+      if (full.byteLength !== read.sizeBytes || sha256Hex(full) !== sha256) throw new Error("Evidence downloaded text changed.");
+      const complete = evidenceTextDecoder();
+      complete.push(full);
+      decodedText = complete.finish();
+    }
+  }
   return {
+    ...(decodedText ? { decodedText } : {}),
     original: {
       bucketClass: input.store.config.bucketClass,
       bucketName: input.store.config.bucket,

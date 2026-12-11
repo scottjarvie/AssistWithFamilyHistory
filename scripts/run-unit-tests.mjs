@@ -11,6 +11,7 @@ const tests = [
   "test-gap-radar.ts",
   "test-task-lifecycle.ts",
   "test-queue-contract.ts",
+  "test-queue-operations-facelift.tsx",
   "test-agent-auth.ts",
   "test-vercel-build.ts",
   "test-public-story-error.ts",

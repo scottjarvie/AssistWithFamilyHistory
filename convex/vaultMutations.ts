@@ -34,6 +34,7 @@ import {
   placeRefValidator,
   relationshipFactValidator,
   sourceFactFields,
+  sourceTypeValidator, personNameFields, alternatePersonNameValidator,
 } from "./lib/validators";
 import {
   writeSource,
@@ -50,9 +51,8 @@ const firstStartPersonValidator = v.object({
   living: v.boolean(),
 });
 
-function cleanFirstStartName(value: string, label: string, required: boolean): string {
+function cleanFirstStartName(value: string, label: string): string {
   const normalized = value.replace(/\s+/g, " ").trim();
-  if (required && !normalized) throw new Error(`${label} is required`);
   if (normalized.length > 100) throw new Error(`${label} must be 100 characters or fewer`);
   return normalized;
 }
@@ -298,12 +298,12 @@ export const upsertPerson = mutation({
     vaultOwnerId: v.string(),
     fsId: v.optional(v.string()),
     name: v.object({
-      given: v.string(),
-      surname: v.string(),
+      ...personNameFields,
       suffix: v.optional(v.string()),
       prefix: v.optional(v.string()),
       nickname: v.optional(v.string()),
     }),
+    alternateNames: v.optional(v.array(alternatePersonNameValidator)),
     sex: v.union(v.literal("male"), v.literal("female"), v.literal("unknown")),
     living: v.optional(v.boolean()),
     birth: v.optional(factValidator),
@@ -337,8 +337,12 @@ export const upsertPerson = mutation({
       existing = matches.filter((row): row is Doc<"persons"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
     }
 
+    const matchNames = Boolean(args.name.given.trim() || args.birth?.date?.year);
+    if ([args.name, ...(args.alternateNames ?? [])].some(name => !name.given.trim() && !name.surname.trim())) {
+      throw new Error("Each name needs a given name or surname.");
+    }
     const namesReady = await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "persons")).unique();
-    if (!existing && namesReady?.complete) {
+    if (!existing && matchNames && namesReady?.complete) {
       const owners = vaultOwnerId === DEFAULT_LOCAL_VAULT_OWNER ? [vaultOwnerId, undefined] : [vaultOwnerId];
       const matches = await Promise.all(owners.map(async owner => {
         const given = args.name.given.trim().toLowerCase();
@@ -353,12 +357,13 @@ export const upsertPerson = mutation({
               )
             )).flat();
         return rows
-          .filter((candidate) => !hasConflictingFsId(candidate.fsId, incomingFsId))
+          .filter(candidate => !hasConflictingFsId(candidate.fsId, incomingFsId) &&
+            (Boolean(given) || candidate.birth?.date?.year === args.birth?.date?.year))
           .sort((a, b) => a._creationTime - b._creationTime)[0] ?? null;
       }));
       existing = matches.filter((row): row is Doc<"persons"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
     }
-    if (!existing && !namesReady?.complete) {
+    if (!existing && matchNames && !namesReady?.complete) {
       const candidates = await ctx.db
         .query("persons")
         .withIndex("by_surname", (q) => q.eq("name.surname", args.name.surname))
@@ -379,7 +384,7 @@ export const upsertPerson = mutation({
             return args.birth.date.year === candidate.birth.date.year;
           }
 
-          return true;
+          return Boolean(args.name.given.trim());
         }) || null;
     }
 
@@ -388,6 +393,7 @@ export const upsertPerson = mutation({
       // FH-R001: never overwrite an existing non-empty FamilySearch ID.
       fsId: normalizeFsId(existing?.fsId) ?? incomingFsId,
       name: args.name,
+      alternateNames: args.alternateNames ?? existing?.alternateNames,
       sex: args.sex,
       // A source mention often has no evidence of living status.
       living: args.living ?? existing?.living ?? true,
@@ -497,13 +503,17 @@ export const startPrivateWorkspace = mutation({
       recordedAt: now,
     };
     const startingName = {
-      given: cleanFirstStartName(args.startingPerson.given, "First person's given name", true),
-      surname: cleanFirstStartName(args.startingPerson.surname ?? "", "First person's family name", false),
+      given: cleanFirstStartName(args.startingPerson.given, "First person's given name"),
+      surname: cleanFirstStartName(args.startingPerson.surname ?? "", "First person's family name"),
     };
     const relatedName = {
-      given: cleanFirstStartName(args.relatedPerson.given, "Related person's given name", true),
-      surname: cleanFirstStartName(args.relatedPerson.surname ?? "", "Related person's family name", false),
+      given: cleanFirstStartName(args.relatedPerson.given, "Related person's given name"),
+      surname: cleanFirstStartName(args.relatedPerson.surname ?? "", "Related person's family name"),
     };
+
+    if ((!startingName.given && !startingName.surname) || (!relatedName.given && !relatedName.surname)) {
+      throw new Error("Each person needs a given name or surname.");
+    }
 
     const personProvenance = {
       ...provenance,
@@ -554,22 +564,8 @@ export const upsertSource = mutation({
   args: {
     vaultOwnerId: v.string(),
     title: v.string(),
-    type: v.union(
-      v.literal("census"),
-      v.literal("vital_record"),
-      v.literal("church_record"),
-      v.literal("military"),
-      v.literal("immigration"),
-      v.literal("newspaper"),
-      v.literal("obituary"),
-      v.literal("photograph"),
-      v.literal("letter"),
-      v.literal("book"),
-      v.literal("website"),
-      v.literal("repository"),
-      v.literal("collection"),
-      v.literal("other")
-    ),
+    type: sourceTypeValidator,
+    overwrite: v.optional(v.boolean()),
     repository: v.optional(v.string()),
     url: v.optional(v.string()),
     fsId: v.optional(v.string()),

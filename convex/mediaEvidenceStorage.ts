@@ -501,6 +501,13 @@ function uploadReviewFields(autoAccepted: boolean) {
   };
 }
 
+function transcriptionReceipt(row: { sourceContentId?: string; textTruncated?: true }) {
+  return row.sourceContentId ? {
+    autoTranscribed: true as const, sourceContentId: row.sourceContentId,
+    ...(row.textTruncated ? { textTruncated: true as const } : {}),
+  } : {};
+}
+
 export const finishMcpEvidenceUpload = internalAction({
   args: {
     principal: principalValidator,
@@ -523,6 +530,7 @@ export const finishMcpEvidenceUpload = internalAction({
         mediaId: String(session.mediaId),
         uploadRef: session.ref,
         replayed: true,
+        ...transcriptionReceipt(session),
         ...await uploadStorage(ctx, args.principal.subject.trim()),
       };
     }
@@ -559,6 +567,7 @@ export const finishMcpEvidenceUpload = internalAction({
           grantId: args.grantId,
           uploadRef: session.ref,
           original: file.original,
+          decodedText: file.decodedText,
           metadataProposal: file.metadataProposal,
         });
       if("refusal" in committed) {
@@ -577,6 +586,7 @@ export const finishMcpEvidenceUpload = internalAction({
           mediaId: String(committed.mediaId),
           uploadRef: session.ref,
           replayed: committed.replayed,
+          ...transcriptionReceipt(committed),
           ...await uploadStorage(ctx, session.vaultOwnerId),
           original: { contentType: file.original.contentType, sizeBytes: file.original.sizeBytes, keptExact: true },
         };

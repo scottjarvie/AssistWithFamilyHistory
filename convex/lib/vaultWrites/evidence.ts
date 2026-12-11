@@ -1,3 +1,5 @@
+import { sourceIdentityFields } from "../../../lib/vault/sourceIdentity";
+import { findSourceByIdentity } from "../sourceIdentity";
 import { confidenceBand, confidenceDetails } from "../../../lib/vault/confidence";
 import type { ObjectType } from "convex/values";
 import { DEFAULT_LOCAL_VAULT_OWNER } from "../../../lib/vault/constants";
@@ -10,27 +12,28 @@ export async function writeSource(
   ctx: MutationCtx,
   args: Pick<Doc<"sources">,
     "title" | "type" | "repository" | "url" | "fsId" | "importKey" | "author" | "publicationDate" | "notes"
-  >,
+  > & { overwrite?: boolean; vaultOwnerId?: string },
   vaultOwnerId: string,
 ) {
   const now = Date.now();
-  let existing: Doc<"sources"> | null = null;
-
+  const { overwrite, vaultOwnerId: providedOwner, ...source } = args;
+  void providedOwner;
   const owners = vaultOwnerId === DEFAULT_LOCAL_VAULT_OWNER ? [vaultOwnerId, undefined] : [vaultOwnerId];
-  const oldest = (rows: Array<Doc<"sources"> | null>) => rows.filter((row): row is Doc<"sources"> => row !== null).sort((a,b) => a._creationTime - b._creationTime)[0] ?? null;
-  if (args.fsId) existing = oldest(await Promise.all(owners.map(owner => ctx.db.query("sources").withIndex("by_owner_fsId", q => q.eq("vaultOwnerId", owner).eq("fsId", args.fsId)).first())));
-  if (!existing && args.importKey) existing = oldest(await Promise.all(owners.map(owner => ctx.db.query("sources").withIndex("by_owner_import_key", q => q.eq("vaultOwnerId", owner).eq("importKey", args.importKey)).first())));
-  if (!existing && args.url) existing = oldest(await Promise.all(owners.map(owner => ctx.db.query("sources").withIndex("by_owner_url_title", q => q.eq("vaultOwnerId", owner).eq("url", args.url).eq("title", args.title)).first())));
-
-  const payload = {
-    ...args,
-    vaultOwnerId,
-    updatedAt: now,
-  };
+  const matches = await Promise.all(owners.map(owner => findSourceByIdentity(ctx, owner, source)));
+  const existing = matches.find(row => row !== null);
+  const payload = { ...source, ...sourceIdentityFields(source), vaultOwnerId, updatedAt: now };
 
   if (existing) {
-    await ctx.db.patch(existing._id, payload);
-    return { sourceId: existing._id, created: false };
+    const differs = existing.title.trim() !== source.title.trim() ||
+      (source.notes !== undefined && existing.notes?.trim() !== source.notes.trim());
+    const patch = Object.fromEntries(Object.entries(source).filter(([key, value]) =>
+      value !== undefined &&
+      (overwrite || (existing[key as keyof typeof source] === undefined && key !== "notes"))));
+    await ctx.db.patch(existing._id, {
+      ...patch, ...sourceIdentityFields({ ...existing, ...patch }), vaultOwnerId, updatedAt: now,
+    });
+    return { sourceId: existing._id, created: false, reused: true,
+      ...(differs && !overwrite ? { code: "SOURCE_METADATA_DIFFERS" } : {}) };
   }
 
   const sourceId = await ctx.db.insert("sources", {

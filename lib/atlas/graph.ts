@@ -1,3 +1,4 @@
+import { deceasedDateUnknownLabel } from "../vault/lifespan";
 /**
  * Shared, memoized indexes over one Atlas snapshot. Every view builder reads
  * through these maps, so a 1,500 person vault is indexed once per snapshot.
@@ -161,7 +162,7 @@ export function personName(person: Pick<AtlasPerson, "given" | "surname"> | null
 }
 
 export function lifespanLabel(
-  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living"> & { livingStatusUnknown?: boolean },
+  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living"> & Partial<Pick<AtlasPerson, "livingStatusUnknown" | "deathDate">>,
 ): string {
   const birth = person.birthYear ?? "?";
   if (person.livingStatusUnknown) {
@@ -172,8 +173,8 @@ export function lifespanLabel(
     if (person.deathYear !== null) return `${birth}–${person.deathYear} (living flag conflict)`;
     return person.birthYear ? `b. ${birth}` : "Living";
   }
-  const death = person.deathYear ?? "?";
-  if (birth === "?" && death === "?") return "Dates unknown";
+  if (person.deathYear === null && !person.deathDate) return deceasedDateUnknownLabel(person.birthYear);
+  const death = person.deathYear ?? person.deathDate ?? "?";
   return `${birth}–${death}`;
 }
 

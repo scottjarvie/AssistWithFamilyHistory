@@ -45,9 +45,10 @@ type FactLike = { date?: DateLike; place?: PlaceRefLike } | undefined;
 export type PersonInput = {
   _id: string;
   fsId?: string;
-  name: { given: string; surname: string };
+  name: { given: string; surname: string; inferred?: boolean };
   alternateNames?: { given: string; surname: string }[];
   spellingVariants?: { variant: string; note?: string }[];
+  duplicateCandidatePids?: { fsId: string; note?: string }[];
   sex: "male" | "female" | "unknown";
   living: boolean;
   livingStatusUnknown?: true;
@@ -152,6 +153,12 @@ export function projectPersonBase(person: PersonInput): AtlasPersonBase {
     fsId: clip(person.fsId, 24),
     given: clip(person.name.given, 120) ?? "",
     surname: clip(person.name.surname, 120) ?? "",
+    ...(person.name.inferred === true ? { nameInferred: true as const } : {}),
+    ...(!person.living && !person.livingStatusUnknown && person.duplicateCandidatePids?.length ? {
+      duplicateCandidatePids: person.duplicateCandidatePids.slice(0, 30).map(({ fsId, note }) => ({
+        fsId, ...(note ? { note: note.slice(0, 500) } : {}),
+      })),
+    } : {}),
     alternateNames: (person.alternateNames ?? [])
       .slice(0, 6)
       .map((name) => `${name.given} ${name.surname}`.trim())

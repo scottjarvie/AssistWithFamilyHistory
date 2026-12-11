@@ -7,7 +7,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 export const SEARCH_TABLES = ["persons", "sources", "stories", "researchTasks", "researchLog", "events", "places", "topics"] as const;
 export type SearchTable = typeof SEARCH_TABLES[number];
-export const SEARCH_TEXT_REVISIONS: Partial<Record<SearchTable, number>> = { persons: 2, researchTasks: 2, researchLog: 2 };
+export const SEARCH_TEXT_REVISIONS: Partial<Record<SearchTable, number>> = { persons: 3, researchTasks: 2, researchLog: 2 };
 export function searchText(table: SearchTable, row: any): string {
   switch (table) {
     case "persons": {
@@ -16,6 +16,8 @@ export function searchText(table: SearchTable, row: any): string {
         person.name.given, person.name.surname, person.name.nickname,
         ...(person.alternateNames ?? []).flatMap(name => [name.given, name.surname]),
         ...(person.spellingVariants ?? []).map(name => name.variant),
+        ...(person.living === false && !person.livingStatusUnknown
+          ? (person.duplicateCandidatePids ?? []).map(candidate => candidate.fsId) : []),
         ...(person.tags ?? []), person.fsId,
       ].filter(Boolean).join(" ");
     }

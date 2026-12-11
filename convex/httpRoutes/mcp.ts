@@ -1,3 +1,8 @@
+import { lookupRecordsSchema } from "../../lib/mcp/lookupRecords";
+import { storageWarningFor } from "../../lib/mcp/storageWarning";
+import { madeBySchema } from "../../lib/mcp/madeBy";
+import { duplicateCandidatePidsSchema, hasPersonName } from "../../lib/mcp/personNames";
+import { SOURCE_TYPES } from "../../lib/vault/sourceTypes";
 import { PLACE_REFERENCE_TOOL, PLACE_REFERENCE_INPUT_MAX, parsePlaceReferenceInput } from "../../lib/placeReference";
 import { PlaceReferenceAccountDeleted, resolvePlaceReference } from "../placeReference";
 import { confidenceSchemaFields } from "../../lib/mcp/confidenceSchema";
@@ -20,7 +25,7 @@ import { SITE_BRIEF } from "../../lib/mcp/siteBrief";
 import { FEEDBACK_HUB_DEFAULT_URL, FEEDBACK_PRODUCT_ID } from "../../lib/site/feedback";
 import { SUPPORT_EMAIL } from "../../lib/site/support";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
-import type { FunctionReturnType, HttpRouter } from "convex/server";
+import type { FunctionArgs, FunctionReturnType, HttpRouter } from "convex/server";
 import { EVIDENCE_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
 import { McpServer, createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
@@ -308,16 +313,18 @@ const dateValue = z.object({
 // placeCreateKey names a place saved earlier in the same call (or under that
 // key before); the server swaps it for the place id before anything is stored.
 const placeRef = z.object({ original: z.string().min(1).max(500), placeId: id.optional(), placeCreateKey: createKey.optional() }).strict();
-const personName = z.object({
+const personNameFields = {
+  inferred: z.boolean().optional(),
   given: z.string().trim().max(160),
   surname: z.string().trim().max(160),
   suffix: z.string().trim().max(80).optional(),
   prefix: z.string().trim().max(80).optional(),
-  nickname: z.string().trim().max(160).optional(),
-}).strict();
+};
+const nonBlankName = { message: "Supply a given name or surname." };
+const personName = z.object({ ...personNameFields, nickname: z.string().trim().max(160).optional() }).strict().refine(hasPersonName, nonBlankName);
 const personFields = {
   name: personName.optional(),
-  alternateNames: z.array(z.object({ type: z.string().max(80), given: z.string().max(160), surname: z.string().max(160), suffix: z.string().max(80).optional(), prefix: z.string().max(80).optional() }).strict()).max(30).optional(),
+  alternateNames: z.array(z.object({ ...personNameFields, type: z.string().max(80) }).strict().refine(hasPersonName, nonBlankName)).max(30).optional(),
   sex: z.enum(["male", "female", "unknown"]).optional(),
   living: z.boolean().optional(),
   birth: z.object({ date: dateValue.optional(), place: placeRef.optional(), description: z.string().max(1_000).optional() }).strict().optional(),
@@ -326,6 +333,7 @@ const personFields = {
   researchPriority: z.number().int().min(1).max(10).optional(),
   proofLevel: z.enum(["harvested", "audited"]).optional(),
   proofAuditNote: z.string().trim().min(8).max(1_000).optional(),
+  duplicateCandidatePids: duplicateCandidatePidsSchema.optional(),
   spellingVariants: z.array(z.object({ variant: z.string().trim().min(1).max(160), note: z.string().trim().max(500).optional() }).strict()).max(30).optional(),
   captureCoverage: z.object({
     expectedSources: z.number().int().min(0).max(CAPTURE_COVERAGE_MAX_COUNT).optional(),
@@ -383,7 +391,7 @@ const eventSave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("update"), eventId: id, expectedUpdatedAt: z.number(), ...eventFields }).strict(),
 ]);
 
-const sourceType = z.enum(["census", "vital_record", "church_record", "military", "immigration", "newspaper", "obituary", "photograph", "letter", "book", "website", "repository", "collection", "headstone", "journal", "family_bible", "family_memory", "oral_history", "probate", "land", "court", "directory", "school", "employment", "map", "other"]);
+const sourceType = z.enum(SOURCE_TYPES);
 const sourceFields = {
   recordDate: z.string().max(160).optional(),
   recordPlace: placeRef.optional(),
@@ -398,7 +406,7 @@ const sourceFields = {
   notes: optionalNotes,
 };
 const sourceSave = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("create"), createKey, fsId: z.string().max(100).optional(), ...sourceFields, title: z.string().trim().min(1).max(500), type: sourceType }).strict(),
+  z.object({ mode: z.literal("create"), createKey, overwrite: z.boolean().optional(), fsId: z.string().max(100).optional(), ...sourceFields, title: z.string().trim().min(1).max(500), type: sourceType }).strict(),
   z.object({ mode: z.literal("update"), sourceId: id, expectedUpdatedAt: z.number(), ...sourceFields }).strict(),
 ]);
 const citationFields = {
@@ -423,7 +431,7 @@ const sourceContent = z.object({
   fields: z.array(recordField.extend({ personaKey: createKey.optional() })).max(200).optional(),
   language: z.string().max(80).optional(),
   location: z.string().max(500).optional(),
-  madeBy: z.object({ kind: z.enum(["record_creator", "indexer", "person", "chosen_ai", "other"]), name: z.string().max(160).optional() }).strict(),
+  madeBy: madeBySchema,
   method: z.string().max(500).optional(),
   fromMediaId: id.optional(),
   supersedesId: id.optional(),
@@ -743,7 +751,7 @@ const connectionSave = z.object({
   createKey,
   from: connectionEnd,
   to: connectionEnd,
-  relation: z.enum(["about", "mentions", "depicts", "taken_at", "located_in", "member_of", "practiced", "participated_in", "worked_at", "lived_at", "buried_at", "supports", "contradicts", "possibly_same_as", "related"]),
+  relation: z.enum(["about", "mentions", "depicts", "taken_at", "located_in", "member_of", "practiced", "participated_in", "worked_at", "lived_at", "buried_at", "supports", "contradicts", "possibly_same_as", "spelling_variant", "related"]),
   reason: z.string().max(1_000).optional(),
 }).strict();
 
@@ -761,6 +769,27 @@ const contextView = z.enum(["summary", "full"]).describe("summary (default): rec
 const contextSections = z.array(z.string().min(1).max(40)).min(1).max(20).describe("Only these sections, beside the summary.");
 const contextRequest = z.object({ kind: contextKind, id, view: contextView.optional(), sections: contextSections.optional() }).strict();
 type ContextRequest = z.infer<typeof contextRequest>;
+const beginEvidenceUploadItem = z.object({
+  personId: id,
+  additionalPersonIds: z.array(id).max(30).optional(),
+  ...confidenceSchemaFields,
+  sourceId: id.optional(),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2_000).optional(),
+  fileName: z.string().trim().min(1).max(240),
+  contentType: z.enum(EVIDENCE_UPLOAD_TYPES),
+  audioKind: z.enum(["audio","voicenote"]).optional(),
+  sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
+  fileModifiedTime: z.string().datetime().optional(),
+  scanTime: z.string().datetime().optional(),
+  inferredHistoricalEventDate: z.string().datetime().optional(),
+}).strict();
+const finishEvidenceUploadItem = z.object({ uploadRef: z.string().min(20).max(120) }).strict();
+const sourceContentItem = z.object({
+  sourceId: id,
+  contents: z.array(sourceContent).min(1).max(FAMILY_HISTORY_MCP_LIMITS.contentsPerCall),
+}).strict();
 const batchOperationId = z.string().min(8).max(150);
 
 function machineFailure(code: string, message: string, recovery: string): never {
@@ -1183,6 +1212,12 @@ export function createFamilyHistoryServer(
     return toolResult({ results, counts: { ok, failed: results.length - ok } });
   });
 
+  registerTool("family_history_lookup_records", {
+    inputSchema: lookupRecordsSchema,
+    annotations: readOnly, outline: true,
+  }, input => read("family_history_lookup_records", () =>
+    actionCtx.runQuery(mcp.lookupRecords, { principal, grantId, input })));
+
   registerTool("family_history_get_brief", {
     inputSchema: z.object({}).strict(),
     annotations: readOnly,
@@ -1365,24 +1400,60 @@ export function createFamilyHistoryServer(
     }
   });
 
+  const runHarvestBatch = async (
+    toolName: string,
+    singleTool: string,
+    input: { operationId: string; items: Array<Record<string, unknown>> },
+    run: (args: { principal: typeof principal; grantId: typeof grantId; operationId: string; requestHash: string; input: Record<string, unknown> }) => Promise<any>,
+    upload?: "begin" | "finish",
+  ) => {
+    const results: Array<Record<string, unknown>> = [];
+    let ok = 0;
+    let deduplicated = 0;
+    for (const [index, item] of input.items.entries()) {
+      const { beginIndex, ...semanticInput } = item;
+      const op = `${input.operationId}:${beginIndex ?? index}`;
+      const where = { index, operationId: op };
+      const decision = decideToolAccess({
+        toolName: singleTool, resolution, now: Date.now(), input: { ...semanticInput, operationId: op },
+      });
+      if (!decision.allowed) {
+        const { code, message, recovery } = decision;
+        results.push({ ...where, ok: false, error: { code, message, recovery } });
+        continue;
+      }
+      try {
+        const response = await run({
+          principal, grantId, operationId: op,
+          requestHash: await hashMcpInput({ toolName: singleTool, ...semanticInput }),
+          input: semanticInput,
+        });
+        if (response.uploadRefusal) {
+          const refusal = mcpUploadRefusal(response.uploadRefusal, response.storageWarning);
+          results.push({ ...where, ok: false, error: refusal.structuredContent.error });
+          continue;
+        }
+        if (upload === "begin" && response.deduplicated) deduplicated += 1;
+        else ok += 1;
+        const result = { ...response };
+        delete result.storage;
+        delete result.storageWarning;
+        delete result.storageNote;
+        results.push({ ...where, ok: true, result });
+      } catch (error) {
+        results.push({ ...where, ok: false, error: errorPayload(error) });
+      }
+    }
+    if (ok + deduplicated > 0) await touch(toolName);
+    const counts = { ok, failed: results.length - ok - deduplicated, ...(upload === "begin" ? { deduplicated } : {}) };
+    if (!upload) return toolResult({ results, counts });
+    const storage = await actionCtx.runQuery(internal.usageLimits.storageInternal, { ownerId: principal.subject.trim() });
+    const storageWarning = storageWarningFor(storage);
+    return toolResult({ results, counts, storage, ...(storageWarning ? { storageWarning } : {}) });
+  };
+
   registerTool("family_history_begin_evidence_upload", {
-    inputSchema: z.object({
-      operationId,
-      personId: id,
-      additionalPersonIds: z.array(id).max(30).optional(),
-      ...confidenceSchemaFields,
-      sourceId: id.optional(),
-      title: z.string().trim().min(1).max(200),
-      description: z.string().trim().max(2_000).optional(),
-      fileName: z.string().trim().min(1).max(240),
-      contentType: z.enum(EVIDENCE_UPLOAD_TYPES),
-      audioKind: z.enum(["audio","voicenote"]).optional(),
-      sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-      sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
-      fileModifiedTime: z.string().datetime().optional(),
-      scanTime: z.string().datetime().optional(),
-      inferredHistoricalEventDate: z.string().datetime().optional(),
-    }).strict(),
+    inputSchema: beginEvidenceUploadItem.extend({ operationId }),
     annotations: writeSafe,
   }, (input: any) => {
     const decision = decideToolAccess({
@@ -1400,16 +1471,36 @@ export function createFamilyHistoryServer(
   });
 
   registerTool("family_history_finish_evidence_upload", {
-    inputSchema: z.object({
-      operationId,
-      uploadRef: z.string().min(20).max(120),
-    }).strict(),
+    inputSchema: finishEvidenceUploadItem.extend({ operationId }),
     annotations: writeSafe,
   }, (input: any) => writeAction(
     "family_history_finish_evidence_upload",
     mediaEvidence.finishMcpEvidenceUpload,
     input,
   ));
+
+  registerTool("family_history_begin_evidence_uploads_batch", {
+    inputSchema: z.object({
+      operationId: batchOperationId,
+      items: z.array(beginEvidenceUploadItem).min(1).max(FAMILY_HISTORY_MCP_LIMITS.beginEvidenceUploadBatchItems),
+    }).strict(),
+    annotations: writeSafe, outline: true,
+  }, input => runHarvestBatch("family_history_begin_evidence_uploads_batch", "family_history_begin_evidence_upload", input,
+    args => actionCtx.runAction(mediaEvidence.beginMcpEvidenceUpload, { ...args, input: beginEvidenceUploadItem.parse(args.input) as FunctionArgs<typeof mediaEvidence.beginMcpEvidenceUpload>["input"] }), "begin"));
+
+  registerTool("family_history_finish_evidence_uploads_batch", {
+    inputSchema: z.object({
+      operationId: batchOperationId,
+      items: z.array(finishEvidenceUploadItem.extend({
+        beginIndex: z.number().int().min(0).max(FAMILY_HISTORY_MCP_LIMITS.beginEvidenceUploadBatchItems - 1).optional(),
+      })).min(1).max(FAMILY_HISTORY_MCP_LIMITS.finishEvidenceUploadBatchItems),
+    }).strict().refine(input => {
+      const indices = input.items.map((item, index) => item.beginIndex ?? index);
+      return new Set(indices).size === indices.length;
+    }, { message: "Each item must use a different begin index." }),
+    annotations: writeSafe,
+  }, input => runHarvestBatch("family_history_finish_evidence_uploads_batch", "family_history_finish_evidence_upload", input,
+    args => actionCtx.runAction(mediaEvidence.finishMcpEvidenceUpload, { ...args, input: finishEvidenceUploadItem.parse(args.input) }), "finish"));
 
   registerTool("family_history_save_person", {
     inputSchema: withOperation(personSave),
@@ -1485,13 +1576,18 @@ export function createFamilyHistoryServer(
   { touchGrant: true, retry: "Retry with the same importKey, partIndex, totalParts and text." }));
 
   registerTool("family_history_add_source_content", {
-    inputSchema: z.object({
-      operationId,
-      sourceId: id,
-      contents: z.array(sourceContent).min(1).max(FAMILY_HISTORY_MCP_LIMITS.contentsPerCall),
-    }).strict(),
-    annotations: writeSafe,
+    inputSchema: sourceContentItem.extend({ operationId }),
+    annotations: writeSafe, outline: true,
   }, (input: any) => write("family_history_add_source_content", mcp.addSourceContent, input));
+
+  registerTool("family_history_add_source_contents_batch", {
+    inputSchema: z.object({
+      operationId: batchOperationId,
+      items: z.array(sourceContentItem).min(1).max(FAMILY_HISTORY_MCP_LIMITS.sourceContentBatchItems),
+    }).strict(),
+    annotations: writeSafe, outline: true,
+  }, input => runHarvestBatch("family_history_add_source_contents_batch", "family_history_add_source_content", input,
+    args => actionCtx.runMutation(mcp.addSourceContent, args)));
 
   registerTool("family_history_save_complete_result", {
     inputSchema: z.object({

@@ -7,7 +7,7 @@ type RawPersonRow = FunctionReturnType<typeof internal.vault.getPeopleExplorer>[
 export type PeopleCollectionRow = Pick<RawPersonRow, "routeId" | "displayName" | "living" | "livingStatusUnknown" | "researchStatus"> & {
   _id: string;
   birth?: { date: { year?: number } };
-  death?: { date: { year?: number } };
+  death?: { date: { year?: number; recorded?: true } };
   creationProvenance?: { evidenceStatus: NonNullable<RawPersonRow["creationProvenance"]>["evidenceStatus"] };
   stats: Pick<RawPersonRow["stats"], "sources" | "imports" | "memories" | "documents" | "stories">;
   latestImport: { importedAt: number } | null;
@@ -23,7 +23,10 @@ export function projectPeopleCollectionRow(person: RawPersonRow): PeopleCollecti
     ...(person.livingStatusUnknown ? { livingStatusUnknown: true as const } : {}),
     researchStatus: person.researchStatus,
     birth: person.birth ? { date: { year: person.birth.date?.year } } : undefined,
-    death: person.death ? { date: { year: person.death.date?.year } } : undefined,
+    death: person.death ? { date: {
+      year: person.death.date?.year,
+      ...(person.death.date?.original?.trim() ? { recorded: true as const } : {}),
+    } } : undefined,
     creationProvenance: person.creationProvenance ? { evidenceStatus: person.creationProvenance.evidenceStatus } : undefined,
     stats: {
       sources: person.stats.sources,

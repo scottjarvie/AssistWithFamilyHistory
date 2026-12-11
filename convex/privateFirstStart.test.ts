@@ -170,3 +170,34 @@ test("first-start eligibility keeps the existing authenticated-owner policy", as
 
 // Explicit website JWT issuer for synthetic person identities; never an auth bypass.
 beforeEach(()=>vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN","https://convex.test"));
+
+test("First Start accepts a surname-only person and rejects an entirely blank name", async () => {
+  vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
+  const t = convexTest(schema, modules);
+  const owner = t.withIdentity({ subject: OWNER });
+  const input = firstStartArgs("surname-only-first-start");
+  await expect(owner.mutation(api.vaultMutations.startPrivateWorkspace, {
+    ...input, startingPerson: { given: "", surname: " ", living: false },
+  })).rejects.toThrow(/given name or surname/);
+  const saved = await owner.mutation(api.vaultMutations.startPrivateWorkspace, {
+    ...input, startingPerson: { given: "", surname: "Bargery", living: false },
+  });
+  expect(await t.run(ctx => ctx.db.get(saved.startingPersonId))).toMatchObject({ name: { given: "", surname: "Bargery" } });
+});
+
+test.each([false, true])("surname-only website upserts keep people separate (name index ready: %s)", async complete => {
+  vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
+  const t = convexTest(schema, modules);
+  await t.run(ctx => ctx.db.insert("searchBuildState", { table: "persons", cursor: null, complete }));
+  const owner = t.withIdentity({ subject: OWNER });
+  const fields = {
+    vaultOwnerId: OWNER, name: { given: "", surname: "Bargery", inferred: true },
+    alternateNames: [{ type: "BirthName", given: "", surname: "Barjery", inferred: true }],
+    sex: "unknown" as const,
+  };
+  const first = await owner.mutation(api.vaultMutations.upsertPerson, fields);
+  const second = await owner.mutation(api.vaultMutations.upsertPerson, fields);
+  expect(second.created).toBe(true);
+  expect(second.personId).not.toBe(first.personId);
+  expect(await t.run(ctx => ctx.db.get(first.personId))).toMatchObject({ name: fields.name, alternateNames: fields.alternateNames });
+});

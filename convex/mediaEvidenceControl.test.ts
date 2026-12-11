@@ -260,3 +260,51 @@ describe("connected-AI family evidence sessions", () => {
     })).rejects.toThrow(/GRANT_REVOKED/);
   });
 });
+
+test("attaches private Markdown transcription to its source once and gates MCP reading", async () => {
+  const t = convexTest(schema, modules);
+  const { personId, sourceId } = await t.run(async ctx => {
+    const base = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+    return {
+      personId: await ctx.db.insert("persons", { ...base, name: { given: "", surname: "Fixture" },
+        living: false, sex: "unknown", researchStatus: "basic" }),
+      sourceId: await ctx.db.insert("sources", { ...base, title: "Synthetic Markdown notes", type: "other" }),
+    };
+  });
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: "synthetic-media-client" });
+  const uploadRef = "synthetic-upload-text";
+  const operationId = "synthetic-upload-text-op";
+  await t.mutation(plan, {
+    principal: principal(), grantId, uploadRef, operationId, requestHash: operationId,
+    relayTokenHash: "text-token", objectKey: exact("original", false).objectKey,
+    expiresAt: Date.now() + 60_000,
+    input: { personId, sourceId, title: "Synthetic Markdown", fileName: "fixture.md", contentType: "text/markdown",
+      sizeBytes: 100, sha256: "a".repeat(64) },
+  });
+  await t.mutation(claim, { principal: principal(), grantId, uploadRef, operationId });
+  const args = {
+    principal: principal(), grantId, uploadRef, original: { ...exact("original", false), contentType: "text/markdown" },
+    metadataProposal: { temporal: { uploadTime: "2026-09-02T00:00:00.000Z" },
+      extractedFromOriginalSha256: "a".repeat(64), extractedAt: "2026-09-02T00:00:00.000Z", reversible: true, decision: "pending" },
+    decodedText: { text: "# Synthetic\nExact text\r\n", truncated: true },
+  };
+  const saved = await t.mutation(commit, args);
+  expect(saved).toMatchObject({ replayed: false, autoAccepted: false, sourceContentId: expect.any(String), textTruncated: true });
+  expect(await t.mutation(commit, args)).toMatchObject({ replayed: true, sourceContentId: saved.sourceContentId, textTruncated: true });
+  const stored = await t.run(ctx => ctx.db.query("sourceContents").collect());
+  expect(stored).toEqual([expect.objectContaining({
+    sourceId, fromMediaId: saved.mediaId, kind: "transcription", text: args.decodedText.text,
+    importKey: `media-text:${uploadRef}`, madeBy: { kind: "chosen_ai" },
+    creationProvenance: expect.objectContaining({ operationId, actorKind: "chosen_ai" }),
+  })]);
+  const read = () => t.query(internal.mcpFamilyHistory.getRecordContext, {
+    principal: principal(), grantId, kind: "source_content", id: saved.sourceContentId,
+  });
+  expect(await read()).toBeNull();
+  await t.run(ctx => ctx.db.patch(ctx.db.normalizeId("media", saved.mediaId)!, {
+    reviewStatus: "reviewed", rightsStatus: "owned", aiUseAllowed: true,
+  }));
+  expect(await read()).toMatchObject({ content: { text: args.decodedText.text } });
+  await t.run(ctx => ctx.db.patch(personId, { living: true }));
+  expect(await read()).toBeNull();
+});

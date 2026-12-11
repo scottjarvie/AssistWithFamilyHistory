@@ -214,6 +214,15 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     title: "Archive/restore records", description: "BATCH. Archive or restore up to 25 records in one call, each exactly as family_history_archive_record (kind, id, expectedUpdatedAt, action, optional restoreAsPrivate). Reversible only. Each item is checked and saved on its own under operationId:index; per-item results report what changed and what was refused.",
     implementedBy: "convex/mcpFamilyHistory.archiveRecord" },
   {
+    name: "family_history_lookup_records",
+    requiredScope: "family_history:context:read",
+    wholeWorkspaceOnly: true,
+    writes: false,
+    title: "Look up vault record IDs",
+    description: "Resolve up to 50 owner-scoped queries by importKey, createKey, FamilySearch ID, ARK, or URL. Filter by recordType. Archived rows are omitted.",
+    implementedBy: "convex/mcpFamilyHistory.lookupRecords",
+  },
+  {
     name: "family_history_get_brief",
     alias: "get_family_history_brief",
     requiredScope: "family_history:context:read",
@@ -304,6 +313,22 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     title: "Finish evidence upload",
     description:
       "Join any uploaded parts, verify the exact bytes against the declared length and SHA-256, create metadata-clean viewing copies for photos, extract camera date and GPS only as reversible private proposals, and queue evidence needing review. With sufficient confidence and linked evidence for every deceased subject, the vault can accept a cleaned copy for read-back by the uploading connection. Check storageWarning at 75% and 90%. " + AI_STORAGE_NOTE,
+    implementedBy: "convex/mediaEvidenceStorage.finishMcpEvidenceUpload",
+  },
+  {
+    name: "family_history_begin_evidence_uploads_batch",
+    requiredScope: "family_history:evidence:write",
+    writes: true,
+    title: "Begin evidence uploads",
+    description: "Begin up to 15 uploads. Each item gets operationId:index and an uploadRef for finish. Skip transfer on deduplicated entries.",
+    implementedBy: "convex/mediaEvidenceStorage.beginMcpEvidenceUpload",
+  },
+  {
+    name: "family_history_finish_evidence_uploads_batch",
+    requiredScope: "family_history:evidence:write",
+    writes: true,
+    title: "Finish evidence uploads",
+    description: "Finish up to 10 uploads with the begin batch's operationId and each uploadRef. Supply beginIndex when finishing a subset.",
     implementedBy: "convex/mediaEvidenceStorage.finishMcpEvidenceUpload",
   },
   {
@@ -431,6 +456,15 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     title: "Add source content",
     description:
       "Append a transcription, translation, extract, full text, indexed fields, unstructured indexed_text (for example Scottish statutory civil-registration rows), or your own ai_reading to a source that already exists. Append-only: earlier content is never changed. To correct one, add a new content with supersedesId; both stay readable so any later AI can compare.",
+    implementedBy: "convex/mcpFamilyHistory.addSourceContent",
+  },
+  {
+    name: "family_history_add_source_contents_batch",
+    requiredScope: "family_history:research:write",
+    wholeWorkspaceOnly: true,
+    writes: true,
+    title: "Attach source text in batches",
+    description: "Append contents to up to 25 sources under the 256 KiB request limit. Each item has sourceId and contents and uses operationId:index.",
     implementedBy: "convex/mcpFamilyHistory.addSourceContent",
   },
   {

@@ -56,7 +56,10 @@ async function rowForPerson(ctx: Pick<QueryCtx, "db">, person: Doc<"persons">, e
   return {
     _id: String(person._id), routeId: person.fsId || String(person._id), displayName: formatPersonName(person), living: person.living, livingStatusUnknown: person.livingStatusUnknown, researchStatus: person.researchStatus,
     birth: person.birth ? {date: {year: person.birth.date?.year}} : undefined,
-    death: person.death ? {date: {year: person.death.date?.year}} : undefined,
+    death: person.death ? {date: {
+      year: person.death.date?.year,
+      ...(person.death.date?.original?.trim() ? { recorded: true as const } : {}),
+    }} : undefined,
     creationProvenance: person.creationProvenance ? {evidenceStatus: person.creationProvenance.evidenceStatus} : undefined,
     stats: {sources: sources.length, memories: media.filter(m => m !== null && visible(m) && m.personIds.includes(person._id)).length, documents: documents.filter(visible).length, stories: stories.filter(visible).length, imports: imports.length},
     latestImport: imports[0] ? {importedAt: imports[0].importedAt} : null,

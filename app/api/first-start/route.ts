@@ -6,10 +6,10 @@ import { getVaultAccessContext } from "@/lib/vault/server";
 import { classifyConvexWriteFailure } from "@/lib/convex/writeOutcome";
 
 const PersonSchema = z.object({
-  given: z.string().trim().min(1).max(100),
+  given: z.string().trim().max(100),
   surname: z.string().trim().max(100).optional(),
   living: z.boolean(),
-});
+}).refine(name => Boolean(name.given || name.surname), { message: "Supply a given name or surname." });
 
 const FirstStartSchema = z.object({
   operationId: z.string().trim().min(1).max(160),

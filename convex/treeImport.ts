@@ -1,3 +1,5 @@
+import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
+import { hasPersonName, mergeDuplicateCandidatePids } from "../lib/mcp/personNames";
 import { assessRelationship, linkRelationshipEvidence, recordEvidenceDecision, activeCitation } from "./lib/evidenceDecisions";
 import { normalizeCaptureCoverage, sameCaptureCoverage } from "../lib/vault/captureCompleteness";
 import { confidenceDetails } from "../lib/vault/confidence";
@@ -99,6 +101,11 @@ function sourceKeys(row: Row): string[] {
       ...(row.input.importKey ? [JSON.stringify(["source", "importKey", row.input.importKey])] : []),
     ];
   }
+}
+function sourceLocationKeys(row: Row): string[] {
+  if (row.kind !== "source") return [];
+  return Object.entries(sourceIdentityFields(row.input)).flatMap(([kind, value]) =>
+    value ? [JSON.stringify(["source", kind, value])] : []);
 }
 const edgePair = (edge: Edge) => JSON.stringify([
   edge.type,
@@ -216,7 +223,8 @@ async function processRows(
 
   async function savePerson(input: PersonInput): Promise<Outcome> {
     const { fsId, name } = input;
-    if (!name.given && !name.surname) return failed("NAME_REQUIRED");
+    const nameIdentity = { given: name.given, surname: name.surname };
+    if (!hasPersonName(name)) return failed("NAME_REQUIRED");
     const [birthPlace, deathPlace] = await Promise.all([
       input.birth ? resolvePlace(input.birth.place, input.birth.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
       input.death ? resolvePlace(input.death.place, input.death.placeId) : Promise.resolve<PlaceResolution>({ place: undefined }),
@@ -236,9 +244,13 @@ async function processRows(
       const nameDiffers = !sameName(row.name, name);
       const nameCanChange = nameDiffers && !gedcomKey && row.livingStatusUnknown && row.treeImportNameHash &&
         await hashMcpInput({ given: row.name.given, surname: row.name.surname }) === row.treeImportNameHash;
-      if (nameCanChange) {
+      const sameImportedName = !nameDiffers && !gedcomKey && row.treeImportNameHash &&
+        await hashMcpInput(nameIdentity) === row.treeImportNameHash;
+      const canEnrichName = sameImportedName && name.inferred !== undefined &&
+        (row.name.inferred === undefined || (row.name.inferred === true && name.inferred === false));
+      if (nameCanChange || canEnrichName) {
         patch.name = { ...row.name, ...name };
-        patch.treeImportNameHash = await hashMcpInput(name);
+        patch.treeImportNameHash = await hashMcpInput(nameIdentity);
       }
 
       // Only enrich placeholders from this importer. Always preserve values the vault already holds.
@@ -271,6 +283,19 @@ async function processRows(
         if (!row.notes && input.notes) patch.notes = input.notes;
         if (!row.tags?.length && input.tags?.length) patch.tags = input.tags;
         if (!row.alternateNames?.length && input.alternateNames?.length) patch.alternateNames = input.alternateNames;
+        else if (row.alternateNames && input.alternateNames?.length) {
+          const enriched = row.alternateNames.map(existing => {
+            const incoming = input.alternateNames?.find(next => next.type === existing.type && sameName(next, existing));
+            return existing.inferred === undefined && incoming?.inferred !== undefined
+              ? { ...existing, inferred: incoming.inferred }
+              : existing;
+          });
+          if (enriched.some((entry, index) => entry !== row.alternateNames?.[index])) patch.alternateNames = enriched;
+        }
+        if (input.duplicateCandidatePids?.length) {
+          const next = mergeDuplicateCandidatePids(row.duplicateCandidatePids ?? [], input.duplicateCandidatePids);
+          if (JSON.stringify(next) !== JSON.stringify(row.duplicateCandidatePids)) patch.duplicateCandidatePids = next;
+        }
         if (!row.spellingVariants?.length && input.spellingVariants?.length) patch.spellingVariants = input.spellingVariants;
         if (row.researchStatus === "basic" && input.researchStatus && input.researchStatus !== "basic") patch.researchStatus = input.researchStatus;
         if (input.proofLevel === "audited" && row.proofLevel !== "audited") {
@@ -323,12 +348,13 @@ async function processRows(
       : undefined;
     const id = write && await write.ctx.db.insert("persons", {
       vaultOwnerId: owner, name,
-      ...(gedcomKey ? { gedcomImportKey: `${gedcomKey}:${fsId}` } : { fsId, treeImportNameHash: await hashMcpInput(name) }),
+      ...(gedcomKey ? { gedcomImportKey: `${gedcomKey}:${fsId}` } : { fsId, treeImportNameHash: await hashMcpInput(nameIdentity) }),
       sex: input.sex ?? "unknown", living: input.living ?? true,
       livingStatusUnknown: input.living === undefined ? true : undefined,
       deceasedEvidenceNote: input.deceasedEvidenceNote,
       birth: resolvedVital.birth, death: resolvedVital.death,
       alternateNames: input.alternateNames, spellingVariants: input.spellingVariants,
+      duplicateCandidatePids: input.duplicateCandidatePids && mergeDuplicateCandidatePids([], input.duplicateCandidatePids),
       ...(captureCoverage ? { captureCoverage } : {}),
       notes: input.notes, tags: input.tags, researchStatus: input.researchStatus ?? "basic",
       proofLevel: input.proofLevel ?? "harvested", proofProvenance: harvestProvenance(write, now, input.model, input.proofAuditNote),
@@ -453,12 +479,18 @@ async function processRows(
 
   const evidence = treeEvidenceWriter(ctx, owner, findPerson, write, resolvePlace, carry?.evidence);
   const outcomes: Outcome[] = [];
+  const seenLocations = new Set(rows.slice(0, start).flatMap(sourceLocationKeys));
   for (const row of rows.slice(start, end)) {
     if (sourceKeys(row).some(key => duplicates.has(key))) outcomes.push(failed("DUPLICATE_BATCH_ID"));
     else if (row.kind === "person") outcomes.push(await savePerson(row.input));
     else if (row.kind === "relationship") outcomes.push(await saveRelationship(row.input));
     else if (row.kind === "event") outcomes.push(await evidence.saveEvent(row.input));
-    else outcomes.push(await evidence.saveSource(row.input));
+    else {
+      const locations = sourceLocationKeys(row);
+      if (locations.some(key => seenLocations.has(key))) outcomes.push(failed("DUPLICATE_BATCH_SOURCE"));
+      else outcomes.push(await evidence.saveSource(row.input));
+      for (const key of locations) seenLocations.add(key);
+    }
   }
   return {
     outcomes,

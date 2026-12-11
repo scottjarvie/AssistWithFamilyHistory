@@ -11,6 +11,7 @@ export const personHistoryFields = {
   proofLevel: "Proof level",
   proofProvenance: "Proof audit note",
   spellingVariants: "Spelling variants",
+  duplicateCandidatePids: "Duplicate candidate PIDs",
   captureCoverage: "Capture completeness",
   notes: "Notes",
   tags: "Tags",

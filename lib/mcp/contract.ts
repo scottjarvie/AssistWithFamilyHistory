@@ -61,6 +61,10 @@ export const FAMILY_HISTORY_MCP_LIMITS = {
   /** family_history_update_queue_batch / family_history_archive_records_batch. */
   queueBatchItems: 25,
   archiveBatchItems: 25,
+  lookupRecordQueries: 50,
+  beginEvidenceUploadBatchItems: 15,
+  finishEvidenceUploadBatchItems: 10,
+  sourceContentBatchItems: 25,
   /** family_history_describe_tools — tools described per call. */
   describeToolsPerCall: 10,
 } as const;

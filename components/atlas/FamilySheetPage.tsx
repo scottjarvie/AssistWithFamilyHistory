@@ -1,5 +1,6 @@
 "use client";
 
+import { statusLabel } from "@/components/records/WorkspaceSection";
 import { useId, useMemo, useState } from "react";
 import { ArrowLeft, ArrowUpRight, EyeOff, Printer, ShieldCheck } from "lucide-react";
 import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
@@ -545,7 +546,10 @@ export function deathLineForPerson(row: SheetPerson): string {
   if (person.living) {
     return recorded ? `Living (conflicts with death: ${recorded})` : "Living";
   }
-  return recorded || "Not recorded";
+  if (!person.deathDate && person.deathYear === null) {
+    return ["Deceased, date unknown", row.deathPlace].filter(Boolean).join(" · ");
+  }
+  return recorded;
 }
 
 function birthLineForPerson(row: SheetPerson): string {
@@ -1180,6 +1184,7 @@ export function FamilySheetPage({
                     <span className="print-muted font-mono text-xs text-muted-foreground">{idx + 1}.</span>
                     <div className="min-w-0">
                       <span className="font-medium text-foreground">{row.sourceTitle}</span>
+                      <span className="text-muted-foreground"> · {statusLabel(row.sourceType)}</span>
                       {row.citation.page && <span className="print-muted text-muted-foreground">, {row.citation.page}</span>}
                       {row.repository && <span className="print-muted text-muted-foreground"> · {row.repository}</span>}
                       <span className="print-hidden ml-2 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">

@@ -29,6 +29,7 @@ export const ACCEPTED_MEDIA_UPLOAD_TYPES = [
   "image/heic",
   "application/pdf",
   "text/plain",
+  "text/markdown",
   ...AUDIO_TYPES,
   "audio/x-wav",
   "video/mp4",

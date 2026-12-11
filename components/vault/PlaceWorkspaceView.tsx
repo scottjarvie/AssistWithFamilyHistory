@@ -7,6 +7,7 @@ import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBa
 import { UtcDate } from "@/components/design/UtcDate";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
+import { deceasedDateUnknownLabel } from "@/lib/vault/lifespan";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
 import { activityAuthorLabel } from "@/lib/activity/presentation";
 import { ContextReportForm } from "./ContextReportForm";
@@ -56,9 +57,13 @@ function FirstPlaceSectionPage({
   );
 }
 
-function formatPersonLifespan(birthYear?: number, deathYear?: number): string {
-  if (birthYear === undefined && deathYear === undefined) return "Dates unknown";
-  return `${birthYear ?? "?"}–${deathYear ?? "?"}`;
+function formatPersonLifespan(person: {
+  birthYear?: number; deathYear?: number; deathDate?: string; living?: boolean; livingStatusUnknown?: boolean;
+}): string {
+  const death = person.deathYear ?? person.deathDate;
+  if (person.living === false && !person.livingStatusUnknown && !death) return deceasedDateUnknownLabel(person.birthYear);
+  if (person.birthYear === undefined && !death) return "Dates unknown";
+  return `${person.birthYear ?? "?"}–${death || "?"}`;
 }
 
 export function PlaceWorkspaceView({
@@ -231,7 +236,7 @@ export function PlaceWorkspaceView({
               >
                 <span className="font-medium [overflow-wrap:anywhere]">{p.name}</span>
                 <span className="figure shrink-0 text-xs text-muted-foreground">
-                  {formatPersonLifespan(p.birthYear, p.deathYear)}
+                  {formatPersonLifespan(p)}
                 </span>
               </SafeLink>
             </li>

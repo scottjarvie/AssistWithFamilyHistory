@@ -209,7 +209,7 @@ export function buildFanClubNetwork(
   for (const person of siblingsOf(index, focus.id)) add(person.id, "family", "Sibling", 2);
   for (const person of childrenOf(index, focus.id)) add(person.id, "family", "Child", 2);
   for (const connection of snapshot.connections) {
-    if (connection.relation === "possibly_same_as") continue;
+    if (connection.relation === "possibly_same_as" || connection.relation === "spelling_variant") continue;
     if (connection.fromKind === "person" && connection.toKind === "person") {
       const other = connection.fromId === focus.id ? connection.toId : connection.toId === focus.id ? connection.fromId : null;
       if (other) add(other, "friend", `Connection: ${connection.relation.replaceAll("_", " ")}${connection.state === "proposed" ? " (proposed)" : ""}`, 2);
@@ -269,8 +269,9 @@ export type MissingCase = { person: AtlasPerson; gaps: string[]; priority: numbe
 export type DetectiveBoard = {
   conflicts: ConflictCase[];
   duplicates: DuplicateCase[];
+  candidatePids: { person: AtlasPerson; fsId: string; note?: string }[];
   missing: MissingCase[];
-  totals: { conflicts: number; duplicates: number; missing: number };
+  totals: { conflicts: number; duplicates: number; candidatePids: number; missing: number };
 };
 
 const CENSUS_FROM = 1790;
@@ -349,11 +350,14 @@ export function buildDetectiveBoard(snapshot: AtlasSnapshot, options: { limit?: 
     missing.push({ person, gaps, priority });
   }
   missing.sort((a, b) => b.priority - a.priority || compareByBirth(a.person, b.person));
+  const candidatePids = snapshot.people.flatMap(person => person.living || person.livingStatusUnknown ? [] :
+    (person.duplicateCandidatePids ?? []).map(candidate => ({ person, ...candidate })));
   return {
+    candidatePids: candidatePids.slice(0, limit),
     conflicts: conflicts.slice(0, limit),
     duplicates: duplicates.slice(0, limit),
     missing: missing.slice(0, limit),
-    totals: { conflicts: conflicts.length, duplicates: duplicates.length, missing: missing.length },
+    totals: { conflicts: conflicts.length, duplicates: duplicates.length, candidatePids: candidatePids.length, missing: missing.length },
   };
 }
 

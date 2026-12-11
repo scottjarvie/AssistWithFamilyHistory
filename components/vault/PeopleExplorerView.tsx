@@ -6,12 +6,18 @@ import { TrustMark, UtcDate } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
+import { deceasedDateUnknownLabel } from "@/lib/vault/lifespan";
 import type { PeopleCollectionRow } from "@/lib/vault/peopleCollection";
 
 export type PeopleExplorerRow = PeopleCollectionRow;
 const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "name", label: "Name", sortOnly: true, render: (p) => p.displayName, sortValue: (p) => p.displayName },
-  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", render: p => p.birth?.date?.year || p.death?.date?.year ? `${p.birth?.date?.year || "?"}–${p.death?.date?.year || (p.living ? "" : "?")}` : "Dates unknown", sortValue: p => p.birth?.date?.year || 0 },
+  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", render: p => {
+    const birth = p.birth?.date?.year;
+    const death = p.death?.date?.year;
+    if (p.living === false && !p.livingStatusUnknown && !death && !p.death?.date?.recorded) return deceasedDateUnknownLabel(birth);
+    return birth || death ? `${birth || "?"}–${death || (p.living ? "" : "?")}` : "Dates unknown";
+  }, sortValue: p => p.birth?.date?.year || 0 },
   { key: "state", introducedVersion: 2, label: "Research state", compactLabel: "research", render: p => researchStates.find(([value]) => value === p.researchStatus)?.[1] ?? p.researchStatus.replace(/_/g," "), sortValue: p => ["not_started","basic","in_progress","thorough","complete"].indexOf(p.researchStatus) },
   { key: "sources", numeric: true, compactLabel: p => p.stats.sources === 1 ? "source" : "sources", label: "Sources", render: (p) => p.stats.sources, sortValue: (p) => p.stats.sources },
   { key: "imports", numeric: true, compactLabel: p => p.stats.imports === 1 ? "import" : "imports", label: "Imports", render: (p) => p.stats.imports, sortValue: (p) => p.stats.imports },

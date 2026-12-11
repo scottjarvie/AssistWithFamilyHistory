@@ -1,3 +1,4 @@
+import { buildOriginsReport } from "../lib/atlas/origins";
 /**
  * Visual Atlas engine tests: server-boundary projections, bounded paging, and
  * every pure view builder over one invented family. No real people or places
@@ -703,4 +704,30 @@ describe("explorer lab", () => {
     assert.equal(textMachine.place?.catalogued, false);
     assert.equal(textMachine.people.length, 1);
   });
+});
+
+test("Atlas projects deceased candidate PIDs and clusters linked spelling variants outside the FAN ring", () => {
+  const candidate = (overrides: Partial<PersonInput>): PersonInput => ({
+    _id: "spelling-a", name: { given: "Ada", surname: "Bargery", inferred: true }, sex: "unknown",
+    living: false, birth: { date: { year: 1852 } }, researchStatus: "basic",
+    duplicateCandidatePids: [{ fsId: "OTHER-1", note: "Check the index" }], ...overrides,
+  });
+  const snapshot = assembleAtlasSnapshot({
+    ...emptySlices(),
+    persons: [
+      projectPersonBase(candidate({})),
+      person("spelling-b", "Mary", "Barjery", { birthYear: 1853 }),
+      projectPersonBase(candidate({ _id: "spelling-c", name: { given: "Unknown", surname: "Fixture" },
+        livingStatusUnknown: true, duplicateCandidatePids: [{ fsId: "PRIVATE-1", note: "Private" }] })),
+    ],
+    connections: [{ id: "variant-1", fromKind: "person", fromId: "spelling-a", toKind: "person", toId: "spelling-b",
+      relation: "spelling_variant", state: "proposed" }],
+  }, {}, 0);
+  const a = snapshot.people.find(row => row.id === "spelling-a")!;
+  assert.equal(a.nameInferred, true);
+  assert.equal(lifespanLabel(a), "1852 · deceased, date unknown");
+  assert.equal(snapshot.people.find(row => row.id === "spelling-c")?.duplicateCandidatePids, undefined);
+  assert.deepEqual(buildDetectiveBoard(snapshot).candidatePids.map(({ fsId }) => fsId), ["OTHER-1"]);
+  assert.equal(buildFanClubNetwork(snapshot, "spelling-a").nodes.some(row => row.person.id === "spelling-b"), false);
+  assert.equal(buildOriginsReport(snapshot, "spelling-a", { scope: "vault" }).surnames.some(row => row.count === 2), true);
 });

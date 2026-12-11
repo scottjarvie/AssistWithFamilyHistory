@@ -265,3 +265,26 @@ describe("original records", () => {
     expect(content.allowed).toBe(false);
   });
 });
+
+test("reuses source URLs and protects existing title and notes unless explicitly overwritten", async () => {
+  const t = convexTest({ schema, modules });
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER });
+  const first = { mode: "create", createKey: "url-first", title: "Owner title", type: "compiled_tree",
+    url: "https://example.test/tree?id=9&utm_source=original", notes: "Owner notes" };
+  const save = (op: string, source: object) => t.mutation(internal.mcpFamilyHistory.saveSourceEvidence, {
+    principal: principal(), grantId, operationId: op, requestHash: op,
+    input: { source, citation: { mode: "create", createKey: `citation-${op}` } },
+  });
+  const created = await save("source-url-first", first);
+  const repeated = { ...first, createKey: "url-second", url: "https://example.test/tree/?id=9#row" };
+  const reused = await save("source-url-second", repeated);
+  expect(reused.evidence).toMatchObject({ sourceId: created.evidence.sourceId, sourceCreated: false, sourceReused: true });
+  await expect(save("source-url-conflict", { ...repeated, title: "Changed" })).rejects.toThrow(/SOURCE_METADATA_DIFFERS/);
+  await save("source-url-overwrite", { ...repeated, overwrite: true, title: "Changed" });
+  expect(await t.run(ctx => ctx.db.query("sources").collect())).toEqual([
+    expect.objectContaining({ title: "Changed", notes: "Owner notes", type: "compiled_tree", normalizedUrl: "https://example.test/tree?id=9" }),
+  ]);
+  expect(await t.run(ctx => ctx.db.query("sourceMetadataHistory").collect())).toEqual([
+    expect.objectContaining({ title: "Owner title", notes: "Owner notes" }),
+  ]);
+});

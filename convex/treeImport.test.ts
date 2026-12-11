@@ -1026,3 +1026,76 @@ test("assesses living family edges against same-batch evidence and later competi
   expect(open.map(row => row.reason).sort()).toEqual(["conflict", "conflict", "low_confidence", "privacy"]);
   expect(open.filter(row => row.reason === "conflict").map(row => row.competingIds)).toEqual([[edges[5]._id], [edges[4]._id]]);
 });
+
+test("harvests name inference and PID hints without replacing existing notes", async () => {
+  const { t, send, identity } = await setup();
+  const importKey = "harvest-inferred-name";
+  const fsId = "INFERRED-1";
+  const name = { given: "", surname: "Bargery", inferred: true };
+  await send({ importKey, batchIndex: 0, people: [{
+    fsId, name, alternateNames: [{ ...name, type: "BirthName" }],
+    duplicateCandidatePids: ["candidate-1", { fsId: "candidate-1", note: "Original wording" }],
+  }] });
+  await send({ importKey, batchIndex: 1, people: [{
+    fsId, name: { ...name, inferred: false },
+    duplicateCandidatePids: [{ fsId: "Candidate-1", note: "Replacement" }, "candidate_2"],
+  }] });
+  const stored = await t.run(ctx => ctx.db.query("persons").withIndex("by_owner_fsId",
+    q => q.eq("vaultOwnerId", owner).eq("fsId", fsId)).unique());
+  expect(stored).toMatchObject({
+    name: { ...name, inferred: false },
+    alternateNames: [{ ...name, type: "BirthName" }],
+    duplicateCandidatePids: [{ fsId: "CANDIDATE-1", note: "Original wording" }, { fsId: "CANDIDATE_2" }],
+    treeImportNameHash: await hashMcpInput({ given: "", surname: "Bargery" }),
+  });
+  const summary = await t.query(internal.mcpFamilyHistory.getPersonSummary, {
+    principal: identity.principal, personIdentifier: fsId,
+  });
+  expect(summary?.person.duplicateCandidatePids).toEqual([{ fsId: "CANDIDATE-1" }, { fsId: "CANDIDATE_2" }]);
+});
+
+test("harvest reuses ARKs across imports and keeps one source for repeated URLs in a batch", async () => {
+  const { t, send } = await setup();
+  const first = await send({ importKey: "harvest-source-identity", batchIndex: 0, sources: [
+    {
+      importKey: "source-first", title: "Synthetic online tree", type: "online_tree",
+      url: "https://www.familysearch.org/ark:/61903/1:1:TEST-001?lang=en",
+      sourceContents: [{ importKey: "first-text", kind: "transcription", text: "Exact wording", madeBy: { kind: "person", name: "  Sample editor " } }],
+    },
+    {
+      importKey: "source-duplicate", title: "Synthetic online tree", type: "online_tree",
+      url: "https://familysearch.org/ark:/61903/1:1:TEST-001?gclid=tracking",
+    },
+  ] });
+  expect(first.results.map(({ status, code }) => [status, code])).toEqual([
+    ["created", undefined], ["failed", "DUPLICATE_BATCH_SOURCE"],
+  ]);
+  const second = await send({ importKey: "harvest-source-identity", batchIndex: 1, sources: [
+    { importKey: "alternate-source-key", title: "Synthetic online tree", url: "http://familysearch.org/ark:/61903/1:1:test-001" },
+  ] });
+  expect(second.results[0].recordId).toBe(first.results[0].recordId);
+  const [sources, contents] = await t.run(ctx => Promise.all([
+    ctx.db.query("sources").collect(), ctx.db.query("sourceContents").collect(),
+  ]));
+  expect(sources).toHaveLength(1);
+  expect(sources[0]).toMatchObject({ type: "online_tree", arkKey: "ark:/61903/1:1:test-001" });
+  expect(contents[0].madeBy).toEqual({ kind: "person", name: "Sample editor" });
+});
+
+test("MCP summary treats death without a recorded date as distinct from unknown living status", async () => {
+  const { t, send, identity } = await setup();
+  await send({ importKey: "known-deceased-without-date", batchIndex: 0, people: [{
+    fsId: "KNOWN-DECEASED", name: { given: "", surname: "Fixture", inferred: true }, living: false,
+    deceasedEvidenceNote: "Synthetic obituary establishes that this person died.",
+    birth: { date: "1852" }, death: { place: "Synthetic parish" },
+  }, person(3)] });
+  const query = (personIdentifier: string) => t.query(internal.mcpFamilyHistory.getPersonSummary, {
+    principal: identity.principal, personIdentifier,
+  });
+  expect((await query("KNOWN-DECEASED"))?.person).toMatchObject({
+    name: { given: "", surname: "Fixture", inferred: true },
+    deathDateUnknown: true, lifespanLabel: "1852 · deceased, date unknown",
+    deceasedEvidenceNote: "Synthetic obituary establishes that this person died.",
+  });
+  expect((await query(person(3).fsId))?.person).not.toHaveProperty("deathDateUnknown");
+});

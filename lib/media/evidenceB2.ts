@@ -192,7 +192,7 @@ export class EvidenceB2Store {
    * Hash an exact version as it streams, keeping only its first bytes for type
    * sniffing, so a whole scanned book never has to sit in memory.
    */
-  async digest(objectKey: string, versionId: string, keepBytes = 64 * 1024): Promise<{
+  async digest(objectKey: string, versionId: string, onChunk?: (bytes: Uint8Array) => void): Promise<{
     sha256: string;
     sizeBytes: number;
     head: Uint8Array;
@@ -204,13 +204,14 @@ export class EvidenceB2Store {
     }));
     if (!result.Body) throw new Error("B2 returned no evidence bytes.");
     const hash = createHash("sha256");
-    const head = new Uint8Array(keepBytes);
+    const head = new Uint8Array(64 * 1024);
     let kept = 0;
     let sizeBytes = 0;
     for await (const chunk of result.Body as AsyncIterable<Uint8Array>) {
       hash.update(chunk);
-      if (kept < keepBytes) {
-        const take = Math.min(keepBytes - kept, chunk.byteLength);
+      onChunk?.(chunk);
+      if (kept < head.byteLength) {
+        const take = Math.min(head.byteLength - kept, chunk.byteLength);
         head.set(chunk.subarray(0, take), kept);
         kept += take;
       }

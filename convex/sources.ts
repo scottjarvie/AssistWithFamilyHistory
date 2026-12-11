@@ -1,3 +1,5 @@
+import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
+import { sourceTypeValidator } from "./lib/validators";
 import { v } from "convex/values";
 import { internalMutation as mutation, internalQuery as query } from "./searchServer";
 import { Doc } from "./_generated/dataModel";
@@ -6,20 +8,7 @@ import { Doc } from "./_generated/dataModel";
 export const create = mutation({
   args: {
     title: v.string(),
-    type: v.union(
-      v.literal("census"),
-      v.literal("vital_record"),
-      v.literal("church_record"),
-      v.literal("military"),
-      v.literal("immigration"),
-      v.literal("newspaper"),
-      v.literal("obituary"),
-      v.literal("photograph"),
-      v.literal("letter"),
-      v.literal("book"),
-      v.literal("website"),
-      v.literal("other")
-    ),
+    type: sourceTypeValidator,
     repository: v.optional(v.string()),
     url: v.optional(v.string()),
     fsId: v.optional(v.string()),
@@ -31,6 +20,7 @@ export const create = mutation({
     const now = Date.now();
     const sourceId = await ctx.db.insert("sources", {
       ...args,
+      ...sourceIdentityFields(args),
       createdAt: now,
       updatedAt: now,
     });
@@ -60,22 +50,7 @@ export const getByFsId = query({
 // List sources with optional filters
 export const list = query({
   args: {
-    type: v.optional(
-      v.union(
-        v.literal("census"),
-        v.literal("vital_record"),
-        v.literal("church_record"),
-        v.literal("military"),
-        v.literal("immigration"),
-        v.literal("newspaper"),
-        v.literal("obituary"),
-        v.literal("photograph"),
-        v.literal("letter"),
-        v.literal("book"),
-        v.literal("website"),
-        v.literal("other")
-      )
-    ),
+    type: v.optional(sourceTypeValidator),
     repository: v.optional(v.string()),
     limit: v.optional(v.number()),
   },
@@ -110,22 +85,7 @@ export const update = mutation({
   args: {
     id: v.id("sources"),
     title: v.optional(v.string()),
-    type: v.optional(
-      v.union(
-        v.literal("census"),
-        v.literal("vital_record"),
-        v.literal("church_record"),
-        v.literal("military"),
-        v.literal("immigration"),
-        v.literal("newspaper"),
-        v.literal("obituary"),
-        v.literal("photograph"),
-        v.literal("letter"),
-        v.literal("book"),
-        v.literal("website"),
-        v.literal("other")
-      )
-    ),
+    type: v.optional(sourceTypeValidator),
     repository: v.optional(v.string()),
     url: v.optional(v.string()),
     fsId: v.optional(v.string()),
@@ -136,8 +96,11 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const { id, ...updates } = args;
     
+    const row = await ctx.db.get(id);
+    if (!row) throw new Error("Source not found.");
     await ctx.db.patch(id, {
       ...updates,
+      ...sourceIdentityFields({ ...row, ...updates }),
       updatedAt: Date.now(),
     });
     
