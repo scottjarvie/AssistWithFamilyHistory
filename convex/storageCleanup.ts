@@ -116,6 +116,22 @@ export const retryObjectDeletion = internalAction({
   },
 });
 
+export const redriveObjectDeletions = internalAction({
+  args: { before: v.optional(v.number()), cursor: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<void> => {
+    if (args.before === undefined) {
+      await ctx.runMutation(internal.sharedPool.redriveVersionSweeps, { before: Date.now() });
+    }
+    const store = privateStore();
+    if (!store) return;
+    // Immediate deletion retries finish after about three hours.
+    const before = args.before ?? Date.now() - 4 * 60 * 60_000;
+    const page = await ctx.runQuery(data.abandonedDeletionPage, { before, cursor: args.cursor ?? null });
+    await reclaimObjects(ctx, store, page.ids);
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.storageCleanup.redriveObjectDeletions, { before, cursor: page.cursor });
+  },
+});
+
 async function reclaimObjects(ctx: ActionCtx, store: EvidenceB2Store | null, ids: Id<"mediaObjectDeletions">[]) {
   const results = await Promise.all(ids.map(id => reclaimObject(ctx, store, id)));
   return { bytes: results.reduce((sum, result) => sum + result.bytes, 0), pending: results.filter(result => result.pending).length };

@@ -23,10 +23,12 @@ type Props = {
 };
 
 function Preview({ row }: { row: Row }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
   const Icon = row.type === "audio" ? AudioLines : row.type === "video" ? Video :
     row.type === "photo" || row.type === "scan" ? ImageIcon : FileText;
   return <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground">
-    {row.previewUrl ? <Image src={row.previewUrl} alt="" width={48} height={48} unoptimized className="size-full object-cover" />
+    {row.previewUrl && row.previewUrl !== failedUrl ? <Image src={row.previewUrl} alt="" width={48} height={48}
+      onError={() => setFailedUrl(row.previewUrl ?? undefined)} unoptimized className="size-full object-cover" />
       : <Icon size={19} aria-hidden="true" />}
   </div>;
 }

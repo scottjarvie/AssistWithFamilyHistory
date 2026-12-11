@@ -154,6 +154,8 @@ export const adoptPeerIntoPool = internalMutation({
     const owner = peer.vaultOwnerId;
     const detached: B2Object[] = [];
     const patches = new Map<Id<"media">, Partial<Pick<Media, "b2Original" | "b2Renditions">>>();
+    const repoint = (old: B2Object, next: B2Object): B2Object =>
+      ({ ...old, objectKey: next.objectKey, versionId: next.versionId });
     const eligible = async (old: B2Object | undefined, next: B2Object | undefined): Promise<Id<"media">[]> => {
       if (!old || !next || old.bucketClass !== "private" || old.bucketName !== next.bucketName ||
         old.sha256 !== next.sha256 || old.sizeBytes !== next.sizeBytes || old.contentType !== next.contentType ||
@@ -167,7 +169,11 @@ export const adoptPeerIntoPool = internalMutation({
     };
     const originals = await eligible(peer.b2Original, pool.b2Original);
     if (originals.length) {
-      for (const mediaId of originals) patches.set(mediaId, { b2Original: pool.b2Original });
+      for (const mediaId of originals) {
+        const row = await ctx.db.get(mediaId);
+        if (!row?.b2Original) throw new Error("Missing original for linked evidence.");
+        patches.set(mediaId, { b2Original: repoint(row.b2Original, pool.b2Original!) });
+      }
       detached.push(peer.b2Original!);
     }
     if (peer.b2Renditions && pool.b2Renditions) {
@@ -178,7 +184,11 @@ export const adoptPeerIntoPool = internalMutation({
           const row = await ctx.db.get(mediaId);
           if (!row?.b2Renditions) throw new Error("Missing viewing copies for linked evidence.");
           patches.set(mediaId, {
-            ...patches.get(mediaId), b2Renditions: { ...row.b2Renditions, ...pool.b2Renditions },
+            ...patches.get(mediaId), b2Renditions: {
+              ...row.b2Renditions,
+              tiny: repoint(row.b2Renditions.tiny, pool.b2Renditions.tiny),
+              medium: repoint(row.b2Renditions.medium, pool.b2Renditions.medium),
+            },
           });
         }
         detached.push(peer.b2Renditions.tiny, peer.b2Renditions.medium);
@@ -198,5 +208,39 @@ export const discardUnattachedVersions = internalMutation({
     // A promotion can lose a race, fail quota checks, or outlive its session.
     // An attached exact version is protected even if the action lost its receipt.
     for (const object of objects) await queueUnbilledObject(ctx, owner, object);
+  },
+});
+
+const sweepDelay = 30 * 60_000;
+// Leave time for the entire immediate retry chain before another sweep starts.
+const sweepRetryDelay = 4 * 60 * 60_000;
+
+export const scheduleVersionSweep = internalMutation({
+  args: { sha256: v.string(), owner: v.string() },
+  handler: async (ctx, args) => {
+    const startAt = Date.now() + sweepDelay;
+    const cutoff = startAt - 15 * 60_000;
+    const sweepId = await ctx.db.insert("poolVersionSweeps", { ...args, cutoff, retryAt: startAt + sweepRetryDelay });
+    await ctx.scheduler.runAt(startAt, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, { ...args, sweepId, cutoff });
+  },
+});
+
+export const completeVersionSweep = internalMutation({
+  args: { sweepId: v.id("poolVersionSweeps") },
+  handler: async (ctx, { sweepId }) => {
+    if (await ctx.db.get(sweepId)) await ctx.db.delete(sweepId);
+  },
+});
+
+export const redriveVersionSweeps = internalMutation({
+  args: { before: v.number() },
+  handler: async (ctx, { before }) => {
+    const sweeps = await ctx.db.query("poolVersionSweeps")
+      .withIndex("by_retry_at", q => q.lte("retryAt", before)).take(40);
+    for (const { _id: sweepId, sha256, owner, cutoff } of sweeps) {
+      await ctx.db.patch(sweepId, { retryAt: Date.now() + sweepRetryDelay });
+      await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, { sha256, owner, cutoff, sweepId });
+    }
+    if (sweeps.length === 40) await ctx.scheduler.runAfter(0, internal.sharedPool.redriveVersionSweeps, { before });
   },
 });

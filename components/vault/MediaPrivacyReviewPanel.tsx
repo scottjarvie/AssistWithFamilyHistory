@@ -51,6 +51,17 @@ type MediaItem = {
   };
 };
 
+function MediaPreview({ src, title }: { src: string; title: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <div className="overflow-hidden rounded-md border border-border bg-muted">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={title} loading="lazy" onError={() => setFailed(true)} className="h-44 w-full object-cover" />
+    </div>
+  );
+}
+
 /**
  * Upload one file into the vault, optionally onto an existing media row.
  *
@@ -198,12 +209,7 @@ export function MediaPrivacyReviewPanel({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {previewSrc ? (
-                    <div className="overflow-hidden rounded-md border border-border bg-muted">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={previewSrc} alt={item.title} loading="lazy" className="h-44 w-full object-cover" />
-                    </div>
-                  ) : null}
+                  {previewSrc ? <MediaPreview key={previewSrc} src={previewSrc} title={item.title} /> : null}
 
                   <div className="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground">
                     {held ? (

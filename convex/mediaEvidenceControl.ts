@@ -750,13 +750,17 @@ export const commitMcpEvidenceUpload = internalMutation({
 });
 
 export const markUploadFailed = internalMutation({
-  args: { vaultOwnerId: v.string(), uploadRef: v.string(), failureCode: v.string() },
+  args: {
+    vaultOwnerId: v.string(), uploadRef: v.string(), failureCode: v.string(),
+    unattachedCopies: v.optional(v.array(exactObjectValidator)),
+  },
   handler: async (ctx, args) => {
     const session = await ctx.db
       .query("mediaUploadSessions")
       .withIndex("by_owner_ref", (q) => q.eq("vaultOwnerId", args.vaultOwnerId).eq("ref", args.uploadRef))
       .first();
     if (!session || session.state === "ready") return;
+    for (const object of args.unattachedCopies ?? []) await queueUnbilledObject(ctx, session.vaultOwnerId, object);
     if(args.failureCode==="expired_cleanup_complete") {
       await releaseOperation(ctx,session.vaultOwnerId,session.operationId);
       await removeStoredBytes(ctx,session.vaultOwnerId,session.orphanedBytes ?? 0);

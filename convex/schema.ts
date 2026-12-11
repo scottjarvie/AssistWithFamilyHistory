@@ -1282,6 +1282,13 @@ export default defineSchema({
     medium: v.number(),
   }).index("by_blob_owner", ["poolBlobId", "vaultOwnerId"]),
 
+  poolVersionSweeps: defineTable({
+    sha256: v.string(),
+    owner: v.string(),
+    cutoff: v.number(),
+    retryAt: v.number(),
+  }).index("by_retry_at", ["retryAt"]),
+
   mediaObjectRefs: defineTable({
     vaultOwnerId: v.optional(v.string()),
     mediaId: v.id("media"),

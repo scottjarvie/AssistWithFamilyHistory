@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation as mutation, internalQuery as query } from "./searchServer";
 import { Doc } from "./_generated/dataModel";
+import { sanitizeMediaForClient } from "../lib/media/sanitizeMedia";
 
 export const create = mutation({
   args: {
@@ -30,18 +31,19 @@ export const create = mutation({
 
 export const get = query({
   args: { id: v.id("media") },
-  handler: async (ctx, args) => ctx.db.get(args.id),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.id);
+    return row && sanitizeMediaForClient(row);
+  },
 });
 
 export const getByFsUrl = query({
   args: { familySearchUrl: v.string() },
   handler: async (ctx, args) => {
-    return (
-      (await ctx.db
-        .query("media")
-        .withIndex("by_familySearchUrl", (q) => q.eq("familySearchUrl", args.familySearchUrl))
-        .first()) || null
-    );
+    const row = await ctx.db.query("media")
+      .withIndex("by_familySearchUrl", (q) => q.eq("familySearchUrl", args.familySearchUrl))
+      .first();
+    return row && sanitizeMediaForClient(row);
   },
 });
 
@@ -55,7 +57,7 @@ export const list = query({
   },
   handler: async (ctx, args) => {
     const applyLimit = (rows: Doc<"media">[]) =>
-      args.limit ? rows.slice(0, args.limit) : rows;
+      (args.limit ? rows.slice(0, args.limit) : rows).map(sanitizeMediaForClient);
 
     if (args.type) {
       const results = await ctx.db.query("media")
@@ -71,6 +73,6 @@ export const listForPerson = query({
   args: { personId: v.id("persons") },
   handler: async (ctx, args) => {
     const all = await ctx.db.query("media").collect();
-    return all.filter(m => m.personIds.includes(args.personId));
+    return all.filter(m => m.personIds.includes(args.personId)).map(sanitizeMediaForClient);
   },
 });

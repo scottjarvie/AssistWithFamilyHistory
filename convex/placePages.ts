@@ -25,7 +25,7 @@ export type PlaceWorkspace={header:PlaceHeader;pages:Partial<WorkspacePages>};
 const visible=<T extends {vaultOwnerId?:string}>(row:T|null,owner:string):row is T=>!!row&&row.vaultOwnerId===owner&&(!("archivedAt"in row)||row.archivedAt===undefined);
 const eventRow=(e:Doc<"events">):EventRow=>({id:String(e._id),type:e.type,date:e.date?{original:e.date.original,year:e.date.year}:undefined,description:e.description});
 const personRow=(p:Doc<"persons">):PersonRow=>({id:String(p._id),routeId:p.fsId||String(p._id),name:[p.name.prefix,p.name.given,p.name.surname,p.name.suffix].filter(Boolean).join(" "),birthYear:p.birth?.date?.year,deathYear:p.death?.date?.year,deathDate:p.death?.date?.original,living:p.living,livingStatusUnknown:p.livingStatusUnknown});
-const mediaRow=(m:Doc<"media">):MediaRow=>({id:String(m._id),title:m.title,type:m.type});
+const mediaRow=(m:Pick<Doc<"media">,"_id"|"title"|"type">):MediaRow=>({id:String(m._id),title:m.title,type:m.type});
 const contextRow=(c:Doc<"historicalContext">):ContextRow=>({id:String(c._id),title:c.title,topic:c.topic,timePeriod:c.timePeriod,content:c.content,sourcesCount:c.sources.length});
 const logRow=(r:Doc<"researchLog">):LogRow=>({id:String(r._id),summary:r.summary,details:r.details,activityType:r.activityType,updatedAt:r.updatedAt,model:r.model,creationProvenance:r.creationProvenance?{actorKind:r.creationProvenance.actorKind,method:r.creationProvenance.method}:undefined});
 const keyCursor=(key:string)=>`k:${key}`;

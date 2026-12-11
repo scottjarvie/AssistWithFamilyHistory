@@ -10,6 +10,7 @@ import { canTrimB2Original, canTrimConvexOriginal, hasLegacyCopies, isActiveStor
 import { addCopies, removeStoredBytes, summaryFor } from "./usageLimits";
 import { formatPersonName } from "./vaultCore";
 import { isSharedPoolEvidenceKey } from "../lib/media/evidenceStandard";
+import { CONVEX_THUMBNAIL_MAX_BYTES } from "../lib/media/cardPreview";
 import { b2ObjectValidator } from "./lib/storageManagement";
 
 const ownerPageArgs = { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()) };
@@ -66,7 +67,7 @@ export const getOwnerMediaPage = internalQuery({
         canTrimConvexOriginal(row, file?.size ?? 0, !!privateBucket);
       const hasVaultOriginal = !!(row.b2Original || file);
       const canPreview = row.mediaState === "ready" && (row.renditionState === undefined || row.renditionState === "ready") && !!row.b2Renditions?.tiny ||
-        !row.b2Renditions && !!file && file.size <= 256 * 1024 && row.mimeType?.startsWith("image/");
+        !row.b2Original && !row.b2Renditions && !!file && file.size <= CONVEX_THUMBNAIL_MAX_BYTES && row.mimeType?.startsWith("image/");
       return {
         mediaId: row._id, title: row.title, type: row.type, mimeType: row.mimeType ?? null,
         personLinks: people.flatMap(person => person?.vaultOwnerId === vaultOwnerId && person.archivedAt === undefined
@@ -171,6 +172,16 @@ async function queueUnreferencedB2(
 export const pendingDeletion = internalQuery({
   args: { deletionId: v.id("mediaObjectDeletions") },
   handler: (ctx, { deletionId }) => ctx.db.get(deletionId),
+});
+
+export const abandonedDeletionPage = internalQuery({
+  args: { before: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { before, cursor }) => {
+    const page = await ctx.db.query("mediaObjectDeletions")
+      .withIndex("by_creation_time", q => q.lte("_creationTime", before))
+      .paginate({ cursor, numItems: 40 });
+    return { ids: page.page.map(job => job._id), isDone: page.isDone, cursor: page.continueCursor };
+  },
 });
 
 export const confirmObjectDeletion = internalMutation({

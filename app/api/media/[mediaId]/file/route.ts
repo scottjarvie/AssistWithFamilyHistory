@@ -1,6 +1,7 @@
 import { mintPlaybackCapability, permitsPlayback } from "@/lib/media/playbackCapability";
 import { WEBSITE_EVIDENCE_CHUNK_BYTES, WEBSITE_EVIDENCE_FILE_PATH } from "@/lib/media/evidenceStandard";
 import { parseAudioRange } from "@/convex/lib/media/audio";
+import { CONVEX_THUMBNAIL_MAX_BYTES } from "@/lib/media/cardPreview";
 /**
  * Serve a stored media file to the person who owns it.
  *
@@ -37,7 +38,9 @@ export async function GET(
     const client = await getAuthedConvexClient();
     const rendition = _request.nextUrl.searchParams.get("rendition") === "tiny" ? "tiny" : undefined;
     const file = await client.action(api.vaultReads.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition });
-    if (!file) {
+    const usesOpaqueB2Url = !!file && new URL(file.url).pathname.startsWith(WEBSITE_EVIDENCE_FILE_PATH);
+    if (!file || (rendition === "tiny" && !usesOpaqueB2Url &&
+      (file.sizeBytes === null || file.sizeBytes > CONVEX_THUMBNAIL_MAX_BYTES))) {
       return NextResponse.json({ error: "That media item is not available." }, { status: 404 });
     }
 
@@ -46,7 +49,6 @@ export async function GET(
     const start = range?.kind === "partial" ? range.start : 0;
     const end = range?.kind === "partial" ? range.end : (file.sizeBytes ?? 0) - 1;
     const size = end - start + 1;
-    const usesOpaqueB2Url = new URL(file.url).pathname.startsWith(WEBSITE_EVIDENCE_FILE_PATH);
     const upstream = usesOpaqueB2Url && size > WEBSITE_EVIDENCE_CHUNK_BYTES
       ? await readEvidenceChunks(file.url, start, end, file.sizeBytes!, range?.kind === "partial", _request.signal)
       : await fetch(file.url, {

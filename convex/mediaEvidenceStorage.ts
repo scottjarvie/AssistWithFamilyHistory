@@ -558,19 +558,19 @@ async function writePoolOriginal(
   return { ...original, objectKey, versionId: copied.versionId };
 }
 
-const POOL_SWEEP_DELAY = 30 * 60_000;
 const POOL_SAFE_AGE = 15 * 60_000;
 
 export const sweepUnattachedPoolVersions = internalAction({
   args: {
     sha256: v.string(), owner: v.string(), cutoff: v.number(),
     keyMarker: v.optional(v.string()), versionMarker: v.optional(v.string()), attempt: v.optional(v.number()),
+    sweepId: v.optional(v.id("poolVersionSweeps")),
   },
   handler: async (ctx, args): Promise<void> => {
-    const store = storage();
     const sha256 = assertSha256(args.sha256);
-    const prefix = sharedPoolEvidenceObjectKey(store.config.environment, sha256, "original").replace(/original$/, "");
     try {
+      const store = storage();
+      const prefix = sharedPoolEvidenceObjectKey(store.config.environment, sha256, "original").replace(/original$/, "");
       const page = await store.versionPage(prefix, args.keyMarker, args.versionMarker);
       const objects = page.versions.filter(version => version.writtenAt < args.cutoff &&
         version.objectKey.startsWith(prefix) && isSharedPoolEvidenceKey(version.objectKey)).map(version => ({
@@ -583,6 +583,7 @@ export const sweepUnattachedPoolVersions = internalAction({
       if (page.next) await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, {
         ...args, ...page.next, attempt: 0,
       });
+      else if (args.sweepId) await ctx.runMutation(internal.sharedPool.completeVersionSweep, { sweepId: args.sweepId });
     } catch {
       if ((args.attempt ?? 0) < 7) await ctx.scheduler.runAfter(POOL_SAFE_AGE,
         internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, { ...args, attempt: (args.attempt ?? 0) + 1 });
@@ -689,8 +690,8 @@ export const finishMcpEvidenceUpload = internalAction({
         try {
           // Register a sweep before any provider write. It can recover both a
           // lost write receipt and an action killed mid-promotion.
-          await ctx.scheduler.runAfter(POOL_SWEEP_DELAY, internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, {
-            sha256: original.sha256, owner: session.vaultOwnerId, cutoff: Date.now() + POOL_SWEEP_DELAY - POOL_SAFE_AGE,
+          await ctx.runMutation(internal.sharedPool.scheduleVersionSweep, {
+            sha256: original.sha256, owner: session.vaultOwnerId,
           });
           const poolOriginal = needsOriginal && !candidate.poolBlob?.b2Original
             ? await writePoolOriginal(store, original, image?.originalBytes) : undefined;
@@ -734,14 +735,13 @@ export const finishMcpEvidenceUpload = internalAction({
       }
       if (committed.poolUnavailable || committed.retryPool) throw new Error("Unable to commit evidence.");
       if (committed.refusal) {
-        if (renditions) await ctx.runMutation(internal.mediaEvidenceControl.recordOrphanedCopies, {
-          uploadRef: session.ref, bytes: renditions.tiny.sizeBytes + renditions.medium.sizeBytes,
-        });
         await ctx.runMutation(internal.mediaEvidenceControl.markUploadFailed, {
           vaultOwnerId: session.vaultOwnerId, uploadRef: session.ref, failureCode: committed.refusal.code,
+          unattachedCopies: renditions && [renditions.tiny, renditions.medium],
         });
+        const response = await uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
         await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
-        return uploadRefused(ctx, session.vaultOwnerId, committed.refusal);
+        return response;
       }
       if (committed.stagedOriginalVersionId) {
         await removeStagedOriginal(ctx, store, session.ref, session.objectKey, committed.stagedOriginalVersionId).catch(() => undefined);

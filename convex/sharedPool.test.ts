@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
 import sharp from "sharp";
+import { NextRequest } from "next/server";
+import { GET as readWebsiteFile } from "../app/api/media/[mediaId]/file/route";
+import { CONVEX_THUMBNAIL_MAX_BYTES } from "../lib/media/cardPreview";
 import { EvidenceB2Store, sha256Hex } from "../lib/media/evidenceB2";
 import { privateEvidenceObjectKey, sharedPoolEvidenceObjectKey } from "../lib/media/evidenceStandard";
 import { seedGrant } from "../lib/mcp/testSupport";
@@ -13,6 +16,13 @@ import { withSearchWrites } from "./searchWrites";
 const modules = import.meta.glob("./**/*.ts");
 const issuer = "https://identity.example.test";
 const bucket = "synthetic-pool-private";
+const website = vi.hoisted(() => ({ action: vi.fn(), owner: "user_pool_fixture_A" }));
+vi.mock("@/lib/convex/server", () => ({
+  getAuthedConvexClient: async () => website, isConvexConfigured: () => true,
+  getConvexRuntimeIssue: (error: unknown) => ({ title: String(error), statusCode: 500 }),
+}));
+vi.mock("@/lib/vault/server", () => ({ getVaultAccessContext: async () => ({ vaultOwnerId: website.owner }) }));
+
 const setup = () => convexTest({ schema, modules, transactionLimits: true });
 type Test = ReturnType<typeof setup>;
 
@@ -32,7 +42,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  website.action.mockReset();
 });
 
 function fakeProvider() {
@@ -160,6 +172,179 @@ const mediaIdOf = (result: Awaited<ReturnType<Awaited<ReturnType<typeof start>>[
   if (!("mediaId" in result)) throw new Error("Expected a committed synthetic upload.");
   return result.mediaId as Id<"media">;
 };
+
+async function readOwnerMedia(t: Test, user: Vault, mediaId: Id<"media">) {
+  const owner = { vaultOwnerId: user.owner };
+  const person = { ...owner, personIdentifier: user.personId };
+  const [overview, workspace, list, exported, pack, story, place] = await Promise.all([
+    user.client.action(api.vaultReads.getPersonOverview, person),
+    user.client.action(api.vaultReads.getPersonWorkspace, person),
+    t.query(internal.media.listForPerson, { personId: user.personId }),
+    user.client.action(api.yourData.exportPage, { ...owner, table: "media", cursor: null }),
+    user.client.action(api.vaultReads.getContextPack, person),
+    t.run(async ctx => (await ctx.db.query("stories").withIndex("by_person", q => q.eq("personId", user.personId)).first())!),
+    t.run(async ctx => (await ctx.db.query("places").withIndex("by_owner", q => q.eq("vaultOwnerId", user.owner)).first())!),
+  ]);
+  const [review, location] = await Promise.all([
+    user.client.action(api.vaultReads.getStoryReview, { ...owner, storyId: story._id }),
+    t.query(internal.vault.getPlaceWorkspace, { ...owner, placeId: place._id }),
+  ]);
+  const rows = [overview?.media, workspace?.media, list, exported.rows, pack?.structured.memories, review?.media, location?.media];
+  for (const page of rows) {
+    expect(page).toEqual([expect.objectContaining({ _id: mediaId })]);
+    expect(JSON.stringify(page)).not.toMatch(/"(sharedPoolBlobId|objectKey|versionId|bucketName|bucketClass|verifiedAt|replacedB2Files|previousB2Objects)"|shared-pool/);
+  }
+  return { overview, workspace, rows };
+}
+
+async function prepareOwnerReads(t: Test, user: Vault, mediaId: Id<"media">) {
+  await t.run(async ctx => {
+    const owner = { vaultOwnerId: user.owner, createdAt: 1, updatedAt: 1 };
+    await ctx.db.insert("places", { ...owner, name: "private title", fullName: "Invented Parish", type: "parish" });
+    await ctx.db.insert("stories", { ...owner, personId: user.personId, type: "biography", title: "Invented story",
+      content: "Invented narrative", citationIds: [], status: "draft", generatedBy: "human" });
+    await ctx.db.patch(mediaId, { reviewStatus: "reviewed", privacyLevel: "family_review", aiUseAllowed: true, rightsStatus: "owned" });
+  });
+}
+
+test("owner media payloads stay byte-identical across peer adoption and match an independent upload", async () => {
+  const { t, provider, a, b, bytes, contentType } = await fixture("image");
+  const first = await start(t, a, bytes, contentType);
+  await first.transfer(provider);
+  const aId = mediaIdOf(await first.finish());
+  await prepareOwnerReads(t, a, aId);
+  const before = await readOwnerMedia(t, a, aId);
+  const original = (await readMedia(t, aId))!.b2Original!;
+
+  await vi.advanceTimersByTimeAsync(1_000);
+  const bUploadTime = Date.now();
+  const second = await start(t, b, bytes, contentType);
+  await second.transfer(provider);
+  const bId = mediaIdOf(await second.finish());
+  await runAdoption(t);
+  expect((await readMedia(t, aId))?.b2Original).toMatchObject({
+    objectKey: sharedPoolEvidenceObjectKey("development", sha256Hex(bytes), "original"),
+    verifiedAt: original.verifiedAt,
+  });
+  expect((await readMedia(t, bId))?.b2Original?.verifiedAt).not.toBe(original.verifiedAt);
+  expect(JSON.stringify(await readOwnerMedia(t, a, aId))).toBe(JSON.stringify(before));
+  await prepareOwnerReads(t, b, bId);
+  const pooled = await readOwnerMedia(t, b, bId);
+
+  vi.setSystemTime(bUploadTime);
+  const independent = await fixture("image");
+  const single = await start(independent.t, independent.b, bytes, contentType);
+  await single.transfer(independent.provider);
+  const singleId = mediaIdOf(await single.finish());
+  await prepareOwnerReads(independent.t, independent.b, singleId);
+  const unpooled = await readOwnerMedia(independent.t, independent.b, singleId);
+  const withoutUploadIdentity = (rows: typeof pooled.rows) => JSON.stringify(rows, (key, value) =>
+    ["_id", "_creationTime", "uploadSessionRef"].includes(key) ? undefined : value);
+  expect(withoutUploadIdentity(pooled.rows)).toBe(withoutUploadIdentity(unpooled.rows));
+});
+
+test("finish reports identical quota refusal and storage whether a peer holds the scan or not", async () => {
+  async function refuse(peerHoldsFile: boolean) {
+    const { t, provider, a, c, bytes, contentType } = await fixture("image");
+    await t.run(async ctx => {
+      await ctx.db.insert("usageLimitSettings", {
+        key: "site", enforcement: "on", backfillCompletedAt: 1, updatedAt: 1, updatedBy: "synthetic",
+      });
+      await ctx.db.insert("usageLimitOverrides", {
+        ownerId: c.owner, storedBytesPerUser: bytes.length + 10, reason: "Synthetic fixture",
+        updatedAt: 1, updatedBy: "synthetic",
+      });
+    });
+    if (peerHoldsFile) {
+      const peer = await start(t, a, bytes, contentType);
+      await peer.transfer(provider);
+      mediaIdOf(await peer.finish());
+    }
+    const refused = await start(t, c, bytes, contentType);
+    await refused.transfer(provider);
+    const result = await refused.finish();
+    if (!("uploadRefusal" in result)) throw new Error("Expected a quota refusal.");
+    expect(result.uploadRefusal.code).toBe("USAGE_LIMIT_REACHED");
+    expect(result.storage).toMatchObject({ usedBytes: bytes.length, remainingBytes: 10 });
+    const deletions = await t.run(ctx => ctx.db.query("mediaObjectDeletions").withIndex("by_owner", q => q.eq("vaultOwnerId", c.owner)).collect());
+    expect(deletions).toHaveLength(peerHoldsFile ? 3 : 2);
+    expect(deletions.every(job => job.unbilled)).toBe(true);
+    await runDeletions(t);
+    await t.action(internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: refused.uploadRef });
+    expect([...provider.versions.values()].map(object => object.key)).toHaveLength(peerHoldsFile ? 3 : 0);
+    expect(await usage(t, c.owner)).toBe(0);
+    return { uploadRefusal: result.uploadRefusal, storage: result.storage };
+  }
+
+  const unpooled = await refuse(false);
+  expect(await refuse(true)).toEqual(unpooled);
+});
+
+test("the internal query and website route serve bounded thumbnails and keep full-file reads", async () => {
+  const { t, provider, a, bytes, contentType } = await fixture("image");
+  const upload = await start(t, a, bytes, contentType);
+  await upload.transfer(provider);
+  const rendered = mediaIdOf(await upload.finish());
+  const { b2Original, b2Renditions } = (await readMedia(t, rendered))!;
+  const convexImages = [CONVEX_THUMBNAIL_MAX_BYTES, CONVEX_THUMBNAIL_MAX_BYTES + 1]
+    .map(size => new Blob([new Uint8Array(size)], { type: contentType }));
+  const [small, large, originalOnly] = await t.run(async ctx => {
+    const base = {
+      vaultOwnerId: a.owner, title: "Synthetic image", type: "photo" as const, personIds: [a.personId],
+      mimeType: contentType, mediaState: "ready" as const, createdAt: 1, updatedAt: 1,
+    };
+    const [small, large] = await Promise.all(convexImages.map(file => ctx.storage.store(file)));
+    return Promise.all([
+      ctx.db.insert("media", { ...base, storageId: small }),
+      // The stored object's length must override stale row metadata.
+      ctx.db.insert("media", { ...base, storageId: large, sizeBytes: bytes.length }),
+      ctx.db.insert("media", { ...base, b2Original }),
+    ]);
+  });
+  const resolve = (mediaId: Id<"media">, rendition?: "tiny") =>
+    t.query(internal.vault.getOwnedMediaFile, { vaultOwnerId: a.owner, mediaId, rendition });
+  expect(await resolve(large, "tiny")).toBeNull();
+  expect(await resolve(originalOnly, "tiny")).toBeNull();
+  expect(await resolve(small, "tiny")).toMatchObject({ sizeBytes: CONVEX_THUMBNAIL_MAX_BYTES });
+  expect(await resolve(rendered, "tiny")).toMatchObject({ b2: b2Renditions!.tiny });
+  expect(await resolve(originalOnly)).toMatchObject({ b2: b2Original });
+
+  website.action.mockImplementation((ref, args) => a.client.action(ref, args));
+  const convexFiles = await Promise.all([resolve(small), resolve(large)]);
+  const convexBlobs = new Map(convexFiles.map((file, index) => [file?.url, convexImages[index]]));
+  const fetch = vi.fn(async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname.startsWith("/website-evidence-file/")) {
+      const upstream = await t.action(internal.mediaEvidenceStorage.resolveWebsiteEvidenceFile, { token: url.pathname.split("/").at(-1)! });
+      const versionId = new URL(upstream!.url).searchParams.get("versionId")!;
+      return new Response(new Uint8Array(provider.versions.get(versionId)!.bytes));
+    }
+    const blob = convexBlobs.get(input);
+    if (!blob) throw new Error("Unexpected Convex storage URL.");
+    return new Response(blob);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const read = (id: Id<"media">, rendition?: string) => readWebsiteFile(
+    new NextRequest(`https://site.example.test/api/media/${id}/file${rendition ? `?rendition=${rendition}` : ""}`),
+    { params: Promise.resolve({ mediaId: id }) },
+  );
+  for (const id of [large, originalOnly]) expect((await read(id, "tiny")).status).toBe(404);
+  expect(fetch).not.toHaveBeenCalled();
+  const smallThumb = await read(small, "tiny");
+  expect(smallThumb.status).toBe(200);
+  expect((await smallThumb.arrayBuffer()).byteLength).toBe(CONVEX_THUMBNAIL_MAX_BYTES);
+  const b2Thumb = await read(rendered, "tiny");
+  expect(b2Thumb.status).toBe(200);
+  expect(new Uint8Array(await b2Thumb.arrayBuffer())).toEqual(provider.versions.get(b2Renditions!.tiny.versionId)!.bytes);
+  const fullConvex = await read(large);
+  expect(fullConvex.status).toBe(200);
+  expect((await fullConvex.arrayBuffer()).byteLength).toBe(CONVEX_THUMBNAIL_MAX_BYTES + 1);
+  for (const rendition of [undefined, "medium", "original"]) {
+    const fullB2 = await read(originalOnly, rendition);
+    expect(fullB2.status).toBe(200);
+    expect(new Uint8Array(await fullB2.arrayBuffer())).toEqual(bytes);
+  }
+});
 
 async function runDeletions(t: Test) {
   const jobs = await t.run(ctx => ctx.db.query("mediaObjectDeletions").collect());
@@ -411,6 +596,41 @@ test("the durable stage receipt retries a failed cleanup and a timed sweep recla
   expect(provider.versions.has(abandonedVersion)).toBe(false);
   expect(provider.versions.has((await readMedia(t, cId))!.b2Original!.versionId)).toBe(true);
   expect(await usage(t, b.owner)).toBe(bytes.length);
+});
+
+test("hourly cleanup recovers exhausted object deletes and unfinished pool scans after a provider outage", async () => {
+  const { t, provider, a, b, bytes, contentType } = await fixture("pdf");
+  const upload = await start(t, a, bytes, contentType);
+  const originalVersion = await upload.transfer(provider);
+  const mediaId = mediaIdOf(await upload.finish());
+  const healthyDelete = provider.remove.getMockImplementation()!;
+  provider.remove.mockRejectedValue(new Error("Synthetic provider outage."));
+  await expect(a.client.action(api.yourData.deleteOwnerMedia, { vaultOwnerId: a.owner, mediaId }))
+    .resolves.toMatchObject({ deletionPending: true });
+  const deletion = (await t.run(ctx => ctx.db.query("mediaObjectDeletions").first()))!;
+  await t.action(internal.storageCleanup.retryObjectDeletion, { deletionId: deletion._id, attempt: 8 });
+  expect(await usage(t, a.owner)).toBe(bytes.length);
+
+  const sha256 = sha256Hex(bytes);
+  const abandonedVersion = provider.write(sharedPoolEvidenceObjectKey("development", sha256, "original"), bytes, contentType);
+  await t.mutation(internal.sharedPool.scheduleVersionSweep, { sha256, owner: b.owner });
+  const sweep = (await t.run(ctx => ctx.db.query("poolVersionSweeps").first()))!;
+  vi.mocked(EvidenceB2Store.prototype.versionPage).mockRejectedValueOnce(new Error("Synthetic listing outage."));
+  await t.action(internal.mediaEvidenceStorage.sweepUnattachedPoolVersions, {
+    sha256, owner: b.owner, cutoff: sweep.cutoff, sweepId: sweep._id, attempt: 7,
+  });
+  expect(await t.run(ctx => ctx.db.get(sweep._id))).not.toBeNull();
+  expect(provider.versions.has(abandonedVersion)).toBe(true);
+
+  provider.remove.mockImplementation(healthyDelete);
+  vi.setSystemTime(sweep.retryAt + 1);
+  await t.action(internal.storageCleanup.redriveObjectDeletions, {});
+  expect(provider.versions.has(originalVersion)).toBe(false);
+  expect(await usage(t, a.owner)).toBe(0);
+  await runAdoption(t);
+  expect(await t.run(ctx => ctx.db.get(sweep._id))).toBeNull();
+  await runDeletions(t);
+  expect(provider.versions.has(abandonedVersion)).toBe(false);
 });
 
 test("large multipart originals are promoted from the uploader's pinned version without a full read", async () => {
