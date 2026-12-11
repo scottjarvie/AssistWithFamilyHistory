@@ -261,6 +261,20 @@ test("external scans verify the staged original and charge only two WebP copies"
       principal: args.principal, grantId: args.grantId, operationId: args.operationId, requestHash: "synthetic",
       input: { uploadRef: args.uploadRef },
     })).toMatchObject({ replayed: true, stored: { totalBytes: copyBytes } });
+    // After expiry, cleanup sweeps any stray retried PUT versions of the external session's original key.
+    const deleteExcept = vi.spyOn(EvidenceB2Store.prototype, "deleteVersionsExcept").mockResolvedValue();
+    const deleteAll = vi.spyOn(EvidenceB2Store.prototype, "deleteAllVersions").mockResolvedValue();
+    try {
+      await t.run(async ctx => {
+        const s = await ctx.db.query("mediaUploadSessions").first();
+        if (s) await ctx.db.patch(s._id, { expiresAt: Date.now() - 1000 });
+      });
+      await t.action(internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: args.uploadRef });
+      expect(deleteAll).toHaveBeenCalledWith("synthetic/synthetic-external-scan/original");
+    } finally {
+      deleteExcept.mockRestore();
+      deleteAll.mockRestore();
+    }
   } finally {
     head.mockRestore();
     read.mockRestore();

@@ -403,3 +403,71 @@ test("registers a non-image at its archive immediately and keeps a vault-origina
     ...args, operationId: "external-pdf-dedupe",
   })).resolves.toMatchObject({ status: "deduplicated", mediaId: registered.mediaId, savedBytes: 0 });
 });
+
+test("auto storageMode keeps personal photos in the vault unless an external original image is declared or available", async () => {
+  const t = convexTest(schema, modules);
+  const base = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+  const personId = await t.run(ctx => ctx.db.insert("persons", {
+    ...base, name: { given: "Personal", surname: "Photo" }, sex: "unknown", living: false, researchStatus: "basic",
+  }));
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER, clientId: principal().clientId });
+  const largeBytes = 3 * 1024 * 1024;
+  const planWithSource = async (
+    tag: string,
+    sourceFields: { url?: string; imageUrl?: string; originalAvailability?: "attached" | "pending_upload" | "external_only" | "unavailable" },
+    extraInput: { externalOriginalUrl?: string; storageMode?: "auto" | "vault_original" | "external_original" } = {},
+  ) => {
+    const sourceId = await t.run(ctx => ctx.db.insert("sources", {
+      ...base, type: "headstone", title: `Source ${tag}`, ...sourceFields,
+    }));
+    return t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload, {
+      principal: principal(), grantId, operationId: `auto-mode-${tag}`, requestHash: `hash-${tag}`,
+      uploadRef: `ref-${tag}`, relayTokenHash: `relay-${tag}`, objectKey: `synthetic/${tag}/original`,
+      expiresAt: Date.now() + 60_000,
+      input: {
+        personId, sourceId, title: `Photo ${tag}`, fileName: "IMG_0001.jpg", contentType: "image/jpeg",
+        sizeBytes: largeBytes, sha256: `${tag.slice(0, 1).repeat(64)}`, ...extraInput,
+      },
+    });
+  };
+
+  // Plain citation page URL (no imageUrl) MUST stay vault_original for every non-external_only availability.
+  for (const [tag, availability] of [
+    ["a-unavail", "unavailable"],
+    ["b-pending", "pending_upload"],
+    ["c-attached", "attached"],
+    ["d-unset", undefined],
+  ] as const) {
+    const res = await planWithSource(tag, { url: "https://memorials.example.test/123", originalAvailability: availability });
+    expect(res).toMatchObject({ state: "authorized", storageMode: "vault_original" });
+  }
+
+  // Even with imageUrl, unavailable or pending_upload MUST stay vault_original.
+  for (const [tag, availability] of [
+    ["e-img-unavail", "unavailable"],
+    ["f-img-pending", "pending_upload"],
+  ] as const) {
+    const res = await planWithSource(tag, {
+      url: "https://memorials.example.test/123",
+      imageUrl: "https://images.example.test/scan.jpg",
+      originalAvailability: availability,
+    });
+    expect(res).toMatchObject({ state: "authorized", storageMode: "vault_original" });
+  }
+
+  // Qualified auto external_original cases: imageUrl (not unavailable/pending_upload), external_only, or explicit externalOriginalUrl.
+  expect(await planWithSource("1-img-ok", {
+    url: "https://memorials.example.test/123",
+    imageUrl: "https://images.example.test/scan.jpg",
+  })).toMatchObject({ state: "authorized", storageMode: "external_original" });
+  expect(await planWithSource("2-ext-only", {
+    url: "https://archive.example.test/page/9",
+    originalAvailability: "external_only",
+  })).toMatchObject({ state: "authorized", storageMode: "external_original" });
+  expect(await planWithSource("3-declared", {
+    url: "https://memorials.example.test/123",
+    originalAvailability: "unavailable",
+  }, { externalOriginalUrl: "https://familysearch.org/ark:/61903/3:1:fixture" })).toMatchObject({
+    state: "authorized", storageMode: "external_original",
+  });
+});

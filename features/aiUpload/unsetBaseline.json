@@ -358,7 +358,7 @@
     }
   ],
   "lifecycle": {
-    "cleanupMcpEvidenceUpload": "c5cafbdfca226cf76e5c57a3a1794127381d9cc203207fd37c64d413e55a8330",
+    "cleanupMcpEvidenceUpload": "78b318f596dd928b82a6e6eaf43259de5e7271404550ddd3fe2fb352f8c88e5f",
     "markUploadFailed": "c4bb1243d1683d74dfa600a0859db5f905e0fdad5f3f2910f184a000953073af",
     "releaseUploadForRetry": "39ae6ba9d0b35af520d3aef008c61a74684706088632498237f88d0433251c8c",
     "sessionForCleanup": "73cf75cc4561d22dc996ebb9b86eaf765f5df2db70597de90a9401c0d696da19",

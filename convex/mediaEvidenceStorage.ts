@@ -711,15 +711,24 @@ export const cleanupMcpEvidenceUpload = internalAction({
       Boolean(state.session.failureCode && state.session.failureCode !== "retryable_finalize_failure");
     if (!stagedVersion && !expired && !failed) return;
     if (args.dryRun) return {
-      candidates: stagedVersion ? [state.session.objectKey] : state.manifests || state.protectedHistory ? [] :
-        [state.session.objectKey, ...(["tiny", "medium", "large"] as const).map(slot =>
-          privateEvidenceObjectKey(evidenceEnvironment(), state.session.ref, slot))],
+      candidates: stagedVersion || (expired && state.session.resolvedStorageMode === "external_original")
+        ? [state.session.objectKey]
+        : state.manifests || state.protectedHistory ? [] :
+          [state.session.objectKey, ...(["tiny", "medium", "large"] as const).map(slot =>
+            privateEvidenceObjectKey(evidenceEnvironment(), state.session.ref, slot))],
       referenced: Boolean(state.manifests || state.protectedHistory),
     };
     try {
     const store = storage();
     if (stagedVersion) await removeStagedOriginal(ctx, store, state.session.ref, state.session.objectKey, stagedVersion);
     if ((!expired && !failed) || state.protectedHistory) return;
+    if (state.session.state === "ready" &&
+        state.session.resolvedStorageMode === "external_original" &&
+        !await ctx.runQuery(internal.mediaEvidenceControl.hasProtectedObjectVersion, {
+          bucketName: store.config.bucket, objectKey: state.session.objectKey,
+        })) {
+      await store.deleteAllVersions(state.session.objectKey);
+    }
     if (state.manifests) {
       await Promise.all(Object.values(state.manifests).filter(Boolean).map(async (manifest: any) => {
         const { objectKey, versionId } = manifest;

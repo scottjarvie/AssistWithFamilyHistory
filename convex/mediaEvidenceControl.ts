@@ -265,16 +265,32 @@ export const planMcpEvidenceUpload = internalMutation({
     if (args.input.externalOriginalUrl && !declaredUrl) {
       machineError("VALIDATION_ERROR", "The external original URL must be an HTTP or HTTPS link without credentials.", "Send a canonical source link or select vault_original.");
     }
-    const externalOriginalUrl = declaredUrl ?? externalEvidenceUrl(source?.imageUrl) ?? externalEvidenceUrl(source?.url);
+    const sourceImageUrl = externalEvidenceUrl(source?.imageUrl);
+    const sourcePageUrl = externalEvidenceUrl(source?.url);
+    const externalOnlySourceUrl = source?.originalAvailability === "external_only"
+      ? (sourceImageUrl ?? sourcePageUrl)
+      : undefined;
+    const autoImageExternalUrl = sourceImageUrl &&
+      source?.originalAvailability !== "unavailable" &&
+      source?.originalAvailability !== "pending_upload"
+      ? sourceImageUrl
+      : undefined;
+    const autoExternalUrl = declaredUrl ?? externalOnlySourceUrl ?? autoImageExternalUrl;
+    const storageMode = args.input.storageMode ?? "auto";
+    const resolvedStorageMode = storageMode === "external_original" ||
+      (storageMode === "auto" && Boolean(autoExternalUrl) &&
+        (source?.originalAvailability === "external_only" ||
+          (rendered && args.input.sizeBytes > EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES)))
+      ? "external_original" as const : "vault_original" as const;
+    const externalOriginalUrl = resolvedStorageMode === "external_original"
+      ? (storageMode === "external_original"
+        ? (declaredUrl ?? sourceImageUrl ?? sourcePageUrl)
+        : autoExternalUrl)
+      : declaredUrl;
     const externalLocalHint = args.input.externalLocalHint?.trim().slice(0, 500) || undefined;
     const externalLocationKind = args.input.externalLocationKind ??
       (externalOriginalUrl ? (/^(?:[^.]+\.)*familysearch\.org$/i.test(new URL(externalOriginalUrl).hostname) ? "familysearch" : "archive_url") :
         externalLocalHint ? "local_disk" : "other");
-    const storageMode = args.input.storageMode ?? "auto";
-    const resolvedStorageMode = storageMode === "external_original" ||
-      (storageMode === "auto" && externalOriginalUrl && (source?.originalAvailability === "external_only" ||
-        (rendered && args.input.sizeBytes > EXTERNAL_ORIGINAL_AUTO_THRESHOLD_BYTES)))
-      ? "external_original" as const : "vault_original" as const;
     if (resolvedStorageMode === "external_original" && !externalOriginalUrl && (!rendered || !externalLocalHint)) {
       machineError("VALIDATION_ERROR", "External evidence needs a source location.", "Send an external original URL, or a local file hint for a rendered image.");
     }
