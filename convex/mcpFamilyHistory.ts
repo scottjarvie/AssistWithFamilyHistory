@@ -2822,14 +2822,28 @@ async function resolveBatchPerson(
   batch: Map<string, string>,
   ref: { id?: unknown; createKey?: unknown },
   label: string,
+  boundary?: Doc<"mcpGrants">["boundary"],
 ): Promise<string> {
-  if (typeof ref.id === "string" && ref.id.trim()) return ref.id.trim();
+  if (typeof ref.id === "string" && ref.id.trim()) {
+    const id = ref.id.trim();
+    assertPersonWithinBoundary(boundary, id);
+    return id;
+  }
   if (typeof ref.createKey === "string" && ref.createKey.trim()) {
     const key = ref.createKey.trim();
     const inBatch = batch.get(key);
-    if (inBatch) return inBatch;
+    if (inBatch) {
+      assertPersonWithinBoundary(boundary, inBatch);
+      return inBatch;
+    }
     const mapping = await mappedRecord(ctx, owner, "person", key);
-    if (mapping) return mapping.recordId;
+    if (mapping) {
+      assertPersonWithinBoundary(boundary, mapping.recordId);
+      return mapping.recordId;
+    }
+    if (boundary && boundary.kind !== "whole_workspace") {
+      throwOutsideGrantBoundary();
+    }
     machineError(
       "VALIDATION_ERROR",
       `${label} names a createKey that was not created in this call and does not already exist.`,
@@ -2959,8 +2973,8 @@ async function saveOneBatchItem(
     case "relationships": {
       const resolved = { ...item };
       if (item?.mode === "create") {
-        resolved.person1 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person1, createKey: item.person1CreateKey }, "person1");
-        resolved.person2 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person2, createKey: item.person2CreateKey }, "person2");
+        resolved.person1 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person1, createKey: item.person1CreateKey }, "person1", boundary);
+        resolved.person2 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person2, createKey: item.person2CreateKey }, "person2", boundary);
       }
       delete resolved.person1CreateKey;
       delete resolved.person2CreateKey;
@@ -2974,7 +2988,7 @@ async function saveOneBatchItem(
         for (const role of item.personRoles) {
           resolved.personRoles.push({
             role: role.role,
-            personId: await resolveBatchPerson(ctx, owner, maps.people, { id: role.personId, createKey: role.personCreateKey }, "personRoles.personId"),
+            personId: await resolveBatchPerson(ctx, owner, maps.people, { id: role.personId, createKey: role.personCreateKey }, "personRoles.personId", boundary),
           });
         }
       }
@@ -2989,7 +3003,7 @@ async function saveOneBatchItem(
         for (const link of item.links) {
           const copy = { ...link };
           if (link.targetType === "person") {
-            copy.targetId = await resolveBatchPerson(ctx, owner, maps.people, { id: link.targetId, createKey: link.targetCreateKey }, "links.targetId");
+            copy.targetId = await resolveBatchPerson(ctx, owner, maps.people, { id: link.targetId, createKey: link.targetCreateKey }, "links.targetId", boundary);
           }
           delete copy.targetCreateKey;
           resolved.links.push(copy);
@@ -2999,7 +3013,7 @@ async function saveOneBatchItem(
         resolved.facts = [];
         for (const fact of item.facts) {
           const copy = { ...fact };
-          copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: fact.personId, createKey: fact.personCreateKey }, "facts.personId");
+          copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: fact.personId, createKey: fact.personCreateKey }, "facts.personId", boundary);
           delete copy.personCreateKey;
           resolved.facts.push(copy);
         }
@@ -3009,7 +3023,7 @@ async function saveOneBatchItem(
         for (const persona of item.personas) {
           const copy = { ...persona };
           if (persona.personId || persona.personCreateKey) {
-            copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: persona.personId, createKey: persona.personCreateKey }, "personas.personId");
+            copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: persona.personId, createKey: persona.personCreateKey }, "personas.personId", boundary);
           }
           delete copy.personCreateKey;
           resolved.personas.push(copy);
@@ -3026,7 +3040,7 @@ async function saveOneBatchItem(
     case "stories": {
       const resolved = { ...item };
       if (item?.personCreateKey || item?.personId) {
-        resolved.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: item.personId, createKey: item.personCreateKey }, "story.personId");
+        resolved.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: item.personId, createKey: item.personCreateKey }, "story.personId", boundary);
       }
       delete resolved.personCreateKey;
       const saved = await saveStoryRecord(ctx, owner, resolved, provenance, boundary);

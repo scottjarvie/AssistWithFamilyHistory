@@ -676,4 +676,201 @@ describe("narrow AI grant enforcement (selected_people & queue_only)", () => {
       await client.close();
     }
   });
+
+  test("household save_records retries and createKey references succeed when all household people are selected, and refuse when narrowed", async () => {
+    const { t } = setup();
+    const principal = { subject: OWNER_A, issuer: ISSUER, clientId: CLIENT_ID, scopes: [] };
+    const grantId = await seedGrant(t, { vaultOwnerId: OWNER_A, boundary: { kind: "whole_workspace" } });
+
+    const householdInput = {
+      summary: "1900 household census save",
+      people: [
+        { mode: "create", createKey: "hh:head", name: { given: "Arthur", surname: "Household" }, sex: "male", living: false },
+        { mode: "create", createKey: "hh:wife", name: { given: "Clara", surname: "Household" }, sex: "female", living: false },
+        { mode: "create", createKey: "hh:child", name: { given: "Edwin", surname: "Household" }, sex: "male", living: false },
+      ],
+      relationships: [
+        { mode: "create", createKey: "hh:rel:couple", type: "Couple", person1CreateKey: "hh:head", person2CreateKey: "hh:wife" },
+        { mode: "create", createKey: "hh:rel:parent", type: "ParentChild", person1CreateKey: "hh:head", person2CreateKey: "hh:child" },
+      ],
+      events: [
+        {
+          mode: "create",
+          createKey: "hh:ev:census",
+          type: "census",
+          date: { original: "1900" },
+          personRoles: [
+            { personCreateKey: "hh:head", role: "primary" },
+            { personCreateKey: "hh:wife", role: "family" },
+            { personCreateKey: "hh:child", role: "family" },
+          ],
+        },
+      ],
+      evidence: [
+        {
+          source: { mode: "create", createKey: "hh:src:census", title: "1900 Household Census", type: "census" },
+          citation: { mode: "create", createKey: "hh:cit:census", isEvidence: true, confidence: "high" },
+          links: [
+            { targetType: "person", targetCreateKey: "hh:head" },
+            { targetType: "person", targetCreateKey: "hh:child" },
+          ],
+          facts: [
+            { factKey: "hh:fact:head-occ", personCreateKey: "hh:head", factType: "occupation", label: "Occupation", value: "Miller" },
+          ],
+          personas: [
+            { personaKey: "hh:persona:wife", nameAsWritten: "Clara Household", personCreateKey: "hh:wife" },
+          ],
+        },
+      ],
+      stories: [
+        {
+          mode: "create",
+          createKey: "hh:story:head",
+          personCreateKey: "hh:head",
+          type: "biography",
+          title: "Arthur Household Sketch",
+          content: "Draft biography for Arthur Household.",
+        },
+      ],
+    };
+
+    const initial = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-census-op-1",
+      requestHash: "hh-census-hash-1",
+      input: householdInput,
+    }) as { counts: { created: number; failed: number }; results: { people: Array<{ id: string }> } };
+    expect(initial.counts).toMatchObject({ failed: 0 });
+    const [headId, wifeId, childId] = initial.results.people.map(p => p.id);
+    expect([headId, wifeId, childId].every(Boolean)).toBe(true);
+
+    // 1) Narrow to all 3 household members: identical operationId retry returns deduplicated: true!
+    await t.run(ctx => ctx.db.patch(grantId, {
+      boundary: { kind: "selected_people", personIds: [headId, wifeId, childId] },
+    }));
+
+    const replayed = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-census-op-1",
+      requestHash: "hh-census-hash-1",
+      input: householdInput,
+    });
+    expect(replayed).toMatchObject({ ...initial, deduplicated: true });
+
+    // Standalone relationship, event, evidence, and story batches using existing createKeys also succeed
+    const relOnly = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-rel-only",
+      requestHash: "hh-rel-only",
+      input: {
+        summary: "Relationship-only createKey reuse",
+        relationships: [{ mode: "create", createKey: "hh:rel:couple", type: "Couple", person1CreateKey: "hh:head", person2CreateKey: "hh:wife" }],
+      },
+    }) as { counts: { failed: number } };
+    expect(relOnly.counts.failed).toBe(0);
+
+    const evOnly = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-ev-only",
+      requestHash: "hh-ev-only",
+      input: {
+        summary: "Event-only createKey reuse",
+        events: [{
+          mode: "create",
+          createKey: "hh:ev:residence-1910",
+          type: "residence",
+          personRoles: [{ personCreateKey: "hh:head", role: "primary" }, { personCreateKey: "hh:wife", role: "family" }],
+        }],
+      },
+    }) as { counts: { created: number; failed: number } };
+    expect(evOnly.counts).toMatchObject({ created: 1, failed: 0 });
+
+    const evdAndStoryOnly = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-evd-story-only",
+      requestHash: "hh-evd-story-only",
+      input: {
+        summary: "Evidence and story createKey reuse",
+        evidence: [{
+          source: { mode: "create", createKey: "hh:src:new-1910", title: "1910 Directory", type: "directory" },
+          citation: { mode: "create", createKey: "hh:cit:new-1910", isEvidence: true, confidence: "high" },
+          links: [{ targetType: "person", targetCreateKey: "hh:wife" }],
+          facts: [{ factKey: "hh:fact:wife-res", personCreateKey: "hh:wife", factType: "residence", label: "Residence", value: "Mill St" }],
+        }],
+        stories: [{
+          mode: "create",
+          createKey: "hh:story:wife",
+          personCreateKey: "hh:wife",
+          type: "biography",
+          title: "Clara Household Sketch",
+          content: "Draft biography for Clara Household.",
+        }],
+      },
+    }) as { counts: { created: number; failed: number } };
+    expect(evdAndStoryOnly.counts).toMatchObject({ created: 2, failed: 0 });
+
+    // 2) Narrow to drop childId: identical replay of the 3-person household MUST refuse with OUTSIDE_GRANT_BOUNDARY
+    await t.run(ctx => ctx.db.patch(grantId, {
+      boundary: { kind: "selected_people", personIds: [headId, wifeId] },
+    }));
+
+    await expect(t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-census-op-1",
+      requestHash: "hh-census-hash-1",
+      input: householdInput,
+    })).rejects.toThrow(/OUTSIDE_GRANT_BOUNDARY/);
+
+    // Referencing childId (outside boundary) or an invented createKey in a new batch fails each row with OUTSIDE_GRANT_BOUNDARY
+    const outsideAttempt = await t.mutation(internal.mcpFamilyHistory.saveRecords, {
+      principal,
+      grantId: String(grantId),
+      operationId: "hh-outside-child",
+      requestHash: "hh-outside-child",
+      input: {
+        summary: "Attempt outside household member and invented createKey",
+        relationships: [
+          { mode: "create", createKey: "hh:rel:parent-new", type: "ParentChild", person1CreateKey: "hh:head", person2CreateKey: "hh:child" },
+          { mode: "create", createKey: "hh:rel:invented", type: "Couple", person1CreateKey: "hh:head", person2CreateKey: "hh:never-existed" },
+        ],
+        events: [
+          { mode: "create", createKey: "hh:ev:child-only", type: "birth", personRoles: [{ personCreateKey: "hh:child", role: "primary" }] },
+        ],
+        evidence: [
+          {
+            source: { mode: "create", createKey: "hh:src:child-only", title: "Child Birth", type: "vital_record" },
+            citation: { mode: "create", createKey: "hh:cit:child-only", isEvidence: true, confidence: "high" },
+            links: [{ targetType: "person", targetCreateKey: "hh:child" }],
+          },
+        ],
+        stories: [
+          { mode: "create", createKey: "hh:story:child", personCreateKey: "hh:child", type: "biography", title: "Edwin", content: "Outside." },
+        ],
+      },
+    }) as {
+      counts: { created: number; failed: number };
+      results: {
+        relationships: Array<{ status: string; reason?: string }>;
+        events: Array<{ status: string; reason?: string }>;
+        evidence: Array<{ status: string; reason?: string }>;
+        stories: Array<{ status: string; reason?: string }>;
+      };
+    };
+    expect(outsideAttempt.counts).toMatchObject({ created: 0, failed: 5 });
+    for (const row of [
+      ...outsideAttempt.results.relationships,
+      ...outsideAttempt.results.events,
+      ...outsideAttempt.results.evidence,
+      ...outsideAttempt.results.stories,
+    ]) {
+      expect(row.status).toBe("failed");
+      expect(row.reason).toContain("OUTSIDE_GRANT_BOUNDARY");
+    }
+  });
 });

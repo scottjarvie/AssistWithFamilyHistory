@@ -201,7 +201,7 @@ function pushId(target: string[], value: unknown) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectRelationshipIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+function collectRelationshipIds(found: NamedRecords, item: Record<string, any> | null | undefined, allowCreateKeys = false) {
   if (!item || typeof item !== "object") {
     found.unattributable = true;
     return;
@@ -210,11 +210,13 @@ function collectRelationshipIds(found: NamedRecords, item: Record<string, any> |
   const p2 = nonEmptyId(item.person2);
   if (p1) found.personIds.push(p1);
   if (p2) found.personIds.push(p2);
-  // Updates, existing citation IDs, or createKey-only person references cannot be safely attributed here.
+  const hasP1 = Boolean(p1 || (allowCreateKeys && nonEmptyId(item.person1CreateKey)));
+  const hasP2 = Boolean(p2 || (allowCreateKeys && nonEmptyId(item.person2CreateKey)));
+  // Updates, existing citation IDs, or missing person references cannot be safely attributed here.
   if (
     item.mode === "update" ||
-    !p1 ||
-    !p2 ||
+    !hasP1 ||
+    !hasP2 ||
     (Array.isArray(item.citationIds) && item.citationIds.length > 0)
   ) {
     found.unattributable = true;
@@ -222,7 +224,7 @@ function collectRelationshipIds(found: NamedRecords, item: Record<string, any> |
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectEventIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+function collectEventIds(found: NamedRecords, item: Record<string, any> | null | undefined, allowCreateKeys = false) {
   if (!item || typeof item !== "object") {
     found.unattributable = true;
     return;
@@ -235,6 +237,8 @@ function collectEventIds(found: NamedRecords, item: Record<string, any> | null |
     if (pid) {
       found.personIds.push(pid);
       attributed += 1;
+    } else if (allowCreateKeys && nonEmptyId(role?.personCreateKey)) {
+      attributed += 1;
     } else {
       found.unattributable = true;
     }
@@ -243,7 +247,7 @@ function collectEventIds(found: NamedRecords, item: Record<string, any> | null |
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | null | undefined, allowCreateKeys = false) {
   if (!item || typeof item !== "object") {
     found.unattributable = true;
     return;
@@ -258,6 +262,8 @@ function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | nul
       if (pid) {
         found.personIds.push(pid);
         attributed += 1;
+      } else if (allowCreateKeys && nonEmptyId(link?.targetCreateKey)) {
+        attributed += 1;
       } else {
         found.unattributable = true;
       }
@@ -270,6 +276,8 @@ function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | nul
     if (pid) {
       found.personIds.push(pid);
       attributed += 1;
+    } else if (allowCreateKeys && nonEmptyId(fact?.personCreateKey)) {
+      attributed += 1;
     } else {
       found.unattributable = true;
     }
@@ -278,6 +286,8 @@ function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | nul
     const pid = nonEmptyId(persona?.personId);
     if (pid) {
       found.personIds.push(pid);
+      attributed += 1;
+    } else if (allowCreateKeys && nonEmptyId(persona?.personCreateKey)) {
       attributed += 1;
     }
   }
@@ -307,16 +317,17 @@ function collectResearchIds(found: NamedRecords, item: Record<string, any> | nul
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function collectStoryIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+function collectStoryIds(found: NamedRecords, item: Record<string, any> | null | undefined, allowCreateKeys = false) {
   if (!item || typeof item !== "object") {
     found.unattributable = true;
     return;
   }
   const pid = nonEmptyId(item.personId);
   if (pid) found.personIds.push(pid);
+  const hasPerson = Boolean(pid || (allowCreateKeys && nonEmptyId(item.personCreateKey)));
   if (
     item.mode === "update" ||
-    !pid ||
+    !hasPerson ||
     nonEmptyId(item.relationshipId) !== null ||
     (Array.isArray(item.contextPackIds) && item.contextPackIds.length > 0)
   ) {
@@ -416,6 +427,7 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
     }
     case "family_history_save_records":
     case "family_history_save_complete_result": {
+      const allowCreateKeys = tool.name === "family_history_save_records";
       // Places, topics and connections are workspace records, not people.
       for (const key of ["places", "topics", "connections"]) {
         if (Array.isArray(args[key]) && args[key].length > 0) found.unattributable = true;
@@ -440,16 +452,16 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
         }
       }
       for (const relationship of Array.isArray(args.relationships) ? args.relationships : []) {
-        collectRelationshipIds(found, relationship);
+        collectRelationshipIds(found, relationship, allowCreateKeys);
       }
       for (const event of Array.isArray(args.events) ? args.events : []) {
-        collectEventIds(found, event);
+        collectEventIds(found, event, allowCreateKeys);
       }
       for (const evidence of Array.isArray(args.evidence) ? args.evidence : []) {
-        collectEvidenceIds(found, evidence);
+        collectEvidenceIds(found, evidence, allowCreateKeys);
       }
       for (const story of Array.isArray(args.stories) ? args.stories : []) {
-        collectStoryIds(found, story);
+        collectStoryIds(found, story, allowCreateKeys);
       }
       if (args.research) {
         collectResearchIds(found, args.research);
