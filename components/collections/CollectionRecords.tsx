@@ -61,9 +61,20 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
       })}
     </div>;
   };
+  const quickLook = (row:Row, fields:CollectionColumn<Row>[]) => {
+    const detail=renderDetail?.(row,visibleColumnKeys);
+    return <>
+    {facts(row,fields.slice(0,2))}
+    {(fields.length>2 || detail) && <details className="pointer-events-none">
+      <summary className="pointer-events-auto w-fit cursor-pointer py-2 text-sm font-medium text-primary">Quick look</summary>
+      <div className="pointer-events-auto pb-2">{facts(row,fields.slice(2))}{detail}</div>
+    </details>}
+    {renderActions?.(row)}
+    </>;
+  };
   const weight = (column: CollectionColumn<Row>) => column.width || (column.numeric ? 88 : 128);
-  const totalWeight = 240 + columns.reduce((total, column) => total + weight(column), 0);
-  const share = (value: number) => `calc((100% - 3.25rem) * ${value / totalWeight})`;
+  const totalWeight = 320 + columns.reduce((total, column) => total + weight(column), 0);
+  const share = (value: number) => `${(value * 95) / totalWeight}%`;
   const visibleColumnKeys = columns.map(column => column.key);
   const primary = columns.find(column => column.key === primaryColumn);
   const listFields = columns.filter(column => column !== primary);
@@ -76,7 +87,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
       <table className="collection-table w-full table-fixed text-left text-sm">
         <caption className="sr-only">Loaded records and their selected fields</caption>
         <colgroup className="hidden sm:table-column-group">
-          <col className="w-[3.25rem]" /><col style={{ width: share(240) }} />
+          <col className="w-[3.25rem]" /><col style={{ width: share(320) }} />
           {columns.map(column => <col key={column.key} style={{ width: share(weight(column)) }} />)}
         </colgroup>
         <thead className="bg-muted/60">
@@ -102,7 +113,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
             <td className="!px-0">{select(row)}</td>
             <th scope="row" className="min-w-0 font-normal [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-start gap-2 lg:flex-nowrap">
-                <div className="shrink-0 rounded bg-muted p-1">{picture(row)}</div>
+                <div className="hidden shrink-0 rounded bg-muted p-1 xl:block">{picture(row)}</div>
                 <div className="min-w-0 flex-1">
                   <RecordLink href={rowHref(row)}>{renderIdentity(row)}</RecordLink>
                   {renderDetail?.(row, visibleColumnKeys)}
@@ -137,21 +148,17 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
                 {primary.render(row)}<span className="block text-xs font-normal text-muted-foreground">{labelFor(primary, row)}</span>
               </p>}
             </div>
-            {facts(row, listFields)}
-            {renderDetail?.(row, visibleColumnKeys)}
-            {renderActions?.(row)}
+            {quickLook(row,listFields)}
           </div>
         </li>)}
       </ul> : <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map(row => <li data-row={rowKey(row)} key={rowKey(row)} className="relative min-w-0 rounded-lg border border-border bg-card p-3">
           <div className="absolute top-3 left-3">{select(row)}</div>
           <RecordLink href={rowHref(row)}>
-            <div className="mb-3 flex h-24 items-center justify-center rounded bg-muted">{picture(row, true)}</div>
+            <div className="mb-2 flex h-16 items-center justify-center rounded bg-muted">{picture(row, true)}</div>
             {renderIdentity(row)}
           </RecordLink>
-          {facts(row, columns)}
-          {renderDetail?.(row, visibleColumnKeys)}
-          {renderActions?.(row)}
+          {quickLook(row,columns)}
         </li>)}
       </ul>}
     </section>)}

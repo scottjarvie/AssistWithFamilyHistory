@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -28,6 +29,11 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const tipRef = useRef<HTMLSpanElement>(null);
+  const [portal, setPortal] = useState<Element | null>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const clearHold = () => clearTimeout(hold.current);
+  useEffect(() => clearHold, []);
   const open = (hovered || focused) && !dismissed;
 
   useEffect(() => {
@@ -48,16 +54,15 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       return;
     }
     const clamp = () => {
-      el.style.setProperty("--tip-shift-x", "0px");
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0) return;
-      const pad = 8;
-      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-      const maxRight = viewportWidth - pad;
-      let dx = 0;
-      if (rect.right > maxRight) dx = Math.floor(maxRight - rect.right);
-      if (rect.left + dx < pad) dx = Math.ceil(pad - rect.left);
-      el.style.setProperty("--tip-shift-x", `${dx}px`);
+      const rect = anchor.current?.getBoundingClientRect();
+      if (!rect) return;
+      const { width, height } = el.getBoundingClientRect();
+      const above = rect.top - height - 6;
+      const below = rect.bottom + 6;
+      const y = side === "top" ? (above < 8 ? below : above) : below + height > innerHeight - 8 ? above : below;
+      const x = Math.max(8, Math.min(innerWidth - width - 8, rect.left + (rect.width - width) / 2));
+      el.style.left = x + "px";
+      el.style.top = Math.max(8, Math.min(innerHeight - height - 8, y)) + "px";
     };
     clamp();
     window.addEventListener("resize", clamp);
@@ -66,12 +71,48 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       window.removeEventListener("resize", clamp);
       window.removeEventListener("scroll", clamp, true);
     };
-  }, [open, label]);
+  }, [open, label, side]);
 
+  const tip = (
+    <span
+      ref={tipRef}
+      aria-hidden="true"
+      data-icon-tip=""
+      data-state={open ? "open" : "closed"}
+      style={{ transform: "translateX(var(--tip-shift-x, 0px))" }}
+      className={cn(
+        "fixed z-50 w-max max-w-[calc(100vw-1rem)] whitespace-normal rounded-md bg-foreground px-2 py-1 text-xs font-medium leading-snug text-background shadow-sm transition-opacity duration-150 motion-reduce:transition-none after:absolute after:inset-x-0 after:h-2 after:content-['']",
+        side === "top" ? "after:top-full" : "after:bottom-full",
+        open ? "pointer-events-auto opacity-100" : "hidden pointer-events-none opacity-0",
+        hideFromMd && "md:hidden",
+      )}
+    >
+      {label}
+    </span>
+  );
   return (
     <span
+      ref={anchor}
+      onPointerDown={(e) => {
+        setPortal(e.currentTarget.closest("dialog"));
+        clearHold();
+        if (e.pointerType !== "mouse")
+          hold.current = setTimeout(() => {
+            setDismissed(false);
+            setHovered(true);
+          }, 400);
+      }}
+      onPointerUp={() => {
+        clearHold();
+        hold.current = setTimeout(() => setHovered(false), 1200);
+      }}
+      onPointerCancel={() => {
+        clearHold();
+        setHovered(false);
+      }}
       className={cn("relative inline-flex", className)}
-      onMouseEnter={() => {
+      onMouseEnter={(event) => {
+        setPortal(event.currentTarget.closest("dialog"));
         setHovered(true);
         if (!focused) setDismissed(false);
       }}
@@ -79,6 +120,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
         setHovered(false);
       }}
       onFocusCapture={(event) => {
+        setPortal(event.currentTarget.closest("dialog"));
         const target = event.target as HTMLElement | null;
         if (!target || target.matches(":focus-visible")) {
           setFocused(true);
@@ -93,21 +135,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       }}
     >
       {children}
-      <span
-        ref={tipRef}
-        aria-hidden="true"
-        data-icon-tip=""
-        data-state={open ? "open" : "closed"}
-        style={{ transform: "translateX(calc(-50% + var(--tip-shift-x, 0px)))" }}
-        className={cn(
-          "absolute left-1/2 z-50 w-max max-w-[calc(100vw-1rem)] whitespace-normal rounded-md bg-foreground px-2 py-1 text-xs font-medium leading-snug text-background shadow-sm transition-opacity duration-150 motion-reduce:transition-none after:absolute after:inset-x-0 after:h-2 after:content-['']",
-          side === "top" ? "bottom-full mb-1.5 after:top-full" : "top-full mt-1.5 after:bottom-full",
-          open ? "pointer-events-auto opacity-100" : "hidden pointer-events-none opacity-0",
-          hideFromMd && "md:hidden",
-        )}
-      >
-        {label}
-      </span>
+      {open ? createPortal(tip, portal ?? document.body) : tip}
     </span>
   );
 }

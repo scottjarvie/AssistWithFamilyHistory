@@ -2,9 +2,9 @@
 .fh-home,
 .fh-dialog {
   --draw-ink: var(--foreground);
-  --draw-muted: #788077;
-  --draw-ai: #4666b2;
-  --draw-ai-fill: #dce5fb;
+  --draw-muted: #555c53;
+  --draw-ai: #725022;
+  --draw-ai-fill: #f2e3c5;
   --draw-accent: #2c6a4f;
   --draw-wash: var(--evidence-surface);
   --draw-card: var(--card);
@@ -22,8 +22,8 @@
 .fh-home.dark,
 .fh-dialog.dark {
   --draw-muted: #a0aea7;
-  --draw-ai: #a7bdf5;
-  --draw-ai-fill: #283d66;
+  --draw-ai: #e9cb8c;
+  --draw-ai-fill: #40331f;
   --draw-accent: #89b79c;
   --draw-thing: #537d70;
   --fh-green: #8cbea0;
@@ -1104,6 +1104,7 @@
   background: var(--ink);
 }
 .fh-map-place span {
+  background-color: var(--card);
   position: absolute;
   top: 50%;
   left: calc(100% + 5px);

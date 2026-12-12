@@ -1,0 +1,123 @@
+.exhibit-trigger {
+  display: grid;
+  grid-template-columns: 100%;
+  justify-items: center;
+  align-items: center;
+  width: 100%;
+  min-height: 8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--muted);
+  color: var(--primary);
+  overflow: hidden;
+}
+.exhibit-trigger:hover {
+  border-color: var(--primary);
+}
+.exhibit-trigger img {
+  width: 100%;
+  height: 9rem;
+  object-fit: cover;
+}
+.exhibit-trigger svg {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-top: 1rem;
+}
+.exhibit-trigger span {
+  max-width: 100%;
+  padding: 0.6rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+html:has(.heritage-viewer[open]) {
+  overflow: hidden;
+}
+.heritage-viewer {
+  margin: auto;
+  width: min(68rem, 96vw);
+  max-height: 95dvh;
+  background: var(--card);
+  color: var(--foreground);
+  border-radius: 0.8rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.heritage-viewer::backdrop {
+  background: rgb(12 14 11 / 0.87);
+}
+.heritage-viewer :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border-strong);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.45rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+.heritage-viewer :is(button, a):hover {
+  background: var(--secondary);
+}
+.heritage-viewer :is(button, a) svg {
+  width: 1.15rem;
+}
+.exhibit-stage {
+  height: clamp(12rem, 60dvh, 48rem);
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+  background: #141612;
+  color: #f7f1df;
+}
+.photo-scroll {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  touch-action: pan-y pinch-zoom;
+}
+.photo-scroll img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: top left;
+}
+.photo-scroll[data-zoom="true"] {
+  touch-action: auto;
+}
+.photo-scroll[data-zoom="true"] img {
+  transform: scale(2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .photo-scroll img {
+    transition: transform 0.18s ease-out;
+  }
+}
+.exhibit-stage[data-kind="audio"] {
+  height: auto;
+  min-height: 17rem;
+  background: var(--muted);
+  color: var(--foreground);
+}
+.oral-history {
+  width: min(100%, 32rem);
+  padding: 1.25rem;
+}
+.oral-history button {
+  border-radius: 99px;
+  background: var(--card);
+  font-variant-numeric: tabular-nums;
+}
+.oral-history .play {
+  width: 3.5rem;
+  height: 3.5rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.oral-history .play:hover {
+  background: var(--foreground);
+  color: var(--background);
+}

@@ -190,7 +190,7 @@ test("DashboardFanHero falls back to the pedigree sketch without a snapshot", ()
 
 test("DashboardView renders the studio: ledger, fan, anniversaries and every working section", () => {
   const markup = html(<DashboardView summary={summary()} snapshot={anniversaryVault()} referenceDate={day("2026-12-10")} />);
-  assert.match(markup, /<h1[^>]*>Your family workspace<\/h1>/);
+  assert.match(markup, /<h1[^>]*>Your family <em>workspace<\/em><\/h1>/);
   assert.equal(count(markup, /data-ledger-figure=/), 6);
   for (const [key, href] of [["people", "/app/people"], ["places", "/app/places"], ["sources", "/app/atlas?view=xray"], ["imports", "/app/imports"], ["stories", "/app/stories"], ["research", "/app/research"]]) {
     assert.match(markup, new RegExp(`data-ledger-figure="${key}" href="${href.replace(/[?]/g, "\\?")}"`), key);

@@ -77,6 +77,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
   const sourceFacts = workspace.sourceFacts ?? [];
   const contextItems = workspace.contextItems ?? [];
   const media = workspace.media ?? [];
+  const personName = [workspace.person.name.given, workspace.person.name.surname].filter(Boolean).join(" ");
   const firstFactByKind=new Map<string,number>();
   sourceFacts.forEach((fact,index)=>{if(!firstFactByKind.has(fact.factType))firstFactByKind.set(fact.factType,index);});
 
@@ -280,7 +281,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           {/* The panel always renders, because its upload control is how a
               person puts a scan into the vault at all — including the first
               one, when there is nothing here to import against yet. */}
-          <fieldset className="min-w-0" disabled={readonlyPreview}>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: upload and review mutations are disabled.</p>}<MediaPrivacyReviewPanel media={media} personId={String(workspace.person._id)} /></fieldset>
+          <fieldset className="min-w-0" disabled={readonlyPreview}>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: upload and review mutations are disabled.</p>}<MediaPrivacyReviewPanel person={personName} media={media} personId={String(workspace.person._id)} /></fieldset>
           {media.length === 0 ? (
             <EmptyWorkspaceState
               title="No memories imported yet"
@@ -302,8 +303,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 </Button>
               </div>
               {documentsOwner && documentTab.count > 0
-                ? <DeferredDocumentsViewer key={`${documentsOwner}:${routeId}`} personId={routeId} owner={documentsOwner} />
-                : <DocumentsViewer documents={documents} error={documentsError} />}
+                ? <DeferredDocumentsViewer media={media} person={personName} key={`${documentsOwner}:${routeId}`} personId={routeId} owner={documentsOwner} />
+                : <DocumentsViewer media={media} person={personName} documents={documents} error={documentsError} />}
             </div>
           </WorkspaceSection>
         </div>},
@@ -353,7 +354,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </WorkspaceSection>
 
           <div className="mt-10">
-            <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
+            <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel media={media} person={personName} personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
   return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">

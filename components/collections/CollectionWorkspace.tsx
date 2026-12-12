@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
-import { LIST_GRID_TABLE, ViewSwitch } from "@/components/design";
+import { ArrowDownUp, Columns3, Group, ListFilter, ChevronDown } from "lucide-react";
+import { IconTip, LIST_GRID_TABLE, ViewSwitch } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import type { CollectionColumn, CollectionGroup, BuiltInCollectionView } from ".
 export type { CollectionColumn, CollectionGroup } from "./types";
 import { SINGLE_DENSITY, useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
-const viewSwitchTargets = "[&>button]:min-h-11 md:pointer-fine:[&>button]:min-h-9";
+const viewSwitchTargets = "[&_button]:min-h-11 md:pointer-fine:[&_button]:min-h-9";
 const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
 
 type CollectionHeading = {
@@ -118,17 +118,17 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
 
   return <div className="collection-workspace min-w-0">
     {heading ? <>
-      <header className="mb-5 flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border pb-4">
+      <header className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-2">
         <div className="min-w-0">
           <h1 className="font-display text-5xl font-bold leading-none text-foreground [overflow-wrap:anywhere] sm:text-6xl">{heading.title}</h1>
           <div className="mt-1.5">{count}</div>
-          {heading.description && <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{heading.description}</p>}
+          {heading.description && <p className="sr-only">{heading.description}</p>}
         </div>
         {heading.action}
       </header>
       {heading.after}
     </> : <div className="mb-3">{count}</div>}
-    {(!compactPanel || saved.length > 0) && <div aria-label="Saved views" className="mb-3 flex flex-wrap items-center gap-2 border-b border-border pb-2">
+    {(!compactPanel || saved.length > 0) && <div aria-label="Saved views" className="mb-2 flex items-center gap-1 overflow-x-auto border-b border-border pb-1 md:flex-wrap md:overflow-visible">
       {!compactPanel && activeView && (!builtInViews.length || edited) && <Button variant="ghost" className="min-h-11" onClick={() => { setActiveView(null); setOnlySelected(false); }}>{builtInViews.length ? "Unsaved arrangement" : "Current arrangement"}</Button>}
       {builtInViews.map(value => <SafeLink key={value.href} href={value.href} onClick={event => { setActiveView(null); setOnlySelected(false); if(value.onSelect&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();value.onSelect();} }} aria-current={value.active ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm ${value.active ? "bg-secondary font-semibold" : "text-primary"}`}>{value.label}{value.count !== undefined && <span className="figure text-muted-foreground">{value.count}</span>}</SafeLink>)}
       {saved.map((value) => <Button key={value.id} variant={activeView === value.id ? "secondary" : "ghost"} className="h-auto min-h-11 min-w-0 max-w-full shrink justify-start whitespace-normal rounded-xl py-2 text-left leading-snug" onClick={() => applyView(value)}><span className="min-w-0 max-w-full whitespace-normal break-words text-left leading-snug">{value.name}</span>{activeView === value.id && edited && <span className="shrink-0 whitespace-nowrap">· edited</span>}</Button>)}
@@ -137,13 +137,13 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       {edited && <><Button variant="outline" className="min-h-11" onClick={() => active && applyView(active)}>Discard changes</Button><Button variant="outline" className="min-h-11" onClick={event => { modalOrigin.current=event.currentTarget; setNewName(""); setSaveOpen(true); }}>Save as a view</Button></>}
     </div>}
     <div className="collection-toolbar"><div className="min-w-0 flex-1">{searchControls}</div>
-    <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Collection presentation">
-      <label className={compactPanel?"hidden":"flex min-w-0 max-w-full items-center gap-2 text-sm"}>Group <select aria-label="Group records" className={control} value={group?.key || ""} onChange={(e) => update({ group: e.target.value })}><option value="">None</option>{groups.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
-      <label className={compactPanel?"hidden":"flex min-w-0 max-w-full items-center gap-2 text-sm"}>Sort <select aria-label="Sort loaded records" className={control} value={sort?.key || ""} onChange={(e) => update({ sort: e.target.value })}><option value="">{naturalOrderLabel}</option>{columns.filter((c) => c.sortValue).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</select></label>
-      <Button variant="outline" className={compactPanel?"hidden":"min-h-11"} aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={() => update({ descending: !settings.descending })}>{directionLabel}</Button>
+    <div className="mb-1 flex flex-wrap items-center gap-2" aria-label="Collection presentation">
+      <IconTip hideFromMd label="Group" className={compactPanel?"hidden":""}><label className={compactPanel?"hidden":"compact-select flex min-w-0 max-w-full items-center gap-2 text-sm"}><span className="hidden md:inline">Group</span><Group aria-hidden className="size-4 md:hidden"/><select aria-label="Group records" className={control} value={group?.key || ""} onChange={(e) => update({ group: e.target.value })}><option value="">None</option>{groups.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label></IconTip>
+      <IconTip hideFromMd label="Sort" className={compactPanel?"hidden":""}><label className={compactPanel?"hidden":"compact-select flex min-w-0 max-w-full items-center gap-2 text-sm"}><span className="hidden md:inline">Sort</span><ListFilter aria-hidden className="size-4 md:hidden"/><select aria-label="Sort loaded records" className={control} value={sort?.key || ""} onChange={(e) => update({ sort: e.target.value })}><option value="">{naturalOrderLabel}</option>{columns.filter((c) => c.sortValue).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</select></label></IconTip>
+      <IconTip hideFromMd label={directionLabel} className={compactPanel?"hidden":""}><Button variant="outline" className={compactPanel?"hidden":"min-h-11 max-md:size-11"} aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={() => update({ descending: !settings.descending })}><ArrowDownUp aria-hidden className="md:hidden"/><span className="hidden md:inline">{directionLabel}</span></Button></IconTip>
       {!compactPanel && <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={`${viewSwitchTargets} sm:ml-auto`} />}
       {compactPanel && <Button variant="outline" className="min-h-11" onClick={event=>{modalOrigin.current=event.currentTarget;setNewName("");setSaveOpen(true);}}>{newViewLabel}</Button>}
-      <details onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative sm:ml-0"}><summary className={`${control} flex cursor-pointer list-none items-center gap-2`}>{compactPanel ? "Options" : "Columns"} <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" /></summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64"}>
+      <details onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative sm:ml-0"}><summary className={`${control} flex cursor-pointer list-none items-center gap-2`}>{compactPanel ? "Options" : <><Columns3 className="size-4 md:hidden" aria-hidden/><span className="sr-only md:not-sr-only">Columns</span></>} <ChevronDown aria-hidden="true" className="hidden size-4 text-muted-foreground md:inline" /></summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64"}>
         <Button className={compactPanel?"ml-auto flex min-h-11":"sticky top-0 z-10 ml-auto flex min-h-11 bg-popover"} variant="ghost" onClick={(e) => { const details=e.currentTarget.closest("details"); details?.removeAttribute("open"); details?.querySelector("summary")?.focus(); }}>Close options</Button>
         {compactPanel && <>
           <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={viewSwitchTargets} />

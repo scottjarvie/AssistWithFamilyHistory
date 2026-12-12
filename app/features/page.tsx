@@ -57,7 +57,7 @@ export default function FeaturesPage() {
                 <feature.icon className="h-6 w-6 text-evidence" aria-hidden="true" />
                 <h2 className="mt-3 font-display text-2xl font-semibold text-foreground">{feature.title}</h2>
                 <p className="mt-2 leading-7 text-muted-foreground">{feature.description}</p>
-                <SafeLink href={feature.href} className="mt-2 inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
+                <SafeLink prefetch={false} href={feature.href} className="mt-2 inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
                   {feature.link}
                 </SafeLink>
               </article>

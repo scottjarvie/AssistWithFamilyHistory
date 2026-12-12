@@ -77,7 +77,7 @@ export function Prose({
   className?: string;
 }) {
   return (
-    <div className={cn("max-w-none", className)}>
+    <div className={cn(variant === "story" ? "story-leaf mx-auto max-w-[65ch]" : "max-w-none", className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={buildComponents(variant)}>
         {markdown}
       </ReactMarkdown>

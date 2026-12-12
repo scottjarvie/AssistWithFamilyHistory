@@ -1,3 +1,4 @@
+import "@/components/vault/heritage-media.css";
 import { HomeTheme } from "@/components/marketing/drawn/HomeTheme";
 import {localPublicAuthEnabled} from "@/lib/localLiveAuth";
 /**

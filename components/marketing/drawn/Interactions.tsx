@@ -10,7 +10,7 @@ import {
 } from "react";
 import { PARTS, KEEPS } from "./content";
 import { PartPicture } from "./PartPicture";
-import { FaqList } from "../FamilyHistoryFaq";
+
 const IdeasDialog = dynamic(() => import("./IdeasDialog"), { ssr: false });
 export function IdeasButton({
   id,
@@ -200,10 +200,4 @@ export function ItKeeps() {
       </p>
     </div>
   );
-}
-export function Faq() {
-  return <section className="fh-faq" aria-labelledby="fh-faq-heading">
-    <h2 id="fh-faq-heading">Questions before you begin</h2>
-    <FaqList />
-  </section>;
 }

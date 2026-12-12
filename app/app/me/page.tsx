@@ -1,3 +1,5 @@
+import { HeritageActivity } from "@/components/activity/HeritageActivity";
+import { projectResearchLog } from "@/lib/vault/collectionRows";
 import { ManageOriginalsPanel } from "@/components/vault/ManageOriginalsPanel";
 import { VaultStorageCleanupCard } from "@/components/vault/VaultStorageCleanupCard";
 import { PersonStorageTable } from "@/components/vault/PersonStorageTable";
@@ -46,12 +48,14 @@ export default async function YourStatsPage() {
   let stats;
   let personStorage;
   let media;
+  let log;
   try {
     const [client, { vaultOwnerId }] = await Promise.all([getAuthedConvexClient(), getVaultAccessContext()]);
-    [stats, personStorage, media] = await Promise.all([
+    [stats, personStorage, media, log] = await Promise.all([
       client.action(api.yourData.getYourStats, { vaultOwnerId }),
       client.action(api.yourData.getPersonStorageStats, { vaultOwnerId }).catch(() => null),
       client.action(api.yourData.listOwnerStorageMedia, { vaultOwnerId }).catch(() => null),
+      client.action(api.vaultReads.getResearchLogPage, {vaultOwnerId, cursor:null}).catch(()=>null),
     ]);
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
@@ -86,13 +90,14 @@ export default async function YourStatsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-muted-foreground">Your stats</p>
-        <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Your family history, counted</h1>
+
+        <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Your family history, <em>counted</em></h1>
         <p className="max-w-2xl text-muted-foreground">
           Everything here is private to you. A plus sign means there may be more than the count shown.
         </p>
       </header>
 
+      {log ? <HeritageActivity entries={log.page.map(projectResearchLog)} more={!log.isDone} now={new Date().getTime()}/> : <p>Research activity unavailable.</p>}
       <section aria-labelledby="records-heading" className="space-y-3">
         <h2 id="records-heading" className="text-lg font-semibold text-foreground">Your records</h2>
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">

@@ -68,7 +68,7 @@ export function MarketingNav() {
       >
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
           <div className="flex h-[4.5rem] items-center justify-between gap-2">
-            <SafeLink href="/" aria-label="Assist With Family History home" className="flex min-h-11 items-center gap-2">
+            <SafeLink prefetch={false} href="/" aria-label="Assist With Family History home" className="flex min-h-11 items-center gap-2">
               <SiteMark className="h-8 w-8 shrink-0 rounded-lg border sm:h-10 sm:w-10" />
               <span className="whitespace-nowrap font-semibold leading-none" data-display="true">
                 <span className="block text-[10px] font-semibold tracking-wide text-muted-foreground">Assist With</span>
@@ -76,7 +76,7 @@ export function MarketingNav() {
               </span>
             </SafeLink>
             <div className="hidden items-center text-sm lg:flex">
-              {navLinks.map(link => <SafeLink key={link.href} className={textLink} href={link.href}>{link.label}</SafeLink>)}
+              {navLinks.map(link => <SafeLink prefetch={false} key={link.href} className={textLink} href={link.href}>{link.label}</SafeLink>)}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <ThemeSwitch />
@@ -96,7 +96,7 @@ export function MarketingNav() {
           </div>
           <div id={mobileMenuId} hidden={!mobileMenuOpen} className="max-h-[calc(100dvh-4.5rem)] overflow-y-auto overscroll-contain border-t py-3 lg:hidden">
             <div className="flex flex-col gap-1">
-              {navLinks.map(link => <SafeLink key={link.href} className={textLink} href={link.href} onClick={closeMenu}>{link.label}</SafeLink>)}
+              {navLinks.map(link => <SafeLink prefetch={false} key={link.href} className={textLink} href={link.href} onClick={closeMenu}>{link.label}</SafeLink>)}
               <AccountLinks closeMenu={closeMenu} />
             </div>
           </div>

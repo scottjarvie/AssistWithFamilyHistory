@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { FolioIcon } from "@/components/icons/FolioIcon";
 import { cn } from "@/lib/utils";
 import { IconTip } from "./IconTip";
 import { FloatingPanel } from "./FloatingPanel";
@@ -110,7 +111,30 @@ export const PROVENANCE_ORIGINS: Record<ProvenanceOrigin, { label: string; expla
   },
 };
 
+function subscribeToMinutes(update: () => void) {
+  const timer = setInterval(update, 60_000);
+  return () => clearInterval(timer);
+}
+
+const currentMinute = () => Math.floor(Date.now() / 60_000);
+const serverMinute = () => 0;
+
+function ProvenanceTime({ value }: { value: number }) {
+  const now = useSyncExternalStore(subscribeToMinutes, currentMinute, serverMinute);
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const minutes = now - Math.floor(value / 60_000);
+  const label = minutes < 0 || minutes >= 30 * 1440
+    ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+    : minutes < 1 ? "now"
+    : minutes < 60 ? `${minutes}m ago`
+    : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago`
+    : `${Math.floor(minutes / 1440)}d ago`;
+  return <time className="self-center text-xs tabular-nums text-muted-foreground" dateTime={date.toISOString()} title={date.toISOString()}>{label}</time>;
+}
+
 export type ProvenanceIconProps = {
+  timestamp?: number;
   origin: ProvenanceOrigin;
   /** Extra specifics, e.g. "smith-tree.ged · 12 Mar 2025" or "Claude · reviewed". */
   detail?: ReactNode;
@@ -118,7 +142,7 @@ export type ProvenanceIconProps = {
 };
 
 /** Quiet origin icon that explains "How this got here" in a small popover. */
-export function ProvenanceIcon({ origin, detail, className }: ProvenanceIconProps) {
+export function ProvenanceIcon({ origin, detail, timestamp, className }: ProvenanceIconProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -140,11 +164,12 @@ export function ProvenanceIcon({ origin, detail, className }: ProvenanceIconProp
           onClick={() => setOpen(value => !value)}
           className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-11"
         >
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {origin === "ai" ? <FolioIcon id="ai-provenance" size={18}/> : <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d={info.path} />
-          </svg>
+          </svg>}
         </button>
       </IconTip>
+      {timestamp != null && <ProvenanceTime value={timestamp} />}
       <FloatingPanel
         id={panelId}
         open={open}

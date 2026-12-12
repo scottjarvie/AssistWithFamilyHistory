@@ -107,14 +107,14 @@ const wash = (roles: Record<string, string>, role: string, alpha: number, over: 
   return "#" + [1, 3, 5].map(i => Math.round(parseInt(top.slice(i, i + 2), 16) * alpha + parseInt(under.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0")).join("");
 };
 
-test("Family History keeps its locked palette: parchment, archive teal, gold as a mark", () => {
+test("Family History keeps its locked palette: parchment, forest ink, gold as a mark", () => {
   const { light, dark } = themeRoles();
   assert.equal(paint(light, "background"), "#f7f3e8");
-  assert.equal(paint(light, "foreground"), "#1d212a");
-  assert.equal(paint(light, "primary"), "#234d5e", "the primary accent is archive teal");
-  assert.equal(paint(light, "ring"), "#234d5e");
+  assert.equal(paint(light, "foreground"), "#281f19");
+  assert.equal(paint(light, "primary"), "#23503d", "the primary accent is forest ink");
+  assert.equal(paint(light, "ring"), "#23503d");
   assert.equal(paint(light, "accent"), "#c57d39", "gold is the mark");
-  assert.equal(paint(dark, "primary"), "#7ba5b8", "dark keeps the teal hue, lifted for contrast");
+  assert.equal(paint(dark, "primary"), "#a9d5b7", "dark keeps the forest hue, lifted for contrast");
   // Evidence stays green and annotation stays rust, in their tone roles, in both themes.
   for (const roles of [light, dark]) {
     const channels = (role: string) => [1, 3, 5].map(i => parseInt(paint(roles, role).slice(i, i + 2), 16));
@@ -123,7 +123,7 @@ test("Family History keeps its locked palette: parchment, archive teal, gold as 
     const [ar, ag, ab] = channels("annotation");
     assert.ok(ar > ag && ag > ab, "annotation is rust");
     const [pr, pg, pb] = channels("primary");
-    assert.ok(pb > pg && pg > pr, "primary is teal, not green");
+    assert.ok(pg > pb && pb > pr, "primary is forest green");
   }
 });
 

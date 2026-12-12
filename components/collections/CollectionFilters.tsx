@@ -1,9 +1,9 @@
 "use client";
 
-import { useId, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
-import { findFilterOptions } from "@/components/design";
+import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { IconAction, IconTip, findFilterOptions } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const id = useId();
   const router = useRouter();
   const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (searchInput.current) searchInput.current.value=query; },[query]);
   const href = (patch: Record<string, string>) => collectionFilterHref(path, query, values, patch);
   // Links retain the committed search for new tabs and GET navigation.
   // An ordinary click also carries search text typed but not yet submitted.
@@ -54,18 +55,18 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const valueLabel = (facet: CollectionFacet) => facet.options.find(option => option.value === values[facet.key])?.label ?? values[facet.key];
   const hiddenActive = active.filter(facet => facet.picker === false);
 
-  return <div className="mb-3 min-w-0 space-y-2">
-    <form key={JSON.stringify({ query, values })} role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
+  return <div className="collection-search mb-2 grid min-w-0 gap-2 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1fr)]">
+    <form role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
       <Input ref={searchInput} name="q" defaultValue={query} aria-label={queryLabel} placeholder={placeholder} className={`${touchHeight} min-w-0 flex-1 bg-card`} />
       {Object.entries(values).map(([key, value]) => value ? <input key={key} type="hidden" name={key} value={value} /> : null)}
-      <Button type="submit" className={`${touchHeight} shrink-0`}>{searchLabel}</Button>
+      <IconAction type="submit" icon={<Search/>} label={searchLabel} tone="primary"/>
+      {pickers.length > 0 && <IconTip label="Filters" className="md:hidden"><Button
+        type="button" aria-label="Filters" variant="outline" data-narrowed={pickers.some(f=>f.kind!=="order" && !!values[f.key])} aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
+        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 shrink-0 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
+      ><SlidersHorizontal aria-hidden="true" className="size-4" /><span className="sr-only">Filters</span></Button></IconTip>}
     </form>
 
-    {(pickers.length > 0 || active.length > 0 || anyActive) && <div className="flex min-w-0 items-center gap-2" aria-label="Active filters and ordering">
-      {pickers.length > 0 && <Button
-        type="button" variant="outline" aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
-        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 shrink-0 px-2.5 md:hidden"
-      ><SlidersHorizontal aria-hidden="true" className="size-4" />Filters</Button>}
+    {(pickers.length > 0 || active.length > 0 || anyActive) && <div className={`min-w-0 items-center gap-2 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
       <div className={`flex flex-1 ${rail}`}>
         {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Remove search filter: ${query}`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span><span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
@@ -100,7 +101,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
     </div>}
 
     {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`}
-      className={`${mobileExpanded ? "flex" : "hidden md:flex"} ${rail} border-l border-border pl-2`}
+      className={`${mobileExpanded ? "flex" : "hidden md:flex"} ${rail} col-span-full border-l border-border pl-2`}
       onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.preventDefault();
