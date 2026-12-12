@@ -15,9 +15,10 @@ const PRODUCTION_CORS_ORIGINS = new Set([
 const PREVIEW_ORIGIN_PATTERN = /^https:\/\/assistwithfamilyhistory-(?:[a-z0-9]+|git-[a-z0-9-]+)-jarvies-projects\.vercel\.app$/;
 const DEV_CORS_ORIGINS = new Set([
   "https://local.assistwithfamilyhistory.com",
+  "http://localhost:3444",
+  "http://127.0.0.1:3444",
   "http://family-history.localhost:3443",
 ]);
-const LOCAL_ORIGIN_PATTERN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/;
 
 /**
  * Only first-party website origins may invoke the browser upload relay cross-origin.
@@ -43,7 +44,7 @@ export function allowedUploadCorsOrigin(originHeader: string | null): string | n
   if (env === "preview" && PREVIEW_ORIGIN_PATTERN.test(origin)) return origin;
   if (
     env === "development"
-    && (LOCAL_ORIGIN_PATTERN.test(origin) || DEV_CORS_ORIGINS.has(origin) || PREVIEW_ORIGIN_PATTERN.test(origin))
+    && (DEV_CORS_ORIGINS.has(origin) || PREVIEW_ORIGIN_PATTERN.test(origin))
   ) {
     return origin;
   }

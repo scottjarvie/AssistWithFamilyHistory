@@ -768,7 +768,7 @@ export const redriveExpiredB2Sessions = internalMutation({
         cursor: page.continueCursor,
         source,
       });
-    } else if (args.source === undefined) {
+    } else if (source === "web_b2") {
       await ctx.scheduler.runAfter(0, internal.browserMediaControl.redriveExpiredB2Sessions, {
         before: cutoff,
         cursor: null,

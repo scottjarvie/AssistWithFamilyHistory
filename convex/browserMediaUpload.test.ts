@@ -25,6 +25,7 @@ import {
 } from "../lib/media/evidenceStandard";
 import { mediaViewerDescriptor, sanitizeDownloadFilename } from "../lib/media/viewerContract";
 import { allowedUploadCorsOrigin } from "./httpRoutes/evidenceUpload";
+import { reserveOperation } from "./usageLimits";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
@@ -53,6 +54,8 @@ beforeEach(() => {
   vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", issuer);
   vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
   vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT", "development");
+  expect(allowedUploadCorsOrigin("http://localhost:3444")).toBe("http://localhost:3444");
+  expect(allowedUploadCorsOrigin("http://localhost:9999")).toBeNull();
   vi.stubEnv("CONVEX_SITE_URL", "https://backend.example.test");
   for (const role of ["PRIVATE", "PUBLIC"]) {
     for (const [key, value] of Object.entries({
@@ -257,6 +260,8 @@ test("browser photo upload runs end-to-end on B2 with WebP renditions, EXIF/GPS 
   expect(allowedUploadCorsOrigin("https://evil.example")).toBeNull();
   expect(allowedUploadCorsOrigin("https://assistwithfamilyhistory-evil.vercel.app")).toBeNull();
   vi.stubEnv("MEDIA_STORAGE_ENVIRONMENT", "development");
+  expect(allowedUploadCorsOrigin("http://localhost:3444")).toBe("http://localhost:3444");
+  expect(allowedUploadCorsOrigin("http://localhost:9999")).toBeNull();
 
   const preflightOk = await t.fetch("/evidence-upload/ref/tok", {
     method: "OPTIONS",
@@ -717,6 +722,101 @@ test("abandoned browser B2 upload recovers quota via hourly redrive after prolon
   expect(reservations[0].status).toBe("released");
 });
 
+test("paginated browser cleanup (>40 rows) still transitions to MCP reservations in one sweep without premature release", async () => {
+  const t = setup();
+  fakeProvider();
+  const web = await seedOwner(t, "PageWeb");
+  const mcp = await seedOwner(t, "PageMcp");
+  const now = Date.now();
+  const expiredAt = now - 3 * 60 * 60_000;
+
+  // Seed 41 expired web_b2 reservations (spans 2 pages of 40) + 1 exhausted MCP reservation
+  const mcpRef = "family_evidence_mcp_exhausted";
+  await t.run(async ctx => {
+    await ctx.db.insert("usageLimitOverrides", {
+      ownerId: web.owner,
+      maxUploadsInFlight: 100,
+      uploadsPerDay: 200,
+      reason: "synthetic pagination fixture",
+      updatedAt: now,
+      updatedBy: "synthetic",
+    });
+    for (let i = 0; i < 41; i += 1) {
+      const opId = `web-backlog-${i}`;
+      const ref = `family_evidence_web_backlog_${i}`;
+      const reservation = await reserveOperation(ctx, web.owner, opId, 100, "web_b2", "original");
+      await ctx.db.patch(reservation._id, { expiresAt: expiredAt });
+      await ctx.db.insert("mediaUploadSessions", {
+        vaultOwnerId: web.owner,
+        sourceKind: "person",
+        clientId: "website",
+        operationId: opId,
+        requestHash: `hash-web-${i}`,
+        ref,
+        relayTokenHash: "0".repeat(64),
+        objectKey: privateEvidenceObjectKey("development", ref, "original"),
+        title: `Backlog ${i}`,
+        fileName: `b${i}.pdf`,
+        personIds: [web.personId],
+        declaredContentType: "application/pdf",
+        declaredSizeBytes: 100,
+        expectedSha256: "a".repeat(64),
+        state: "authorized",
+        expiresAt: expiredAt,
+        createdAt: expiredAt - 60_000,
+      });
+    }
+
+    const mcpReservation = await reserveOperation(ctx, mcp.owner, "mcp-exhausted-1", 256, "mcp", "original");
+    await ctx.db.patch(mcpReservation._id, { expiresAt: expiredAt });
+    await ctx.db.insert("mediaUploadSessions", {
+      vaultOwnerId: mcp.owner,
+      sourceKind: "chosen_ai",
+      clientId: "mcp-client",
+      operationId: "mcp-exhausted-1",
+      requestHash: "hash-mcp-1",
+      ref: mcpRef,
+      relayTokenHash: "1".repeat(64),
+      objectKey: privateEvidenceObjectKey("development", mcpRef, "original"),
+      title: "Exhausted MCP Upload",
+      fileName: "mcp.pdf",
+      personIds: [mcp.personId],
+      declaredContentType: "application/pdf",
+      declaredSizeBytes: 256,
+      expectedSha256: "b".repeat(64),
+      state: "authorized",
+      expiresAt: expiredAt,
+      createdAt: expiredAt - 60_000,
+    });
+  });
+
+  // While B2 deleteAllVersions fails, the sweep must attempt each session once and never release early
+  const deleteSpy = vi.spyOn(EvidenceB2Store.prototype, "deleteAllVersions").mockRejectedValue(new Error("B2 down"));
+  await t.action(internal.storageCleanup.redriveObjectDeletions, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  // 42 eligible sessions x 4 object keys (original + tiny + medium + large) = 168 calls (1 attempt each, no retry storm)
+  expect(deleteSpy).toHaveBeenCalledTimes(42 * 4);
+  const mcpStillReserved = await t.run(ctx =>
+    ctx.db.query("usageCounters").withIndex("by_owner", q => q.eq("ownerId", mcp.owner)).unique());
+  expect(mcpStillReserved).toMatchObject({ reservedBytes: 256, inFlight: 1 });
+
+  // Restore B2: ONE sweep recovers all 41 browser reservations AND transitions cleanly to recover the MCP reservation
+  deleteSpy.mockResolvedValue(undefined);
+  await t.action(internal.storageCleanup.redriveObjectDeletions, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(deleteSpy).toHaveBeenCalledTimes(42 * 4 * 2);
+
+  const webAfter = await t.run(ctx =>
+    ctx.db.query("usageCounters").withIndex("by_owner", q => q.eq("ownerId", web.owner)).unique());
+  const mcpAfter = await t.run(ctx =>
+    ctx.db.query("usageCounters").withIndex("by_owner", q => q.eq("ownerId", mcp.owner)).unique());
+  expect(webAfter).toMatchObject({ reservedBytes: 0, inFlight: 0 });
+  expect(mcpAfter).toMatchObject({ reservedBytes: 0, inFlight: 0 });
+  const allReservations = await t.run(ctx => ctx.db.query("uploadReservations").collect());
+  expect(allReservations).toHaveLength(42);
+  expect(allReservations.every(r => r.status === "released")).toBe(true);
+});
+
 test("multipart retry after completeMultipart succeeds skips part PUTs and finishes cleanly via uploadVaultMediaFile", async () => {
   const t = setup();
   const provider = fakeProvider();
@@ -1019,4 +1119,93 @@ test("genuine WebM containers distinguish audio-only from video in browser MIME 
     mode: "refused",
     uploadRefusal: expect.objectContaining({ code: "AUDIO_HAS_VIDEO" }),
   });
+
+  // 6) Streamed WebM containers with 8-byte unknown-length Segment marker (18538067 01ffffffffffffff)
+  const toStreamedWebm = (source: Uint8Array): Uint8Array => {
+    // Locate EBML Segment ID 0x18 0x53 0x80 0x67 and replace its finite VINT size with 8-byte unknown size
+    for (let i = 0; i + 5 < source.length; i += 1) {
+      if (source[i] === 0x18 && source[i + 1] === 0x53 && source[i + 2] === 0x80 && source[i + 3] === 0x67) {
+        const first = source[i + 4];
+        let vintWidth = 1;
+        while (vintWidth <= 8 && (first & (1 << (8 - vintWidth))) === 0) vintWidth += 1;
+        const prefix = source.subarray(0, i + 4);
+        const rest = source.subarray(i + 4 + vintWidth);
+        const unknownSize = new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        const out = new Uint8Array(prefix.length + unknownSize.length + rest.length);
+        out.set(prefix, 0);
+        out.set(unknownSize, prefix.length);
+        out.set(rest, prefix.length + unknownSize.length);
+        return out;
+      }
+    }
+    throw new Error("Segment marker not found in WebM fixture");
+  };
+  const makeStreamedWebmWithTrackTypes = (trackTypes: number[]) => {
+    const enc = (s: string) => new TextEncoder().encode(s);
+    const entries = trackTypes.flatMap(trackType => [0xae, 0x83, 0x83, 0x81, trackType]);
+    const tracks = [0x16, 0x54, 0xae, 0x6b, 0x80 | entries.length, ...entries];
+    const header = [0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42, 0x82, 0x84, ...enc("webm")];
+    const streamedSeg = [0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, ...tracks];
+    return new Uint8Array([...header, ...streamedSeg]);
+  };
+
+  const streamedAudio = toStreamedWebm(audioWebm);
+  const streamedVideoOnly = makeStreamedWebmWithTrackTypes([1]);
+  const streamedMixed = toStreamedWebm(videoWebm);
+
+  expect(inspectWebmTracks(streamedAudio)).toEqual({ hasVideo: false, hasAudio: true });
+  expect(inspectWebmTracks(streamedVideoOnly)).toEqual({ hasVideo: true, hasAudio: false });
+  expect(inspectWebmTracks(streamedMixed)).toEqual({ hasVideo: true, hasAudio: true });
+
+  expect(await resolveUploadMimeType(new File([streamedAudio], "stream.webm", { type: "" }))).toBe("audio/webm");
+  expect(await resolveUploadMimeType(new File([streamedAudio], "stream.webm", { type: "video/webm" }))).toBe("audio/webm");
+  expect(await resolveUploadMimeType(new File([streamedVideoOnly], "stream.webm", { type: "" }))).toBe("video/webm");
+  expect(await resolveUploadMimeType(new File([streamedVideoOnly], "stream.webm", { type: "audio/webm" }))).toBe("video/webm");
+  expect(await resolveUploadMimeType(new File([streamedMixed], "stream.webm", { type: "" }))).toBe("video/webm");
+  expect(await resolveUploadMimeType(new File([streamedMixed], "stream.webm", { type: "audio/webm" }))).toBe("video/webm");
+
+  // Streamed audio-only succeeds as audio/webm, rejected as video/webm
+  const sAudioBegin = await client.action(api.browserMediaUpload.begin, {
+    vaultOwnerId: owner, operationId: "streamed-audio-ok", title: "Streamed Voice", fileName: "voice.webm",
+    contentType: "audio/webm", sizeBytes: streamedAudio.byteLength, sha256: sha256Hex(streamedAudio), personIds: [String(personId)],
+  });
+  if (sAudioBegin.mode !== "b2_relay" || sAudioBegin.upload.mode !== "single") throw new Error("Expected single");
+  expect((await relayBrowserPut(t, provider, sAudioBegin.upload.url, streamedAudio, "audio/webm")).status).toBe(204);
+  expect(await client.action(api.browserMediaUpload.finish, {
+    vaultOwnerId: owner, operationId: "streamed-audio-ok", uploadRef: sAudioBegin.uploadRef,
+  })).toMatchObject({ mode: "ready", created: true });
+
+  const sAudioBadBegin = await client.action(api.browserMediaUpload.begin, {
+    vaultOwnerId: owner, operationId: "streamed-audio-as-video", title: "Streamed Audio Bad", fileName: "voice.webm",
+    contentType: "video/webm", sizeBytes: streamedAudio.byteLength, sha256: sha256Hex(streamedAudio), personIds: [String(personId)],
+  });
+  if (sAudioBadBegin.mode !== "b2_relay" || sAudioBadBegin.upload.mode !== "single") throw new Error("Expected single");
+  expect((await relayBrowserPut(t, provider, sAudioBadBegin.upload.url, streamedAudio, "video/webm")).status).toBe(204);
+  await expect(client.action(api.browserMediaUpload.finish, {
+    vaultOwnerId: owner, operationId: "streamed-audio-as-video", uploadRef: sAudioBadBegin.uploadRef,
+  })).rejects.toThrow(/do not match the declared file type/i);
+
+  // Streamed video-only and mixed-track succeed as video/webm, refused as audio/webm
+  for (const [label, payload] of [["video-only", streamedVideoOnly], ["mixed", streamedMixed]] as const) {
+    const okBegin = await client.action(api.browserMediaUpload.begin, {
+      vaultOwnerId: owner, operationId: `streamed-${label}-ok`, title: `Streamed ${label}`, fileName: `${label}.webm`,
+      contentType: "video/webm", sizeBytes: payload.byteLength, sha256: sha256Hex(payload), personIds: [String(personId)],
+    });
+    if (okBegin.mode !== "b2_relay" || okBegin.upload.mode !== "single") throw new Error("Expected single");
+    expect((await relayBrowserPut(t, provider, okBegin.upload.url, payload, "video/webm")).status).toBe(204);
+    expect(await client.action(api.browserMediaUpload.finish, {
+      vaultOwnerId: owner, operationId: `streamed-${label}-ok`, uploadRef: okBegin.uploadRef,
+    })).toMatchObject({ mode: "ready", created: true });
+
+    const badBegin = await client.action(api.browserMediaUpload.begin, {
+      vaultOwnerId: owner, operationId: `streamed-${label}-as-audio`, title: `Streamed ${label} bad`, fileName: `${label}.webm`,
+      contentType: "audio/webm", sizeBytes: payload.byteLength, sha256: sha256Hex(payload), personIds: [String(personId)],
+    });
+    if (badBegin.mode !== "b2_relay" || badBegin.upload.mode !== "single") throw new Error("Expected single");
+    expect((await relayBrowserPut(t, provider, badBegin.upload.url, payload, "audio/webm")).status).toBe(204);
+    const badFinish = await client.action(api.browserMediaUpload.finish, {
+      vaultOwnerId: owner, operationId: `streamed-${label}-as-audio`, uploadRef: badBegin.uploadRef,
+    });
+    expect(badFinish).toMatchObject({ mode: "refused" });
+  }
 });

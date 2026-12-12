@@ -241,8 +241,9 @@ function readEbmlSize(bytes: Uint8Array, offset: number): { value: number; unkno
     if (byte !== 0xff) allOnes = false;
     value = value * 256 + byte;
   }
+  if (allOnes) return { value: 0, unknown: true, next: offset + width };
   if (!Number.isSafeInteger(value)) return null;
-  return { value, unknown: allOnes, next: offset + width };
+  return { value, unknown: false, next: offset + width };
 }
 
 function readUintBigEndian(bytes: Uint8Array, offset: number, length: number): number | null {
