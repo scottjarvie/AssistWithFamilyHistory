@@ -184,24 +184,27 @@ async function readyBuckets(ctx: Pick<QueryCtx, "db">, owner: string) {
     return { key, count, bucket, facets: bucketFacets(bucket) };
   });
 }
-/** Past this many index ranges, scanning is simpler than merging. */
-const MERGE_LIMIT = 24;
+/** The most items one merged page may read, across every bucket it draws from. */
+const MERGE_ITEMS = 1_500;
 const pageArgs = { vaultOwnerId: v.string(), ...queueFilterArgs, originTitles: v.optional(v.boolean()), includeCounts: v.optional(v.boolean()), now: v.number() };
 type QueuePageRows = { page: QueueItem[]; counts?: Awaited<ReturnType<typeof readQueueCounts>> };
 
 /** The newest-first page read straight from the bucket index, with exact totals from the counter.
- * Otherwise it returns the buckets worth scanning; null means all of them are unknown. */
+ * Otherwise it returns the buckets worth scanning; null means the whole Queue. */
 export const browse = internalQuery({
   args: { ...pageArgs, ...queueOrderArgs, facets: v.optional(v.boolean()), cursor: v.union(v.string(), v.null()), limit: v.number() },
   handler: async (ctx, args): Promise<{ scan: string[] | null } | QueuePageRows & ListSummary & { facets?: FacetCounts }> => {
     const buckets = await readyBuckets(ctx, args.vaultOwnerId);
     if (!buckets) return { scan: null };
+    const limit = Math.max(1, Math.min(args.limit, QUEUE_LIMITS.itemPage));
     const matching = buckets.filter(row => inScope(row.bucket, args) && matchesFacets(row.facets, { ...choices(args), week: undefined }));
-    if (needsItems(args) || args.sort || args.descending || matching.length > MERGE_LIMIT) {
+    if (needsItems(args) || args.sort || args.descending || matching.reduce((sum, row) => sum + Math.min(row.count, limit + 1), 0) > MERGE_ITEMS) {
       const wanted = args.facets ? buckets.filter(row => inScope(row.bucket, args) || inScope(row.bucket, { ...args, state: undefined })) : matching;
-      return { scan: wanted.map(row => row.key) };
+      const held = (rows: typeof buckets) => rows.reduce((sum, row) => sum + row.count, 0);
+      // Many small buckets are cheaper to read as one range than one transaction each.
+      return { scan: wanted.length > 1 && held(buckets) <= 4 * held(wanted) ? null : wanted.map(row => row.key) };
     }
-    const scope = queueScope(args), limit = Math.max(1, Math.min(args.limit, QUEUE_LIMITS.itemPage));
+    const scope = queueScope(args);
     const start = args.cursor ? readCursor(args.cursor, scope).at : null;
     const items = new Map<string, QueueItem>();
     await Promise.all(matching.map(async ({ key }) => {

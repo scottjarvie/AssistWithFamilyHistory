@@ -113,7 +113,7 @@ assert.match(
 assert.ok(existsSync(repoFile("app/app/stories/page.tsx")), "/app/stories must keep its page");
 assert.match(
   readFileSync(repoFile("app/app/stories/page.tsx"), "utf8"),
-  /status=\{params\.status\}/,
+  /STATUSES\.find\(value => value === params\.status\)[\s\S]*loadStories\(\{[^}]*\bstatus\b[\s\S]*<PagedStories [^>]*status=\{status\}/,
   "/app/stories must pass ?status= through to the collection"
 );
 const storiesCollectionSource = readFileSync(repoFile("components/vault/StoriesCollectionView.tsx"), "utf8");

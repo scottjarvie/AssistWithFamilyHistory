@@ -95,7 +95,8 @@ uses the same bounded dashboard data.
 ## Places and explicit media
 
 The place list uses owner/active pages, preserving arbitrary name/fullName
-substring search through bounded candidate pages and continuation. Each displayed
+substring search. Search, filters, sorts and totals cover every place, see
+[server lists](server-lists-scale.md). Each displayed
 place has exact event, citation-link and media counts from maintained per-place
 shards. Workspace headers also have exact context/research counts and the min/max
 years of all linked active events. Event year buckets track old/new date, owner,
@@ -216,8 +217,8 @@ the original implementations are retained only where migration/parity requires.
 
 Stories uses a 10-candidate owner/updated-time page (250 KB split threshold),
 then hydrates each rich row in a separate story/person-scoped query. The browser
-has Load more. Search, facets, counts, grouping and sorting explicitly cover
-loaded stories. Equal updated timestamps now use creation-descending index ties,
+has Load more. Search, facets, counts and sorting cover every story, see
+[server lists](server-lists-scale.md); grouping covers loaded stories. Equal updated timestamps now use creation-descending index ties,
 rather than the former full-snapshot creation-ascending ties. No persisted score
 or inferred full-vault ranking is introduced. The list index excludes archived stories before pagination. A story deleted or
 archived between selection and hydration can still vanish from its page.
@@ -261,7 +262,7 @@ route/capability inventory. Removed the public rich-array action
 `vaultReads.getPeopleExplorer`; the internal legacy builder stays solely for
 People Explorer migration/parity. The route now calls the existing paged compact
 People Explorer and accepts `q` and opaque `cursor`. Its response retains
-`people` and per-page `count`, adding `continueCursor` and `isDone`; `people` rows
+`people` and per-page `count`, adding `total`, `totalIsExact`, `nextCursor`, `continueCursor` and `isDone`; `people` rows
 are the website's compact People DTO. The dialog supports server search and Load
 more, cancels obsolete searches, and does not call an early empty page complete.
 The underlying People Explorer migration gate remains separate from v5.

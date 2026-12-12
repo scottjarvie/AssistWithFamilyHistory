@@ -90,27 +90,33 @@ test("long facet lists keep a counted options rail, finder and shareable GET lin
   assert.doesNotMatch(html(filters({ facets: [{ ...facets[0], options: options.slice(0, 8) }], values })), /Find branch options/);
 });
 
-test("People only shows facet counts it can verify from the loaded rows", () => {
-  const markup = html(<PeopleExplorerView people={people.slice(0, 1)} status="basic" firstStartEligible={false} loadMoreHref={null} />);
-  const options = markup.match(/aria-label="Research state options"[\s\S]*?<\/div>/)?.[0] ?? "";
-  assert.match(options, />Basic<\/span><span[^>]*>1<\/span>/);
-  assert.match(options, />Complete<\/span><\/a>/);
+test("People only shows facet counts the server proved for the whole tree", () => {
+  const view = (props: Partial<React.ComponentProps<typeof PeopleExplorerView>>) =>
+    html(<PeopleExplorerView people={people.slice(0, 1)} status="basic" firstStartEligible={false} loadMoreHref={null} {...props} />)
+      .match(/aria-label="Research state options"[\s\S]*?<\/div>/)?.[0] ?? "";
+  const proved = view({ total: 260, stateCounts: { basic: 260, complete: 7 } });
+  assert.match(proved, />Basic<\/span><span[^>]*>260<\/span>/);
+  assert.match(proved, />Complete<\/span><span[^>]*>7<\/span>/);
+  for (const options of [view({}), view({ total: 50_000, totalIsExact: false, stateCounts: { basic: 50_000 } })])
+    assert.match(options, />Basic<\/span><\/a>/);
 });
 
-test("People and Stories give one scoped count attached to their heading", () => {
-  const explorer = html(<PeopleExplorerView people={people} firstStartEligible={false} loadMoreHref="/app/people?page=2" />);
+test("People and Stories give one whole-collection count attached to their heading", () => {
+  const explorer = html(<PeopleExplorerView people={people} total={260} firstStartEligible={false} loadMoreHref="/app/people?page=2" />);
   assert.match(header(explorer), /font-display[^"]*font-bold[^"]*">People<\/h1>/);
-  assert.match(textContent(header(explorer)), /2 loaded people/);
-  assert.equal((textContent(explorer).match(/2 loaded people/g) ?? []).length, 1);
+  assert.match(textContent(header(explorer)), /2 of 260 people/);
+  assert.equal((textContent(explorer).match(/2 of 260 people/g) ?? []).length, 1);
+  assert.match(explorer, /aria-label="Sort all records"/);
   const filtered = html(<PeopleExplorerView people={people.slice(0, 1)} query="Jane" firstStartEligible={false} loadMoreHref={null} />);
   assert.match(textContent(header(filtered)), /1 person matching filters/);
+  const capped = html(<PeopleExplorerView people={people} total={50_000} totalIsExact={false} firstStartEligible={false} loadMoreHref={null} />);
+  assert.match(textContent(header(capped)), /2 of 50,000\+ people/);
 
-  const studio = html(<StoriesCollectionView stories={stories} preferenceKey="test.stories" loadedOnly />);
-  assert.match(textContent(header(studio)), /Story Studio2 loaded stories/);
-  assert.equal((textContent(studio).match(/2 loaded stories/g) ?? []).length, 1);
-  assert.doesNotMatch(studio, />All stories<span\b/);
-  const filteredStudio = html(<StoriesCollectionView stories={stories} query="Atlantic" preferenceKey="test.stories" loadedOnly />);
-  assert.match(textContent(header(filteredStudio)), /1 of 2 loaded stories matching filters/);
+  const studio = html(<StoriesCollectionView stories={stories} total={45} preferenceKey="test.stories" />);
+  assert.match(textContent(header(studio)), /Story Studio2 of 45 stories/);
+  assert.equal((textContent(studio).match(/2 of 45 stories/g) ?? []).length, 1);
+  const filteredStudio = html(<StoriesCollectionView stories={stories.slice(0, 1)} total={12} collectionTotal={45} query="Atlantic" preferenceKey="test.stories" />);
+  assert.match(textContent(header(filteredStudio)), /1 of 12 stories matching filters/);
 });
 
 test("collection presentation retains table, list, grid, sorting, selection, columns and pagination", () => {

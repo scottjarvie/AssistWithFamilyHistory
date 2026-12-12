@@ -14,3 +14,11 @@ export const queueIsOpenSuggestion=(item:{suggestionStatus?:string})=>item.sugge
 export function suggestionWithinPeople(item:{addedBy?:string;suggestionStatus?:string;fromRecord?:{kind:string;refId:string}},personIds?:string[]){
  return personIds===undefined||(!item.suggestionStatus&&item.addedBy!=="ai_suggestion")||(item.fromRecord?.kind==="person"&&personIds.includes(item.fromRecord.refId));
 }
+
+const LIST_DIRECTIVE=400;
+const LIST_FIELDS=["_id","summary","state","condition","priority","needsInput","addedBy","suggestionStatus","aiName","fromRecord","activeActorKind","leaseExpiresAt","handoffExpiresAt","nextRetryAt","version","createdAt","updatedAt","completedAt","archivedAt"] as const;
+/** What an AI needs to choose the next item. The detail read holds the rest. */
+export function queueListSummary(item:Partial<Record<typeof LIST_FIELDS[number],unknown>>&{directive:string;context:unknown[]}){
+ const cut=item.directive.length>LIST_DIRECTIVE;
+ return {...Object.fromEntries(LIST_FIELDS.flatMap(key=>item[key]===undefined?[]:[[key,item[key]]])),directive:cut?`${item.directive.slice(0,LIST_DIRECTIVE)}…`:item.directive,...(cut?{directiveTruncated:true}:{}),contextCount:item.context.length};
+}

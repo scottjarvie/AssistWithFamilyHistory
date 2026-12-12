@@ -504,7 +504,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: false,
     title: "Get Queue",
     description:
-      "List a bounded page of Queue directives assigned to a chosen AI (action: \"list\"), or hydrate one item and its attributable activity (action: \"detail\" with queueItemId). Queue context does not grant domain-record authority.",
+      "List compact Queue items assigned to a chosen AI with an exact total and nextCursor (action: \"list\"), or hydrate one item and its attributable activity (action: \"detail\" with queueItemId). Queue context does not grant domain-record authority.",
     implementedBy: "convex/queue.agentListQueueItems",
     sunsetNote: ALIAS_SUNSET,
   },
