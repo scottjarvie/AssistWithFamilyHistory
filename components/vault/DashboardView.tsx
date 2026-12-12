@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PedigreeSketch } from "@/components/design/PedigreeSketch";
 import { SectionGlyph, type SectionGlyphKind } from "@/components/design/SectionGlyph";
+import { FolioIcon } from "@/components/icons/FolioIcon";
 import { UtcDate } from "@/components/design/UtcDate";
 import type { api } from "@/convex/_generated/api";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
@@ -87,6 +88,7 @@ function EmptyWorkspace({ showFirstAiSetup }: { showFirstAiSetup: boolean }) {
     <>
       <section aria-labelledby="first-start-title" className="grid gap-8 border-b border-border pb-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-center">
         <div className="min-w-0">
+          <FolioIcon id="family-history-family-tree" size={56} className="folio-icon-arrive mb-4" />
           <h1 id="first-start-title" className="max-w-3xl font-display text-4xl font-semibold leading-[1.05] text-foreground sm:text-6xl">
             Begin with someone you know. Build the evidence from there.
           </h1>
@@ -94,7 +96,7 @@ function EmptyWorkspace({ showFirstAiSetup }: { showFirstAiSetup: boolean }) {
             Share what you know about a parent or grandparent. A journal, family Bible, letter, personal record, or old photo can give your AI a place to start.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
-            <Button asChild className="min-h-11"><Link href="/app/people/new">Add your first connection <span aria-hidden="true">→</span></Link></Button>
+            <Button asChild className="folio-press min-h-11"><Link href="/app/people/new">Add your first connection <span aria-hidden="true">→</span></Link></Button>
             <Link href="/app/imports" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4">Or bring in a capture you have reviewed</Link>
           </div>
           <p className="mt-6 max-w-2xl border-l-2 border-brass pl-4 text-sm leading-6 text-foreground">

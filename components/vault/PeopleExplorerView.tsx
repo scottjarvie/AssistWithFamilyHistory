@@ -3,6 +3,7 @@
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { TrustMark, UtcDate } from "@/components/design";
+import { FolioIcon } from "@/components/icons/FolioIcon";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
@@ -81,10 +82,7 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
         </div>
       ) : firstStartEligible ? (
         <section className="rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
-          <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="mx-auto mb-3 size-16 text-annotation [--spot-accent:var(--evidence)]">
-            <path d="M7 17 25 12 48 15 54 49 32 46 14 53Z M25 14 28 29 M31 40 32 46" />
-            <path d="M17 41Q27 39 34 31Q29 19 22 22Q20 29 31 33 M34 31Q45 31 45 22Q37 21 34 31Z" stroke="var(--spot-accent, currentColor)" fill="var(--spot-accent, currentColor)" fillOpacity=".18" />
-          </svg>
+          <FolioIcon id="family-history-family-tree" size={64} className="folio-icon-arrive mx-auto mb-3" />
           <h2 className="text-lg font-semibold">No people yet</h2>
         </section>
       ) : (

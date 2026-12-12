@@ -1,0 +1,14 @@
+{
+  "kit": "assist-icon-pack",
+  "version": "2.0.0",
+  "sha256": {
+    "catalog.json": "c005a07bd5ff2a1cc126b9a273875fb14bfc6dee62c994c28a138859716232fc",
+    "catalog.ts": "1f209ec86207b887f4656f7d56c13e7bfa29d954c79194b054f7db9b7c8d0e7c",
+    "icons.tsx": "bf0748ed2fc44d4915d13c5a4a37b5b77009d43e969d4c87b4966a74d265504a",
+    "index.ts": "949cdf0b3d60b8e3c8f61f9eef2b9ed220b4ecb7fb8ec61698ca2ef5c7f6093b",
+    "roles.ts": "d6aef031ccbd7d9a838ac95f2a90a7397ecc970a8a24fc005b381f44c9fcd0a3",
+    "site-icons-batch1.tsx": "9a4ae52f666dbbf43e15466b697626e98647b0ae405c4d0a509ccd6d0ef4e95a",
+    "site-icons-batch2.tsx": "418354872dcc8dc2cdbc1bfb9d81d52acb3978ec76a9419b59c76124191ef229",
+    "site-icons-batch3.tsx": "78ddcd790bce433fdc99eac2278d87d2461f9bf00813f4001f32f57e5adb2bb4"
+  }
+}

@@ -1,6 +1,7 @@
 @import "../components/layout/family-row.css";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "../components/icons/icon-pack.css";
 
 @custom-variant dark (&:is(.dark *):not(.light-island, .light-island *));
 
@@ -22,6 +23,8 @@
  *                      pencilled (dashed), conflicts get the editor's red
  *                      pencil, family lore is quoted. Colour never stands
  *                      alone: every mark also differs in shape and has a label.
+ *   --icon-pack-*    duotone Icon Pack roles: navy ink, sepia accent, parchment
+ *                      wash (docs/icon-pack-adoption.md)
  *   --line-*           four quiet lineage hues (father's father, father's
  *                      mother, mother's father, mother's mother) for the Fan
  *                      Chart, Pedigree and Origins.
@@ -149,6 +152,9 @@
   --line-pat-mat: #7c5210;
   --line-mat-pat: #3d5f88;
   --line-mat-mat: #963c38;
+  --icon-pack-ink: var(--ink);
+  --icon-pack-accent: var(--accent-gold-ink);
+  --icon-pack-soft: #e7ddc7;
 
   /* Aliases (shadcn names). Base surfaces stay literal so contrast checks can read them. */
   --background: #f7f3e8;
@@ -238,6 +244,9 @@
   --line-pat-mat: #dfb062;
   --line-mat-pat: #93b5dd;
   --line-mat-mat: #e5927f;
+  --icon-pack-ink: var(--ink);
+  --icon-pack-accent: var(--accent-gold-ink);
+  --icon-pack-soft: #3a3026;
 
   --background: #12161d;
   --foreground: #f5f0e6;
