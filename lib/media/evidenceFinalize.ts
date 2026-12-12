@@ -9,6 +9,7 @@ import { WEBSITE_IMAGE_FORMATS, WEBSITE_PHOTO_COPY_BYTES } from "./evidenceWebsi
 import {
   EVIDENCE_VIEWING_COPIES,
   hasEmbeddedImageMetadata,
+  inspectWebmTracks,
   privateEvidenceObjectKey,
   sniffEvidenceFile,
   sniffEvidenceImage,
@@ -338,7 +339,12 @@ export async function finalizeEvidenceFile(input: {
     if(input.audioKind === "voicenote" && result.durationSeconds !== null && input.maxVoiceNoteSeconds !== undefined && checkVoiceNoteDuration(result.durationSeconds,input.maxVoiceNoteSeconds))
       throw new ConvexError(voiceNoteTooLongError(result.durationSeconds,input.maxVoiceNoteSeconds,audience));
   }
-  const websiteExtra = input.allowWebsiteTypes ? sniffWebsiteExtraFile(read.head) : null;
+  let websiteExtra = input.allowWebsiteTypes ? sniffWebsiteExtraFile(read.head) : null;
+  if (!websiteExtra && input.allowWebsiteTypes && declared === "video/webm" && input.store.readRange && read.head.byteLength < read.sizeBytes) {
+    const probeLen = Math.min(read.sizeBytes, 256 * 1024);
+    const probe = await input.store.readRange(input.objectKey, head.versionId, 0, probeLen);
+    if (inspectWebmTracks(probe)?.hasVideo) websiteExtra = "video/webm";
+  }
   const sniffed = audioType ?? websiteExtra ?? sniffEvidenceFile(read.head, read.head.byteLength < read.sizeBytes);
   // HEIC and HEIF share a container; either brand satisfies either label.
   const heifFamily = new Set(["image/heic", "image/heif"]);

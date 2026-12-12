@@ -10,6 +10,7 @@ import {
   addCopies,
   assertFileSize,
   commitOperation,
+  releaseOperation,
   removeStoredBytes,
   reserveOperation,
   summaryFor,
@@ -150,6 +151,7 @@ export const planPersonMediaUpload = internalMutation({
           sizeBytes: prior.declaredSizeBytes,
           sha256: prior.expectedSha256,
           multipartUploadId: prior.multipartUploadId,
+          completedParts: (prior.parts ?? []).map(part => part.partNumber),
           alreadyUploaded: prior.putState === "succeeded",
         };
       }
@@ -287,6 +289,7 @@ export const planPersonMediaUpload = internalMutation({
         sizeBytes: args.input.sizeBytes,
         sha256: args.input.sha256,
         multipartUploadId: undefined as string | undefined,
+        completedParts: [] as number[],
         alreadyUploaded: false,
       };
     } catch (error) {
@@ -454,13 +457,96 @@ export const commitPersonMediaUpload = internalMutation({
 
       const now = Date.now();
       const rendered = isRenderedEvidenceImage(session.declaredContentType);
+      const contentType = args.original.contentType.toLowerCase();
       if (
         args.original.objectKey !== session.objectKey ||
         args.original.sha256 !== session.expectedSha256 ||
         args.original.sizeBytes !== session.declaredSizeBytes ||
-        args.original.contentType.toLowerCase() !== session.declaredContentType.toLowerCase()
+        contentType !== session.declaredContentType.toLowerCase()
       ) {
         throw new ConvexError({ code: "VALIDATION_ERROR", message: "The verified file does not match the declared upload." });
+      }
+
+      // Two concurrent uploads of identical bytes in the same vault can both miss begin-time dedupe.
+      // Recheck transactionally at commit so we retain one physical copy and charge quota once.
+      if (!existing) {
+        const withinVaultMatch = await ctx.db
+          .query("media")
+          .withIndex("by_owner_original_hash", q =>
+            q.eq("vaultOwnerId", owner)
+              .eq("b2Original.sha256", args.original.sha256)
+              .eq("archivedAt", undefined)
+              .eq("mediaState", "ready"))
+          .filter(q => q.and(
+            q.eq(q.field("b2Original.sizeBytes"), args.original.sizeBytes),
+            q.eq(q.field("b2Original.contentType"), contentType),
+          ))
+          .first();
+        if (withinVaultMatch && (!rendered || withinVaultMatch.b2Renditions?.medium)) {
+          await assertFileSize(ctx, owner, rendered ? "image" : "original", args.original.sizeBytes);
+          if (!contentType.startsWith("video/") && normalizeAudioMime(contentType)) {
+            await assertFileSize(ctx, owner, session.audioKind ?? "audio", args.original.sizeBytes);
+          }
+          await releaseOperation(ctx, owner, session.operationId);
+          const mediaId = await ctx.db.insert("media", {
+            vaultOwnerId: owner,
+            type: classifyMediaUpload(contentType),
+            title: session.title,
+            description: session.description,
+            personIds: session.personIds,
+            mimeType: contentType,
+            sizeBytes: args.original.sizeBytes,
+            mediaState: "ready",
+            renditionState: withinVaultMatch.renditionState,
+            uploadSessionRef: session.ref,
+            b2Original: withinVaultMatch.b2Original,
+            b2Renditions: withinVaultMatch.b2Renditions,
+            metadataProposal: args.metadataProposal,
+            sharedBlobOfMediaId: withinVaultMatch.sharedBlobOfMediaId ?? withinVaultMatch._id,
+            privacyLevel: "private",
+            reviewStatus: "unreviewed",
+            rightsStatus: withinVaultMatch.rightsStatus === "restricted" ? "restricted" : "unknown",
+            aiUseAllowed: false,
+            privacyReviewNote: "Uploaded to the vault. Set its rights and review it before an AI may read it.",
+            createdAt: now,
+            updatedAt: now,
+          });
+          if (rendered) {
+            for (const [slot, copy] of [["tiny", args.tiny], ["medium", args.medium]] as const) {
+              if (
+                copy &&
+                copy.bucketName === args.original.bucketName &&
+                copy.bucketClass === "private" &&
+                copy.objectKey === session.objectKey.replace(/original$/, slot)
+              ) {
+                await queueUnbilledObject(ctx, owner, copy);
+              }
+            }
+          }
+          const stagedOriginalVersionId = args.original.versionId;
+          const stored = storageReceipt(0, 0, 0);
+          await ctx.db.patch(session._id, {
+            state: "ready",
+            mediaId,
+            finalizedAt: now,
+            stagedOriginalVersionId,
+            storedReceipt: stored,
+          });
+          await ctx.scheduler.runAfter(
+            5 * 60_000,
+            internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload,
+            { uploadRef: session.ref },
+          );
+          return {
+            replayed: false as const,
+            mediaId,
+            created: true,
+            deduplicated: true as const,
+            stagedOriginalVersionId,
+            stored,
+            storage: await summaryFor(ctx, owner),
+          };
+        }
       }
 
       const needs = { needsOriginal: true, needsRenditions: rendered };
@@ -483,7 +569,6 @@ export const commitPersonMediaUpload = internalMutation({
         throw new ConvexError({ code: "VALIDATION_ERROR", message: "Rendered images require tiny and medium viewing copies." });
       }
 
-      const contentType = args.original.contentType.toLowerCase();
       await assertFileSize(ctx, owner, rendered ? "image" : "original", args.original.sizeBytes);
       if (!contentType.startsWith("video/") && normalizeAudioMime(contentType)) {
         await assertFileSize(ctx, owner, session.audioKind ?? "audio", args.original.sizeBytes);
@@ -541,6 +626,7 @@ export const commitPersonMediaUpload = internalMutation({
           storageId: undefined,
           storageSha256: undefined,
           storageAudioDurationSeconds: undefined,
+          transcript: undefined,
           externalOriginal: undefined,
           trimmedOriginal: undefined,
           sharedBlobOfMediaId: undefined,
@@ -627,5 +713,69 @@ export const commitPersonMediaUpload = internalMutation({
       if (refusal) return { refusal };
       throw error;
     }
+  },
+});
+
+/**
+ * Durable paginated re-drive for expired B2 upload sessions whose immediate
+ * cleanup retries exhausted during a prolonged provider outage. Schedules a
+ * single cleanup attempt per sweep so reservations release exactly once after
+ * confirmed provider cleanup.
+ */
+export const redriveExpiredB2Sessions = internalMutation({
+  args: {
+    before: v.optional(v.number()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    source: v.optional(v.union(v.literal("web_b2"), v.literal("mcp"))),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    // Immediate cleanup runs at expiresAt + 5m plus 7 x 15m (~1h50m).
+    const cutoff = args.before ?? now - 2 * 60 * 60_000;
+    const source = args.source ?? "web_b2";
+    const page = await ctx.db
+      .query("uploadReservations")
+      .withIndex("by_source_expiry", q =>
+        q.eq("source", source).eq("status", "reserved").lte("expiresAt", cutoff))
+      .paginate({ cursor: args.cursor ?? null, numItems: 40 });
+
+    let scheduled = 0;
+    let releasedOrphans = 0;
+    for (const reservation of page.page) {
+      const session = await ctx.db
+        .query("mediaUploadSessions")
+        .withIndex("by_owner_operation", q =>
+          q.eq("vaultOwnerId", reservation.ownerId).eq("operationId", reservation.operationId))
+        .unique();
+      if (!session || session.state === "expired" || session.state === "failed" || session.registeredExternal) {
+        await releaseOperation(ctx, reservation.ownerId, reservation.operationId);
+        releasedOrphans += 1;
+        continue;
+      }
+      if (session.state !== "ready" && session.expiresAt <= now) {
+        // attempt: 7 runs one bounded cleanup check per hourly sweep without spawning a retry storm.
+        await ctx.scheduler.runAfter(0, internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, {
+          uploadRef: session.ref,
+          attempt: 7,
+        });
+        scheduled += 1;
+      }
+    }
+
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.browserMediaControl.redriveExpiredB2Sessions, {
+        before: cutoff,
+        cursor: page.continueCursor,
+        source,
+      });
+    } else if (args.source === undefined) {
+      await ctx.scheduler.runAfter(0, internal.browserMediaControl.redriveExpiredB2Sessions, {
+        before: cutoff,
+        cursor: null,
+        source: "mcp",
+      });
+    }
+
+    return { source, scheduled, releasedOrphans, isDone: page.isDone };
   },
 });

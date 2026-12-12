@@ -216,20 +216,122 @@ const MP4_BRANDS = new Set([
   "dash", "msnv", "mp71", "f4v ", "3gp4", "3gp5", "3gp6",
 ]);
 
-function hasEbmlWebmDocType(bytes: Uint8Array): boolean {
-  if (bytes.length < 16 || bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3) {
-    return false;
+function readEbmlId(bytes: Uint8Array, offset: number): { id: number; next: number } | null {
+  if (offset >= bytes.length) return null;
+  const first = bytes[offset];
+  let width = 1;
+  while (width <= 4 && (first & (1 << (8 - width))) === 0) width += 1;
+  if (width > 4 || offset + width > bytes.length) return null;
+  let id = 0;
+  for (let i = 0; i < width; i += 1) id = id * 256 + bytes[offset + i];
+  return { id, next: offset + width };
+}
+
+function readEbmlSize(bytes: Uint8Array, offset: number): { value: number; unknown: boolean; next: number } | null {
+  if (offset >= bytes.length) return null;
+  const first = bytes[offset];
+  let width = 1;
+  while (width <= 8 && (first & (1 << (8 - width))) === 0) width += 1;
+  if (width > 8 || offset + width > bytes.length) return null;
+  const mask = (1 << (8 - width)) - 1;
+  let value = first & mask;
+  let allOnes = value === mask;
+  for (let i = 1; i < width; i += 1) {
+    const byte = bytes[offset + i];
+    if (byte !== 0xff) allOnes = false;
+    value = value * 256 + byte;
   }
-  const limit = Math.min(bytes.length, 4096);
-  // Look for EBML DocType element (0x42 0x82) followed by size and "webm"
-  for (let i = 4; i + 7 <= limit; i += 1) {
-    if (bytes[i] === 0x42 && bytes[i + 1] === 0x82) {
-      const rawLen = bytes[i + 2];
-      const len = rawLen & 0x7f;
-      if (len === 4 && i + 3 + 4 <= limit && ascii(bytes, i + 3, "webm")) return true;
+  if (!Number.isSafeInteger(value)) return null;
+  return { value, unknown: allOnes, next: offset + width };
+}
+
+function readUintBigEndian(bytes: Uint8Array, offset: number, length: number): number | null {
+  if (length < 1 || length > 6 || offset + length > bytes.length) return null;
+  let value = 0;
+  for (let i = 0; i < length; i += 1) value = value * 256 + bytes[offset + i];
+  return value;
+}
+
+/**
+ * Inspect EBML/WebM container headers and Tracks (`0x1654AE6B`) to distinguish
+ * video-only, audio-only, and mixed-track WebM containers by actual TrackType.
+ */
+export function inspectWebmTracks(bytes: Uint8Array): { hasVideo: boolean; hasAudio: boolean } | null {
+  const ebmlId = readEbmlId(bytes, 0);
+  if (!ebmlId || ebmlId.id !== 0x1a45dfa3) return null;
+  const ebmlSize = readEbmlSize(bytes, ebmlId.next);
+  if (!ebmlSize || ebmlSize.unknown || ebmlSize.next + ebmlSize.value > bytes.length) return null;
+
+  const headerEnd = ebmlSize.next + ebmlSize.value;
+  let docTypeWebm = false;
+  for (let at = ebmlSize.next; at < headerEnd;) {
+    const childId = readEbmlId(bytes, at);
+    if (!childId) return null;
+    const childSize = readEbmlSize(bytes, childId.next);
+    if (!childSize || childSize.unknown || childSize.next + childSize.value > headerEnd) return null;
+    if (childId.id === 0x4282 && childSize.value === 4 && ascii(bytes, childSize.next, "webm")) {
+      docTypeWebm = true;
     }
+    at = childSize.next + childSize.value;
   }
-  return false;
+  if (!docTypeWebm) return null;
+
+  let pos = headerEnd;
+  let hasVideo = false;
+  let hasAudio = false;
+  let sawTrack = false;
+
+  while (pos < bytes.length) {
+    const segId = readEbmlId(bytes, pos);
+    if (!segId) break;
+    const segSize = readEbmlSize(bytes, segId.next);
+    if (!segSize) break;
+    const segEnd = segSize.unknown ? bytes.length : Math.min(bytes.length, segSize.next + segSize.value);
+    if (segId.id !== 0x18538067) {
+      if (segSize.unknown) break;
+      pos = segSize.next + segSize.value;
+      continue;
+    }
+    let at = segSize.next;
+    while (at < segEnd) {
+      const elId = readEbmlId(bytes, at);
+      if (!elId) break;
+      const elSize = readEbmlSize(bytes, elId.next);
+      if (!elSize) break;
+      const elEnd = elSize.unknown ? segEnd : Math.min(segEnd, elSize.next + elSize.value);
+      if (elId.id === 0x1654ae6b) {
+        let trackAt = elSize.next;
+        while (trackAt < elEnd) {
+          const entryId = readEbmlId(bytes, trackAt);
+          if (!entryId) break;
+          const entrySize = readEbmlSize(bytes, entryId.next);
+          if (!entrySize || entrySize.unknown || entrySize.next + entrySize.value > elEnd) break;
+          if (entryId.id === 0xae) {
+            let fieldAt = entrySize.next;
+            const entryEnd = entrySize.next + entrySize.value;
+            while (fieldAt < entryEnd) {
+              const fId = readEbmlId(bytes, fieldAt);
+              if (!fId) break;
+              const fSize = readEbmlSize(bytes, fId.next);
+              if (!fSize || fSize.unknown || fSize.next + fSize.value > entryEnd) break;
+              if (fId.id === 0x83) {
+                const trackType = readUintBigEndian(bytes, fSize.next, fSize.value);
+                if (trackType === 1) { hasVideo = true; sawTrack = true; }
+                else if (trackType === 2) { hasAudio = true; sawTrack = true; }
+              }
+              fieldAt = fSize.next + fSize.value;
+            }
+          }
+          trackAt = entrySize.next + entrySize.value;
+        }
+        return sawTrack ? { hasVideo, hasAudio } : null;
+      }
+      if (elId.id === 0x1f43b675 || elSize.unknown) break;
+      at = elSize.next + elSize.value;
+    }
+    break;
+  }
+  return sawTrack ? { hasVideo, hasAudio } : null;
 }
 
 /** Determine website-only exact-kept media types (GIF and video) from magic bytes. */
@@ -247,7 +349,8 @@ export function sniffWebsiteExtraFile(bytes: Uint8Array): WebsiteExtraFileType |
       if (MP4_BRANDS.has(compat)) return "video/mp4";
     }
   }
-  if (hasEbmlWebmDocType(bytes)) return "video/webm";
+  const webm = inspectWebmTracks(bytes);
+  if (webm?.hasVideo) return "video/webm";
   return null;
 }
 

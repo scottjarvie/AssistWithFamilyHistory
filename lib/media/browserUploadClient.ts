@@ -1,3 +1,4 @@
+import { inspectWebmTracks } from "./evidenceStandard";
 import { mediaUploadError } from "./uploadContract";
 
 export type BrowserUploadPhase = "hashing" | "starting" | "uploading" | "finalizing";
@@ -268,6 +269,35 @@ export function inferUploadMimeType(file: Pick<File, "name" | "type">): string {
   return raw || "application/octet-stream";
 }
 
+const WEBM_PROBE_BYTES = 64 * 1024;
+
+/**
+ * Determine the accurate MIME type for browser uploads, inspecting WebM tracks
+ * so audio-only `.webm` recordings (even with missing or `video/webm` browser MIME)
+ * are classified as `audio/webm` while video/mixed-track WebM stays `video/webm`.
+ */
+export async function resolveUploadMimeType(
+  file: Pick<File, "name" | "type" | "size" | "slice">,
+  audioKind?: "audio" | "voicenote",
+): Promise<string> {
+  const inferred = inferUploadMimeType(file);
+  const looksWebm = inferred === "video/webm"
+    || inferred === "audio/webm"
+    || file.name.toLowerCase().endsWith(".webm")
+    || (!file.type && inferred === "application/octet-stream");
+  if (!looksWebm || file.size <= 0) return inferred;
+  try {
+    const head = new Uint8Array(await file.slice(0, Math.min(file.size, WEBM_PROBE_BYTES)).arrayBuffer());
+    const tracks = inspectWebmTracks(head);
+    if (tracks) {
+      if (tracks.hasVideo) return "video/webm";
+      if (tracks.hasAudio) return "audio/webm";
+    }
+  } catch { /* fall back to inferred type; server verifies bytes authoritatively */ }
+  if (audioKind === "voicenote" && inferred === "video/webm") return "audio/webm";
+  return inferred;
+}
+
 /**
  * Upload a browser file onto the private B2 evidence pipeline (with automatic
  * single/multipart relay streaming, SHA-256 verification, WebP viewing copies,
@@ -280,7 +310,7 @@ export async function uploadVaultMediaFile(args: BrowserUploadRequest): Promise<
   }
   const operationId = stableOperationId(args);
   const title = args.title?.trim() || args.file.name || "Untitled upload";
-  const contentType = inferUploadMimeType(args.file);
+  const contentType = await resolveUploadMimeType(args.file, args.audioKind);
 
   args.onProgress?.({ phase: "hashing", uploadedBytes: 0, totalBytes: args.file.size });
   const sha256 = await sha256FileHex(args.file);
@@ -317,7 +347,7 @@ export async function uploadVaultMediaFile(args: BrowserUploadRequest): Promise<
         code?: string;
         upload?:
           | { mode: "single"; url: string; contentType: string; alreadyUploaded?: boolean }
-          | { mode: "parts"; contentType: string; parts: Array<{ partNumber: number; offset: number; sizeBytes: number; url: string }> };
+          | { mode: "parts"; contentType: string; alreadyUploaded?: boolean; parts: Array<{ partNumber: number; offset: number; sizeBytes: number; url: string }> };
       }
     | null;
 
@@ -364,19 +394,24 @@ export async function uploadVaultMediaFile(args: BrowserUploadRequest): Promise<
       }
       args.onProgress?.({ phase: "uploading", uploadedBytes: args.file.size, totalBytes: args.file.size });
     } else {
-      let uploaded = 0;
-      for (const part of beginPayload.upload.parts) {
-        const chunk = args.file.slice(part.offset, part.offset + part.sizeBytes);
-        const putResponse = await putRelayBody(part.url, beginPayload.upload.contentType, chunk);
-        if (!putResponse.ok) {
-          const putError = await putResponse.json().catch(() => null);
-          return {
-            ok: false,
-            message: mediaUploadError(putError) || "Part of the file transfer failed. Try again.",
-          };
+      if (beginPayload.upload.alreadyUploaded || beginPayload.upload.parts.length === 0) {
+        args.onProgress?.({ phase: "uploading", uploadedBytes: args.file.size, totalBytes: args.file.size });
+      } else {
+        const missingBytes = beginPayload.upload.parts.reduce((sum, part) => sum + part.sizeBytes, 0);
+        let uploaded = Math.max(0, args.file.size - missingBytes);
+        for (const part of beginPayload.upload.parts) {
+          const chunk = args.file.slice(part.offset, part.offset + part.sizeBytes);
+          const putResponse = await putRelayBody(part.url, beginPayload.upload.contentType, chunk);
+          if (!putResponse.ok) {
+            const putError = await putResponse.json().catch(() => null);
+            return {
+              ok: false,
+              message: mediaUploadError(putError) || "Part of the file transfer failed. Try again.",
+            };
+          }
+          uploaded += part.sizeBytes;
+          args.onProgress?.({ phase: "uploading", uploadedBytes: uploaded, totalBytes: args.file.size });
         }
-        uploaded += part.sizeBytes;
-        args.onProgress?.({ phase: "uploading", uploadedBytes: uploaded, totalBytes: args.file.size });
       }
     }
   } catch {
@@ -395,6 +430,7 @@ export async function uploadVaultMediaFile(args: BrowserUploadRequest): Promise<
   const finishPayload = await finishResponse.json().catch(() => null) as {
     mediaId?: string;
     created?: boolean;
+    deduplicated?: boolean;
     code?: string;
     metadata?: {
       cameraCaptureTime: string | null;
@@ -416,6 +452,7 @@ export async function uploadVaultMediaFile(args: BrowserUploadRequest): Promise<
     ok: true,
     mediaId: finishPayload.mediaId,
     created: finishPayload.created,
+    ...(finishPayload.deduplicated ? { deduplicated: true } : {}),
     metadata: finishPayload.metadata,
   };
 }

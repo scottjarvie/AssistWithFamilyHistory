@@ -223,6 +223,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 1`]
   "browserMediaControl:commitPersonMediaUpload internal mutation",
   "browserMediaControl:personRecoveryRefusal internal query",
   "browserMediaControl:planPersonMediaUpload internal mutation",
+  "browserMediaControl:redriveExpiredB2Sessions internal mutation",
   "browserMediaUpload:begin public action",
   "browserMediaUpload:finish public action",
   "citations:create public mutation",

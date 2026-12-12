@@ -164,6 +164,7 @@ type BeginBrowserUploadResult =
         | {
             method: "PUT";
             mode: "parts";
+            alreadyUploaded: boolean;
             contentType: string;
             sizeBytes: number;
             sha256: string;
@@ -313,6 +314,8 @@ export const begin = action({
         if (!uploadId) throw new ConvexError({ code: "UPLOAD_EXPIRED", message: "Upload session is no longer active." });
       }
       const parts = evidenceUploadParts(planned.sizeBytes, EVIDENCE_PART_BYTES);
+      const completed = new Set(planned.completedParts ?? []);
+      const missingParts = parts.filter(part => !completed.has(part.partNumber));
       return {
         mode: "b2_relay",
         uploadRef: planned.uploadRef,
@@ -320,12 +323,13 @@ export const begin = action({
         upload: {
           method: "PUT",
           mode: "parts",
+          alreadyUploaded: missingParts.length === 0,
           contentType: planned.contentType,
           sizeBytes: planned.sizeBytes,
           sha256: planned.sha256,
           expiresAt: planned.expiresAt,
           partSizeBytes: EVIDENCE_PART_BYTES,
-          parts: parts.map(part => ({ ...part, url: `${url}/${part.partNumber}` })),
+          parts: missingParts.map(part => ({ ...part, url: `${url}/${part.partNumber}` })),
         },
         ...await browserUploadStorage(ctx, owner),
       };
@@ -358,6 +362,7 @@ type FinishBrowserUploadResult =
       uploadRef: string;
       created: boolean;
       replayed: boolean;
+      deduplicated?: true;
       stored?: ReturnType<typeof storageReceipt>;
       metadata?: {
         cameraCaptureTime: string | null;
@@ -550,6 +555,7 @@ export const finish = action({
         uploadRef: session.ref,
         created: committed.created,
         replayed: committed.replayed,
+        ...("deduplicated" in committed && committed.deduplicated ? { deduplicated: true as const } : {}),
         stored: committed.stored,
         ...await browserUploadStorage(ctx, owner),
         ...(image ? {
