@@ -7,7 +7,9 @@ import { TrustMark } from "@/components/design/ProvenanceMark";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useVaultOwnerId } from "@/components/layout/VaultOwnerContext";
 import { getAiPrivacyDisclosure } from "@/lib/ai/privacy";
+import { loadProviderSettings } from "@/lib/ai/providerSettingsStorage";
 import {
   STORY_WRITER_MODES,
   STORY_WRITER_SYSTEM_PROMPT,
@@ -17,15 +19,10 @@ import {
 } from "@/lib/ai/storyWriter";
 import { ContextPackResponseSchema, type ContextPackResponse } from "@/lib/context/contextPackResponse";
 
-type LocalSettings = {
-  openRouterApiKey?: string;
-  selectedModel?: string;
-};
-
-const SETTINGS_KEY = "telltheirstories-settings";
 const MODE_ORDER: StoryWriterMode[] = ["short_story", "narrative_draft", "research_gap_notes"];
 
 export function StoryWriterStudio({ personId }: { personId: string }) {
+  const vaultOwnerId = useVaultOwnerId();
   const [contextPack, setContextPack] = useState<ContextPackResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,17 +58,9 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
     loadContextPack();
   }, [personId]);
 
-  function getSettings(): LocalSettings {
-    if (typeof window === "undefined") return {};
-
-    const raw = window.localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return {};
-
-    try {
-      return JSON.parse(raw) as LocalSettings;
-    } catch {
-      return {};
-    }
+  function getSettings() {
+    if (typeof window === "undefined") return { openRouterApiKey: "", selectedModel: undefined };
+    return loadProviderSettings(vaultOwnerId);
   }
 
   async function handleCopyPrompt() {

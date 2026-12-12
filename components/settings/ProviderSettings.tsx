@@ -38,43 +38,44 @@ import {FamilyIcons} from "@/components/ui/FamilySymbol";
 const {Key,Brain,Shield,AlertTriangle,Check,Eye,EyeOff}=FamilyIcons;
 import {SettingsRouteNav} from "./SettingsRouteNav";
 import {DataWaysOut} from "./DataWaysOut";
+import { useVaultOwnerId } from "@/components/layout/VaultOwnerContext";
+import {
+  DEFAULT_PROVIDER_SETTINGS,
+  loadProviderSettings,
+  saveProviderSettings,
+  type ProviderSettingsData,
+} from "@/lib/ai/providerSettingsStorage";
 import { toast } from "sonner";
 
-// Settings stored in localStorage
-interface Settings {
-  openRouterApiKey: string;
-  selectedModel: string;
-  adminMode: boolean;
-  autoRedact: boolean;
-}
+// Account-scoped browser preferences (non-secret) and session-scoped API key.
+type Settings = ProviderSettingsData;
 
-const DEFAULT_SETTINGS: Settings = {
-  openRouterApiKey: "",
-  selectedModel: "anthropic/claude-sonnet-4",
-  adminMode: false,
-  autoRedact: true,
-};
-
-export function ProviderSettings({ storage }: { storage?: ReactNode } = {}) {
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNode; vaultOwnerId?: string | null } = {}) {
+  const contextOwnerId = useVaultOwnerId();
+  const effectiveOwnerId = vaultOwnerId !== undefined ? vaultOwnerId : contextOwnerId;
+  const [settings, setSettings] = useState<Settings>(DEFAULT_PROVIDER_SETTINGS);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showAdminDialog, setShowAdminDialog] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [keyValid, setKeyValid] = useState<boolean | null>(null);
 
-  // Load settings from localStorage
+  // Load account-scoped preferences (localStorage) and session-scoped API key (sessionStorage)
   useEffect(() => {
     try {
-      const stored = localStorage.getItem("telltheirstories-settings");
-      if(stored)setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(stored) });
+      const loaded = loadProviderSettings(effectiveOwnerId);
+      setSettings(loaded);
+      setShowApiKey(false);
     } catch { /* Keep defaults when browser storage is unavailable or malformed. */ }
-  }, []);
+  }, [effectiveOwnerId]);
 
-  // Save settings to localStorage
+  // Save account-scoped preferences and session-scoped API key (never unscoped localStorage)
   const saveSettings = (newSettings: Settings) => {
     setSettings(newSettings);
-    try {localStorage.setItem("telltheirstories-settings", JSON.stringify(newSettings));toast.success("Settings saved");}
-    catch {toast.error("Browser storage is unavailable. These settings are available for this session only.");}
+    if (saveProviderSettings(effectiveOwnerId, newSettings)) {
+      toast.success("Settings saved");
+    } else {
+      toast.error("Browser storage is unavailable. These settings are available for this session only.");
+    }
   };
 
   // Test API key

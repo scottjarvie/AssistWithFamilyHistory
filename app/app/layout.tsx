@@ -20,6 +20,7 @@ import { AppMobileNav, AppSidebar } from "@/components/layout/AppSidebar";
 import { AppFamilyRow } from "@/components/layout/FamilyRow";
 import { AppTopBar } from "@/components/layout/AppTopBar";
 import { QueueNavCountsProvider } from "@/components/queue/QueueNavCounts";
+import { VaultOwnerProvider } from "@/components/layout/VaultOwnerContext";
 import { GuestVaultMigrationGate } from "@/components/layout/GuestVaultMigrationGate";
 import { ProPassClaimGate } from "@/components/layout/ProPassClaimGate";
 import { SafeLink } from "@/components/layout/SafeLink";
@@ -49,6 +50,7 @@ export default async function AppLayout({
 
   return (
     <HomeTheme>
+    <VaultOwnerProvider key={accessContext.vaultOwnerId} vaultOwnerId={accessContext.mode === "user" ? accessContext.vaultOwnerId : null}>
     <QueueNavCountsProvider key={accessContext.vaultOwnerId}>
     <div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">
       <AppSidebar
@@ -90,6 +92,7 @@ export default async function AppLayout({
       </main>
     </div>
     </QueueNavCountsProvider>
+    </VaultOwnerProvider>
     </HomeTheme>
   );
 }

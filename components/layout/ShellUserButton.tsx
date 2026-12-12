@@ -2,6 +2,7 @@
 
 import { UserButton, useClerk } from "@clerk/nextjs";
 import { LogOut } from "lucide-react";
+import { clearProviderSettingsOnSignOut } from "@/lib/ai/providerSettingsStorage";
 import { stopQueueWatchBeforeSignOut } from "@/lib/queue/watchClient";
 
 type Elements = Record<string, string>;
@@ -31,6 +32,7 @@ export function ShellUserButton({ elements }: { elements: Elements }) {
           label="Sign out"
           labelIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
           onClick={() => {
+            clearProviderSettingsOnSignOut();
             void stopQueueWatchBeforeSignOut().then(() => signOut({ redirectUrl: "/" }));
           }}
         />

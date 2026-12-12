@@ -8,7 +8,8 @@ import {AVAILABLE_MODELS} from "../lib/ai/types";
 const source=readFileSync("components/settings/ProviderSettings.tsx","utf8");
 const route=readFileSync("app/app/settings/page.tsx","utf8");
 const markup=renderToStaticMarkup(React.createElement(ProviderSettings));
-for(const fragment of ['localStorage.getItem("telltheirstories-settings")','localStorage.setItem("telltheirstories-settings"','fetch("https://openrouter.ai/api/v1/models"','onClick={testApiKey}','onClick={handleAdminToggle}','role="switch"','onClick={confirmAdminMode}'])assert.ok(source.includes(fragment),`Existing behavior changed: ${fragment}`);
+for(const fragment of ['loadProviderSettings','saveProviderSettings','fetch("https://openrouter.ai/api/v1/models"','onClick={testApiKey}','onClick={handleAdminToggle}','role="switch"','onClick={confirmAdminMode}'])assert.ok(source.includes(fragment),`Existing behavior changed: ${fragment}`);
+assert.ok(!source.includes('localStorage.getItem("telltheirstories-settings")')&&!source.includes('localStorage.setItem("telltheirstories-settings"'),"ProviderSettings must not store secrets in unscoped localStorage");
 for(const text of ["Save API Key","OpenRouter API Key","AI Model","Admin Mode","Auto-redact sensitive information","Where your data can go"])assert.ok(markup.includes(text),`Missing setting: ${text}`);
 for(const model of AVAILABLE_MODELS){assert.ok(markup.includes(model.name));assert.ok(markup.includes(model.provider));assert.ok(markup.includes(String(model.costPer1kTokens)));}
 const keyInput=markup.match(/<input[^>]*id="openrouter-api-key"[^>]*>/)?.[0];

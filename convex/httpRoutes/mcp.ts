@@ -530,6 +530,7 @@ function compactPersonWorkspace(
   personIds?: readonly string[],
 ) {
   if (!workspace) return null;
+  if (personIds && !personIds.includes(String(workspace.person._id))) return null;
   const cap = FAMILY_HISTORY_MCP_LIMITS.contextRows;
   const living = isLivingOrUnknown(workspace.person);
   const relationships = personIds ? workspace.relationships.filter(relationship =>
@@ -547,6 +548,24 @@ function compactPersonWorkspace(
     lastReviewedAt: check.lastReviewedAt,
     summary: RESEARCH_CHECK_DEFINITIONS.find(definition => definition.key === check.checkKey)?.label,
   }));
+  const filteredStories = living
+    ? []
+    : workspace.stories.filter(story =>
+      story.archivedAt === undefined &&
+      (!personIds || !story.personId || personIds.includes(String(story.personId))) &&
+      (!story.relationshipId || deceasedRelationships.has(story.relationshipId)),
+    );
+  const filteredContextItems = (workspace.contextItems ?? []).filter((item: any) =>
+    item.aiUseAllowed &&
+    item.reviewStatus === "reviewed" &&
+    (!personIds || !Array.isArray(item.personIds) || item.personIds.every((pid: string) => personIds.includes(String(pid)))),
+  );
+  const filteredMedia = workspace.media.filter(item =>
+    item.aiUseAllowed &&
+    item.reviewStatus === "reviewed" &&
+    item.rightsStatus !== "restricted" &&
+    (!personIds || (item.personIds.length > 0 && item.personIds.every(pid => personIds.includes(String(pid))))),
+  );
   return {
     person: scrubLivingPersonNotes(workspace.person),
     relationships: relationships.slice(0, cap).map(relationship => relationship && ({ ...relationship, relatedPerson: scrubLivingPersonNotes(relationship.relatedPerson) })),
@@ -556,9 +575,9 @@ function compactPersonWorkspace(
     sourceFacts: (workspace.sourceFacts ?? []).slice(0, cap),
     researchTasks: (workspace.researchTasks ?? []).slice(0, cap),
     researchLog: (workspace.researchLog ?? []).slice(0, cap),
-    stories: living ? [] : workspace.stories.filter(story => story.archivedAt === undefined && (!story.relationshipId || deceasedRelationships.has(story.relationshipId))).slice(0, cap).map(storyWorkForAi),
-    contextItems: (workspace.contextItems ?? []).filter((item: any) => item.aiUseAllowed && item.reviewStatus === "reviewed").slice(0, cap),
-    media: workspace.media.filter(item => item.aiUseAllowed && item.reviewStatus === "reviewed" && item.rightsStatus !== "restricted").slice(0, cap).map(item => ({
+    stories: filteredStories.slice(0, cap).map(storyWorkForAi),
+    contextItems: filteredContextItems.slice(0, cap),
+    media: filteredMedia.slice(0, cap).map(item => ({
       _id: item._id,
       title: item.title,
       type: item.type,
@@ -573,7 +592,14 @@ function compactPersonWorkspace(
     places: (workspace.places ?? []).slice(0, cap),
     researchChecks: checks.slice(0, cap),
     operations: buildOperationSummary(checks),
-    stats: workspace.stats,
+    stats: personIds
+      ? {
+          ...workspace.stats,
+          memories: filteredMedia.length,
+          stories: filteredStories.length,
+          provisionalRelatives: 0,
+        }
+      : workspace.stats,
     privacyNote: living ? "Living-person notes are withheld from this context response. Reviewed AI-allowed context and media remain eligible." : "Private owner-scoped context. Only reviewed AI-allowed loose context and media are included.",
     truncated: (["relationships", "events", "sources", "citations", "sourceFacts", "researchTasks", "researchLog", "stories", "places"] as const).some(key => workspace[key].length > cap),
   };
@@ -1227,6 +1253,7 @@ export function createFamilyHistoryServer(
     annotations: readOnly,
   }, () => read("family_history_get_brief", () => actionCtx.runQuery(mcp.getBrief, {
     principal,
+    grantId,
     queueRead: !!grant && effectiveScopes(grant).some(scope => scope === "family_history:queue:read" || scope === "family_history:queue:work"),
     queueItemIds: grant?.boundary.queueItemIds?.length ? (grant.boundary.queueItemIds as Id<"queueItems">[]) : undefined,
     wholeWorkspace: grant?.boundary.kind !== "selected_people",
@@ -1298,18 +1325,18 @@ export function createFamilyHistoryServer(
       }
       if (view === "summary") {
         return await actionCtx.runQuery(mcp.getPersonSummary, {
-          principal, personIdentifier: input.id, personIds, ...(inBatch ? { relativeLimit: 6, compact: true } : {}),
+          principal, grantId, personIdentifier: input.id, personIds, ...(inBatch ? { relativeLimit: 6, compact: true } : {}),
         });
       }
       const [rawWorkspace, summary] = await Promise.all([
         actionCtx.runQuery(vault.getPersonWorkspace, { vaultOwnerId: principal.subject, personIdentifier: input.id }),
-        wanted ? actionCtx.runQuery(mcp.getPersonSummary, { principal, personIdentifier: input.id, personIds }) : null,
+        wanted ? actionCtx.runQuery(mcp.getPersonSummary, { principal, grantId, personIdentifier: input.id, personIds }) : null,
       ]);
       const workspace = compactPersonWorkspace(rawWorkspace, personIds);
       if (!workspace?.person?._id) return workspace;
       // The person as each record names them, and their typed connections.
       const originals = !wanted || wanted.has("recordPersonas") || wanted.has("connections")
-        ? await actionCtx.runQuery(mcp.getPersonOriginals, { principal, personId: String(workspace.person._id), personIds })
+        ? await actionCtx.runQuery(mcp.getPersonOriginals, { principal, grantId, personId: String(workspace.person._id), personIds })
         : null;
       const full: Record<string, unknown> = { ...workspace, ...originals, truncated: workspace.truncated || !!originals?.truncated };
       if (!wanted) return full;

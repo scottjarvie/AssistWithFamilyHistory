@@ -191,8 +191,137 @@ export type NamedRecords = {
   unattributable: boolean;
 };
 
+function nonEmptyId(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 function pushId(target: string[], value: unknown) {
-  if (typeof value === "string" && value.trim()) target.push(value.trim());
+  const id = nonEmptyId(value);
+  if (id) target.push(id);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectRelationshipIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+  if (!item || typeof item !== "object") {
+    found.unattributable = true;
+    return;
+  }
+  const p1 = nonEmptyId(item.person1);
+  const p2 = nonEmptyId(item.person2);
+  if (p1) found.personIds.push(p1);
+  if (p2) found.personIds.push(p2);
+  // Updates, existing citation IDs, or createKey-only person references cannot be safely attributed here.
+  if (
+    item.mode === "update" ||
+    !p1 ||
+    !p2 ||
+    (Array.isArray(item.citationIds) && item.citationIds.length > 0)
+  ) {
+    found.unattributable = true;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectEventIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+  if (!item || typeof item !== "object") {
+    found.unattributable = true;
+    return;
+  }
+  if (item.mode === "update") found.unattributable = true;
+  const roles = Array.isArray(item.personRoles) ? item.personRoles : [];
+  let attributed = 0;
+  for (const role of roles) {
+    const pid = nonEmptyId(role?.personId);
+    if (pid) {
+      found.personIds.push(pid);
+      attributed += 1;
+    } else {
+      found.unattributable = true;
+    }
+  }
+  if (attributed === 0) found.unattributable = true;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectEvidenceIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+  if (!item || typeof item !== "object") {
+    found.unattributable = true;
+    return;
+  }
+  if (item.source?.overwrite === true || item.source?.mode === "update" || item.citation?.mode === "update") {
+    found.unattributable = true;
+  }
+  let attributed = 0;
+  for (const link of Array.isArray(item.links) ? item.links : []) {
+    if (link?.targetType === "person") {
+      const pid = nonEmptyId(link?.targetId);
+      if (pid) {
+        found.personIds.push(pid);
+        attributed += 1;
+      } else {
+        found.unattributable = true;
+      }
+    } else {
+      found.unattributable = true;
+    }
+  }
+  for (const fact of Array.isArray(item.facts) ? item.facts : []) {
+    const pid = nonEmptyId(fact?.personId);
+    if (pid) {
+      found.personIds.push(pid);
+      attributed += 1;
+    } else {
+      found.unattributable = true;
+    }
+  }
+  for (const persona of Array.isArray(item.personas) ? item.personas : []) {
+    const pid = nonEmptyId(persona?.personId);
+    if (pid) {
+      found.personIds.push(pid);
+      attributed += 1;
+    }
+  }
+  if (attributed === 0) found.unattributable = true;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectResearchIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+  if (!item || typeof item !== "object") {
+    found.unattributable = true;
+    return;
+  }
+  if (!item.task && !item.finding) found.unattributable = true;
+  if (item.task) {
+    const pid = nonEmptyId(item.task?.personId);
+    if (item.task?.mode === "update" || !pid) found.unattributable = true;
+    else found.personIds.push(pid);
+  }
+  if (item.finding) {
+    const eid = nonEmptyId(item.finding?.entityId);
+    if (item.finding?.mode === "update" || item.finding?.entityType !== "person" || !eid) {
+      found.unattributable = true;
+    } else {
+      found.personIds.push(eid);
+    }
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function collectStoryIds(found: NamedRecords, item: Record<string, any> | null | undefined) {
+  if (!item || typeof item !== "object") {
+    found.unattributable = true;
+    return;
+  }
+  const pid = nonEmptyId(item.personId);
+  if (pid) found.personIds.push(pid);
+  if (
+    item.mode === "update" ||
+    !pid ||
+    nonEmptyId(item.relationshipId) !== null ||
+    (Array.isArray(item.contextPackIds) && item.contextPackIds.length > 0)
+  ) {
+    found.unattributable = true;
+  }
 }
 
 /**
@@ -245,43 +374,39 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       break;
     }
     case "family_history_save_person": {
-      pushId(found.personIds, args.personId);
+      if (args.mode === "update") {
+        const pid = nonEmptyId(args.personId);
+        if (pid) found.personIds.push(pid);
+        else found.unattributable = true;
+      } else {
+        pushId(found.personIds, args.personId);
+      }
       break;
     }
     case "family_history_save_relationship": {
-      pushId(found.personIds, args.person1);
-      pushId(found.personIds, args.person2);
-      // Existing citation IDs can point to evidence outside the selected people.
-      if (args.mode === "update" || (Array.isArray(args.citationIds) && args.citationIds.length > 0)) found.unattributable = true;
+      collectRelationshipIds(found, args);
       break;
     }
     case "family_history_save_event": {
-      for (const role of Array.isArray(args.personRoles) ? args.personRoles : []) {
-        pushId(found.personIds, role?.personId);
-      }
-      if (args.mode === "update") found.unattributable = true;
+      collectEventIds(found, args);
       break;
     }
     case "family_history_save_source_evidence": {
-      if (args.source?.overwrite === true) found.unattributable = true;
-      for (const link of Array.isArray(args.links) ? args.links : []) {
-        if (link?.targetType === "person") pushId(found.personIds, link?.targetId);
-        else found.unattributable = true;
-      }
-      for (const fact of Array.isArray(args.facts) ? args.facts : []) {
-        pushId(found.personIds, fact?.personId);
-      }
+      collectEvidenceIds(found, args);
       break;
     }
     case "family_history_save_research_work": {
-      pushId(found.personIds, args.task?.personId);
-      if (args.finding?.entityType === "person") pushId(found.personIds, args.finding?.entityId);
-      else if (args.finding?.entityId) found.unattributable = true;
+      collectResearchIds(found, args);
       break;
     }
     case "family_history_save_story_work": {
-      pushId(found.personIds, args.personId);
-      if (args.mode === "update") found.unattributable = true;
+      collectStoryIds(found, args);
+      break;
+    }
+    case "family_history_unpublish_story": {
+      // Story ownership and person boundary are resolved authoritatively in Convex
+      // (`unpublishStory`) so selected-people grants can unpublish stories about
+      // approved people while queue_only grants are refused outright by boundaryPermits.
       break;
     }
     case "family_history_add_source_content": {
@@ -295,48 +420,39 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       for (const key of ["places", "topics", "connections"]) {
         if (Array.isArray(args[key]) && args[key].length > 0) found.unattributable = true;
       }
-      for (const evidence of Array.isArray(args.evidence) ? args.evidence : []) {
-        if (evidence?.source?.overwrite === true) found.unattributable = true;
-        for (const persona of Array.isArray(evidence?.personas) ? evidence.personas : []) {
-          pushId(found.personIds, persona?.personId);
+      pushId(found.personIds, args.personId);
+      if (args.person) {
+        if (args.person.mode === "update") {
+          const pid = nonEmptyId(args.person.personId);
+          if (pid) found.personIds.push(pid);
+          else found.unattributable = true;
+        } else {
+          pushId(found.personIds, args.person.personId);
         }
       }
-      pushId(found.personIds, args.personId);
-      pushId(found.personIds, args.person?.personId);
       for (const person of Array.isArray(args.people) ? args.people : []) {
-        pushId(found.personIds, person?.personId);
+        if (person?.mode === "update") {
+          const pid = nonEmptyId(person?.personId);
+          if (pid) found.personIds.push(pid);
+          else found.unattributable = true;
+        } else {
+          pushId(found.personIds, person?.personId);
+        }
       }
       for (const relationship of Array.isArray(args.relationships) ? args.relationships : []) {
-        pushId(found.personIds, relationship?.person1);
-        pushId(found.personIds, relationship?.person2);
-        if (relationship?.mode === "update" || (Array.isArray(relationship?.citationIds) && relationship.citationIds.length > 0)) found.unattributable = true;
+        collectRelationshipIds(found, relationship);
       }
       for (const event of Array.isArray(args.events) ? args.events : []) {
-        for (const role of Array.isArray(event?.personRoles) ? event.personRoles : []) {
-          pushId(found.personIds, role?.personId);
-        }
-        if (event?.mode === "update") found.unattributable = true;
+        collectEventIds(found, event);
       }
       for (const evidence of Array.isArray(args.evidence) ? args.evidence : []) {
-        for (const link of Array.isArray(evidence?.links) ? evidence.links : []) {
-          if (link?.targetType === "person") pushId(found.personIds, link?.targetId);
-          else found.unattributable = true;
-        }
-        for (const fact of Array.isArray(evidence?.facts) ? evidence.facts : []) {
-          pushId(found.personIds, fact?.personId);
-        }
+        collectEvidenceIds(found, evidence);
       }
       for (const story of Array.isArray(args.stories) ? args.stories : []) {
-        pushId(found.personIds, story?.personId);
-        if (story?.mode === "update") found.unattributable = true;
+        collectStoryIds(found, story);
       }
       if (args.research) {
-        pushId(found.personIds, args.research?.task?.personId);
-        if (args.research?.finding?.entityType === "person") {
-          pushId(found.personIds, args.research.finding.entityId);
-        } else if (args.research?.finding?.entityId) {
-          found.unattributable = true;
-        }
+        collectResearchIds(found, args.research);
       }
       break;
     }
@@ -451,9 +567,9 @@ export function decideToolAccess(params: {
   // Unknown tool names receive a generic refusal; known public tools name the
   // missing power so the person can understand and restore the right limit.
   if (!tool) return refusal("SCOPE_NOT_GRANTED");
-  // Only the fixed-shape exposure-reduction operation has this exemption.
-  if (tool.activeGrantOnly) return { allowed: true, tool };
-  if (!effectiveScopes(grant).includes(tool.requiredScope)) return {
+  // Only the fixed-shape exposure-reduction operation may bypass removed powers
+  // (scopes), never record boundaries such as queue_only or selected_people.
+  if (!tool.activeGrantOnly && !effectiveScopes(grant).includes(tool.requiredScope)) return {
     ...refusal("SCOPE_NOT_GRANTED"), message: `Missing power: ${tool.requiredScope}. Only the person can restore it.`,
     recovery: `Only the person can restore this power at ${CONNECTION_SETTINGS_URL}.`,
   };

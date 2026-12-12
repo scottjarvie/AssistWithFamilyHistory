@@ -34,6 +34,8 @@ import { ExportPromptDialog } from "@/features/source-docs/components/ExportProm
 import { ImportResultsDialog } from "@/features/source-docs/components/ImportResultsDialog";
 import { buildExportPrompt, SYSTEM_PROMPTS } from "@/lib/ai/promptBuilder";
 import { getAiPrivacyDisclosure } from "@/lib/ai/privacy";
+import { loadProviderSettings } from "@/lib/ai/providerSettingsStorage";
+import { useVaultOwnerId } from "@/components/layout/VaultOwnerContext";
 import { generateContextualizedDocument } from "@/features/source-docs/lib/contextualizedDocGenerator";
 import { loadSourceDocAiWorkspace } from "@/features/source-docs/lib/loadSourceDocAiWorkspace";
 
@@ -99,6 +101,7 @@ function validateStageResult(stage: Stage, data: unknown): unknown {
 
 export default function AIProcessingPage({ params }: PageProps) {
   const { personId } = use(params);
+  const vaultOwnerId = useVaultOwnerId();
   const router = useRouter();
   const searchParams = useSearchParams();
   const runId = searchParams.get("run");
@@ -249,8 +252,7 @@ export default function AIProcessingPage({ params }: PageProps) {
       return;
     }
 
-    const settingsRaw = localStorage.getItem("telltheirstories-settings");
-    const settings = settingsRaw ? JSON.parse(settingsRaw) : {};
+    const settings = loadProviderSettings(vaultOwnerId);
 
     if (!settings.openRouterApiKey) {
       toast.error("Please set your OpenRouter API key in Settings");
