@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from
 import type { Doc, Id } from "./_generated/dataModel";
 import { buildPeopleRows, isPublicStoryMedia, getPersonLifespan, loadPersonScopedSnapshot, type VaultSnapshot } from "./vault";
 import { counterShard, ownerTableCounter, scopedReadsReady } from "./vaultCounts";
+import { personStoryRows, writeStoryFacts } from "./storyList";
 import { missingFlags, orderedNumber, STALE_AGE, staleCount, type OperationRow, type OperationsPage, type ReadinessPage } from "./personScoreModel";
 export function personScore(snapshot: VaultSnapshot, personId: Id<"persons">) {
     const row = buildPeopleRows({ ...snapshot, people: snapshot.people.filter(p => p._id === personId) })[0];
@@ -49,6 +50,7 @@ async function put(ctx: Pick<MutationCtx, "db">, id: string, next: Value | null)
     // Complete every budgeted read before the first write: inline refresh can
     // catch a budget deferral and commit its source edit in the same transaction.
     const reviews = await ctx.db.query("personScoreReviews").withIndex("by_record", q => q.eq("recordId", id)).collect();
+    const storyRows = await personStoryRows(ctx, id);
     const shard = counterShard(id);
     const counters = [];
     for (const vaultOwnerId of new Set([old?.vaultOwnerId, next?.vaultOwnerId].filter((owner): owner is string => !!owner))) {
@@ -66,6 +68,7 @@ async function put(ctx: Pick<MutationCtx, "db">, id: string, next: Value | null)
     if (next) for (const reviewedAt of next.reviews) await ctx.db.insert("personScoreReviews", { recordId: id, vaultOwnerId: next.vaultOwnerId, reviewedAt });
     if (next) { if (old) await ctx.db.replace(old._id, next); else await ctx.db.insert("personScoreRows", next); }
     else if (old) await ctx.db.delete(old._id);
+    if (storyRows.length) await writeStoryFacts(ctx, storyRows, next as Doc<"personScoreRows"> | null);
 }
 /** v6 already maintains the scores, totals, and review rows. Only populate
  * the new Audit index fields so Operations can keep using its current totals. */

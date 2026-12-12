@@ -1261,7 +1261,7 @@ export function buildStoryIndexRow(snapshot: VaultSnapshot, story: Doc<"stories"
   });
 }
 
-function projectedStoryIndexRow(story: Doc<"stories">, score?: Doc<"personScoreRows">) {
+export function projectedStoryIndexRow(story: Doc<"stories">, score?: Doc<"personScoreRows">) {
   const meta = score?.storyIndexMeta;
   if (!meta || !score.readiness || score.rowType !== "person" ||
       score.vaultOwnerId !== story.vaultOwnerId || score.readiness._id !== story.personId)
@@ -1291,16 +1291,29 @@ function projectedStoryIndexRow(story: Doc<"stories">, score?: Doc<"personScoreR
   });
 }
 
+/** During guest adoption the old owner can still have a score pending removal.
+ * Dependency discovery hands off to per-person invalidation before clearing its last job. */
+export async function ownerJobPending(ctx: Pick<QueryCtx, "db">, owner: string) {
+  return owner.startsWith("guest_") || !!await ctx.db.query("peopleExplorerDependencyFailures")
+    .withIndex("by_job_owner", q => q.eq("job.owner", owner)).first();
+}
+
+export const STORY_PAGE = 10;
 export const getStoriesIndex = internalQuery({
-  args: {vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null()))},
+  args: {
+    vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())),
+    /** A page already chosen by storyList.ts, in order. Ownership is checked again here. */
+    storyIds: v.optional(v.array(v.id("stories"))),
+  },
   handler: async (ctx, args) => {
     const owner = normalizeVaultOwnerId(args.vaultOwnerId);
-    const result = await ctx.db.query("stories").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc")
-      .paginate({cursor: args.cursor ?? null, numItems: 10, maximumRowsRead: 10, maximumBytesRead: 250_000});
-    // During guest adoption the old owner can still have a score pending removal.
-    // Dependency discovery hands off to per-person invalidation before clearing its last job.
-    const pending = owner.startsWith("guest_") || await ctx.db.query("peopleExplorerDependencyFailures")
-      .withIndex("by_job_owner", q => q.eq("job.owner", owner)).first();
+    const result = args.storyIds ? {
+      isDone: true, continueCursor: "",
+      page: (await Promise.all(args.storyIds.slice(0, STORY_PAGE).map(id => ctx.db.get(id))))
+        .filter((story): story is Doc<"stories"> => !!story && story.archivedAt === undefined && normalizeVaultOwnerId(story.vaultOwnerId) === owner),
+    } : await ctx.db.query("stories").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc")
+      .paginate({cursor: args.cursor ?? null, numItems: STORY_PAGE, maximumRowsRead: STORY_PAGE, maximumBytesRead: 250_000});
+    const pending = await ownerJobPending(ctx, owner);
     const ids = new Set(result.page.flatMap(story => story.personId && !pending ? [story.personId] : []));
     const scores = new Map(await Promise.all([...ids].map(async id => [
       id, await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", id)).unique(),

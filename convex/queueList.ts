@@ -1,0 +1,290 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { queueIdentity, suggestionWithinPeople } from "../lib/queue/identity";
+import { QUEUE_LIMITS, QUEUE_STATES } from "../lib/queue/contract";
+import { queueConditionLabel } from "../lib/queue/presentation";
+import { startOfQueueWeekUTC } from "../lib/queue/viewFilters";
+import { countFacets, finishList, LIST_SCAN, matchesFacets, readCursor, scanList, sliceList, sortKey, type FacetCounts, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { listReady } from "./listCounters";
+import { matchesVaultOwner } from "./vaultCore";
+
+type QueueItem = Doc<"queueItems">;
+export const queueStateValidator = v.union(v.literal("needs_you"), v.literal("working"), v.literal("waiting_for_your_ai"), v.literal("done"));
+export const queuePriorityValidator = v.union(v.literal("high"), v.literal("normal"), v.literal("low"));
+const queueSort = v.union(v.literal("title"), v.literal("state"), v.literal("condition"), v.literal("priority"), v.literal("actor"), v.literal("updated"));
+/** Every filter a Queue list accepts. The server applies each one to the whole Queue. */
+export const queueFilterArgs = {
+  state: v.optional(queueStateValidator),
+  priority: v.optional(queuePriorityValidator),
+  suggestions: v.optional(v.boolean()),
+  archived: v.optional(v.boolean()),
+  suggestionCredentialId: v.optional(v.string()),
+  suggestionPersonIds: v.optional(v.array(v.string())),
+  actionable: v.optional(v.boolean()),
+  readyOnly: v.optional(v.boolean()),
+  q: v.optional(v.string()),
+  condition: v.optional(v.string()),
+  actor: v.optional(v.string()),
+  doneThisWeek: v.optional(v.boolean()),
+};
+export const queueOrderArgs = { sort: v.optional(queueSort), descending: v.optional(v.boolean()) };
+export type QueueFilterValues = {
+  state?: typeof queueStateValidator.type; priority?: typeof queuePriorityValidator.type;
+  suggestions?: boolean; archived?: boolean; suggestionCredentialId?: string; suggestionPersonIds?: string[];
+  actionable?: boolean; readyOnly?: boolean; q?: string; condition?: string; actor?: string; doneThisWeek?: boolean;
+};
+type QueueOrder = { sort?: typeof queueSort.type; descending?: boolean };
+
+// ---------------------------------------------------------------------------
+// Buckets: the fields a person filters by, joined into one key. An item stores
+// its key, and the owner's counter holds how many items carry each key, so any
+// combination of filters has an exact total without reading the items.
+// ---------------------------------------------------------------------------
+const BUCKET_FIELDS = ["archived", "suggestion", "state", "input", "priority", "condition", "actor"] as const;
+type Bucket = Record<typeof BUCKET_FIELDS[number], string>;
+export function queueBucket(item: QueueItem) {
+  const current = queueIdentity(item);
+  const value: Bucket = {
+    archived: item.archivedAt === undefined ? "0" : "1", suggestion: item.suggestionStatus ?? "none", state: current.state,
+    input: current.needsInput ? "1" : "0", priority: item.priority, condition: item.condition, actor: item.activeActorKind ?? "none",
+  };
+  return BUCKET_FIELDS.map(field => value[field]).join("|");
+}
+const parseBucket = (key: string) => {
+  const parts = key.split("|");
+  return Object.fromEntries(BUCKET_FIELDS.map((field, i) => [field, parts[i]])) as Bucket;
+};
+/** The counter's next buckets after one item changes. `before` and `after` are stored keys. */
+export function moveQueueBucket(buckets: Record<string, number> | undefined, before: string | undefined, after: string | undefined) {
+  const next = { ...buckets };
+  if (before === after) return next;
+  if (before !== undefined) next[before] = (next[before] ?? 0) - 1;
+  if (after !== undefined) next[after] = (next[after] ?? 0) + 1;
+  if (Object.values(next).some(n => n < 0)) throw new Error("Invalid Queue list counter; source transaction rolled back");
+  for (const [key, n] of Object.entries(next)) if (!n) delete next[key];
+  return next;
+}
+/** Guest adoption re-tags a counter beside the destination's own. Two counters would fail every Queue read. */
+export async function mergeQueueCounters(ctx: Pick<MutationCtx, "db">, owner: string, movedCounters: number) {
+  const [first, ...rest] = await ctx.db.query("queueCounters").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).take(16);
+  if (!first) return;
+  // Items that arrived without their own counter are in nobody's totals.
+  if (!movedCounters) { await ctx.db.patch(first._id, { ready: false, bucketsReady: false }); return; }
+  const merged = { ...first };
+  for (const row of rest) {
+    for (const key of ["openSuggestions", "needsInput", "totalRecords", "waiting", "working", "answered"] as const) merged[key] += row[key];
+    merged.ready &&= row.ready;
+    merged.bucketsReady = !!merged.bucketsReady && !!row.bucketsReady;
+    merged.buckets = { ...merged.buckets };
+    for (const [key, n] of Object.entries(row.buckets ?? {})) merged.buckets[key] = (merged.buckets[key] ?? 0) + n;
+    await ctx.db.delete(row._id);
+  }
+  if (rest.length) await ctx.db.replace(first._id, merged);
+}
+
+// ---------------------------------------------------------------------------
+// Filters
+// ---------------------------------------------------------------------------
+/** Which part of the Queue is listed at all: open work, suggestions, the archive, or flagged items. */
+function inScope(bucket: Bucket, filters: QueueFilterValues) {
+  const flagged = filters.state === "needs_you";
+  if ((bucket.archived === "1") !== (flagged ? false : !!filters.archived)) return false;
+  if (filters.actionable && bucket.input === "1") return false;
+  if (flagged) return bucket.input === "1";
+  if (filters.suggestions) return bucket.suggestion === "open" || (!!filters.archived && ["dismissed", "withdrawn"].includes(bucket.suggestion));
+  return !!filters.archived || bucket.suggestion !== "open";
+}
+const choices = (filters: QueueFilterValues) => ({
+  state: filters.state === "needs_you" ? undefined : filters.state, priority: filters.priority, condition: filters.condition,
+  actor: filters.actor, week: filters.doneThisWeek ? "1" : undefined,
+});
+const bucketFacets = (bucket: Bucket, thisWeek = false): NonNullable<ListRow["facets"]> => ({
+  state: [bucket.state], priority: [bucket.priority], condition: [bucket.condition],
+  actor: [bucket.actor, ...(bucket.actor === "chosen_ai" || bucket.actor === "first_party_ai" ? ["ai"] : [])],
+  week: thisWeek ? ["1"] : [],
+});
+type CountedRow = { bucket: Bucket; facets: NonNullable<ListRow["facets"]>; count?: number };
+/** State options always count open work in the chosen view, even while the flagged list is showing. */
+function queueFacets(rows: CountedRow[], filters: QueueFilterValues): FacetCounts {
+  const selected = choices(filters);
+  return {
+    ...countFacets(rows.filter(row => inScope(row.bucket, filters)), ["priority", "condition", "actor"], selected),
+    ...countFacets(rows.filter(row => inScope(row.bucket, { ...filters, state: undefined })), ["state"], { ...selected, state: undefined, week: undefined }),
+  };
+}
+/** Filters a bucket key cannot answer. These need the item itself. */
+const needsItems = (filters: QueueFilterValues) => !!filters.q?.trim() || !!filters.doneThisWeek || !!filters.readyOnly ||
+  filters.suggestionCredentialId !== undefined || filters.suggestionPersonIds !== undefined;
+function itemMatches(item: QueueItem, filters: QueueFilterValues, now: number) {
+  if (filters.suggestionCredentialId !== undefined && item.raisedByCredentialId !== filters.suggestionCredentialId) return false;
+  if (!suggestionWithinPeople(item, filters.suggestionPersonIds)) return false;
+  if (filters.readyOnly && item.condition === "retry_scheduled" && item.nextRetryAt !== undefined && item.nextRetryAt > now) return false;
+  const needle = filters.q?.trim().toLowerCase();
+  return !needle || `${item.summary} ${item.directive} ${item.requestedOutcome || ""}`.toLowerCase().includes(needle);
+}
+function finishedThisWeek(item: QueueItem, now: number) {
+  const closedAt = item.completedAt ?? item.canceledAt, week = startOfQueueWeekUTC(now);
+  return queueIdentity(item).state === "done" && typeof closedAt === "number" && closedAt >= week && closedAt < week + 7 * 86_400_000;
+}
+/** Every listed item is checked again here, against the live record, before it leaves the server. */
+function stillListed(item: QueueItem | null, owner: string, filters: QueueFilterValues, now: number): item is QueueItem {
+  if (!item || !matchesVaultOwner(item.vaultOwnerId, owner) || !itemMatches(item, filters, now)) return false;
+  const bucket = parseBucket(queueBucket(item));
+  return inScope(bucket, filters) && matchesFacets(bucketFacets(bucket, finishedThisWeek(item, now)), choices(filters));
+}
+function queueSortValue(item: QueueItem, key: NonNullable<QueueOrder["sort"]>): string | number {
+  switch (key) {
+    case "title": return sortKey(item.summary);
+    case "state": return (QUEUE_STATES as readonly string[]).indexOf(queueIdentity(item).state);
+    case "condition": return sortKey(queueConditionLabel(item.condition));
+    case "priority": return ["high", "normal", "low"].indexOf(item.priority);
+    case "actor": return item.activeActorKind ?? "";
+    case "updated": return item.updatedAt;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+export const queueContextTables = { person: "persons", relationship: "relationships", place: "places", event: "events", source: "sources", citation: "citations", media: "media", context_item: "contextItems", research_task: "researchTasks", research_check: "researchChecks", story: "stories", import_run: "importRuns", provisional_relative: "provisionalRelatives" } as const;
+export async function queueForPerson(ctx: Pick<QueryCtx, "db">, item: QueueItem, includeTitle = true) {
+  const projected = queueIdentity(item);
+  if (!item.fromRecord) return projected;
+  const table = queueContextTables[item.fromRecord.kind as keyof typeof queueContextTables];
+  if (!table) return { ...projected, fromRecord: undefined };
+  const id = ctx.db.normalizeId(table, item.fromRecord.refId);
+  const row = id ? await ctx.db.get(id) : null;
+  if (!row || !("vaultOwnerId" in row) || !matchesVaultOwner(row.vaultOwnerId, item.vaultOwnerId)) return { ...projected, fromRecord: undefined };
+  if (!includeTitle) return projected; // Queue references never grant record-content reads.
+  const data = row as unknown as { title?: string; label?: string; name?: string | { given?: string; surname?: string } };
+  const name = typeof data.name === "string" ? data.name : [data.name?.given, data.name?.surname].filter(Boolean).join(" ");
+  return { ...projected, fromRecordTitle: data.title || data.label || name || item.fromRecord.kind.replaceAll("_", " ") };
+}
+const counterFor = (ctx: Pick<QueryCtx, "db">, owner: string) =>
+  ctx.db.query("queueCounters").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).unique();
+/** AWL-0016: person-private suggestions share the Queue but are never actionable. */
+export async function readQueueCounts(ctx: Pick<QueryCtx, "db">, owner: string) {
+  const counter = await counterFor(ctx, owner);
+  if (counter) {
+    return counter.ready ? { available: true, suggestions: counter.openSuggestions, needsInput: counter.needsInput }
+      : { available: false, suggestions: null, needsInput: null };
+  }
+  const item = await ctx.db.query("queueItems").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).first();
+  return item ? { available: false, suggestions: null, needsInput: null } : { available: true, suggestions: 0, needsInput: 0 };
+}
+/** The owner's exact buckets, or null while any item may be uncounted. */
+async function readyBuckets(ctx: Pick<QueryCtx, "db">, owner: string) {
+  const counter = await counterFor(ctx, owner);
+  if (!counter || counter.bucketsReady === false) return null;
+  if (!counter.bucketsReady && !await listReady(ctx, "queue")) return null;
+  return Object.entries(counter.buckets ?? {}).map(([key, count]): CountedRow & { key: string; count: number } => {
+    const bucket = parseBucket(key);
+    return { key, count, bucket, facets: bucketFacets(bucket) };
+  });
+}
+/** Past this many index ranges, scanning is simpler than merging. */
+const MERGE_LIMIT = 24;
+const pageArgs = { vaultOwnerId: v.string(), ...queueFilterArgs, originTitles: v.optional(v.boolean()), includeCounts: v.optional(v.boolean()), now: v.number() };
+type QueuePageRows = { page: QueueItem[]; counts?: Awaited<ReturnType<typeof readQueueCounts>> };
+
+/** The newest-first page read straight from the bucket index, with exact totals from the counter.
+ * Otherwise it returns the buckets worth scanning; null means all of them are unknown. */
+export const browse = internalQuery({
+  args: { ...pageArgs, ...queueOrderArgs, facets: v.optional(v.boolean()), cursor: v.union(v.string(), v.null()), limit: v.number() },
+  handler: async (ctx, args): Promise<{ scan: string[] | null } | QueuePageRows & ListSummary & { facets?: FacetCounts }> => {
+    const buckets = await readyBuckets(ctx, args.vaultOwnerId);
+    if (!buckets) return { scan: null };
+    const matching = buckets.filter(row => inScope(row.bucket, args) && matchesFacets(row.facets, { ...choices(args), week: undefined }));
+    if (needsItems(args) || args.sort || args.descending || matching.length > MERGE_LIMIT) {
+      const wanted = args.facets ? buckets.filter(row => inScope(row.bucket, args) || inScope(row.bucket, { ...args, state: undefined })) : matching;
+      return { scan: wanted.map(row => row.key) };
+    }
+    const scope = queueScope(args), limit = Math.max(1, Math.min(args.limit, QUEUE_LIMITS.itemPage));
+    const start = args.cursor ? readCursor(args.cursor, scope).at : null;
+    const items = new Map<string, QueueItem>();
+    await Promise.all(matching.map(async ({ key }) => {
+      const base = ctx.db.query("queueItems");
+      if (!start) {
+        for (const item of await base.withIndex("by_owner_bucket_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId).eq("listBucket", key)).order("desc").take(limit + 1)) items.set(item._id, item);
+        return;
+      }
+      const [updatedAt, created] = [-Number(start[0]), -Number(start[1])];
+      // Items saved in the same millisecond continue by creation time, then everything older.
+      const [tied, older] = await Promise.all([
+        base.withIndex("by_owner_bucket_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId).eq("listBucket", key).eq("updatedAt", updatedAt).lte("_creationTime", created)).order("desc").take(limit + 8),
+        ctx.db.query("queueItems").withIndex("by_owner_bucket_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId).eq("listBucket", key).lt("updatedAt", updatedAt)).order("desc").take(limit + 1),
+      ]);
+      for (const item of [...tied, ...older]) items.set(item._id, item);
+    }));
+    const { ids, nextCursor } = sliceList([...items.values()].map(item => ({ id: String(item._id), at: [-item.updatedAt, -item._creationTime] })),
+      { order: { sorted: false, descending: false }, cursor: args.cursor, limit, scope });
+    return {
+      page: await Promise.all(ids.map(id => queueForPerson(ctx, items.get(id)!, !!args.originTitles))),
+      nextCursor, total: matching.reduce((sum, row) => sum + row.count, 0), totalIsExact: true,
+      ...(args.facets ? { facets: queueFacets(buckets, args) } : {}),
+      ...(args.includeCounts ? { counts: await readQueueCounts(ctx, args.vaultOwnerId) } : {}),
+    };
+  },
+});
+/** One bounded index page, reduced to what filtering, counting and ordering need. */
+export const scan = internalQuery({
+  args: { vaultOwnerId: v.string(), ...queueFilterArgs, sort: v.optional(queueSort), now: v.number(), bucket: v.optional(v.string()), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const base = ctx.db.query("queueItems");
+    const result = await (args.bucket !== undefined
+      ? base.withIndex("by_owner_bucket_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId).eq("listBucket", args.bucket))
+      : base.withIndex("by_owner_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId)))
+      .order("desc").paginate({ cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
+    return { scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, rows: result.page.filter(item => itemMatches(item, args, args.now)).map(item => ({
+      id: String(item._id), updatedAt: item.updatedAt, created: item._creationTime, bucket: queueBucket(item),
+      ...(args.doneThisWeek ? { thisWeek: finishedThisWeek(item, args.now) } : {}), ...(args.sort ? { sort: queueSortValue(item, args.sort) } : {}),
+    })) };
+  },
+});
+/** The chosen page, read again by ID with every filter and the owner rechecked. */
+export const rows = internalQuery({
+  args: { ...pageArgs, ids: v.array(v.string()) },
+  handler: async (ctx, args): Promise<QueuePageRows> => {
+    const items = await Promise.all(args.ids.slice(0, QUEUE_LIMITS.itemPage).map(async value => {
+      const id = ctx.db.normalizeId("queueItems", value);
+      return id && ctx.db.get(id);
+    }));
+    return {
+      page: await Promise.all(items.filter((item): item is QueueItem => stillListed(item, args.vaultOwnerId, args, args.now)).map(item => queueForPerson(ctx, item, !!args.originTitles))),
+      ...(args.includeCounts ? { counts: await readQueueCounts(ctx, args.vaultOwnerId) } : {}),
+    };
+  },
+});
+
+const queueScope = (args: QueueFilterValues & QueueOrder & { vaultOwnerId: string }) => ["queue", args.vaultOwnerId, args.state, args.priority,
+  !!args.suggestions, !!args.archived, args.suggestionCredentialId, args.suggestionPersonIds && [...args.suggestionPersonIds].sort(), !!args.actionable, !!args.readyOnly,
+  args.q?.trim().toLowerCase() || undefined, args.condition, args.actor, !!args.doneThisWeek, args.sort, !!args.descending];
+export type QueueList = QueuePageRows & ListSummary & { facets?: FacetCounts };
+/** Filter, search, sort and count the whole Queue. `vaultOwnerId` must already be authorized. */
+export async function readQueueList(ctx: Pick<ActionCtx, "runQuery">, args: QueueFilterValues & QueueOrder & {
+  vaultOwnerId: string; cursor: string | null; limit: number; now: number;
+  originTitles?: boolean; includeCounts?: boolean; /** Filter option counts, for the person's own page only. */ facets?: boolean;
+}): Promise<QueueList> {
+  const { cursor, limit: asked, facets: wantsFacets, originTitles, includeCounts, sort, descending, ...filters } = args;
+  const limit = Math.max(1, Math.min(asked, QUEUE_LIMITS.itemPage));
+  const browsed = await ctx.runQuery(internal.queueList.browse, args);
+  if (!("scan" in browsed)) return browsed;
+  const scans = await Promise.all((browsed.scan ?? [undefined]).map(bucket =>
+    scanList(next => ctx.runQuery(internal.queueList.scan, { ...filters, sort, bucket, cursor: next }))));
+  // An item that changed bucket mid-scan can be read twice; its first reading counts.
+  const found = new Map(scans.flatMap(scan => scan.pages).flatMap(page => page.rows).map(row => [row.id, row]));
+  const counted = [...found.values()].map(row => {
+    const bucket = parseBucket(row.bucket);
+    return { ...row, bucket, facets: bucketFacets(bucket, row.thisWeek), at: [-row.updatedAt, -row.created] };
+  });
+  const { ids, nextCursor, total, totalIsExact } = finishList(counted.filter(row => inScope(row.bucket, args)), {
+    facetKeys: [], selected: choices(args), complete: scans.every(scan => scan.complete),
+    order: { sorted: !!sort, descending: !!descending }, cursor, limit, scope: queueScope(args),
+  });
+  return {
+    ...await ctx.runQuery(internal.queueList.rows, { ...filters, originTitles, includeCounts, ids }),
+    nextCursor, total, totalIsExact, ...(wantsFacets ? { facets: queueFacets(counted, args) } : {}),
+  };
+}

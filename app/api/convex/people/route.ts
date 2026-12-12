@@ -24,6 +24,9 @@ export async function GET(request: Request) {
       backendDescription: ready.description,
       people: page.page,
       count: page.page.length,
+      total: page.total,
+      totalIsExact: page.totalIsExact,
+      nextCursor: page.nextCursor,
       continueCursor: page.continueCursor,
       isDone: page.isDone,
     });

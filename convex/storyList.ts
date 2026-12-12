@@ -1,0 +1,187 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { StoryListFacts } from "../lib/vault/peopleExplorerValidator";
+import { finishList, LIST_SCAN, scanList, sortKey, type FacetCounts, type ListSummary } from "../lib/collections/serverList";
+import { listReady } from "./listCounters";
+import { buildStoryIndexRow, loadStoryScopedSnapshot, ownerJobPending, projectedStoryIndexRow, type VaultSnapshot } from "./vault";
+import { normalizeVaultOwnerId } from "./vaultCore";
+
+type Writer = { db: MutationCtx["db"] };
+type ListStory = Pick<Doc<"stories">, "_id" | "_creationTime" | "title" | "type" | "status" | "updatedAt" | "personId">;
+
+export const storyStatus = v.union(v.literal("draft"), v.literal("review"), v.literal("published"));
+export const storyWorkflow = v.union(v.literal("needs_genealogy_evidence"), v.literal("needs_context_research"), v.literal("ready_to_draft"), v.literal("ready_to_review"), v.literal("published"));
+const storySort = v.union(v.literal("title"), v.literal("person"), v.literal("kind"), v.literal("status"), v.literal("sources"), v.literal("places"), v.literal("context"), v.literal("ready"), v.literal("warnings"));
+export const storyListArgs = {
+  q: v.optional(v.string()), status: v.optional(storyStatus), workflow: v.optional(storyWorkflow),
+  sort: v.optional(storySort), descending: v.optional(v.boolean()),
+};
+export type StoryListArgs = {
+  q?: string; status?: typeof storyStatus.type; workflow?: typeof storyWorkflow.type;
+  sort?: typeof storySort.type; descending?: boolean;
+};
+
+/** The one warning that belongs to the story rather than its person. */
+const draftWarning = (status: string) => status === "draft" ? 1 : 0;
+/** Person-level facts only, so one person's facts serve every story about them. */
+function factsOf(row: ReturnType<typeof buildStoryIndexRow>): StoryListFacts {
+  return {
+    person: row.person?.displayName || "Unlinked story", workflow: row.storyWorkflow,
+    sources: row.evidenceCount, places: row.placeCount, context: row.contextReportCount,
+    ready: row.readiness?.completionPercent ?? 0, warnings: row.publishWarnings.length - draftWarning(row.status),
+  };
+}
+/** Undefined while the person's projection cannot answer. The reader then asks the source records. */
+function projectedFacts(story: Doc<"stories">, score: Doc<"personScoreRows"> | null | undefined) {
+  if (!story.personId) return factsOf(buildStoryIndexRow(NO_RECORDS, story));
+  const row = projectedStoryIndexRow(story, score ?? undefined);
+  return "person" in row ? factsOf(row) : undefined;
+}
+const NO_RECORDS: VaultSnapshot = {
+  people: [], relationships: [], events: [], personEvents: [], places: [], sources: [], citations: [], citationLinks: [],
+  sourceFacts: [], media: [], contextItems: [], importRuns: [], researchTasks: [], researchLog: [], documents: [], stories: [],
+  storyReviewEvents: [], historicalContext: [], researchChecks: [], provisionalRelatives: [],
+};
+
+const scoreFor = (ctx: Pick<QueryCtx, "db">, personId: string) =>
+  ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", personId)).unique();
+
+/** Called for every stories write, and by the backfill. `story` is null once deleted. */
+export async function syncStoryRow(ctx: Writer, id: string, story: Doc<"stories"> | null) {
+  const storyId = ctx.db.normalizeId("stories", id);
+  if (!storyId) return;
+  const old = await ctx.db.query("storyListRows").withIndex("by_story", q => q.eq("storyId", storyId)).unique();
+  if (!story?.vaultOwnerId || story.archivedAt !== undefined) {
+    if (old) await ctx.db.delete(old._id);
+    return;
+  }
+  // A story changing vaults waits for its person's rebuild in the new vault.
+  const moved = old && old.vaultOwnerId !== story.vaultOwnerId;
+  const facts = projectedFacts(story, story.personId && !moved ? await scoreFor(ctx, story.personId) : null);
+  const value = {
+    storyId, vaultOwnerId: story.vaultOwnerId, ...(story.personId ? { personId: story.personId } : {}),
+    title: story.title, kind: story.type, status: story.status,
+    updatedAt: story.updatedAt, storyCreated: story._creationTime, ...(facts ? { facts } : {}),
+  };
+  if (old) await ctx.db.replace(old._id, value); else await ctx.db.insert("storyListRows", value);
+}
+/** Split so a budgeted caller can finish every read before its first write. */
+export const personStoryRows = (ctx: Writer, personId: string) => {
+  const id = ctx.db.normalizeId("persons", personId);
+  return id ? ctx.db.query("storyListRows").withIndex("by_person", q => q.eq("personId", id)).collect() : Promise.resolve([]);
+};
+export async function writeStoryFacts(ctx: Writer, rows: Doc<"storyListRows">[], score: Doc<"personScoreRows"> | null) {
+  for (const row of rows) {
+    const facts = score ? projectedFacts({ _id: row.storyId, personId: row.personId, vaultOwnerId: row.vaultOwnerId, title: row.title, status: row.status } as Doc<"stories">, score) : undefined;
+    if (JSON.stringify(facts) !== JSON.stringify(row.facts)) await ctx.db.patch(row._id, { facts });
+  }
+}
+/** A queued person refresh makes these facts unknown, not merely old. */
+export async function clearStoryFacts(ctx: Writer, personId: string) {
+  await writeStoryFacts(ctx, await personStoryRows(ctx, personId), null);
+}
+
+type ScannedStory = { id: Id<"stories">; personId?: Id<"persons">; title: string; kind: string; status: string; at: [number, number]; facts?: StoryListFacts };
+const scanned = (story: ListStory, facts?: StoryListFacts): ScannedStory => ({
+  id: story._id, ...(story.personId ? { personId: story.personId } : {}), title: story.title, kind: story.type, status: story.status,
+  at: [-story.updatedAt, -story._creationTime], ...(facts ? { facts } : {}),
+});
+/** One bounded index page of the vault's active stories, without their text. */
+export const scan = internalQuery({
+  args: { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const owner = normalizeVaultOwnerId(args.vaultOwnerId), pending = await ownerJobPending(ctx, owner);
+    const at = { cursor: args.cursor, maximumBytesRead: LIST_SCAN.pageBytes };
+    if (await listReady(ctx, "stories")) {
+      const result = await ctx.db.query("storyListRows").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner)).order("desc")
+        .paginate({ ...at, numItems: LIST_SCAN.pageRows });
+      return { scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, rows: result.page.map(row => scanned(
+        { _id: row.storyId, _creationTime: row.storyCreated, title: row.title, type: row.kind as ListStory["type"], status: row.status, updatedAt: row.updatedAt, personId: row.personId },
+        pending && row.personId ? undefined : row.facts)) };
+    }
+    // Until the read model is built, read the stories themselves.
+    const result = await ctx.db.query("stories").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc")
+      .paginate({ ...at, numItems: 250 });
+    const people = new Set(result.page.flatMap(story => story.personId && !pending ? [story.personId] : []));
+    const scores = new Map(await Promise.all([...people].map(async id => [id, await scoreFor(ctx, id)] as const)));
+    return { scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
+      rows: result.page.map(story => scanned(story, projectedFacts(story, story.personId && scores.get(story.personId)))) };
+  },
+});
+/** The original per-story evidence read, used while a person's projection is being rebuilt. */
+export const exactFacts = internalQuery({
+  args: { vaultOwnerId: v.string(), storyId: v.id("stories") },
+  handler: async (ctx, args): Promise<StoryListFacts | null> => {
+    const snapshot = await loadStoryScopedSnapshot(ctx, normalizeVaultOwnerId(args.vaultOwnerId), args.storyId, "index");
+    const story = snapshot?.stories.find(row => row._id === args.storyId);
+    return snapshot && story ? factsOf(buildStoryIndexRow(snapshot, story)) : null;
+  },
+});
+const BODY_BATCH = 200;
+/** Which of these stories contain the text. Stops before the read limit; `checked` says how far it got. */
+export const matchBodies = internalQuery({
+  args: { vaultOwnerId: v.string(), needle: v.string(), stories: v.array(v.object({ id: v.id("stories"), lead: v.string() })) },
+  handler: async (ctx, args) => {
+    const owner = normalizeVaultOwnerId(args.vaultOwnerId), found: Id<"stories">[] = [];
+    let checked = 0, characters = 0;
+    for (const { id, lead } of args.stories.slice(0, BODY_BATCH)) {
+      if (characters > 1_500_000) break;
+      const story = await ctx.db.get(id);
+      checked++;
+      if (!story || story.archivedAt !== undefined || normalizeVaultOwnerId(story.vaultOwnerId) !== owner) continue;
+      characters += story.content.length;
+      if (`${lead}${story.content}`.toLowerCase().includes(args.needle)) found.push(id);
+    }
+    return { found, checked };
+  },
+});
+
+/** Past these, a busy vault reports a truthful minimum instead of reading without end. */
+export const STORY_LIMITS = { unresolvedPeople: 100, bodies: 4_000 } as const;
+export type StoryListSummary = ListSummary & { facets: FacetCounts; /** Every active story, ignoring search and filters. */ collectionTotal: number };
+export const isPlainStoryList = (args: StoryListArgs) => !args.q?.trim() && !args.status && !args.workflow && !args.sort && !args.descending;
+
+/** Search, filter, sort and count across every story. `vaultOwnerId` must already be authorized. */
+export async function readStoryList(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, args: StoryListArgs & { cursor?: string | null }, limit: number): Promise<StoryListSummary & { ids: Id<"stories">[] }> {
+  const { pages, complete } = await scanList(cursor => ctx.runQuery(internal.storyList.scan, { vaultOwnerId, cursor }));
+  const stories = pages.flatMap(page => page.rows), needle = args.q?.trim().toLowerCase();
+  const facts = new Map<string, StoryListFacts>(), unresolved = new Map<string, Id<"stories">>();
+  for (const story of stories) if (!story.facts && story.personId && !unresolved.has(story.personId)) unresolved.set(story.personId, story.id);
+  const resolving = [...unresolved].slice(0, STORY_LIMITS.unresolvedPeople);
+  for (let i = 0; i < resolving.length; i += 10) await Promise.all(resolving.slice(i, i + 10).map(async ([personId, storyId]) => {
+    const exact = await ctx.runQuery(internal.storyList.exactFacts, { vaultOwnerId, storyId });
+    if (exact) facts.set(personId, exact);
+  }));
+  const rows = stories.map(story => ({ ...story, facts: story.facts ?? (story.personId ? facts.get(story.personId) : undefined) }));
+  let exact = complete, matching = rows;
+  if (needle) {
+    const lead = (row: typeof rows[number]) => `${row.title} ${row.facts?.person ?? ""} `;
+    const hits = new Set<string>(), rest: { id: Id<"stories">; lead: string }[] = [];
+    for (const row of rows) if (lead(row).toLowerCase().includes(needle)) hits.add(row.id); else rest.push({ id: row.id, lead: lead(row) });
+    for (let at = 0; at < rest.length;) {
+      if (at >= STORY_LIMITS.bodies) { exact = false; break; }
+      const result = await ctx.runQuery(internal.storyList.matchBodies, { vaultOwnerId, needle, stories: rest.slice(at, at + BODY_BATCH) });
+      for (const id of result.found) hits.add(id);
+      at += result.checked;
+    }
+    matching = rows.filter(row => hits.has(row.id));
+  }
+  const sortValue = (row: typeof rows[number], key: NonNullable<StoryListArgs["sort"]>) => {
+    if (key === "title" || key === "kind" || key === "status") return sortKey(row[key]);
+    if (key === "person") return sortKey(row.facts?.person ?? "");
+    return (row.facts?.[key] ?? 0) + (key === "warnings" ? draftWarning(row.status) : 0);
+  };
+  // Without its facts a story cannot be placed under a workflow or found by its person's name.
+  if (unresolved.size > resolving.length && (args.workflow || needle)) exact = false;
+  const { ids, ...list } = finishList(matching.map(row => ({
+    id: row.id, at: row.at, facets: { status: [row.status], workflow: row.facts ? [row.facts.workflow] : [] },
+    ...(args.sort ? { sort: sortValue(row, args.sort) } : {}),
+  })), {
+    facetKeys: ["status", "workflow"], selected: { status: args.status, workflow: args.workflow }, complete: exact,
+    order: { sorted: !!args.sort, descending: !!args.descending }, cursor: args.cursor, limit,
+    scope: ["stories", vaultOwnerId, needle, args.status, args.workflow, args.sort, !!args.descending],
+  });
+  return { ...list, ids: ids as Id<"stories">[], collectionTotal: stories.length };
+}

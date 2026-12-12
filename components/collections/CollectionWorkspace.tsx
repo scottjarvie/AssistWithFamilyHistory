@@ -27,6 +27,8 @@ type CollectionHeading = {
 type CountScope = {
   singular: string;
   total?: number;
+  /** False when the server stopped counting at a limit; the total is then shown as "N+". */
+  totalIsExact?: boolean;
   matching?: boolean;
   loaded?: boolean;
   busy?: boolean;
@@ -37,11 +39,12 @@ function createViewId() {return globalThis.crypto?.randomUUID?.() || `view-${Dat
 
 /** Full presentation over bounded, minimal server-projected DTOs.
  * Never pass raw Convex documents here: the entire rows prop is serialized to the browser.
- * Sorting/grouping/selection cover loaded rows, never imply whole-vault operations.
+ * Grouping/selection cover loaded rows, never imply whole-vault operations. Sorting does
+ * too, unless `sortedByServer`: then `rows` already arrive in the remembered order.
  */
-export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, primaryColumn, searchControls, preferenceKey, query = "", status = "", loadMoreHref, onLoadMore, noun = "records", identityLabel = "Record", naturalOrderLabel = "Recently touched", defaultGroup = "", defaultView = "auto", columnVersion = 1, naturalLabels, filters, builtInViews = [], onApplyFilters, onRenderedOrderChange, newViewLabel = "+ New view", compactPanel = false, viewScope, heading, countScope, emptyState }: {
+export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, primaryColumn, searchControls, preferenceKey, query = "", status = "", loadMoreHref, onLoadMore, noun = "records", identityLabel = "Record", naturalOrderLabel = "Recently touched", defaultGroup = "", defaultView = "auto", columnVersion = 1, naturalLabels, filters, builtInViews = [], onApplyFilters, onRenderedOrderChange, newViewLabel = "+ New view", sortedByServer = false, compactPanel = false, viewScope, heading, countScope, emptyState }: {
   heading?: CollectionHeading; countScope?: CountScope;
-  newViewLabel?: string; compactPanel?: boolean; viewScope?: {key:string;value:string}; rows: Row[]; columns: CollectionColumn<Row>[]; groups?: CollectionGroup<Row>[];
+  newViewLabel?: string; sortedByServer?: boolean; compactPanel?: boolean; viewScope?: {key:string;value:string}; rows: Row[]; columns: CollectionColumn<Row>[]; groups?: CollectionGroup<Row>[];
   rowKey: (row: Row) => string; rowTitle: (row: Row) => string; rowHref: (row: Row) => string | null;
   renderIdentity: (row: Row) => ReactNode; renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode; renderActions?: (row: Row) => ReactNode; imageSlot?: (row: Row) => ReactNode; primaryColumn?: string; searchControls: ReactNode;
   preferenceKey: string; query?: string; status?: string; loadMoreHref: string | null; onLoadMore?: () => void; noun?: string; identityLabel?: string; naturalOrderLabel?: string; defaultGroup?: string; defaultView?: CollectionView; columnVersion?: number; naturalLabels?: {forward:string;reverse:string}; filters?: Record<string, string>; builtInViews?: BuiltInCollectionView[]; onApplyFilters?:(filters:Record<string,string>)=>void; onRenderedOrderChange?:(ids:string[])=>void; emptyState: ReactNode;
@@ -81,12 +84,13 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   };
   const selectedKeys = new Set(selected);
   const visibleRows = onlySelected ? rows.filter(row => selectedKeys.has(rowKey(row))) : [...rows];
-  if (sort?.sortValue) visibleRows.sort((a, b) => {
+  if (!sortedByServer && sort?.sortValue) visibleRows.sort((a, b) => {
     const left = sort.sortValue!(a), right = sort.sortValue!(b);
     const order = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true });
     return (settings.descending ? -order : order) || rowKey(a).localeCompare(rowKey(b));
   });
-  if (!sort && settings.descending) visibleRows.reverse();
+  if (!sortedByServer && !sort && settings.descending) visibleRows.reverse();
+  const sortLabel = sortedByServer ? "Sort all records" : "Sort loaded records";
   const naturalText = naturalLabels || (naturalOrderLabel === "Recently touched" ? {forward:"Newest first ↓",reverse:"Oldest first ↑"} : {forward:"Original order",reverse:"Reverse original order"});
   const directionLabel = sort ? (settings.descending ? "Descending ↓" : "Ascending ↑") : settings.descending ? naturalText.reverse : naturalText.forward;
   const grouped = new Map<string, Row[]>();
@@ -106,12 +110,13 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const control = `${touchHeight} min-w-0 max-w-full rounded-md border border-edge bg-card px-3 text-sm text-foreground`;
   const shownCount = visibleRows.length;
   const comparisonCount = onlySelected ? rows.length : countScope?.total;
-  const compared = comparisonCount !== undefined && comparisonCount !== shownCount;
+  const minimum = !onlySelected && countScope?.totalIsExact === false;
+  const compared = comparisonCount !== undefined && (minimum || comparisonCount !== shownCount);
   const countNoun = (compared ? comparisonCount : shownCount) === 1 ? (countScope?.singular ?? noun) : noun;
   const loaded = countScope?.loaded ?? !countScope;
   const count = <p aria-live="polite" className="text-sm text-muted-foreground">
     {countScope?.busy ? "Searching…" : <>
-      <span className="figure">{shownCount.toLocaleString("en-US")}{compared ? ` of ${comparisonCount.toLocaleString("en-US")}` : ""}</span>
+      <span className="figure">{shownCount.toLocaleString("en-US")}{compared ? ` of ${comparisonCount.toLocaleString("en-US")}${minimum ? "+" : ""}` : ""}</span>
       {` ${loaded ? "loaded " : ""}${countNoun}${countScope?.matching ? " matching filters" : ""}${onlySelected ? " selected" : ""}`}
     </>}
   </p>;
@@ -139,7 +144,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
     <div className="collection-toolbar"><div className="min-w-0 flex-1">{searchControls}</div>
     <div className="mb-1 flex flex-wrap items-center gap-2" aria-label="Collection presentation">
       <IconTip hideFromMd label="Group" className={compactPanel?"hidden":""}><label className={compactPanel?"hidden":"compact-select flex min-w-0 max-w-full items-center gap-2 text-sm"}><span className="hidden md:inline">Group</span><Group aria-hidden className="size-4 md:hidden"/><select aria-label="Group records" className={control} value={group?.key || ""} onChange={(e) => update({ group: e.target.value })}><option value="">None</option>{groups.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></label></IconTip>
-      <IconTip hideFromMd label="Sort" className={compactPanel?"hidden":""}><label className={compactPanel?"hidden":"compact-select flex min-w-0 max-w-full items-center gap-2 text-sm"}><span className="hidden md:inline">Sort</span><ListFilter aria-hidden className="size-4 md:hidden"/><select aria-label="Sort loaded records" className={control} value={sort?.key || ""} onChange={(e) => update({ sort: e.target.value })}><option value="">{naturalOrderLabel}</option>{columns.filter((c) => c.sortValue).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</select></label></IconTip>
+      <IconTip hideFromMd label="Sort" className={compactPanel?"hidden":""}><label className={compactPanel?"hidden":"compact-select flex min-w-0 max-w-full items-center gap-2 text-sm"}><span className="hidden md:inline">Sort</span><ListFilter aria-hidden className="size-4 md:hidden"/><select aria-label={sortLabel} className={control} value={sort?.key || ""} onChange={(e) => update({ sort: e.target.value })}><option value="">{naturalOrderLabel}</option>{columns.filter((c) => c.sortValue).map((column) => <option key={column.key} value={column.key}>{column.label}</option>)}</select></label></IconTip>
       <IconTip hideFromMd label={directionLabel} className={compactPanel?"hidden":""}><Button variant="outline" className={compactPanel?"hidden":"min-h-11 max-md:size-11"} aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={() => update({ descending: !settings.descending })}><ArrowDownUp aria-hidden className="md:hidden"/><span className="hidden md:inline">{directionLabel}</span></Button></IconTip>
       {!compactPanel && <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={`${viewSwitchTargets} sm:ml-auto`} />}
       {compactPanel && <Button variant="outline" className="min-h-11" onClick={event=>{modalOrigin.current=event.currentTarget;setNewName("");setSaveOpen(true);}}>{newViewLabel}</Button>}
@@ -148,7 +153,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
         {compactPanel && <>
           <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={viewSwitchTargets} />
           <label className="mt-2 block text-sm">Group <select aria-label="Group records" className={`${control} mt-1 w-full`} value={group?.key || ""} onChange={e=>update({group:e.target.value})}><option value="">None</option>{groups.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}</select></label>
-          <label className="mt-3 block text-sm">Sort <select aria-label="Sort loaded records" className={`${control} mt-1 w-full`} value={sort?.key || ""} onChange={e=>update({sort:e.target.value})}><option value="">{naturalOrderLabel}</option>{columns.filter(c=>c.sortValue).map(column=><option key={column.key} value={column.key}>{column.label}</option>)}</select></label>
+          <label className="mt-3 block text-sm">Sort <select aria-label={sortLabel} className={`${control} mt-1 w-full`} value={sort?.key || ""} onChange={e=>update({sort:e.target.value})}><option value="">{naturalOrderLabel}</option>{columns.filter(c=>c.sortValue).map(column=><option key={column.key} value={column.key}>{column.label}</option>)}</select></label>
           <Button variant="outline" className="mt-2 min-h-11" aria-label="Reverse sort direction" aria-pressed={Boolean(settings.descending)} onClick={()=>update({descending:!settings.descending})}>{directionLabel}</Button>
           <label className="mt-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allSelected} onChange={()=>setSelected(allSelected?[]:rows.map(rowKey))}/>Select all loaded</label>
         </>}

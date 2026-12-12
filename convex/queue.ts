@@ -47,6 +47,8 @@ import {
   type QueueAgentToolName,
   type VerifiedQueuePrincipal,
 } from "../lib/queue/agentTools";
+import { moveQueueBucket, queueBucket, queueContextTables, queueFilterArgs, queueForPerson, queueOrderArgs, queuePriorityValidator, queueStateValidator, readQueueCounts, readQueueList, type QueueList } from "./queueList";
+import { STALE_LIST_CURSOR, type ListSummary } from "../lib/collections/serverList";
 
 /**
  * How a lapsed handoff reads once its expiry lands. AI reads show this and
@@ -66,15 +68,6 @@ function asExpired<T extends object>(item: T, transition: QueueExpiryTransition,
     nextStep: undefined,
   };
 }
-
-const queueStateValidator = v.union(
-  v.literal("needs_you"),
-  v.literal("working"),
-  v.literal("waiting_for_your_ai"),
-  v.literal("done"),
-);
-
-const queuePriorityValidator = v.union(v.literal("high"), v.literal("normal"), v.literal("low"));
 
 const contextValidator = v.union(
   v.object({ kind: v.literal("person"), refId: v.id("persons") }),
@@ -101,21 +94,6 @@ const principalValidator = v.object({
 });
 
 type QueueItem = Doc<"queueItems">;
-const queueContextTables={person:"persons",relationship:"relationships",place:"places",event:"events",source:"sources",citation:"citations",media:"media",context_item:"contextItems",research_task:"researchTasks",research_check:"researchChecks",story:"stories",import_run:"importRuns",provisional_relative:"provisionalRelatives"} as const;
-async function queueForPerson(ctx: Pick<QueryCtx,"db">, item:QueueItem, includeTitle=true) {
- const projected=queueIdentity(item);
- if (!item.fromRecord) return projected;
-
- const table=queueContextTables[item.fromRecord.kind as keyof typeof queueContextTables];
- if(!table)return {...projected,fromRecord:undefined};
- const id=ctx.db.normalizeId(table,item.fromRecord.refId);
- const row=id?await ctx.db.get(id):null;
- if(!row || !("vaultOwnerId" in row) || !matchesVaultOwner(row.vaultOwnerId,item.vaultOwnerId)) return {...projected,fromRecord:undefined};
- if(!includeTitle)return projected; // Queue references never grant record-content reads.
- const data=row as unknown as {title?:string;label?:string;name?:string|{given?:string;surname?:string}};
- const name=typeof data.name==="string"?data.name:[data.name?.given,data.name?.surname].filter(Boolean).join(" ");
- return {...projected,fromRecordTitle:data.title||data.label||name||item.fromRecord.kind.replaceAll("_"," ")};
-}
 type QueueContext = QueueItem["context"][number];
 type QueueExpiryReconciliation = { item: QueueItem | null; expired: boolean };
 
@@ -189,7 +167,7 @@ async function ensureCounters(ctx:MutationCtx,owner:string){
  const existing=await ctx.db.query("queueCounters").withIndex("by_owner",q=>q.eq("vaultOwnerId",owner)).unique();
  if(existing)return existing;
  const historic=await ctx.db.query("queueItems").withIndex("by_owner",q=>q.eq("vaultOwnerId",owner)).first();
- const id=await ctx.db.insert("queueCounters",{vaultOwnerId:owner,openSuggestions:0,needsInput:0,totalRecords:0,waiting:0,working:0,answered:0,ready:!historic,updatedAt:Date.now()});
+ const id=await ctx.db.insert("queueCounters",{vaultOwnerId:owner,openSuggestions:0,needsInput:0,totalRecords:0,waiting:0,working:0,answered:0,ready:!historic,buckets:{},bucketsReady:!historic||undefined,updatedAt:Date.now()});
  return (await ctx.db.get(id))!;
 }
 /** Every Queue write path lands here with its real before/after rows. The pulse
@@ -197,9 +175,16 @@ async function ensureCounters(ctx:MutationCtx,owner:string){
 async function updateCounters(ctx:MutationCtx,before:QueueItem|null,after:QueueItem|null,options:{pulse?:boolean}={}){
  const owner=(after??before)!.vaultOwnerId,counter=await ensureCounters(ctx,owner);
  if(options.pulse!==false)await applyQueuePulseTransition(ctx,owner,before,after);
- const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after);
- await ctx.db.patch(counter._id,{openSuggestions:counter.openSuggestions+next.suggestions-previous.suggestions,needsInput:counter.needsInput+next.input-previous.input,totalRecords:counter.totalRecords+next.total-previous.total,waiting:counter.waiting+next.waiting-previous.waiting,working:counter.working+next.working-previous.working,answered:counter.answered+next.answered-previous.answered,updatedAt:Date.now()});
- if(after&&!after.counterIncluded)await ctx.db.patch(after._id,{counterIncluded:true});
+ const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after),listBucket=after?queueBucket(after):undefined;
+ await ctx.db.patch(counter._id,{openSuggestions:counter.openSuggestions+next.suggestions-previous.suggestions,needsInput:counter.needsInput+next.input-previous.input,totalRecords:counter.totalRecords+next.total-previous.total,waiting:counter.waiting+next.waiting-previous.waiting,working:counter.working+next.working-previous.working,answered:counter.answered+next.answered-previous.answered,updatedAt:Date.now(),buckets:moveQueueBucket(counter.buckets,(before??after)?.listBucket,listBucket)});
+ if(after&&(!after.counterIncluded||after.listBucket!==listBucket))await ctx.db.patch(after._id,{counterIncluded:true,listBucket});
+}
+/** Count one item saved before list totals existed. The stored key makes a repeat harmless. */
+export async function countQueueItem(ctx:MutationCtx,item:QueueItem){
+ const counter=await ensureCounters(ctx,item.vaultOwnerId),listBucket=queueBucket(item);
+ if(item.listBucket===listBucket)return;
+ await ctx.db.patch(counter._id,{buckets:moveQueueBucket(counter.buckets,item.listBucket,listBucket)});
+ await ctx.db.patch(item._id,{listBucket});
 }
 
 /** Shared by every deletion path, including marked acceptance cleanup. */
@@ -627,15 +612,9 @@ export const completeQueueItemAsUser = mutation({
 
 const listQueueArgs = {
   vaultOwnerId: v.string(),
-  state: v.optional(queueStateValidator),
-  priority: v.optional(queuePriorityValidator),
-  suggestions: v.optional(v.boolean()),
-  archived: v.optional(v.boolean()),
-  suggestionCredentialId: v.optional(v.string()),
-  suggestionPersonIds:v.optional(v.array(v.string())),
+  ...queueFilterArgs,
+  ...queueOrderArgs,
   originTitles:v.optional(v.boolean()),
-  actionable:v.optional(v.boolean()),
-  readyOnly:v.optional(v.boolean()),
   paginationOpts: paginationOptsValidator,
 };
 
@@ -730,66 +709,35 @@ async function parseWrappedQueueCursor<T>(
   return { cutoff, inner: record.cursor };
 }
 
-export const listQueueItemsInternal = internalQuery({
-  args: { ...listQueueArgs, includeCounts: v.optional(v.boolean()), now: v.optional(v.number()) },
-  handler: async (ctx, args) => {
-    let query=ctx.db.query("queueItems").withIndex("by_owner_updated",q=>q.eq("vaultOwnerId",args.vaultOwnerId)).order("desc");
-    query=query.filter(q=>args.archived&&args.state!=="needs_you"?q.neq(q.field("archivedAt"),undefined):q.eq(q.field("archivedAt"),undefined));
-    query=query.filter(q=>args.state==="needs_you"?true:args.suggestions?q.or(q.eq(q.field("suggestionStatus"),"open"),args.archived?q.or(q.eq(q.field("suggestionStatus"),"dismissed"),q.eq(q.field("suggestionStatus"),"withdrawn")):false):args.archived?true:q.neq(q.field("suggestionStatus"),"open"));
-    if(args.suggestionCredentialId)query=query.filter(q=>q.eq(q.field("raisedByCredentialId"),args.suggestionCredentialId));
-    if(args.suggestionPersonIds!==undefined)query=query.filter(q=>q.or(q.and(q.neq(q.field("addedBy"),"ai_suggestion"),q.eq(q.field("suggestionStatus"),undefined)),...args.suggestionPersonIds!.map(id=>q.and(q.eq(q.field("fromRecord.kind"),"person"),q.eq(q.field("fromRecord.refId"),id)))));
-    if(args.actionable)query=query.filter(q=>q.and(q.eq(q.field("needsInput"),undefined),q.neq(q.field("state"),"needs_you")));
-    let readyCutoff: number | undefined;
-    let innerCursor = args.paginationOpts.cursor;
-    if (innerCursor === "") invalidQueueCursor();
-    if (args.readyOnly) {
-      if (innerCursor !== null) {
-        const parsed = await parseWrappedQueueCursor(
-          innerCursor,
-          args,
-          true,
-          (value): value is string => typeof value === "string" && value.length > 0,
-        );
-        readyCutoff = parsed.cutoff;
-        innerCursor = parsed.inner;
-      } else {
-        readyCutoff = args.now ?? Date.now();
-      }
-      const cutoff = readyCutoff!;
-      query = query.filter(q => q.or(q.neq(q.field("condition"), "retry_scheduled"), q.eq(q.field("nextRetryAt"), undefined), q.lte(q.field("nextRetryAt"), cutoff)));
-    }
-    if(args.priority)query=query.filter(q=>q.eq(q.field("priority"),args.priority));
-    if(args.state)query=query.filter(q=>{
-      if(args.state==="needs_you")return q.or(q.neq(q.field("needsInput"),undefined),q.eq(q.field("state"),"needs_you"));
-      const hasResult=q.and(q.neq(q.field("resultSummary"),undefined),q.neq(q.field("resultSummary"),""));
-      const legacy=args.state==="done"?hasResult:args.state==="working"?q.and(q.not(hasResult),q.neq(q.field("pickedUpAt"),undefined)):q.and(q.not(hasResult),q.eq(q.field("pickedUpAt"),undefined));
-      return q.or(q.eq(q.field("state"),args.state),q.and(q.eq(q.field("state"),"needs_you"),legacy));
-    });
-    const paginateSafe = async () => {
-      try {
-        return await query.paginate({ ...args.paginationOpts, cursor: innerCursor, numItems: Math.min(args.paginationOpts.numItems, QUEUE_LIMITS.itemPage) });
-      } catch (error) {
-        if (args.paginationOpts.cursor !== null) invalidQueueCursor();
-        throw error;
-      }
-    };
-    const [page, counts] = await Promise.all([
-      paginateSafe(),
-      args.includeCounts ? readQueueCounts(ctx, args.vaultOwnerId) : undefined,
-    ]);
-    const projected = await Promise.all(page.page.map(item => queueForPerson(ctx, item, !!args.originTitles)));
-    const continueCursor = args.readyOnly
-      ? (page.isDone || !page.continueCursor
-          ? ""
-          : JSON.stringify({
-              v: 1,
-              m: await signQueueCursor(args, readyCutoff!, page.continueCursor),
-              cutoff: readyCutoff!,
-              cursor: page.continueCursor,
-            }))
-      : page.continueCursor;
-    return { ...page, continueCursor, page: projected, ...(counts ? { counts } : {}) };
-  },
+/** The Queue list behind the website and every unrestricted AI connection. A
+ * readyOnly cursor also carries the moment the first page was read, so a cooldown
+ * ending between pages cannot shift the list. */
+async function listQueuePage(
+  ctx: Pick<ActionCtx, "runQuery">,
+  { paginationOpts, ...args }: Omit<Parameters<typeof readQueueList>[1], "cursor" | "limit" | "now"> & { paginationOpts: { numItems: number; cursor: string | null } },
+): Promise<QueueList> {
+  let cursor = paginationOpts.cursor, now = Date.now();
+  if (cursor === "") invalidQueueCursor();
+  if (args.readyOnly && cursor !== null) {
+    const parsed = await parseWrappedQueueCursor(cursor, args, true, (value): value is string => typeof value === "string" && value.length > 0);
+    now = parsed.cutoff!;
+    cursor = parsed.inner;
+  }
+  let result: QueueList;
+  try {
+    result = await readQueueList(ctx, { ...args, cursor, limit: paginationOpts.numItems, now });
+  } catch (error) {
+    if (cursor !== null && String(error).includes(STALE_LIST_CURSOR)) invalidQueueCursor();
+    throw error;
+  }
+  if (!args.readyOnly || !result.nextCursor) return result;
+  return { ...result, nextCursor: JSON.stringify({ v: 1, m: await signQueueCursor(args, now, result.nextCursor), cutoff: now, cursor: result.nextCursor }) };
+}
+type QueueListPage = PaginationResult<QueueItem> & ListSummary;
+/** One list shape for the website and AI. `total` leaves out rows that stopped matching while this page was read. */
+const queueListPage = (result: ListSummary, page: QueueItem[], dropped: number): QueueListPage => ({
+  page, nextCursor: result.nextCursor, continueCursor: result.nextCursor ?? "", isDone: !result.nextCursor,
+  total: Math.max(0, result.total - dropped), totalIsExact: result.totalIsExact,
 });
 
 /**
@@ -800,7 +748,7 @@ export const listQueueItemsInternal = internalQuery({
  */
 export const listAllowedQueueItemsInternal = internalQuery({
   args: { ...listQueueArgs, queueItemIds: v.array(v.string()), now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
+  handler: async (ctx, args): Promise<QueueListPage> => {
     const cursor = args.paginationOpts.cursor;
     const allowedIds = new Set<Id<"queueItems">>();
     for (const raw of args.queueItemIds) {
@@ -874,22 +822,27 @@ export const listAllowedQueueItemsInternal = internalQuery({
         ? JSON.stringify({ v: 1, m, cutoff, cursor: inner })
         : JSON.stringify({ v: 1, m, cursor: inner });
     }
+    // Named items are read in full, so this total is always exact and never counts anything outside the grant.
     return {
       page,
       isDone,
       continueCursor,
+      nextCursor: continueCursor || null,
+      total: rows.length,
+      totalIsExact: true,
     };
   },
 });
 
 export const listQueueItems = action({
   args: listQueueArgs,
-  handler: async (ctx, args): Promise<PaginationResult<QueueItem> & { counts: Awaited<ReturnType<typeof readQueueCounts>> }> => {
+  handler: async (ctx, args): Promise<QueueListPage & { counts: Awaited<ReturnType<typeof readQueueCounts>>; facets: QueueList["facets"] }> => {
     const decision = await authorizeQueueTenantAction(ctx, "queue.listQueueItems", args.vaultOwnerId);
-    const result = await ctx.runQuery(internal.queue.listQueueItemsInternal, {
+    const result = await listQueuePage(ctx, {
       ...args,
       originTitles:true,
       includeCounts: true,
+      facets: true,
       vaultOwnerId: decision.owner,
     });
     const page: QueueItem[] = [];
@@ -913,7 +866,7 @@ export const listQueueItems = action({
     const counts = reconciledExpiry || !result.counts
       ? await ctx.runMutation(api.queue.queueCounts, { vaultOwnerId: decision.owner })
       : result.counts;
-    return { ...result, counts, page: page.map(queueIdentity) };
+    return { ...queueListPage(result, page.map(queueIdentity), result.page.length - page.length), facets: result.facets, counts };
   },
 });
 
@@ -976,9 +929,8 @@ export const agentListQueueItems = internalAction({
     // to them. Absent or empty means the grant names no Queue boundary.
     queueItemIds: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, args): Promise<PaginationResult<QueueItem>> => {
+  handler: async (ctx, args): Promise<QueueListPage> => {
     const actor = verifyPrincipal(args.principal, "list_queue_items");
-    const now = Date.now();
     const listArgs = {
       vaultOwnerId: actor.ownerId,
       state: args.state,
@@ -986,7 +938,6 @@ export const agentListQueueItems = internalAction({
       suggestions: args.suggestions,
       archived: args.archived,
       readyOnly: args.readyOnly,
-      now,
       suggestionCredentialId: args.suggestions ? args.principal.credentialId : undefined,
       originTitles:false,
       suggestionPersonIds:args.suggestionPersonIds,
@@ -995,7 +946,7 @@ export const agentListQueueItems = internalAction({
     };
     const result = args.queueItemIds && args.queueItemIds.length > 0
       ? await ctx.runQuery(internal.queue.listAllowedQueueItemsInternal, { ...listArgs, queueItemIds: args.queueItemIds })
-      : await ctx.runQuery(internal.queue.listQueueItemsInternal, listArgs);
+      : await listQueuePage(ctx, listArgs);
     const page: QueueItem[] = [];
     for (const item of result.page) {
       if(listArgs.actionable&&queueIdentity(item).needsInput)continue;
@@ -1013,7 +964,7 @@ export const agentListQueueItems = internalAction({
         page.push(expired);
       }
     }
-    return { ...result, page: page.map(queueIdentity) };
+    return queueListPage(result, page.map(queueIdentity), result.page.length - page.length);
   },
 });
 
@@ -1512,17 +1463,6 @@ export const deleteQueueItem = action({
     throw new Error("Queue deletion exceeded its bounded batch limit");
   },
 });
-
-/** AWL-0016: person-private suggestions share the Queue but are never actionable. */
-async function readQueueCounts(ctx: Pick<QueryCtx, "db">, owner: string) {
-  const counter = await ctx.db.query("queueCounters").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).unique();
-  if (counter) {
-    return counter.ready ? { available: true, suggestions: counter.openSuggestions, needsInput: counter.needsInput }
-      : { available: false, suggestions: null, needsInput: null };
-  }
-  const item = await ctx.db.query("queueItems").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).first();
-  return item ? { available: false, suggestions: null, needsInput: null } : { available: true, suggestions: 0, needsInput: 0 };
-}
 
 export const queueCounts = mutation({
   args:{vaultOwnerId:v.string()},

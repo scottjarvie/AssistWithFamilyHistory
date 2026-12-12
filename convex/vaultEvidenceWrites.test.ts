@@ -3,6 +3,7 @@ import type { FunctionArgs, FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { readPeoplePage } from "./peopleExplorer";
 import { placeTotals } from "./placeCounts";
 import schema from "./schema";
 import { ownerTableCounter, type CountTable } from "./vaultCounts";
@@ -157,7 +158,7 @@ describe.each(["shadow", "enforce"])("vault evidence writes in %s mode", (mode) 
     const link = await read(linkId);
     expect(link).toMatchObject(args);
     expect(link?.pageOrderKey?.endsWith(`:${linkId}`)).toBe(true);
-    const page = await t.query(internal.peopleExplorer.page, {
+    const page = await readPeoplePage({ runQuery: t.query as never }, {
       ...scope, cursor: null, search: "alder synthetic parish",
     });
     expect(page.page.map((person) => person._id)).toEqual([own.personId]);

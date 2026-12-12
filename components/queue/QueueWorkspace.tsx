@@ -62,6 +62,9 @@ type QueueListResponse = {
   page: QueueItemRecord[];
   isDone: boolean;
   continueCursor: string;
+  total: number;
+  totalIsExact: boolean;
+  facets?: FacetCounts;
   counts?: { available: boolean; suggestions: number | null; needsInput: number | null };
   error?: string;
   details?: string;
@@ -83,9 +86,11 @@ type QueueDetailResponse = {
 import {QueueActionForm as InlineAction,type QueueCommand} from "./QueueActionForm";
 import {QueueDrafts,useQueueDraft,useQueuePreview} from "./QueueDrafts";
 import {QueueCollection} from "./QueueCollection";
+import {useListOrder,type ListOrderChoice} from "@/components/collections/usePagedList";
+import type {FacetCounts} from "@/lib/collections/serverList";
 import { useQueueNavCounts, type QueueCounts } from "./QueueNavCounts";
 import type { loadInitialWebsiteQueue } from "@/lib/queue/websiteReads";
-import {normalizeQueueFilters,queueMatchesView,type QueueFilterInput,type QueueFilters} from "@/lib/queue/viewFilters";
+import {QUEUE_SORTS,normalizeQueueFilters,previewQueueFacets,queueMatchesView,type QueueFilterInput,type QueueFilters} from "@/lib/queue/viewFilters";
 import {queueSnapshot,initialQueueSnapshot,subscribeQueueURL,navigateQueue,closeQueueSelection} from "@/lib/queue/navigation";
 
 const promotionActions: SourcedLinkPromotionActions = { promote: promoteSourcedFamilyLinks, undo: undoSourcedFamilyLinkPromotions };
@@ -549,7 +554,10 @@ function availableCounts(counts: QueueListResponse["counts"]): QueueCounts {
     ? { suggestions: counts.suggestions, needsInput: counts.needsInput }
     : null;
 }
-const queueListKey = ({ state, suggestions, archived }: QueueFilters) => JSON.stringify([state, suggestions, archived]);
+/** Everything that changes which rows the server lists, or their order. The open thread does not. */
+const queueListKey = (filters: QueueFilters, order: ListOrderChoice = {}) => JSON.stringify([{...filters,item:"",q:filters.q.trim()},order]);
+type ListTotals = { total: number; exact: boolean; facets?: FacetCounts };
+const listTotals = (list: { total: number; totalIsExact: boolean; facets?: FacetCounts }): ListTotals => ({ total: list.total, exact: list.totalIsExact, facets: list.facets });
 export function QueueWorkspace(props:QueueWorkspaceProps){
  const serialized=props.preview?JSON.stringify(props.preview):null;
  const preview=useMemo(()=>serialized?JSON.parse(serialized) as QueuePreview:undefined,[serialized]);
@@ -560,7 +568,8 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
   const snapshot=useSyncExternalStore(subscribeQueueURL,queueSnapshot,()=>initialQueueSnapshot(initialFilters));
   const filters=useMemo(()=>JSON.parse(snapshot) as QueueFilters,[snapshot]);
   const stateFilter=(filters.state||"all") as "all"|QueueState;
-  const listKey = queueListKey(filters);
+  const order = useListOrder(preferenceKey, QUEUE_SORTS);
+  const listKey = queueListKey(filters, order);
   const lastListKey = useRef(initial?.list ? queueListKey(normalizeQueueFilters(initialFilters)) : undefined);
   const lastDetailId = useRef(initial?.detail ? String(initial.detail.item._id) : undefined);
   const firstCounts = useRef(initial?.list?.counts);
@@ -589,7 +598,7 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
   const [detailProblem, setDetailProblem] = useState<QueueProblem | null>(null);
   const [loading, setLoading] = useState(!initial?.list);
   const [hasLoaded,setHasLoaded]=useState(Boolean(initial?.list));
-  const [loadedState,setLoadedState]=useState<string>(stateFilter);
+  const [totals,setTotals]=useState<ListTotals|null>(initial?.list?listTotals(initial.list):null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -607,23 +616,23 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
         if(preview.problem){setProblem(preview.problem);setItems([]);return;}
         const projected=preview.items.map(queueIdentity);
         setPreviewCounts({suggestions:projected.filter(i=>i.suggestionStatus==="open"&&!i.archivedAt).length,needsInput:projected.filter(i=>!!i.needsInput&&!i.archivedAt).length});
-        const matching=projected.filter(item=>!!item.archivedAt===!!filters.archived&&(stateFilter==="needs_you"?true:filters.suggestions?item.addedBy==="ai_suggestion":!["open","dismissed","withdrawn"].includes(item.suggestionStatus??""))&&(stateFilter==="all"||(stateFilter==="needs_you"?!!item.needsInput:item.state===stateFilter)));
+        const matching=projected.filter(item=>!!item.archivedAt===!!filters.archived&&(stateFilter==="needs_you"?true:filters.suggestions?item.addedBy==="ai_suggestion":!["open","dismissed","withdrawn"].includes(item.suggestionStatus??""))&&queueMatchesView(item,filters,preview.now??Date.now()));
+        const inView=projected.filter(item=>!!item.archivedAt===!!filters.archived&&(filters.suggestions?item.addedBy==="ai_suggestion":!["open","dismissed","withdrawn"].includes(item.suggestionStatus??"")));
         const start=Number(cursor||0),end=start+(preview.pageSize||25),page=matching.slice(start,end);
-        setItems(current=>append?[...current,...page]:page);setLoadedState(stateFilter);setListCursor(end<matching.length?String(end):null);setListDone(end>=matching.length);
+        setItems(current=>append?[...current,...page]:page);setTotals({total:matching.length,exact:true,facets:previewQueueFacets(inView,filters,preview.now??Date.now())});setListCursor(end<matching.length?String(end):null);setListDone(end>=matching.length);
         return;
       }
       const params = new URLSearchParams({ limit: "25" });
-      if (stateFilter !== "all") params.set("state", stateFilter);
-      if(filters.suggestions)params.set("suggestions","true");
-      if(filters.archived)params.set("archived","true");
+      const [view, sorting] = JSON.parse(listKey) as [QueueFilters, ListOrderChoice];
+      for (const [key, value] of Object.entries({ ...view, ...sorting })) if (value) params.set(key, String(value));
       if (cursor) params.set("cursor", cursor);
       const response = await fetch(`/api/queue?${params}`, { cache: "no-store" });
       const payload = (await response.json()) as QueueListResponse;
       if (!response.ok || !payload.success) throw problemFromResponse(response, payload);
       if(request!==listRequest.current)return;
       publishCounts(availableCounts(payload.counts));
-      setItems((current) => append ? [...current, ...payload.page] : payload.page);
-      setLoadedState(stateFilter);
+      setItems((current) => append ? [...new Map([...current, ...payload.page].map(item => [item._id, item])).values()] : payload.page);
+      setTotals(listTotals(payload));
       setListCursor(payload.continueCursor || null);
       setListDone(payload.isDone);
 
@@ -637,7 +646,7 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
     } finally {
       if(request===listRequest.current){setHasLoaded(true);setLoading(false);setLoadingMore(false);}
     }
-  }, [stateFilter,filters.suggestions,filters.archived,preview,publishCounts]);
+  }, [listKey,stateFilter,filters,preview,publishCounts]);
 
   const loadDetail = useCallback(async (id: string, appendActivity = false, cursor?: string | null, quiet = false) => {
     const request=++detailRequest.current;
@@ -688,8 +697,13 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
   }, [publishCounts]);
   useEffect(() => {
     if (lastListKey.current === listKey) return;
-    lastListKey.current = listKey;
-    void loadItems();
+    const q = (key?: string) => key ? (JSON.parse(key) as [QueueFilters])[0].q : "";
+    const load = () => { lastListKey.current = listKey; void loadItems(); };
+    // Typing waits for a pause; every other change reads at once.
+    if (q(lastListKey.current) === q(listKey)) { load(); return; }
+    setLoading(true);
+    const timer = setTimeout(load, 250);
+    return () => { clearTimeout(timer); setLoading(false); };
   }, [listKey, loadItems]);
   useEffect(() => {
     if (lastDetailId.current === selectedId) return;
@@ -698,11 +712,8 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
     else {++detailRequest.current;setDetail(null);setDetailLoading(false);setActivityLoading(false);}
   }, [selectedId, loadDetail]);
 
-  const counts = useMemo(() => {
-    const result: Record<QueueState, number> = { needs_you: 0, working: 0, waiting_for_your_ai: 0, done: 0 };
-    for (const item of items) if(!item.archivedAt&&item.suggestionStatus!=="open")result[item.state] += 1;
-    return result;
-  }, [items]);
+  const filtered=Object.entries(filters).some(([key,value])=>key!=="item"&&value);
+  const countLabel=(n=0)=>`${n.toLocaleString("en-US")}${totals?.exact?"":"+"}`;
 
   useEffect(()=>{threadScroll.current?.scrollTo({top:0});},[selectedId]);
   function updateLoadedItem(item:QueueItemRecord) {
@@ -756,8 +767,8 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
     {showNew&&<div className="mb-5"><NewDirectiveForm onCreated={handleCreated} onClose={()=>setShowNew(false)}/></div>}
     {preview&&<p className="mb-4 text-xs text-annotation">Synthetic preview: all writes are disabled; no backend connected.</p>}
     {loading&&!hasLoaded?<QueueLoading/>:problem?<QueueProblemCard problem={problem} onRetry={()=>void loadItems()}/>:<>
-      {!loading&&items.length===0&&<section className="mb-5 border-y border-border-subtle py-6"><h2 className="font-display text-2xl font-semibold">Nothing needs carrying forward.</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Leave a directive when a research question, review, or story thread should survive this session.</p><Button onClick={()=>setShowNew(true)} className="mt-3 min-h-11"><Plus/>Leave the first directive</Button></section>}
-      <div ref={collection} tabIndex={-1} aria-label="Queue items" className="min-w-0 scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><QueueCollection items={visibleItems} loadedItems={items} loadedState={loadedState} counts={serverCounts} filters={filters} selectedId={selectedId} preferenceKey={preferenceKey} onFilters={applyFilters} onSelect={selectItem} onChanged={itemChanged} onReload={reloadRow} onOrderChange={acceptOrder}/>{loading&&<p role="status" className="text-sm text-muted-foreground">Loading matching handoffs…</p>}{!listDone&&<Button variant="outline" className="mt-4 min-h-11" onClick={()=>void loadItems(true,listCursor)} disabled={loadingMore}>{loadingMore?<LoaderCircle className="animate-spin"/>:<ChevronDown/>}Load more handoffs</Button>}</div>
+      {!loading&&!filtered&&items.length===0&&<section className="mb-5 border-y border-border-subtle py-6"><h2 className="font-display text-2xl font-semibold">Nothing needs carrying forward.</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Leave a directive when a research question, review, or story thread should survive this session.</p><Button onClick={()=>setShowNew(true)} className="mt-3 min-h-11"><Plus/>Leave the first directive</Button></section>}
+      <div ref={collection} tabIndex={-1} aria-label="Queue items" className="min-w-0 scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><QueueCollection items={visibleItems} totals={totals} busy={loading} sortedByServer={!preview} counts={serverCounts} filters={filters} selectedId={selectedId} preferenceKey={preferenceKey} onFilters={applyFilters} onSelect={selectItem} onChanged={itemChanged} onReload={reloadRow} onOrderChange={acceptOrder}/>{loading&&<p role="status" className="text-sm text-muted-foreground">Loading matching handoffs…</p>}{!listDone&&<Button variant="outline" className="mt-4 min-h-11" onClick={()=>void loadItems(true,listCursor)} disabled={loadingMore}>{loadingMore?<LoaderCircle className="animate-spin"/>:<ChevronDown/>}Load more handoffs</Button>}</div>
 
     </>}
     <Dialog open={Boolean(selectedId)} onOpenChange={open=>{if(!open)setSelectedId(null);}}><DialogContent ref={threadScroll} data-queue-scroll showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();threadScroll.current?.focus();}} onCloseAutoFocus={event=>{event.preventDefault();const row=[...(collection.current?.querySelectorAll<HTMLButtonElement>("[data-queue-item]")||[])].find(button=>button.dataset.queueItem===returnItem.current&&button.getClientRects().length>0);if(row){row.scrollIntoView({block:"nearest"});row.focus({preventScroll:true});}else if(origin.current?.isConnected)origin.current.focus({preventScroll:true});else collection.current?.focus({preventScroll:true});origin.current=null;returnItem.current=null;}} tabIndex={-1} id="queue-selected" className="scroll-pt-24 left-0 top-0 block h-[100dvh] max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-0 sm:max-w-none lg:left-auto lg:right-0 lg:w-[48rem] lg:max-w-[calc(100vw-3rem)] lg:border-l">
@@ -767,7 +778,7 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
       </div>
       {selectedId&&(detailProblem?<QueueProblemCard problem={detailProblem} onRetry={()=>void loadDetail(selectedId)}/>:detailLoading||!detail||detail.item._id!==selectedId?<div className="h-80 motion-safe:animate-pulse border-y border-border-subtle bg-muted/40" aria-label="Loading selected Queue item"/>:<QueueDetail key={detail.item._id} item={detail.item} activity={detail.activity.page} activityDone={detail.activity.isDone} activityLoading={activityLoading} onLoadMoreActivity={()=>void loadDetail(detail.item._id,true,detail.activity.continueCursor)} onChanged={itemChanged} onDeleted={itemDeleted} onReload={()=>loadDetail(selectedId,false,null,true)}/>)}
     </DialogContent></Dialog>
-    {!filters.suggestions&&!filters.archived&&<section className="mt-8 border-t border-border pt-3" aria-label="Queue state summary"><h2 className="font-display text-xl font-semibold">Open work by state</h2><p className="mt-1 text-xs text-muted-foreground">Counts cover the current load.</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border-subtle py-2"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="figure text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":stateFilter==="all"||stateFilter===state?counts[state]:"Not in this load"}</span></button></dt><dd className="pb-2 text-xs leading-5 text-muted-foreground">{QUEUE_STATE_PRESENTATION[state].short}</dd></div>)}</dl></section>}
+    {!filters.suggestions&&!filters.archived&&<section className="mt-8 border-t border-border pt-3" aria-label="Queue state summary"><h2 className="font-display text-xl font-semibold">Open work by state</h2><p className="mt-1 text-xs text-muted-foreground">{filters.q||filters.priority||filters.condition||filters.actor?"Counts cover all saved handoffs matching your other filters.":"Counts cover all saved handoffs."}</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border-subtle py-2"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="figure text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":totals?.facets?countLabel(totals.facets.state?.[state]):"Unavailable"}</span></button></dt><dd className="pb-2 text-xs leading-5 text-muted-foreground">{QUEUE_STATE_PRESENTATION[state].short}</dd></div>)}</dl></section>}
     <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-border py-5 text-xs leading-5 text-muted-foreground"><p className="flex items-start gap-2"><ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-evidence"/>Queue directives and activity stay private to this vault and share the item&apos;s deletion lifecycle.</p><p>Three states. Needs your input is a flag.</p></footer>
   </div>;
 }

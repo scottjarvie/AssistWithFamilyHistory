@@ -1,4 +1,5 @@
 "use server";
+import type { FunctionArgs } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { PlaceSection, SectionPage } from "@/convex/placePages";
@@ -6,9 +7,9 @@ import { getAuthedConvexClient } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { projectPlaceRow } from "@/lib/vault/collectionRows";
 async function context(expectedOwner:string){const {vaultOwnerId}=await getVaultAccessContext();if(vaultOwnerId!==expectedOwner)throw new Error("The active tree changed. Reload Places.");return {vaultOwnerId,client:await getAuthedConvexClient()};}
-export async function loadPlaces(input:{expectedOwner:string;cursor:string|null;search?:string}) {
- const {vaultOwnerId,client}=await context(input.expectedOwner);
- const result=await client.action(api.vaultReads.getPlacesPage,{vaultOwnerId,cursor:input.cursor,search:input.search});
+export async function loadPlaces({expectedOwner,cursor,search,sort,descending}:Omit<FunctionArgs<typeof api.vaultReads.getPlacesPage>,"vaultOwnerId">&{expectedOwner:string}) {
+ const {vaultOwnerId,client}=await context(expectedOwner);
+ const result=await client.action(api.vaultReads.getPlacesPage,{vaultOwnerId,cursor,search,sort,descending});
  return {...result,page:result.page.map(projectPlaceRow)};
 }
 export async function loadPlaceSection<S extends PlaceSection>(input:{expectedOwner:string;placeId:string;section:S;cursor:string|null}):Promise<SectionPage<S>> {

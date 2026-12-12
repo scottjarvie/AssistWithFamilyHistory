@@ -1,13 +1,21 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalQuery, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { finishList, LIST_SCAN, scanList, sortKey, staleListCursor, type ListRow, type ListSummary } from "../lib/collections/serverList";
 import { countsReady, ownerTableCounter } from "./vaultCounts";
 import { placeTotals } from "./placeCounts";
 import { activeOwnerRows, readLegacyPlaceWorkspace } from "./vault";
 import { normalizeVaultOwnerId } from "./vaultCore";
 export const placePageArgs={vaultOwnerId:v.string(),cursor:v.union(v.string(),v.null())};
+const placeSort=v.union(v.literal("name"),v.literal("kind"),v.literal("events"),v.literal("citations"),v.literal("media"));
+export const placeListArgs={...placePageArgs,search:v.optional(v.string()),sort:v.optional(placeSort),descending:v.optional(v.boolean())};
+export type PlaceListArgs={vaultOwnerId:string;cursor:string|null;search?:string;sort?:typeof placeSort.type;descending?:boolean};
+/** Each place spreads its counts over at most 32 shards. */
+const PLACE_SHARD_ROWS=400_000;
 export const sectionValidator=v.union(v.literal("events"),v.literal("people"),v.literal("sources"),v.literal("context"),v.literal("research"),v.literal("media"));
-export type PlaceListPage={page:PlaceRow[];continueCursor:string;isDone:boolean;total:number;mediaMode:"explicit"|"mentions"};
+/** `total` counts matches; `collectionTotal` counts every active place whatever the search. */
+export type PlaceListPage=ListSummary&{page:PlaceRow[];continueCursor:string;isDone:boolean;collectionTotal:number;mediaMode:"explicit"|"mentions"};
 export type PlaceMention=MediaRow&{linked:boolean};
 export type PlaceSection="events"|"people"|"sources"|"context"|"research"|"media";
 export type PlaceRow={_id:Id<"places">;name:string;fullName:string;type:string;stats:{events:number;citations:number;media:number}};
@@ -33,39 +41,103 @@ const afterKey=(cursor:string|null)=>cursor?.startsWith("k:")?cursor.slice(2):""
 const nativeCursor=(cursor:string|null)=>cursor?.startsWith("n:")?cursor.slice(2):null;
 async function ownedPlace(ctx:QueryCtx,owner:string,id:Id<"places">){const p=await ctx.db.get(id);return visible(p,owner)?p:null;}
 
-export const list = internalQuery({args:{...placePageArgs,search:v.optional(v.string())},handler:async(ctx,args):Promise<PlaceListPage>=>{
- const owner=normalizeVaultOwnerId(args.vaultOwnerId),needle=args.search?.trim().toLowerCase();
- if(!await countsReady(ctx)) {
-   const places = await activeOwnerRows(ctx, "places", owner);
-   const offset = args.cursor?.startsWith("s:") ? Number(args.cursor.slice(2)) : 0;
-   const matches = places.filter(p => !needle || `${p.name} ${p.fullName}`.toLowerCase().includes(needle));
-   const visiblePlaces = matches.slice(offset, offset + 50);
-   const media = visiblePlaces.length ? await activeOwnerRows(ctx, "media", owner) : [];
-   const mediaCounts = new Map<string, number>();
-   const page = await Promise.all(visiblePlaces.map(async p => {
-     const [events, citations] = await Promise.all([
-       ctx.db.query("events").withIndex("by_owner_place", q =>
-         q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("place.placeId", p._id)
-       ).collect(),
-       ctx.db.query("citationLinks").withIndex("by_owner_target", q =>
-         q.eq("vaultOwnerId", owner).eq("targetType", "place").eq("targetId", String(p._id))
-       ).collect(),
-     ]);
-     let mentions = mediaCounts.get(p.name);
-     if (mentions === undefined) {
-       mentions = media.filter(m => m.description?.includes(p.name) || m.title.includes(p.name)).length;
-       mediaCounts.set(p.name, mentions);
-     }
-     return {_id:p._id,name:p.name,fullName:p.fullName,type:p.type,stats:{events:events.length,citations:citations.length,media:mentions}};
-   }));
-   return {page,continueCursor:`s:${offset+50}`,isDone:offset+50>=matches.length,total:places.length,mediaMode:"mentions"};
- }
- const result=await ctx.db.query("places").withIndex("by_owner_active",q=>q.eq("vaultOwnerId",owner).eq("archivedAt",undefined)).paginate({cursor:nativeCursor(args.cursor),numItems:50,maximumRowsRead:50,maximumBytesRead:250_000});
- const matching=result.page.filter(p=>!needle||`${p.name} ${p.fullName}`.toLowerCase().includes(needle));
- const page=await Promise.all(matching.map(async p=>{const {counts}=await placeTotals(ctx,owner,p._id);return {_id:p._id,name:p.name,fullName:p.fullName,type:p.type,stats:{events:counts.events,citations:counts.citations,media:counts.media}};}));
- const counter=await ownerTableCounter(ctx,owner,"places");
- return {page,continueCursor:`n:${result.continueCursor}`,isDone:result.isDone,total:counter.counts.active??0,mediaMode:"explicit"};
+/** Counts shown beside each place, in the given order. Legacy media counts are text mentions until the vault counts are built. */
+async function withStats(ctx: QueryCtx, owner: string, places: Doc<"places">[], indexed: boolean): Promise<PlaceRow[]> {
+  const media = !indexed && places.length ? await activeOwnerRows(ctx, "media", owner) : [];
+  const mediaCounts = new Map<string, number>();
+  return Promise.all(places.map(async p => {
+    const row = {_id: p._id, name: p.name, fullName: p.fullName, type: p.type};
+    if (indexed) {
+      const {counts} = await placeTotals(ctx, owner, p._id);
+      return {...row, stats: {events: counts.events, citations: counts.citations, media: counts.media}};
+    }
+    const [events, citations] = await Promise.all([
+      ctx.db.query("events").withIndex("by_owner_place", q =>
+        q.eq("vaultOwnerId", owner).eq("archivedAt", undefined).eq("place.placeId", p._id)
+      ).collect(),
+      ctx.db.query("citationLinks").withIndex("by_owner_target", q =>
+        q.eq("vaultOwnerId", owner).eq("targetType", "place").eq("targetId", String(p._id))
+      ).collect(),
+    ]);
+    let mentions = mediaCounts.get(p.name);
+    if (mentions === undefined) {
+      mentions = media.filter(m => m.description?.includes(p.name) || m.title.includes(p.name)).length;
+      mediaCounts.set(p.name, mentions);
+    }
+    return {...row, stats: {events: events.length, citations: citations.length, media: mentions}};
+  }));
+}
+const PLACE_PAGE = 50;
+const mediaModeOf = (indexed: boolean) => indexed ? "explicit" as const : "mentions" as const;
+const ownedPlaces = (ctx: QueryCtx, owner: string) =>
+  ctx.db.query("places").withIndex("by_owner_active", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined));
+
+/** The unsearched list in stored order, with its exact total from the counter. Null until the counters are built. */
+export const list = internalQuery({args: placePageArgs, handler: async (ctx, args): Promise<PlaceListPage | null> => {
+  const owner = normalizeVaultOwnerId(args.vaultOwnerId);
+  if (!await countsReady(ctx)) return null;
+  if (args.cursor && !args.cursor.startsWith("n:")) throw staleListCursor();
+  const result = await ownedPlaces(ctx, owner).paginate({cursor: nativeCursor(args.cursor), numItems: PLACE_PAGE, maximumRowsRead: PLACE_PAGE, maximumBytesRead: 250_000});
+  const page = await withStats(ctx, owner, result.page, true);
+  const total = (await ownerTableCounter(ctx, owner, "places")).counts.active ?? 0;
+  const nextCursor = result.isDone ? null : `n:${result.continueCursor}`;
+  return {page, nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact: true, collectionTotal: total, mediaMode: "explicit"};
 }});
+/** One bounded index page of the vault's active places, reduced to what search and order need. */
+export const scan = internalQuery({args: {vaultOwnerId: v.string(), needle: v.optional(v.string()), sort: v.optional(placeSort), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
+  const result = await ownedPlaces(ctx, normalizeVaultOwnerId(args.vaultOwnerId))
+    .paginate({cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes});
+  return {scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, indexed: await countsReady(ctx),
+    rows: result.page.filter(p => !args.needle || `${p.name} ${p.fullName}`.toLowerCase().includes(args.needle)).map((p): ListRow => ({
+      id: String(p._id), at: [p._creationTime],
+      ...(args.sort === "name" ? {sort: sortKey(p.fullName)} : args.sort === "kind" ? {sort: sortKey(p.type)} : {}),
+    }))};
+}});
+/** Per-place counts for ordering, summed from the counter shards one index page at a time. */
+export const scanTotals = internalQuery({args: {vaultOwnerId: v.string(), kind: v.union(v.literal("events"), v.literal("citations"), v.literal("media")), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
+  const owner = normalizeVaultOwnerId(args.vaultOwnerId);
+  const result = await ctx.db.query("placeCounterShards").withIndex("by_place_shard", q => q.eq("vaultOwnerId", owner))
+    .paginate({cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes});
+  const totals = new Map<string, number>();
+  for (const row of result.page) totals.set(String(row.placeId), (totals.get(String(row.placeId)) ?? 0) + (row.counts[args.kind] ?? 0));
+  return {scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, totals: [...totals].map(([id, count]) => ({id, count}))};
+}});
+/** The chosen page, read again by ID. Ownership and archive state are checked here, not trusted from the scan. */
+export const rows = internalQuery({args: {vaultOwnerId: v.string(), ids: v.array(v.string())}, handler: async (ctx, args) => {
+  const owner = normalizeVaultOwnerId(args.vaultOwnerId), indexed = await countsReady(ctx);
+  const places = await Promise.all(args.ids.slice(0, PLACE_PAGE).map(async value => {
+    const id = ctx.db.normalizeId("places", value);
+    return id && ownedPlace(ctx, owner, id);
+  }));
+  return {page: await withStats(ctx, owner, places.filter((p): p is Doc<"places"> => !!p), indexed), mediaMode: mediaModeOf(indexed)};
+}});
+/** Places, searched and sorted across the whole vault. `vaultOwnerId` must already be authorized. */
+export async function readPlacePage(ctx: Pick<ActionCtx, "runQuery">, args: PlaceListArgs): Promise<PlaceListPage> {
+  const {vaultOwnerId, cursor, sort} = args, needle = args.search?.trim().toLowerCase() || undefined;
+  if (!needle && !sort && !args.descending) {
+    const browse = await ctx.runQuery(internal.placePages.list, {vaultOwnerId, cursor});
+    if (browse) return browse;
+  }
+  const {pages, complete} = await scanList(next => ctx.runQuery(internal.placePages.scan, {vaultOwnerId, needle, sort, cursor: next}));
+  let rows = pages.flatMap(page => page.rows);
+  const indexed = pages.every(page => page.indexed);
+  const hydrate = (ids: string[]) => ctx.runQuery(internal.placePages.rows, {vaultOwnerId, ids});
+  if (sort === "events" || sort === "citations" || sort === "media") {
+    const totals = new Map<string, number>();
+    if (indexed) {
+      const shards = await scanList(next => ctx.runQuery(internal.placePages.scanTotals, {vaultOwnerId, kind: sort, cursor: next}), PLACE_SHARD_ROWS);
+      for (const page of shards.pages) for (const {id, count} of page.totals) totals.set(id, (totals.get(id) ?? 0) + count);
+    } else for (let i = 0; i < rows.length; i += PLACE_PAGE)
+      for (const place of (await hydrate(rows.slice(i, i + PLACE_PAGE).map(row => row.id))).page) totals.set(String(place._id), place.stats[sort]);
+    rows = rows.map(row => ({...row, sort: totals.get(row.id) ?? 0}));
+  }
+  const {ids, total, totalIsExact, nextCursor} = finishList(rows, {
+    facetKeys: [], selected: {}, complete, cursor, limit: PLACE_PAGE, order: {sorted: !!sort, descending: !!args.descending},
+    scope: ["places", normalizeVaultOwnerId(vaultOwnerId), needle, sort, !!args.descending],
+  });
+  return {...await hydrate(ids), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact,
+    collectionTotal: pages.reduce((sum, page) => sum + page.scanned, 0)};
+}
 
 type Legacy = NonNullable<Awaited<ReturnType<typeof readLegacyPlaceWorkspace>>>;
 function legacyRows(workspace:Legacy):{[S in PlaceSection]:SectionRows[S][]} {

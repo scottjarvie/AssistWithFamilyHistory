@@ -7,7 +7,6 @@ import { Plus } from "lucide-react";
 import { IconAction, TrustMark } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
-import { countCollectionFacets } from "@/lib/collections/facets";
 import type { StoryCollectionRow } from "@/lib/vault/collectionRows";
 
 const workflows = [
@@ -48,6 +47,8 @@ const columns: CollectionColumn<StoryCollectionRow>[] = [
   })),
 ];
 
+export const storySortKeys = columns.map(column => column.key);
+
 function NarrativePreview({ content }: { content: string }) {
   const [expanded, setExpanded] = useState(false);
   return <div className="mt-2">
@@ -59,9 +60,17 @@ function NarrativePreview({ content }: { content: string }) {
   </div>;
 }
 
-export function StoriesCollectionView({ loadedOnly = false, stories, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey }: {
-  loadedOnly?: boolean;
+/** Pages of a list the server searched, filtered, sorted and counted across every story. */
+export function StoriesCollectionView({ stories, total = stories.length, totalIsExact = true, collectionTotal = total, facetCounts, busy = false, onLoadMore, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey }: {
   stories: StoryCollectionRow[];
+  /** Stories matching the search and filters. */
+  total?: number;
+  totalIsExact?: boolean;
+  /** Every saved story, whatever the filters. */
+  collectionTotal?: number;
+  facetCounts?: Record<string, Record<string, number>>;
+  busy?: boolean;
+  onLoadMore?: () => void;
   query?: string;
   status?: string;
   workflow?: string;
@@ -70,13 +79,14 @@ export function StoriesCollectionView({ loadedOnly = false, stories, query = "",
   const status = ["draft","review","published"].includes(requestedStatus) ? requestedStatus : "";
   const workflow = workflows.some(([key]) => key === requestedWorkflow) ? requestedWorkflow : "";
   const values = { status, workflow };
-  const needle = query.trim().toLowerCase();
-  const matchesQuery = (row: StoryCollectionRow) => !needle || `${row.title} ${row.person} ${row.content}`.toLowerCase().includes(needle);
-  const facets = countCollectionFacets(stories, [
-    { key: "status", label: "Story status", picker: false, read: row => row.status, options: statuses },
-    { key: "workflow", label: "Story workflow", read: row => row.workflow, options: workflows.map(([value, label]) => ({ value, label })) },
-  ], values, matchesQuery);
-  const visible = stories.filter(row => (!status || row.status === status) && (!workflow || row.workflow === workflow) && matchesQuery(row));
+  // A count is only shown when the server proved it for the whole collection.
+  const counted = (key: string, options: { value: string; label: string }[]) => options.map(option => ({
+    ...option, count: facetCounts && totalIsExact ? facetCounts[key]?.[option.value] ?? 0 : undefined,
+  }));
+  const facets = [
+    { key: "status", label: "Story status", picker: false, options: counted("status", statuses) },
+    { key: "workflow", label: "Story workflow", options: counted("workflow", workflows.map(([value, label]) => ({ value, label }))) },
+  ];
   const statusHref = (nextStatus: string) =>
     `/app/stories?${new URLSearchParams(Object.entries({ q: query, status: nextStatus, workflow }).filter(([, value]) => value))}`;
 
@@ -84,14 +94,12 @@ export function StoriesCollectionView({ loadedOnly = false, stories, query = "",
     <CollectionWorkspace
       heading={{
         title: "Story Studio",
-        description: loadedOnly
-          ? "Search and sort the stories loaded here. Open a story to review its evidence and decide whether to share it."
-          : "Open a story to review its evidence and decide whether to share it.",
+        description: "Open a story to review its evidence and decide whether to share it.",
         action: <IconAction tone="primary" icon={<Plus/>} href="/app/story-writer" label="Open Story Writer"/>,
       }}
-      countScope={{ singular: "story", total: stories.length, matching: Boolean(needle || status || workflow), loaded: loadedOnly }}
-      rows={visible} columns={columns} preferenceKey={preferenceKey} filters={{ q: query, ...values }}
-      noun="stories" identityLabel="Story" primaryColumn="sources" defaultView="list" loadMoreHref={null}
+      countScope={{ singular: "story", total, totalIsExact, matching: Boolean(query.trim() || status || workflow), busy }} sortedByServer
+      rows={stories} columns={columns} preferenceKey={preferenceKey} filters={{ q: query, ...values }}
+      noun="stories" identityLabel="Story" primaryColumn="sources" defaultView="list" loadMoreHref={null} onLoadMore={onLoadMore}
       builtInViews={[
         { label: "All stories", href: statusHref(""), active: !status },
         ...statuses.map(({ value, label }) => ({
@@ -123,7 +131,7 @@ export function StoriesCollectionView({ loadedOnly = false, stories, query = "",
       searchControls={<CollectionFilters path="/app/stories" noun="stories" query={query} queryLabel="Search stories"
         placeholder="Search titles, people, or story text" values={values} facets={facets} />}
       emptyState={<div className="rounded-lg border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
-        {stories.length ? "No stories match this filter." : <>
+        {busy ? "Loading stories…" : collectionTotal ? "No stories match this filter." : <>
           <p className="font-medium text-foreground">No saved stories yet</p>
           <p className="mt-2">Start with a person context pack in Story Writer. Saved drafts will appear here for review and publishing.</p>
         </>}

@@ -3,7 +3,7 @@ import {convexTest} from "convex-test";
 import schema from "./schema";
 import {api,internal} from "./_generated/api";
 import {withSearchWrites} from "./searchWrites";
-import type {PlaceSection} from "./placePages";
+import {readPlacePage,type PlaceSection} from "./placePages";
 afterEach(()=>vi.unstubAllEnvs());
 const modules=import.meta.glob("./**/*.ts"),owner="user_syntheticPlacePages";
 const person=(i:number)=>({vaultOwnerId:owner,name:{given:`Invented ${i}`,surname:"Reed"},sex:"unknown"as const,living:false,researchStatus:"basic"as const,createdAt:i,updatedAt:i});
@@ -37,8 +37,8 @@ test("place pages keep exact totals, accepted unique media, complete bounded sec
   expect(before.workspace.header.totals.media).toBe(1);
   expect(before.workspace.pages.context?.page).toHaveLength(2);
  }
- const legacyList=await t.query(internal.placePages.list,{vaultOwnerId:owner,cursor:null,search:"ashford"});
- expect(legacyList).toMatchObject({total:2,mediaMode:"mentions",page:[{_id:ids.a,stats:{events:120,citations:1,media:1}}]});
+ const legacyList=await readPlacePage({runQuery:t.query as never},{vaultOwnerId:owner,cursor:null,search:"ashford"});
+ expect(legacyList).toMatchObject({total:1,totalIsExact:true,collectionTotal:2,mediaMode:"mentions",page:[{_id:ids.a,stats:{events:120,citations:1,media:1}}]});
  while(!await t.mutation(internal.vaultCounts.backfillStep,{})) { /* resume */ }
  const initial=await t.withIdentity({subject:owner}).action(api.vaultReads.getPlaceWorkspace,{vaultOwnerId:owner,placeId:ids.a});
  expect(initial?.header.totals).toEqual({events:120,citations:1,media:2,context:2,research:4});
