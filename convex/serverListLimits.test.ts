@@ -38,7 +38,7 @@ function setup() {
       };
     } })];
   }));
-  const lists = ["queueList", "peopleRecords", "storyList", "placePages"];
+  const lists = ["queueList", "peopleRecords", "peopleExplorer", "storyList", "storyFacts", "placePages"];
   const t = convexTest({ schema, transactionLimits: true, modules: { ...modules, ...Object.fromEntries(lists.map(name => [`./${name}.ts`, metered(modules[`./${name}.ts`])])) } });
   return { t, largest, user: t.withIdentity({ subject: owner }) };
 }
@@ -110,6 +110,33 @@ describe("Queue reads stay inside the byte limit", () => {
       expect((await readAll(cursor => user.action(api.queue.listQueueItems, { ...scope, ...order, paginationOpts: { numItems: 50, cursor } }))).rows).toHaveLength(357);
     expect(largest.bytes).toBeLessThan(MiB16 / 2);
   }, 300_000);
+
+  test("a connection limited to 357 large suggestions is split by size, in exact order", async () => {
+    const fixture = setup(), { t, largest } = fixture, fields = await template(fixture), ids: string[] = [];
+    await inBatches(t, 357, 50, async (db, i) => {
+      ids.push(await db.insert("queueItems", {
+        ...fields, summary: `Suggestion ${i}`, updatedAt: at(i % 7), addedBy: "ai_suggestion", suggestionStatus: "open", raisedByCredentialId: "grant-synthetic",
+        suggestionEvidence: Array.from({ length: 20 }, () => "証".repeat(800)),
+      }));
+    });
+    // What this list used to do: every named item in one transaction.
+    await expect(t.run(async ({ db }) => { for (const id of ids) await db.get(id as Id<"queueItems">); })).rejects.toThrow();
+    const principal = { ownerId: owner, actorId: "oauth-chosen-ai", actorKind: "chosen_ai" as const, scopes: ["queue:read"], credentialId: "grant-synthetic" };
+    const list = (numItems: number, cursor: string | null) => t.action(internal.queue.agentListQueueItems, { principal, suggestions: true, queueItemIds: ids, paginationOpts: { numItems, cursor } });
+    const rows: string[] = [];
+    let cursor: string | null = null;
+    for (const size of [1, 1, 1, ...Array.from({ length: 8 }, () => 50)]) {
+      const page: Awaited<ReturnType<typeof list>> = await list(size, cursor);
+      expect(page).toMatchObject({ total: 357, totalIsExact: true });
+      expect(page.page.length).toBe(Math.min(size, 357 - rows.length));
+      rows.push(...page.page.map(item => item._id));
+      cursor = page.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    expect(rows).toEqual([...ids].reverse());
+    console.info("named queue list, largest transaction in bytes", largest.bytes);
+    expect(largest.bytes).toBeLessThan(MiB16 / 2);
+  }, 600_000);
 
   test("records named beside each item count toward the same limit", async () => {
     const fixture = setup(), { t, user, largest } = fixture, fields = await template(fixture);
@@ -200,6 +227,90 @@ describe("People totals account for pending work", () => {
   }, 120_000);
 });
 
+describe("People totals during the rollout", () => {
+  const read = (user: User, args = {}) => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, cursor: null, ...args });
+  const theirs = (t: Test, args = {}) => t.withIdentity({ subject: other }).action(api.vaultReads.getPeopleExplorerPage, { vaultOwnerId: other, cursor: null, ...args });
+  const UPDATING = { totalIsExact: false, incomplete: "updating" };
+  /** The projection that is already live, with none of the list totals built. */
+  async function seed() {
+    const fixture = setup(), { t } = fixture;
+    const [first] = await t.run(async ({ db }) => [await db.insert("persons", person("Abel", 1)), await db.insert("persons", person("Zed", 2)), await db.insert("persons", { ...person("Neighbor", 3), vaultOwnerId: other })]);
+    while (!await t.mutation(internal.peopleExplorer.backfillStep, {})) { /* resume */ }
+    while (!await t.mutation(internal.peopleExplorer.projectionStep, {})) { /* resume */ }
+    return { ...fixture, first };
+  }
+  test("a failed refresh in one tree leaves another tree exact at every step", async () => {
+    const { t, user, first } = await seed();
+    const check = async () => {
+      for (const args of [{}, { search: "finch" }, { sort: "name" as const }]) {
+        expect(await read(user, args)).toMatchObject(UPDATING);
+        expect(await theirs(t, args)).toMatchObject({ total: 1, totalIsExact: true });
+        expect((await theirs(t, args)).incomplete).toBeUndefined();
+      }
+    };
+    expect(await read(user)).toMatchObject({ total: 2, totalIsExact: true });
+    await t.mutation(internal.peopleExplorer.recordFailure, { personId: first, retry: true });
+    await check();
+    let steps = 0;
+    while (!await t.mutation(internal.listReads.step, {})) if (++steps % 8 === 0) await check();
+    await check();
+  }, 120_000);
+
+  test("a failure saved before trees were recorded is traced to its own tree", async () => {
+    const { t, user, first } = await seed();
+    await t.run(({ db }) => db.insert("peopleExplorerFailures", { personId: first, reason: "Synthetic", failedAt: 1, retryAttempt: 1, retryPending: false }));
+    expect(await read(user)).toMatchObject(UPDATING);
+    expect(await theirs(t)).toMatchObject({ total: 1, totalIsExact: true });
+  }, 120_000);
+
+  test("25 old failures with 900 KB notes are marked a few at a time, and repeats change nothing", async () => {
+    const { t, user, largest } = setup(), people: Id<"persons">[] = [];
+    await inBatches(t, 25, 5, async (db, i) => { people.push(await db.insert("persons", { ...person(`Person ${i}`, i), notes: "n".repeat(900_000) })); });
+    await t.run(async ({ db }) => {
+      await db.insert("persons", { ...person("Neighbor", 3), vaultOwnerId: other });
+      for (const personId of people) await db.insert("peopleExplorerFailures", { personId, reason: "Synthetic", failedAt: 1, retryAttempt: 1, retryPending: false });
+      for (const table of ["mediaPeople", "peopleExplorerRows"]) await db.insert("searchBuildState", { table, cursor: null, complete: true });
+    });
+    // Every person a batch of 25 names does not fit one transaction.
+    await expect(t.run(async ({ db }) => { for (const id of people) await db.get(id); })).rejects.toThrow();
+    expect(await theirs(t)).toMatchObject({ totalIsExact: true }); // Tracing them is bounded as well.
+    const state = () => t.run(async ({ db }) => ({
+      pending: (await db.query("peopleExplorerPending").collect()).map(row => row.personId).sort(),
+      build: await db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "listReads:peopleWork:v1")).unique(),
+    }));
+    const progress: number[] = [];
+    for (let guard = 0; !(await state()).build?.complete; guard++) {
+      expect(guard).toBeLessThan(200);
+      await t.mutation(internal.listReads.step, {});
+      progress.push((await state()).pending.length);
+    }
+    expect([...new Set(progress)].filter(Boolean)).toEqual([8, 16, 24, 25]);
+    // An interrupted run starts over without counting or marking anyone twice.
+    await t.run(async ({ db }) => { await db.delete((await db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "listReads:peopleWork:v1")).unique())!._id); });
+    while (!await t.mutation(internal.listReads.step, {})) { /* resume */ }
+    expect((await state()).pending).toEqual([...people].sort());
+    expect(await read(user)).toMatchObject(UPDATING);
+    // Asking for all of them again is split the same way.
+    await t.mutation(internal.peopleExplorer.refreshPeople, { personIds: people });
+    expect((await state()).pending).toHaveLength(25);
+    expect(largest.bytes).toBeLessThan(MiB16);
+  }, 600_000);
+});
+
+describe("AI search is part of the same rollout", () => {
+  test("once the list backfill finishes, the oldest of 252 people is found on the first call", async () => {
+    const { t } = setup();
+    await inBatches(t, 252, 126, (db, i) => db.insert("persons", person(i ? `Person${i}` : "Rareancestor", i)));
+    const principal = { issuer: "https://synthetic.example", subject: owner, clientId: "synthetic", scopes: ["family_history:read"] };
+    const search = () => t.query(internal.mcpFamilyHistory.search, { principal, query: "Rareancestor", kinds: ["person"] });
+    expect(await search()).toMatchObject({ results: [], totalCountExact: false, truncated: true });
+    expect((await t.query(internal.listReads.status, {})).search).toBe(false);
+    while (!await t.mutation(internal.listReads.step, {})) { /* resume */ }
+    expect(Object.values(await t.query(internal.listReads.status, {})).every(Boolean)).toBe(true);
+    expect(await search()).toMatchObject({ results: [{ kind: "person" }], totalCount: 1, totalCountExact: true, nextCursor: null, truncated: false });
+  }, 120_000);
+});
+
 describe("Stories are ordered by facts the server really has", () => {
   async function awaiting(count: number) {
     const fixture = setup(), { t } = fixture;
@@ -228,11 +339,31 @@ describe("Stories are ordered by facts the server really has", () => {
     }
     const workflow = Object.keys(up.pages[0].facets.workflow)[0];
     expect((await list(user, { workflow })).pages[0]).toMatchObject({ total: up.pages[0].facets.workflow[workflow], totalIsExact: true });
-    // The plain list is exact without those facts, and leaves out the one count it cannot prove.
     const plain = await user.action(api.vaultReads.getStoriesIndex, scope);
-    expect(plain).toMatchObject({ total: 101, totalIsExact: true, facets: { status: { draft: 101 } } });
-    expect(plain.facets.workflow).toBeUndefined();
+    expect(plain).toMatchObject({ total: 101, totalIsExact: true, facets: { status: { draft: 101 }, workflow: { [workflow]: 101 } } });
   }, 300_000);
+
+  test("one person's 300 drafts of 60,000 characters do not stop any order, page or count", async () => {
+    const { t, user, largest } = await awaiting(101);
+    const oldest = (await t.run(async ({ db }) => (await db.query("persons").collect()).find(row => row.name.given === "Adam")))!;
+    await inBatches(t, 299, 50, async (db, i, ctx) => {
+      const id = await db.insert("stories", { ...story(`Draft ${i}`, -1 - i), personId: oldest._id, content: "d".repeat(60_000) });
+      await syncStoryRow(ctx, id, await db.get(id));
+    });
+    // What these facts used to read in one transaction.
+    await expect(t.run(ctx => ctx.db.query("stories").withIndex("by_person", q => q.eq("personId", oldest._id)).collect())).rejects.toThrow();
+    for (const args of [{}, { sort: "person" }, { sort: "person", descending: true }]) {
+      const { pages, rows } = await list(user, args);
+      expect(rows, JSON.stringify(args)).toHaveLength(400);
+      expect(new Set(rows.map(row => (row as { _id: string })._id)).size).toBe(400);
+      expect(pages.every(page => page.total === 400 && page.totalIsExact && sum(page.facets.workflow) === 400)).toBe(true);
+      const shown = names(rows), adams = shown.filter(name => name === "Adam Finch");
+      expect(adams).toHaveLength(300);
+      if ("sort" in args) expect(shown).toEqual([...shown].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0) * ("descending" in args ? -1 : 1)));
+    }
+    console.info("story facts, largest transaction in bytes", largest.bytes);
+    expect(largest.bytes).toBeLessThan(MiB16);
+  }, 900_000);
 
   test("past that limit every part is ordered, flagged, and reaches the rest", async () => {
     STORY_LIMITS.people = 8;
@@ -294,10 +425,10 @@ describe("Lapsed Queue handoffs are expired before anything is counted", () => {
   const principal = { ownerId: owner, actorId: "oauth-chosen-ai", actorKind: "chosen_ai" as const, scopes: ["queue:read", "queue:claim", "queue:update", "queue:complete"], credentialId: "grant-synthetic" };
   const items = (t: Test) => t.run(ctx => ctx.db.query("queueItems").collect());
   /** `lapses(i)` items reach their handoff deadline; the scheduled write that records it has not run. */
-  async function seed(count: number, lapses: (i: number) => boolean) {
+  async function seed(count: number, lapses: (i: number) => boolean, spread = 0) {
     const fixture = setup(), { t, user } = fixture, ids: Id<"queueItems">[] = [], deadline = Date.now() + 90_000;
     for (let i = 0; i < count; i++) {
-      const { item } = await user.mutation(api.queue.createQueueItem, { ...scope, directive: `Handoff ${i}`, idempotencyKey: `item-${i}`, chosenAiId: principal.actorId, ...(lapses(i) ? { handoffExpiresAt: deadline } : {}) });
+      const { item } = await user.mutation(api.queue.createQueueItem, { ...scope, directive: `Handoff ${i}`, idempotencyKey: `item-${i}`, chosenAiId: principal.actorId, ...(lapses(i) ? { handoffExpiresAt: deadline + (i % 10) * spread } : {}) });
       ids.push(item._id);
       vi.setSystemTime(Date.now() + 10);
     }
@@ -331,6 +462,57 @@ describe("Lapsed Queue handoffs are expired before anything is counted", () => {
     expect(expired.page.map(item => saved.get(item._id))).toEqual(expired.page.map(item => item.version));
   }, 120_000);
 
+  test("101 lapsed handoffs page 25 at a time without moving, while time passes and more lapse", async () => {
+    const { t, user, ids } = await seed(101, i => i % 3 !== 0, 50);
+    const lapsed = ids.filter((_, i) => i % 3 !== 0).length;
+    expect(lapsed).toBe(67);
+    vi.setSystemTime(Date.now() + 1);
+    const badge = async () => (await user.mutation(api.queue.queueCounts, scope)).needsInput;
+    const due = () => t.run(async ({ db }) => (await db.query("queueDeadlines").collect()).filter(row => row.at <= Date.now()).length);
+    const flagged = async () => (await items(t)).filter(item => item.needsInput).length + await due();
+    const order = [...ids].reverse();
+    let cursor: string | null = null;
+    const rows: string[] = [];
+    do {
+      expect(await badge()).toBe(await flagged());
+      const page = await user.action(api.queue.listQueueItems, { ...scope, paginationOpts: { numItems: 25, cursor } });
+      expect(page).toMatchObject({ total: 101, totalIsExact: true, counts: { needsInput: await flagged() } });
+      rows.push(...page.page.map(item => item._id));
+      cursor = page.nextCursor;
+      vi.setSystemTime(Date.now() + 20); // More deadlines pass between pages.
+      // The last item of the list is recorded while the person is still above it.
+      if (rows.length === 25) await t.mutation(internal.queue.reconcileQueueItemExpiry, { vaultOwnerId: owner, queueItemId: order.at(-2)! });
+    } while (cursor);
+    expect(rows).toEqual(order);
+    vi.setSystemTime(Date.now() + 10_000);
+    expect(await badge()).toBe(67);
+    // The same walk over only what needs the person.
+    const waiting = await forPerson(user, { state: "needs_you" });
+    expect(waiting.rows.map(row => row._id)).toEqual(order.filter(id => ids.indexOf(id) % 3 !== 0));
+    expect(waiting.pages.every(page => page.total === 67 && page.totalIsExact)).toBe(true);
+  }, 300_000);
+
+  test("101 handoffs all past their deadline are 101 distinct rows with the right badge", async () => {
+    const { t, user, ids } = await seed(101, () => true);
+    for (const state of ["needs_you", undefined] as const) {
+      const rows: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = await user.action(api.queue.listQueueItems, { ...scope, state, paginationOpts: { numItems: 25, cursor } });
+        expect(page).toMatchObject({ total: 101, totalIsExact: true, counts: { available: true, needsInput: 101 } });
+        expect(await user.mutation(api.queue.queueCounts, scope)).toMatchObject({ needsInput: 101 });
+        rows.push(...page.page.map(item => item._id));
+        // What the person sees is the version that is saved.
+        const saved = new Map((await items(t)).map(item => [item._id, item.version]));
+        expect(page.page.map(item => item.version)).toEqual(page.page.map(item => saved.get(item._id)));
+        cursor = page.nextCursor;
+        vi.setSystemTime(Date.now() + 1_000);
+      } while (cursor);
+      expect(rows).toEqual([...ids].reverse());
+    }
+    expect(await t.run(ctx => ctx.db.query("queueDeadlines").collect())).toEqual([]);
+  }, 300_000);
+
   test("lapsed handoffs beyond the first page never shorten, pad or recount a later one", async () => {
     // The newest 20 of 60 are all live, so the first page alone looks healthy.
     const lapses = (i: number) => i < 40 && i % 2 === 0;
@@ -349,6 +531,8 @@ describe("Lapsed Queue handoffs are expired before anything is counted", () => {
       expect(pages.every(page => page.total === 40 && page.totalIsExact)).toBe(true);
       expect(pages[0].facets!.condition).toEqual({ ready: 40, expired: 20 });
     }
+    // None of those pages showed a lapsed handoff, so recording them was only scheduled.
+    await settle(t);
     // Once recorded, the counter answers alone again and agrees.
     expect((await t.run(ctx => ctx.db.query("queueCounters").first()))!.needsInput).toBe(20);
     expect((await forPerson(user)).pages[0]).toMatchObject({ total: 60, totalIsExact: true });
@@ -421,6 +605,26 @@ describe("A search past the read limit continues instead of hiding matches", () 
 
 describe("People before the projection exists", () => {
   const all = (user: User, args: object) => readAll(cursor => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, ...args, cursor }));
+
+  test("a tree past the source limit says so, and its cursor reaches the only match", async () => {
+    const { t, user } = setup();
+    await t.run(async ({ db }) => {
+      for (let i = 1; i <= 13; i++) {
+        const personId = await db.insert("persons", person(i === 13 ? "Needle" : `Person ${i}`, i));
+        for (let n = 0; n < 2; n++) await db.insert("stories", { ...story("Synthetic", 1), personId }); // More stories than the limit too.
+      }
+    });
+    Object.assign(LIST_SCAN, { maxRows: 12, pageRows: 6 });
+    const { pages, rows } = await all(user, { search: "needle" });
+    expect(pages[0]).toMatchObject({ page: [], total: 0, totalIsExact: false, incomplete: "limit", isDone: false, nextCursor: expect.any(String), continueCursor: expect.stringMatching(/./) });
+    expect(rows.map(row => row.displayName)).toEqual(["Needle Finch"]);
+    expect(pages.at(-1)).toMatchObject({ total: 1, isDone: true, nextCursor: null });
+    for (const page of pages) expect(page.isDone).toBe(page.nextCursor === null);
+    const whole = await all(user, {});
+    expect(new Set(whole.rows.map(row => row._id)).size).toBe(13);
+    expect(whole.rows.every(row => row.stats.stories === 2)).toBe(true);
+    expect(whole.pages.every(page => !page.totalIsExact)).toBe(true);
+  }, 120_000);
 
   test("300 story drafts of 60,000 characters do not stop People opening", async () => {
     const { t, user, largest } = setup(), people: Id<"persons">[] = [];

@@ -1831,11 +1831,13 @@ export default defineSchema({
     .index("by_decision", ["decisionId"])
     .index("by_owner_action", ["vaultOwnerId", "action"]),
 
+  /** When each open handoff lapses. Small on purpose: lapsed work is counted without reading the items. */
+  queueDeadlines: defineTable({ queueItemId: v.id("queueItems"), vaultOwnerId: v.string(), at: v.number() })
+    .index("by_item", ["queueItemId"]).index("by_owner", ["vaultOwnerId", "at"]),
+
   queueItems: defineTable({
     counterIncluded:v.optional(v.boolean()),
     listBucket:v.optional(v.string()),
-    // When a handoff still open now lapses. Lets a list find every lapsed item before it counts.
-    listExpiresAt:v.optional(v.number()),
     wasDismissed:v.optional(v.boolean()),
     suggestionIdeaKey:v.optional(v.string()),
     addedBy: v.optional(v.union(v.literal("person"), v.literal("ai_on_request"), v.literal("ai_suggestion"))),
@@ -1944,7 +1946,6 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_updated", ["vaultOwnerId", "updatedAt"])
     .index("by_owner_bucket_updated", ["vaultOwnerId", "listBucket", "updatedAt"])
-    .index("by_owner_list_expiry", ["vaultOwnerId", "listExpiresAt"])
     .index("by_owner_idea", ["vaultOwnerId", "suggestionIdeaKey", "wasDismissed"])
     .index("by_owner_state_updated", ["vaultOwnerId", "state", "updatedAt"])
     .index("by_owner_priority_updated", ["vaultOwnerId", "priority", "updatedAt"]),

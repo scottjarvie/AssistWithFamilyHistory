@@ -1,8 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
-import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
-import { internalQuery, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { type QueryCtx, type MutationCtx } from "./_generated/server";
 import schema from "./schema";
 import { STALE_AGE } from "./personScoreModel";
 
@@ -18,56 +17,48 @@ const story = {...base, title: "Invented story", content: "Synthetic", type: "bi
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
+/** Counts the transactions that build the rows. `convex/serverLists.test.ts` measures the totals beside them. */
 function benchmark() {
-  let legacy = false;
   const counts = {transactions: 0, queries: 0, rows: 0};
-  async function measure(ctx: QueryCtx) {
-    const metrics = await ctx.meta.getTransactionMetrics();
+  async function measured<T>(ctx: QueryCtx, run: () => Promise<T>) {
+    const result = await run(), metrics = await ctx.meta.getTransactionMetrics();
     counts.transactions++;
     counts.queries += metrics.databaseQueries.used;
     counts.rows += metrics.documentsRead.used;
+    return result;
   }
-  const t = convexTest({schema, transactionLimits: true, modules: {...modules, "./vault.ts": async () => {
-    const real = await import("./vault");
-    return {...real,
-      getStoriesIndex: internalQuery({
-        args: {vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null()))},
-        handler: async (ctx, args) => {
-          // Replay the original pager without charging the baseline for projection lookups.
-          if (legacy) {
-            const result = await ctx.db.query("stories").withIndex("by_owner_updated", q =>
-              q.eq("vaultOwnerId", args.vaultOwnerId).eq("archivedAt", undefined)).order("desc")
-              .paginate({cursor: args.cursor ?? null, numItems: 10, maximumRowsRead: 10, maximumBytesRead: 250_000});
-            await measure(ctx);
-            return {...result, page: result.page.map(row => ({storyId: row._id}))};
-          }
-          const result = await real.getStoriesIndex._handler(ctx, args);
-          await measure(ctx);
-          return result;
-        },
-      }),
-      getStoryIndexRow: internalQuery({
-        args: {vaultOwnerId: v.string(), storyId: v.id("stories")},
-        handler: async (ctx, args) => {
-          const result = await real.getStoryIndexRow._handler(ctx, args);
-          await measure(ctx);
-          return result;
-        },
-      }),
-    };
-  }}});
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const meter = (load: () => Promise<any>, names: string[]) => async () => {
+    const real = await load();
+    return {...real, ...Object.fromEntries(names.map(name => [name,
+      {...real[name], _handler: (ctx: QueryCtx, args: unknown) => measured(ctx, () => real[name]._handler(ctx, args))}]))};
+  };
+  const t = convexTest({schema, transactionLimits: true, modules: {...modules,
+    "./vault.ts": meter(() => import("./vault"), ["getStoriesIndex", "getStoryIndexRow"]),
+    "./storyList.ts": meter(() => import("./storyList"), ["records"]),
+    "./storyFacts.ts": meter(() => import("./storyFacts"), ["read"])}});
   const user = t.withIdentity({subject: owner});
   async function read(original = false) {
-    legacy = original;
-    counts.transactions = counts.queries = counts.rows = 0;
+    const reset = () => { counts.transactions = counts.queries = counts.rows = 0; };
+    reset();
     const result = await user.action(api.vaultReads.getStoriesIndex, scope);
-    return {result, cost: {...counts}};
+    if (!original) return {result, cost: {...counts}};
+    // The original list: one page of stories, then every row worked out from its records.
+    reset();
+    const page = await t.run(ctx => measured(ctx, () => ctx.db.query("stories").withIndex("by_owner_updated", q =>
+      q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc")
+      .paginate({cursor: null, numItems: 10, maximumRowsRead: 10, maximumBytesRead: 250_000})));
+    const rows = await Promise.all(page.page.map(row => t.query(internal.vault.getStoryIndexRow, {vaultOwnerId: owner, storyId: row._id})));
+    return {result: {...result, page: rows.flatMap(row => row ?? [])}, cost: {...counts}};
   }
-  async function parity(transactions = 1) {
+  /** `saved`: every person on the page has a current score, so one transaction answers. */
+  async function parity(saved = true) {
     const before = await read(true);
     const after = await read();
+    expect(after.result).toEqual(before.result);
     expect(JSON.stringify(after.result)).toBe(JSON.stringify(before.result));
-    expect(after.cost.transactions).toBe(transactions);
+    if (saved) expect(after.cost.transactions).toBe(1);
+    else expect(after.cost.transactions).toBeGreaterThan(1);
     return after;
   }
   return {t, user, read, parity};
@@ -126,7 +117,7 @@ test.each([8, 10])("10 stories / %i people: exact page, bounded reads and projec
   const score = await t.run(({db}) => db.query("personScoreRows").withIndex("by_record",
     q => q.eq("recordId", ids.peopleIds[0])).unique());
   await t.run(({db}) => db.patch(score!._id, {storyIndexMeta: undefined}));
-  await parity(3); // two stories for the one unbackfilled person
+  await parity(false); // two stories for the one unbackfilled person
   const step = internal.personScores.backfillStoryIndex;
   let page = await t.mutation(step, scope);
   await parity();
@@ -141,7 +132,7 @@ test.each([8, 10])("10 stories / %i people: exact page, bounded reads and projec
   const settle = () => t.finishAllScheduledFunctions(() => vi.runAllTimers());
   await user.mutation(api.vaultMutations.reviewMedia, {...scope, mediaId: ids.media[0],
     reviewStatus: "reviewed", privacyLevel: "public_source", rightsStatus: "public_domain", aiUseAllowed: false});
-  await parity(11); // queued discovery must not expose the previous media warning
+  await parity(false); // queued discovery must not expose the previous media warning
   await settle();
   const reviewed = (await parity()).result.page.filter(r => r.person?._id === ids.peopleIds[0]);
   expect(reviewed.map(r => r.publishWarnings.some(w => w.key === "story_review"))).toEqual([false, true]);
@@ -150,11 +141,11 @@ test.each([8, 10])("10 stories / %i people: exact page, bounded reads and projec
   await settle();
   expect((await parity()).result.page[0].publishWarnings.some(w => w.key === "story_review")).toBe(false);
   await user.mutation(api.vaultMutations.upsertHistoricalContext, report);
-  await parity(11);
+  await parity(false);
   await settle();
   expect((await parity()).result.page.every(r => r.contextReportCount === 2)).toBe(true);
   await t.run(({db}) => db.patch(score!._id, {vaultOwnerId: other}));
-  await parity(3);
+  await parity(false);
   await expect(t.withIdentity({subject: other}).action(api.vaultReads.getStoriesIndex, scope)).rejects.toThrow(/owner_mismatch/);
 });
 
@@ -228,7 +219,7 @@ test.each([false, true])("guest context adoption refreshes existing stories, wit
   while (!await t.mutation(internal.vaultCounts.backfillStep, {})) { /* membership and scores */ }
   expect((await parity()).result.page[0].contextReportCount).toBe(0);
   await user.mutation(api.vaultMigration.migrateGuestVault, {fromVaultOwnerId: guest, toVaultOwnerId: owner});
-  const pending = await parity(2);
+  const pending = await parity(false);
   expect(pending.result.page[0].contextReportCount).toBe(1);
   expect(pending.result.page[0].publishWarnings.some(w => w.key === "historical_context")).toBe(false);
   await t.finishAllScheduledFunctions(() => vi.runAllTimers());

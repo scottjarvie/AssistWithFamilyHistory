@@ -80,7 +80,14 @@ export async function findPersonByIdentifier(
   );
 }
 
-function hasSourceKeyword(sources: SourceRecord[], keywords: string[]) {
+/** Every phrase a research check looks for in a source. A check can only use one of these. */
+const SOURCE_KEYWORDS = ["birth", "bapt", "christen", "new york, marriages", "vital", "marriage", "wedding", "death", "burial", "grave", "obituary", "census", "state census", "immigration", "emigration", "naturalization", "passenger", "military", "draft", "service", "war", "church", "parish", "probate", "land", "deed", "newspaper", "will"] as const;
+/** The part of a source's notes those checks can see, so a list never has to carry whole notes. */
+export const sourceNotesForChecks = (notes?: string) => {
+  const text = (notes ?? "").toLowerCase();
+  return SOURCE_KEYWORDS.filter((keyword) => text.includes(keyword)).join("\n");
+};
+function hasSourceKeyword(sources: SourceRecord[], keywords: (typeof SOURCE_KEYWORDS)[number][]) {
   return sources.some((source) => {
     const haystack = `${source.title} ${source.type} ${source.notes || ""}`.toLowerCase();
     return keywords.some((keyword) => haystack.includes(keyword));

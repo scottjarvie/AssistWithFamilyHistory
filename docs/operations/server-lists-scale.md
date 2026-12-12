@@ -44,7 +44,7 @@ single transaction reads a whole vault.
 | --- | --- | --- |
 | People | Index page plus `listCounterShards` totals | Scan of `peopleExplorerRows` |
 | Queue | `by_owner_bucket_updated` pages plus totals in `queueCounters.buckets` | Scan of the matching buckets, or of the owner's Queue |
-| Stories | Index page plus a scan of `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches, and a person sort or workflow filter first resolves every fact it needs |
+| Stories | Index page plus a scan of `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches. Person sort, the workflow filter and workflow counts first work out every person who has no current score |
 | Places | Index page plus maintained totals | Scan of places, then the sum of every counter shard of each place |
 
 Search keeps its old meaning: any run of letters anywhere in the text. Convex
@@ -53,8 +53,16 @@ get today.
 
 Convex refuses a transaction that reads 16 MiB. Records here can be large, so
 every query is bounded by bytes as well as rows: scans by `LIST_SCAN.pageBytes`,
-Queue pages by `QUEUE_READ`. A Queue page whose items are very large ends early
-with a `nextCursor`.
+Queue pages by `QUEUE_READ`, story facts by `STORY_FACTS`. A Queue page whose items
+are very large ends early with a `nextCursor`.
+
+- An AI connection limited to named Queue items checks every named item, a few
+  megabytes per transaction, then orders and counts all of them.
+- A story whose person has no current score is worked out from the records by
+  `storyFacts.ts`. One read is one record or one short index range, and what does
+  not fit continues in the next transaction. Draft text never leaves the query.
+- `.collect()` is not used on any of these paths, except over counter shards and
+  other rows with a fixed small size.
 
 ## Who keeps the totals right
 
@@ -72,17 +80,26 @@ directly must call `countQueueItem`.
 **People waiting for their row.** An Explorer row is rebuilt after the source
 write commits. Until then the person has a `peopleExplorerPending` marker, written
 with the source change and removed by the rebuild. A failed rebuild keeps its
-marker. While a vault has one, People answers `incomplete: "updating"`.
+marker. While a vault has one, People answers `incomplete: "updating"` and Stories
+works those people out from their records. Failures saved before markers existed
+are traced to their own vault until the backfill marks them, so a failure in one
+vault never makes another one inexact.
 
 **Queue handoffs that lapse.** A deadline passes before the write that records it.
 `queueItemNow` applies it to each item first, so filters, order, counts, facets
-and pages all see the handoff as expired. `queueItems.listExpiresAt` and its index
-show in one lookup whether an owner has any; if not, the counters answer alone.
-The person's list then records the expiry. An AI's list only schedules that.
+and pages all see the handoff as expired. `queueDeadlines` holds one tiny row per
+open deadline: if none has passed, the counters answer alone, and the Needs you
+badge adds the ones that have. The person's list records the lapsed handoffs on
+the page it shows. Any others, and an AI's list, only schedule that.
+
+Recording an expiry keeps the item's `updatedAt`. The list is ordered by it, so an
+item that lapses while someone is reading cannot jump to a page they have passed.
+Its activity keeps the moment it was recorded.
 
 ## Backfill
 
-One resumable job fills all three read models for records saved before them:
+One resumable job finishes the AI search index, then fills all three read models
+for records saved before them:
 
 ```bash
 pnpm exec convex run --deployment accomplished-dodo-308 listReads:backfill '{}'
@@ -91,12 +108,16 @@ pnpm exec convex run --deployment accomplished-dodo-308 listReads:status '{}'
 
 Run it after the coordinated Vercel release, and repeat until it returns
 `{complete:true}`. It stops itself after 90 seconds. The cursor commits with each
-page of 25, so stopping, repeating or racing live edits is safe. No source field
-changes. The first step marks people whose earlier refresh failed. Until a list's
+page, so stopping, repeating or racing live edits is safe. No source field
+changes. Pages are small enough for the largest records. Search comes first:
+before its index is complete an AI search sees only each kind's newest 251
+records. The next step marks people whose earlier refresh failed. Until a list's
 build completes it counts from its source records: the results are the same and
 the reads are larger. People reads its source tables a bounded page at a time
-(`peopleRecords.ts`), so a large vault opens before any projection exists. Run the older `peopleExplorer` and
-`vaultCounts` backfills first on a deployment that never finished them.
+(`peopleRecords.ts`), so a large vault opens before any projection exists, and a
+tree past the list limit continues through `nextCursor` like any other list. Run
+the older `peopleExplorer` and `vaultCounts` backfills first on a deployment that
+never finished them.
 
 `convex/serverLists.test.ts` compares every list with the old full scan before,
 during and after the backfill, and prints the reads each list makes.

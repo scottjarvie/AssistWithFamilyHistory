@@ -109,6 +109,7 @@ import type * as sources from "../sources.js";
 import type * as storageCheck from "../storageCheck.js";
 import type * as storageCleanup from "../storageCleanup.js";
 import type * as storageCleanupData from "../storageCleanupData.js";
+import type * as storyFacts from "../storyFacts.js";
 import type * as storyList from "../storyList.js";
 import type * as treeImport from "../treeImport.js";
 import type * as trustBoundary from "../trustBoundary.js";
@@ -231,6 +232,7 @@ declare const fullApi: ApiFromModules<{
   storageCheck: typeof storageCheck;
   storageCleanup: typeof storageCleanup;
   storageCleanupData: typeof storageCleanupData;
+  storyFacts: typeof storyFacts;
   storyList: typeof storyList;
   treeImport: typeof treeImport;
   trustBoundary: typeof trustBoundary;

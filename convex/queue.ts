@@ -46,7 +46,7 @@ import {
   type QueueAgentToolName,
   type VerifiedQueuePrincipal,
 } from "../lib/queue/agentTools";
-import { moveQueueBucket, queueBucket, QUEUE_EXPIRY_BATCH, queueItemNow, queueListExpiry, queueContextTables, queueFilterArgs, queueForPerson, queueOrderArgs, queuePriorityValidator, queueStateValidator, readQueueCounts, readQueueList, type QueueList } from "./queueList";
+import { moveQueueBucket, queueBucket, queueItemNow, QUEUE_EXPIRY_BATCH, readNamedQueueItems, readQueueItems, syncQueueDeadline, queueContextTables, queueFilterArgs, queueForPerson, queueOrderArgs, queuePriorityValidator, queueStateValidator, readQueueCounts, readQueueList, type QueueList } from "./queueList";
 import { STALE_LIST_CURSOR, type ListSummary } from "../lib/collections/serverList";
 
 const contextValidator = v.union(
@@ -155,16 +155,18 @@ async function ensureCounters(ctx:MutationCtx,owner:string){
 async function updateCounters(ctx:MutationCtx,before:QueueItem|null,after:QueueItem|null,options:{pulse?:boolean}={}){
  const owner=(after??before)!.vaultOwnerId,counter=await ensureCounters(ctx,owner);
  if(options.pulse!==false)await applyQueuePulseTransition(ctx,owner,before,after);
- const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after),listBucket=after?queueBucket(after):undefined,listExpiresAt=after?queueListExpiry(after):undefined;
+ const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after),listBucket=after?queueBucket(after):undefined;
  await ctx.db.patch(counter._id,{openSuggestions:counter.openSuggestions+next.suggestions-previous.suggestions,needsInput:counter.needsInput+next.input-previous.input,totalRecords:counter.totalRecords+next.total-previous.total,waiting:counter.waiting+next.waiting-previous.waiting,working:counter.working+next.working-previous.working,answered:counter.answered+next.answered-previous.answered,updatedAt:Date.now(),buckets:moveQueueBucket(counter.buckets,(before??after)?.listBucket,listBucket)});
- if(after&&(!after.counterIncluded||after.listBucket!==listBucket||after.listExpiresAt!==listExpiresAt))await ctx.db.patch(after._id,{counterIncluded:true,listBucket,listExpiresAt});
+ if(after&&(!after.counterIncluded||after.listBucket!==listBucket))await ctx.db.patch(after._id,{counterIncluded:true,listBucket});
+ await syncQueueDeadline(ctx,(after??before)!._id,after);
 }
 /** Count one item saved before list totals existed. The stored key makes a repeat harmless. */
 export async function countQueueItem(ctx:MutationCtx,item:QueueItem){
- const counter=await ensureCounters(ctx,item.vaultOwnerId),listBucket=queueBucket(item),listExpiresAt=queueListExpiry(item);
- if(item.listBucket===listBucket&&item.listExpiresAt===listExpiresAt)return;
+ const counter=await ensureCounters(ctx,item.vaultOwnerId),listBucket=queueBucket(item);
+ await syncQueueDeadline(ctx,item._id,item);
+ if(item.listBucket===listBucket)return;
  await ctx.db.patch(counter._id,{buckets:moveQueueBucket(counter.buckets,item.listBucket,listBucket)});
- await ctx.db.patch(item._id,{listBucket,listExpiresAt});
+ await ctx.db.patch(item._id,{listBucket});
 }
 
 /** Shared by every deletion path, including marked acceptance cleanup. */
@@ -312,7 +314,9 @@ async function runCommand(
     ...(input.actor.kind==="user"?{personActedAt:item.personActedAt??now}:{}),
     ...patch,
     version: item.version + 1,
-    updatedAt: now,
+    // Lists are ordered by this. A handoff lapses by itself, so recording that must not
+    // move the item ahead of a page someone is already reading. Its activity keeps the time.
+    updatedAt: input.command === "expire" ? item.updatedAt : now,
   });
   const updated = await ctx.db.get(item._id);
   assertItemOwner(updated, input.owner);
@@ -722,119 +726,60 @@ const queueListPage = ({ page, nextCursor, total, totalIsExact, incomplete }: Li
 
 /**
  * A connection narrowed to named Queue items lists exactly those items, never
- * the owner's whole Queue. Read by id (the list is small and person-chosen),
- * newest creation first. The immutable creation-time/ID cursor survives expiry
- * reconciliation changing updatedAt or removing rows from a state filter.
+ * the owner's whole Queue. Every named item is checked, a few megabytes at a
+ * time, so the order and total always cover all of them. Newest creation first:
+ * the creation-time/ID cursor never moves when an item is edited or lapses.
  */
-export const listAllowedQueueItemsInternal = internalQuery({
-  args: { ...listQueueArgs, queueItemIds: v.array(v.string()), now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<QueueListPage & Pick<QueueList, "expired">> => {
-    const cursor = args.paginationOpts.cursor;
-    const allowedIds = new Set<Id<"queueItems">>();
-    for (const raw of args.queueItemIds) {
-      const id = ctx.db.normalizeId("queueItems", raw);
-      if (id) allowedIds.add(id);
-    }
-    let cutoff = args.now ?? Date.now();
-    let keyTuple: [number, Id<"queueItems">] | null = null;
-    if (cursor !== null) {
-      if (cursor === "") invalidQueueCursor();
-      const parsed = await parseWrappedQueueCursor(
-        cursor,
-        args,
-        Boolean(args.readyOnly),
-        (value): value is [number, string] =>
-          Array.isArray(value) &&
-          value.length === 2 &&
-          typeof value[0] === "number" &&
-          Number.isFinite(value[0]) &&
-          value[0] > 0 &&
-          typeof value[1] === "string" &&
-          Boolean(ctx.db.normalizeId("queueItems", value[1])),
-      );
-      const cursorId = ctx.db.normalizeId("queueItems", parsed.inner[1]);
-      if (!cursorId || !allowedIds.has(cursorId)) invalidQueueCursor();
-      if (parsed.cutoff !== undefined) cutoff = parsed.cutoff;
-      keyTuple = [parsed.inner[0], cursorId];
-    }
-    const loadedById = new Map<Id<"queueItems">, Doc<"queueItems"> | null>();
-    for (const id of allowedIds) {
-      loadedById.set(id, await ctx.db.get(id));
-    }
-    if (keyTuple !== null) {
-      const [createdAt, cursorId] = keyTuple;
-      const cursorItem = loadedById.get(cursorId) ?? null;
-      if (cursorItem && (!matchesVaultOwner(cursorItem.vaultOwnerId, args.vaultOwnerId) || cursorItem._creationTime !== createdAt)) {
-        invalidQueueCursor();
-      }
-    }
-    const rows: QueueItem[] = [], expired: Id<"queueItems">[] = [], now = Date.now();
-    for (const id of allowedIds) {
-      const saved = loadedById.get(id) ?? null;
-      if (!saved || !matchesVaultOwner(saved.vaultOwnerId, args.vaultOwnerId)) continue;
-      const { item, expired: lapsed } = queueItemNow(saved, now);
-      if (lapsed) expired.push(id);
-      if(!!item.archivedAt!==(args.state==="needs_you"?false:!!args.archived))continue;
-      if(args.suggestions){if(item.suggestionStatus!=="open"&&!(args.archived&&["dismissed","withdrawn"].includes(item.suggestionStatus??"")))continue;}
-      else if(!args.archived&&args.state!=="needs_you"&&item.suggestionStatus==="open")continue;
-      if(args.suggestionCredentialId&&item.raisedByCredentialId!==args.suggestionCredentialId)continue;
-      if(!suggestionWithinPeople(item,args.suggestionPersonIds))continue;
-      if(args.actionable&&queueIdentity(item).needsInput)continue;
-      if (args.readyOnly && item.condition === "retry_scheduled" && item.nextRetryAt !== undefined && item.nextRetryAt > cutoff) continue;
-      if (args.state && (args.state === "needs_you" ? !queueIdentity(item).needsInput : queueIdentity(item).state !== args.state)) continue;
-      if (args.priority && item.priority !== args.priority) continue;
-      rows.push(item);
-    }
-    rows.sort((a, b) => b._creationTime - a._creationTime || (a._id < b._id ? 1 : a._id > b._id ? -1 : 0));
-    let remaining = rows;
-    if (keyTuple !== null) {
-      const [createdAt, id] = keyTuple;
-      remaining = rows.filter((item) => item._creationTime < createdAt ||
-        (item._creationTime === createdAt && item._id < id));
-    }
-    const page = remaining.slice(0, Math.min(args.paginationOpts.numItems, QUEUE_LIMITS.itemPage));
-    const isDone = page.length >= remaining.length;
-    const last = page.at(-1);
-    let continueCursor = "";
-    if (!isDone && last) {
-      const inner: [number, Id<"queueItems">] = [last._creationTime, last._id];
-      const cursorCutoff = args.readyOnly ? cutoff : undefined;
-      const m = await signQueueCursor(args, cursorCutoff, inner);
-      continueCursor = args.readyOnly
-        ? JSON.stringify({ v: 1, m, cutoff, cursor: inner })
-        : JSON.stringify({ v: 1, m, cursor: inner });
-    }
-    // Named items are read in full, so this total is always exact and never counts anything outside the grant.
-    return {
-      page,
-      isDone,
-      continueCursor,
-      nextCursor: continueCursor || null,
-      total: rows.length,
-      totalIsExact: true,
-      expired: expired.slice(0, QUEUE_EXPIRY_BATCH),
-    };
-  },
-});
+async function listNamedQueuePage(
+  ctx: Pick<ActionCtx, "runQuery">,
+  { paginationOpts, queueItemIds, ...args }: Omit<Parameters<typeof listQueuePage>[1], "includeCounts" | "facets" | "sort" | "descending"> & { queueItemIds: string[] },
+): Promise<QueueList> {
+  const { cursor } = paginationOpts, scope = { ...args, queueItemIds }, now = Date.now();
+  let readyAt = now, after: [number, string] | null = null;
+  if (cursor !== null) {
+    if (cursor === "") invalidQueueCursor();
+    const parsed = await parseWrappedQueueCursor(cursor, scope, Boolean(args.readyOnly), (value): value is [number, string] =>
+      Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && Number.isFinite(value[0]) && value[0] > 0 && typeof value[1] === "string");
+    if (parsed.cutoff !== undefined) readyAt = parsed.cutoff;
+    after = parsed.inner;
+  }
+  const items = await readNamedQueueItems(ctx, { ...args, ids: [...new Set(queueItemIds)], now, readyAt });
+  if (after !== null) {
+    const [created, id] = after, saved = items.find(item => item.id === id);
+    // A cursor's item may since have been deleted, but never belong to someone else or be another item.
+    if (!queueItemIds.includes(id) || (saved && (saved.foreign || saved.created !== created))) invalidQueueCursor();
+  }
+  const listed = items.filter(item => item.listed).sort((a, b) => b.created - a.created || (a.id < b.id ? 1 : -1));
+  const remaining = after === null ? listed : listed.filter(item => item.created < after[0] || (item.created === after[0] && item.id < after[1]));
+  const picked = remaining.slice(0, Math.min(paginationOpts.numItems, QUEUE_LIMITS.itemPage)), last = picked.at(-1);
+  let nextCursor: string | null = null;
+  if (last && picked.length < remaining.length) {
+    const inner: [number, string] = [last.created, last.id], cutoff = args.readyOnly ? readyAt : undefined;
+    nextCursor = JSON.stringify({ v: 1, m: await signQueueCursor(scope, cutoff, inner), ...(cutoff === undefined ? {} : { cutoff }), cursor: inner });
+  }
+  return {
+    page: await readQueueItems(ctx, { ...args, now, readyAt }, picked.map(item => item.id)),
+    nextCursor, total: listed.length, totalIsExact: true, expired: items.filter(item => item.expired).map(item => item.id as Id<"queueItems">),
+  };
+}
 
 export const listQueueItems = action({
   args: listQueueArgs,
-  handler: async (ctx, args): Promise<QueueListPage & { counts: Awaited<ReturnType<typeof readQueueCounts>>; facets: QueueList["facets"] }> => {
+  handler: async (ctx, { paginationOpts, ...args }): Promise<QueueListPage & { counts: Awaited<ReturnType<typeof readQueueCounts>>; facets: QueueList["facets"] }> => {
     const decision = await authorizeQueueTenantAction(ctx, "queue.listQueueItems", args.vaultOwnerId);
-    const read = () => listQueuePage(ctx, {
-      ...args,
-      originTitles:true,
-      includeCounts: true,
-      facets: true,
-      vaultOwnerId: decision.owner,
-    });
-    let result = await read();
-    if (result.expired.length) {
-      // Record lapsed handoffs, then list again, so the person edits the version they see.
-      for (let i = 0; i < result.expired.length; i += QUEUE_EXPIRY_BATCH)
-        await ctx.runMutation(internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: decision.owner, queueItemIds: result.expired.slice(i, i + QUEUE_EXPIRY_BATCH) });
-      result = await read();
+    const filters = { ...args, originTitles: true, vaultOwnerId: decision.owner };
+    const result = await listQueuePage(ctx, { ...filters, paginationOpts, includeCounts: true, facets: true });
+    // Record the lapsed handoffs on this page, so the person edits the version they see.
+    // Recording keeps an item's place in the list, so only these rows need another look.
+    const shown = new Set(result.page.map(item => item._id)), lapsed = result.expired.filter(id => shown.has(id));
+    for (let i = 0; i < lapsed.length; i += QUEUE_EXPIRY_BATCH)
+      await ctx.runMutation(internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: decision.owner, queueItemIds: lapsed.slice(i, i + QUEUE_EXPIRY_BATCH) });
+    if (lapsed.length) {
+      const recorded = new Map((await readQueueItems(ctx, { ...filters, now: Date.now(), readyAt: Date.now() }, lapsed)).map(item => [item._id, item]));
+      result.page = result.page.map(item => recorded.get(item._id) ?? item);
     }
+    const later = result.expired.filter(id => !shown.has(id)).slice(0, QUEUE_EXPIRY_BATCH);
+    if (later.length) await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: decision.owner, queueItemIds: later });
     return { ...queueListPage(result), facets: result.facets, counts: result.counts! };
   },
 });
@@ -914,7 +859,7 @@ export const agentListQueueItems = internalAction({
       paginationOpts: args.paginationOpts,
     };
     const result = args.queueItemIds && args.queueItemIds.length > 0
-      ? await ctx.runQuery(internal.queue.listAllowedQueueItemsInternal, { ...listArgs, queueItemIds: args.queueItemIds })
+      ? await listNamedQueuePage(ctx, { ...listArgs, queueItemIds: args.queueItemIds })
       : await listQueuePage(ctx, listArgs);
     // Off the read path: this page already shows lapsed handoffs as expired, and the write is scheduled.
     if (result.expired.length) await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: actor.ownerId, queueItemIds: result.expired.slice(0, QUEUE_EXPIRY_BATCH) });
@@ -1429,7 +1374,7 @@ export const queueCounts = mutation({
   args:{vaultOwnerId:v.string()},
   handler:async(ctx,args)=>{
     const decision=await authorizeWebsitePersonTenantMutation(ctx,"queue.queueCounts",args.vaultOwnerId);assertQueueTenantAllowed(decision);
-    return readQueueCounts(ctx, decision.owner);
+    return readQueueCounts(ctx, decision.owner, Date.now());
   },
 });
 

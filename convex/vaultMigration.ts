@@ -64,7 +64,7 @@ const OWNED_TABLES = [
   "queueCounters",
   "queuePulseCounters",
   "evidenceDecisions", "evidenceDecisionEvents",
-  "queueItems",
+  "queueItems", "queueDeadlines",
   "queueActivity",
   "queueCommandReceipts",
   "documents",

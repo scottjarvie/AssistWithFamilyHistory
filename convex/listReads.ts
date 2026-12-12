@@ -1,8 +1,9 @@
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { LIST_BUILDS, type ListBuild } from "./listCounters";
-import { countExplorerRow, markPersonPending } from "./peopleExplorer";
+import { countExplorerRow, FAILURES_PER_READ, markPersonPending } from "./peopleExplorer";
 import { countQueueItem } from "./queue";
+import { SEARCH_TABLES } from "./searchWrites";
 import { syncStoryRow } from "./storyList";
 
 /**
@@ -10,6 +11,9 @@ import { syncStoryRow } from "./storyList";
  * write already maintains them, each row records that it was counted, and the
  * cursor commits with its page: stopping, repeating or racing a live edit is safe.
  * Lists count from source rows until their own build completes.
+ *
+ * The AI search index comes first. Without it a search only sees each table's
+ * newest records, so this rollout is not finished until search is complete too.
  */
 const BUILDS = Object.keys(LIST_BUILDS) as ListBuild[];
 const buildState = (ctx: Pick<MutationCtx, "db">, list: ListBuild) =>
@@ -18,7 +22,8 @@ const buildState = (ctx: Pick<MutationCtx, "db">, list: ListBuild) =>
 async function fillPage(ctx: MutationCtx, list: ListBuild, cursor: string | null) {
   const page = { cursor, numItems: 25, maximumBytesRead: 1_000_000 };
   if (list === "peopleWork") {
-    const result = await ctx.db.query("peopleExplorerFailures").paginate(page);
+    // Marking a failure reads its person, and that record can be almost 1 MiB.
+    const result = await ctx.db.query("peopleExplorerFailures").paginate({ ...page, numItems: FAILURES_PER_READ });
     for (const failure of result.page) await markPersonPending(ctx, failure.personId);
     return result;
   }
@@ -44,8 +49,19 @@ async function fillPage(ctx: MutationCtx, list: ListBuild, cursor: string | null
   return result;
 }
 
-/** One bounded page of the first unfinished list. True once every list is built. */
+async function searchReady(ctx: { db: QueryCtx["db"] }) {
+  for (const table of SEARCH_TABLES) {
+    if (!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", table)).unique())?.complete) return table;
+  }
+  return true;
+}
+/** One bounded page of the first unfinished part. True once search and every list are built. */
 export const step = internalMutation({ args: {}, handler: async (ctx): Promise<boolean> => {
+  const search = await searchReady(ctx);
+  if (search !== true) {
+    await ctx.runMutation(internal.searchBackfill.step, { table: search });
+    return false;
+  }
   for (const list of BUILDS) {
     const state = await buildState(ctx, list);
     if (state?.complete) continue;
@@ -62,7 +78,7 @@ export const backfill = internalAction({ args: {}, handler: async (ctx): Promise
   do { if (await ctx.runMutation(internal.listReads.step, {})) return { complete: true }; } while (Date.now() < until);
   return { complete: false };
 } });
-export const status = internalQuery({ args: {}, handler: async (ctx): Promise<Record<ListBuild, boolean>> => {
+export const status = internalQuery({ args: {}, handler: async (ctx): Promise<Record<ListBuild | "search", boolean>> => {
   const states = await Promise.all(BUILDS.map(async list => [list, !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", LIST_BUILDS[list])).unique())?.complete] as const));
-  return Object.fromEntries(states) as Record<ListBuild, boolean>;
+  return { search: await searchReady(ctx) === true, ...Object.fromEntries(states) as Record<ListBuild, boolean> };
 } });

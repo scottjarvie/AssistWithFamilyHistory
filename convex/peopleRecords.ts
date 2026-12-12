@@ -59,16 +59,15 @@ const groupBy = <T, K>(rows: T[], keys: (row: T) => (K | undefined)[]) => {
   return groups;
 };
 
-/** Every active person, in the list's stored order. `complete` is false when a table was too large to finish. */
-export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string) {
-  let complete = true;
-  const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> => {
-    const { pages, next } = await scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), null, scanned => scanned >= PEOPLE_RECORDS.maxRows);
-    if (next !== null) complete = false;
-    return pages.flatMap(page => page.rows) as Compact[T][];
-  };
-  const [persons, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
-    load("persons"), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
+/** Active people, unordered, from `start` in the persons table up to the list limit. `scan.next` is where the rest begins.
+ * Every other table is always read to its end: a cut-off one would miscount the people who are here. */
+export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, start: string | null) {
+  const pagesOf = (table: RecordTable, from: string | null, isFull?: (scanned: number) => boolean) =>
+    scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), from, isFull);
+  const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> =>
+    (await pagesOf(table, null, () => false)).pages.flatMap(page => page.rows) as Compact[T][];
+  const [scan, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
+    pagesOf("persons", start), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
   ]);
   const eventById = new Map(events.map(row => [row.id, row])), placeById = new Map(places.map(row => [row.id, row.name]));
   const activeSources = new Set(sources.map(row => row.id));
@@ -79,7 +78,7 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
   const mediaByPerson = groupBy(media, row => row.people);
   const importsByPerson = groupBy(importRuns, row => [row.person]), importsByFsId = groupBy(importRuns, row => [row.fsId || undefined]);
 
-  const people = persons.map(person => {
+  const people = (scan.pages.flatMap(page => page.rows) as Compact["persons"][]).map(person => {
     const lived = (eventsByPerson.get(person.id) ?? []).flatMap(link => eventById.get(link.event) ?? []);
     const keyPlaces = [...new Set([...person.places, ...lived.flatMap(event => event.place ?? [])])].flatMap(id => placeById.get(id) ?? []).slice(0, 2);
     const links = [`person:${person.id}`, ...lived.map(event => `event:${event.id}`)].flatMap(target => linksByTarget.get(target) ?? []);
@@ -94,7 +93,5 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
     };
     return { payload, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
   });
-  return { people, complete };
+  return { people, scan };
 }
-/** Rows read from any one table before the answer is marked unfinished. */
-export const PEOPLE_RECORDS = { maxRows: 1_000_000 };

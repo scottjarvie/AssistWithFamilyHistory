@@ -18,6 +18,7 @@ import {auditMetrics} from "../lib/audit/contract";
 import { researchPageArgs } from "./researchPages";
 import type { TaskPage, LogPage } from "./researchPages";
 import { pageArgs, readPeoplePage, type PeoplePageResult } from "./peopleExplorer";
+import { loadStoryPeople } from "./storyFacts";
 import { isPlainStoryList, readStoryList, storyListArgs, type StoryListSummary } from "./storyList";
 import { staleListCursor } from "../lib/collections/serverList";
 import { internal } from "./_generated/api";
@@ -131,12 +132,13 @@ export const getStoriesIndex = action({
     const {ids, ...list} = await readStoryList(ctx, vaultOwnerId, {...args, cursor: plain ? null : cursor}, STORY_PAGE);
     const page = await ctx.runQuery(vaultInternal.getStoriesIndex, plain ? {vaultOwnerId, cursor} : {vaultOwnerId, storyIds: ids});
     const nextCursor = plain ? (page.isDone ? null : page.continueCursor) : list.nextCursor;
-    // Each miss keeps its own read budget, just as before the projection.
-    const rows = await Promise.all(page.page.map(entry => "storyId" in entry
-      ? ctx.runQuery(vaultInternal.getStoryIndexRow, {vaultOwnerId, storyId: entry.storyId})
-      : entry));
+    // A story whose person has no saved score is worked out from the records, a bounded step at a time.
+    const missing = page.page.flatMap(entry => "storyId" in entry ? [entry.storyId] : []);
+    const stories = missing.length ? await ctx.runQuery(internal.storyList.records, {vaultOwnerId, ids: missing}) : [];
+    const rowFor = await loadStoryPeople(ctx, vaultOwnerId, [...new Set(stories.flatMap(story => story.personId ? [story.personId] : []))]);
+    const rows = new Map(stories.map(story => [story._id, rowFor(story)]));
     return {...list, nextCursor, isDone: !nextCursor, continueCursor: nextCursor ?? "",
-      page: rows.filter((row): row is NonNullable<typeof row> => row !== null)};
+      page: page.page.flatMap(entry => "storyId" in entry ? rows.get(entry.storyId) ?? [] : entry)};
   },
 });
 

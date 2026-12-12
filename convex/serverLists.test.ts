@@ -294,7 +294,7 @@ describe("Stories", () => {
     await buildProjections(t);
     await parity(fixture, all);
     await buildLists(t);
-    expect(await t.query(internal.listReads.status, {})).toEqual({ peopleWork: true, people: true, stories: true, queue: true });
+    expect(await t.query(internal.listReads.status, {})).toEqual({ search: true, peopleWork: true, people: true, stories: true, queue: true });
     const browse = await measure(() => user.action(api.vaultReads.getStoriesIndex, scope));
     const search = await measure(() => user.action(api.vaultReads.getStoriesIndex, { ...scope, q: "harvest", workflow: "needs_genealogy_evidence", sort: "title" }));
     console.info("server lists: stories", { browse: browse.cost, search: search.cost });
