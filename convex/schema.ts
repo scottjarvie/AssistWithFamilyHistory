@@ -2602,6 +2602,7 @@ export default defineSchema({
     requestHash: v.string(),
     resultJson: v.string(),
     clientId: v.string(),
+    grantId: v.optional(v.id("mcpGrants")),
     personSaveGrantId: v.optional(v.id("mcpGrants")),
     createdAt: v.number(),
   })

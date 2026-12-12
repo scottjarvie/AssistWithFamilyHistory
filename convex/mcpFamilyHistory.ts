@@ -202,13 +202,216 @@ async function owned<T extends TableNames>(
   return row as Doc<T>;
 }
 
+function throwOutsideGrantBoundary(): never {
+  machineError(
+    "OUTSIDE_GRANT_BOUNDARY",
+    "That request is outside the part of the research this connection was approved for.",
+    "Stay inside the records this connection already returned or ask the person to widen the boundary.",
+  );
+}
+
+const BOUNDARY_SCAN_CAP = 64;
+
+function assertPersonWithinBoundary(boundary: Doc<"mcpGrants">["boundary"] | undefined, personId: string | undefined) {
+  if (!boundary || boundary.kind === "whole_workspace") return;
+  if (boundary.kind === "queue_only" || !personId || !personWithinGrantBoundary(boundary, personId)) {
+    throwOutsideGrantBoundary();
+  }
+}
+
+async function assertConnectionsWithinBoundary(
+  ctx: QueryCtx | MutationCtx,
+  owner: string,
+  boundary: Doc<"mcpGrants">["boundary"],
+  kind: "source" | "event",
+  recordId: string,
+): Promise<number> {
+  const [fromRows, toRows] = await Promise.all([
+    ctx.db.query("connections").withIndex("by_from", q => q.eq("from.kind", kind).eq("from.id", recordId)).take(BOUNDARY_SCAN_CAP + 1),
+    ctx.db.query("connections").withIndex("by_to", q => q.eq("to.kind", kind).eq("to.id", recordId)).take(BOUNDARY_SCAN_CAP + 1),
+  ]);
+  if (fromRows.length > BOUNDARY_SCAN_CAP || toRows.length > BOUNDARY_SCAN_CAP) {
+    throwOutsideGrantBoundary();
+  }
+  let attributed = 0;
+  for (const conn of [...fromRows, ...toRows]) {
+    if (!matchesVaultOwner(conn.vaultOwnerId, owner) || conn.state === "rejected") continue;
+    const other = conn.from.kind === kind && conn.from.id === recordId ? conn.to : conn.from;
+    if (other.kind === "person") {
+      assertPersonWithinBoundary(boundary, other.id);
+      attributed += 1;
+    } else {
+      throwOutsideGrantBoundary();
+    }
+  }
+  return attributed;
+}
+
+type BoundaryRecordKind =
+  | "person"
+  | "relationship"
+  | "event"
+  | "source"
+  | "citation"
+  | "source_fact"
+  | "research_task"
+  | "research_log"
+  | "story"
+  | "place"
+  | "topic"
+  | "connection";
+
+/**
+ * Authoritative database-level check that an existing record belongs solely
+ * inside a narrow grant's record boundary (used on createKey reuse, updates,
+ * unpublish, archive, and receipt replay).
+ */
+async function assertExistingRecordInBoundary(
+  ctx: QueryCtx | MutationCtx,
+  owner: string,
+  boundary: Doc<"mcpGrants">["boundary"] | undefined,
+  kind: BoundaryRecordKind,
+  recordId: string,
+): Promise<void> {
+  if (!boundary || boundary.kind === "whole_workspace") return;
+  if (boundary.kind === "queue_only") throwOutsideGrantBoundary();
+
+  switch (kind) {
+    case "person": {
+      assertPersonWithinBoundary(boundary, recordId);
+      return;
+    }
+    case "relationship": {
+      const id = ctx.db.normalizeId("relationships", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, String(row.person1));
+      assertPersonWithinBoundary(boundary, String(row.person2));
+      return;
+    }
+    case "event": {
+      const id = ctx.db.normalizeId("events", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) throwOutsideGrantBoundary();
+      const roles = (await ctx.db
+        .query("personEvents")
+        .withIndex("by_event", q => q.eq("eventId", row._id))
+        .take(BOUNDARY_SCAN_CAP + 1))
+        .filter(entry => matchesVaultOwner(entry.vaultOwnerId, owner));
+      if (roles.length === 0 || roles.length > BOUNDARY_SCAN_CAP) throwOutsideGrantBoundary();
+      for (const role of roles) assertPersonWithinBoundary(boundary, String(role.personId));
+      await assertConnectionsWithinBoundary(ctx, owner, boundary, "event", String(row._id));
+      return;
+    }
+    case "source": {
+      const id = ctx.db.normalizeId("sources", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) throwOutsideGrantBoundary();
+      const [citations, facts, personas] = await Promise.all([
+        ctx.db.query("citations").withIndex("by_source", q => q.eq("sourceId", row._id)).take(BOUNDARY_SCAN_CAP + 1),
+        ctx.db.query("sourceFacts").withIndex("by_source", q => q.eq("sourceId", row._id)).take(BOUNDARY_SCAN_CAP + 1),
+        ctx.db.query("recordPersonas").withIndex("by_source", q => q.eq("sourceId", row._id)).take(BOUNDARY_SCAN_CAP + 1),
+      ]);
+      const ownedCitations = citations.filter(c => matchesVaultOwner(c.vaultOwnerId, owner));
+      const ownedFacts = facts.filter(f => matchesVaultOwner(f.vaultOwnerId, owner));
+      const ownedPersonas = personas.filter(p => matchesVaultOwner(p.vaultOwnerId, owner));
+      if (
+        ownedCitations.length > BOUNDARY_SCAN_CAP ||
+        ownedFacts.length > BOUNDARY_SCAN_CAP ||
+        ownedPersonas.length > BOUNDARY_SCAN_CAP
+      ) {
+        throwOutsideGrantBoundary();
+      }
+      let attributed = 0;
+      for (const fact of ownedFacts) {
+        assertPersonWithinBoundary(boundary, String(fact.personId));
+        attributed += 1;
+      }
+      for (const persona of ownedPersonas) {
+        if (persona.personId) {
+          assertPersonWithinBoundary(boundary, String(persona.personId));
+          attributed += 1;
+        }
+      }
+      for (const citation of ownedCitations) {
+        const links = (await ctx.db
+          .query("citationLinks")
+          .withIndex("by_citation", q => q.eq("citationId", citation._id))
+          .take(BOUNDARY_SCAN_CAP + 1))
+          .filter(link => matchesVaultOwner(link.vaultOwnerId, owner));
+        if (links.length > BOUNDARY_SCAN_CAP) throwOutsideGrantBoundary();
+        for (const link of links) {
+          if (link.targetType !== "person") throwOutsideGrantBoundary();
+          assertPersonWithinBoundary(boundary, link.targetId);
+          attributed += 1;
+        }
+      }
+      attributed += await assertConnectionsWithinBoundary(ctx, owner, boundary, "source", String(row._id));
+      if (attributed === 0) throwOutsideGrantBoundary();
+      return;
+    }
+    case "citation": {
+      const id = ctx.db.normalizeId("citations", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) throwOutsideGrantBoundary();
+      const [links, facts] = await Promise.all([
+        ctx.db.query("citationLinks").withIndex("by_citation", q => q.eq("citationId", row._id)).take(BOUNDARY_SCAN_CAP + 1),
+        ctx.db.query("sourceFacts").withIndex("by_citation", q => q.eq("citationId", row._id)).take(BOUNDARY_SCAN_CAP + 1),
+      ]);
+      const ownedLinks = links.filter(l => matchesVaultOwner(l.vaultOwnerId, owner));
+      const ownedFacts = facts.filter(f => matchesVaultOwner(f.vaultOwnerId, owner));
+      if (ownedLinks.length > BOUNDARY_SCAN_CAP || ownedFacts.length > BOUNDARY_SCAN_CAP) throwOutsideGrantBoundary();
+      for (const link of ownedLinks) {
+        if (link.targetType !== "person") throwOutsideGrantBoundary();
+        assertPersonWithinBoundary(boundary, link.targetId);
+      }
+      for (const fact of ownedFacts) assertPersonWithinBoundary(boundary, String(fact.personId));
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "source", String(row.sourceId));
+      return;
+    }
+    case "source_fact": {
+      const id = ctx.db.normalizeId("sourceFacts", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner)) throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, String(row.personId));
+      return;
+    }
+    case "research_task": {
+      const id = ctx.db.normalizeId("researchTasks", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner) || !row.personId) throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, String(row.personId));
+      return;
+    }
+    case "research_log": {
+      const id = ctx.db.normalizeId("researchLog", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner) || row.entityType !== "person" || !row.entityId) {
+        throwOutsideGrantBoundary();
+      }
+      assertPersonWithinBoundary(boundary, row.entityId);
+      return;
+    }
+    case "story": {
+      const id = ctx.db.normalizeId("stories", recordId);
+      const row = id ? await ctx.db.get(id) : null;
+      if (!row || !matchesVaultOwner(row.vaultOwnerId, owner) || !row.personId) throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, String(row.personId));
+      if (row.relationshipId) {
+        await assertExistingRecordInBoundary(ctx, owner, boundary, "relationship", String(row.relationshipId));
+      }
+      return;
+    }
+    case "place":
+    case "topic":
+    case "connection":
+      throwOutsideGrantBoundary();
+  }
+}
+
 async function ownedGrantedPerson(ctx: MutationCtx, owner: string, personId: string, grant: Doc<"mcpGrants"> | null) {
   if (grant?.vaultOwnerId !== owner || !personWithinGrantBoundary(grant.boundary, personId)) {
-    machineError(
-      "OUTSIDE_GRANT_BOUNDARY",
-      "That request is outside the part of the research this connection was approved for.",
-      "Stay inside the records this connection already returned or ask the person to widen the boundary.",
-    );
+    throwOutsideGrantBoundary();
   }
   return await owned(ctx, "persons", personId, owner, "Person");
 }
@@ -291,6 +494,75 @@ async function rememberRecord(
   });
 }
 
+async function assertReceiptResultInBoundary(
+  ctx: MutationCtx,
+  owner: string,
+  boundary: Doc<"mcpGrants">["boundary"],
+  toolName: string,
+  input: any,
+  result: Record<string, any>,
+) {
+  if (boundary.kind === "whole_workspace") return;
+  if (boundary.kind === "queue_only") throwOutsideGrantBoundary();
+
+  const checkId = async (kind: BoundaryRecordKind, id: unknown) => {
+    if (typeof id === "string" && id.trim()) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, kind, id);
+    }
+  };
+  const checkEvidence = async (ev: any) => {
+    if (!ev || typeof ev !== "object") return;
+    await checkId("source", ev.sourceId);
+    await checkId("citation", ev.citationId);
+    for (const fid of Array.isArray(ev.factIds) ? ev.factIds : []) await checkId("source_fact", fid);
+  };
+
+  if (toolName === "family_history_unpublish_story") {
+    const storyId = result.story?.id ?? input?.storyId;
+    await checkId("story", storyId);
+  }
+  if (toolName === "family_history_archive_record") {
+    const kind = typeof result.kind === "string" ? result.kind : input?.kind;
+    if (kind !== "person") throwOutsideGrantBoundary();
+    await checkId("person", result.id ?? input?.id);
+  }
+  if (toolName === "family_history_add_source_content") {
+    throwOutsideGrantBoundary();
+  }
+
+  await checkId("person", result.person?.id);
+  await checkId("relationship", result.relationship?.id);
+  await checkId("event", result.event?.id);
+  await checkEvidence(result.evidence);
+  await checkId("research_task", result.research?.task?.id);
+  await checkId("research_log", result.research?.finding?.id);
+  await checkId("story", result.story?.id);
+
+  if (result.saved && typeof result.saved === "object") {
+    await checkId("person", result.saved.person?.id);
+    for (const item of Array.isArray(result.saved.relationships) ? result.saved.relationships : []) await checkId("relationship", item?.id);
+    for (const item of Array.isArray(result.saved.events) ? result.saved.events : []) await checkId("event", item?.id);
+    for (const item of Array.isArray(result.saved.evidence) ? result.saved.evidence : []) await checkEvidence(item);
+    await checkId("research_task", result.saved.research?.task?.id);
+    await checkId("research_log", result.saved.research?.finding?.id);
+    for (const item of Array.isArray(result.saved.stories) ? result.saved.stories : []) await checkId("story", item?.id);
+  }
+
+  if (result.results && typeof result.results === "object") {
+    for (const forbiddenKind of ["places", "topics", "connections"] as const) {
+      const items = Array.isArray(result.results[forbiddenKind]) ? result.results[forbiddenKind] : [];
+      if (items.some((item: any) => item?.status !== "failed" && typeof item?.id === "string")) {
+        throwOutsideGrantBoundary();
+      }
+    }
+    for (const item of Array.isArray(result.results.people) ? result.results.people : []) await checkId("person", item?.id);
+    for (const item of Array.isArray(result.results.relationships) ? result.results.relationships : []) await checkId("relationship", item?.id);
+    for (const item of Array.isArray(result.results.events) ? result.results.events : []) await checkId("event", item?.id);
+    for (const item of Array.isArray(result.results.evidence) ? result.results.evidence : []) await checkEvidence(item);
+    for (const item of Array.isArray(result.results.stories) ? result.results.stories : []) await checkId("story", item?.id);
+  }
+}
+
 async function replayReceipt(
   ctx: MutationCtx,
   owner: string,
@@ -298,6 +570,7 @@ async function replayReceipt(
   toolName: string,
   requestHash: string,
   binding?: Doc<"mcpGrants">,
+  input?: any,
 ) {
   const row = await ctx.db
     .query("mcpOperations")
@@ -310,7 +583,7 @@ async function replayReceipt(
   if (binding) {
     // Old receipts can be replayed only when the original transaction's activity
     // pins a single grant. Never substitute the current grant for a client ID.
-    let originalGrant = row.personSaveGrantId;
+    let originalGrant = row.grantId ?? row.personSaveGrantId;
     if (!originalGrant) {
       const activity = await ctx.db.query("agentActivity")
         .withIndex("by_owner_request", q => q.eq("vaultOwnerId", owner).eq("requestId", operationId)).take(17);
@@ -330,6 +603,7 @@ async function replayReceipt(
     for (const person of people) {
       if (typeof person?.id === "string") await ownedGrantedPerson(ctx, owner, person.id, binding);
     }
+    await assertReceiptResultInBoundary(ctx, owner, binding.boundary, toolName, input, result as Record<string, any>);
   }
   return { ...(result as Record<string, unknown>), deduplicated: true };
 }
@@ -354,6 +628,9 @@ async function finishOperation(
     machineError("RESULT_TOO_LARGE", "The durable result receipt exceeded its safe size.", "Save a smaller complete result or split the work into granular saves.");
   }
   const now = Date.now();
+  const normalizedGrantId = args.grantId
+    ? (ctx.db.normalizeId("mcpGrants", args.grantId) ?? undefined)
+    : undefined;
   await ctx.db.insert("mcpOperations", {
     vaultOwnerId: args.owner,
     operationId: args.operationId,
@@ -361,6 +638,7 @@ async function finishOperation(
     requestHash: args.requestHash,
     resultJson,
     clientId: args.principal.clientId,
+    grantId: normalizedGrantId ?? args.personSaveGrantId,
     personSaveGrantId: args.personSaveGrantId,
     createdAt: now,
   });
@@ -375,9 +653,7 @@ async function finishOperation(
     statusCode: 200,
     createdAt: now,
     detail: cleanText(args.detail, "activity detail", 300),
-    grantId: args.grantId
-      ? (ctx.db.normalizeId("mcpGrants", args.grantId) ?? undefined)
-      : undefined,
+    grantId: normalizedGrantId,
     clientId: args.principal.clientId,
   });
   return result;
@@ -572,12 +848,12 @@ async function operation(
     grantId: args.grantId,
     toolName: args.toolName,
     input: args.input,
-    principal: bindsPersonSave ? args.principal : undefined,
+    principal: args.principal,
   });
   const personSaveGrantId = bindsPersonSave ? grant?._id : undefined;
   const operationId = cleanText(args.operationId, "operationId", FAMILY_HISTORY_MCP_LIMITS.operationId, true)!;
   const replay = await replayReceipt(ctx, owner, operationId, args.toolName, args.requestHash,
-    bindsPersonSave ? grant ?? undefined : undefined);
+    grant ?? undefined, args.input);
   if (replay) return replay;
   const batchItems=["people","relationships","events","sources","claims","stories","places","topics","connections","items"].reduce((n,key)=>n+(Array.isArray(args.input[key])?args.input[key].length:0),0);
   await assertWriteBatch(ctx,owner,args.toolName,Math.max(1,batchItems),new TextEncoder().encode(JSON.stringify(args.input)).byteLength);
@@ -664,6 +940,9 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       machineError("VALIDATION_ERROR", "A person needs a given name or surname.", "Provide the person's name and retry.");
     }
     const grantRow = await ctx.db.get(grantId);
+    if (grantRow && grantRow.boundary.kind !== "whole_workspace") {
+      throwOutsideGrantBoundary();
+    }
     const proofUpdate = cleanAiProofLevel(input.proofLevel, input.proofAuditNote);
     const spellingVariants = cleanSpellingVariants(input.spellingVariants);
     const captureCoverage = cleanCaptureCoverageInput(input.captureCoverage, now);
@@ -705,7 +984,7 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
     await rememberRecord(ctx, owner, "person", createKey, String(id));
     return { id, created: true, updatedAt: now, createKey };
   }
-  const row = await owned(ctx, "persons", input.personId, owner, "Person");
+  const row = await ownedGrantedPerson(ctx, owner, input.personId, await ctx.db.get(grantId));
   assertFresh(row, input.expectedUpdatedAt, "Person");
   // A person the owner entered or imported carries their conclusions about who
   // this is. An AI proposes a different name, sex, living state or date as a
@@ -767,18 +1046,30 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   return { id: row._id, created: false, updatedAt: now };
 }
 
-async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: any, provenance: McpProvenance) {
+async function saveRelationshipRecord(
+  ctx: MutationCtx,
+  owner: string,
+  input: any,
+  provenance: McpProvenance,
+  boundary?: Doc<"mcpGrants">["boundary"],
+) {
   const confidence = confidenceDetails(input);
   const actor = { clientId: provenance.actorId, operationId: provenance.operationId };
   const now = Date.now();
   await assertOwnedPlaceRefs(ctx, owner, input, "Relationship place");
   if (input.mode === "create") {
+    if (boundary && boundary.kind !== "whole_workspace" && Array.isArray(input.citationIds) && input.citationIds.length > 0) {
+      throwOutsideGrantBoundary();
+    }
     const createKey = cleanKey(input.createKey, "createKey");
     const mapping = await mappedRecord(ctx, owner, "relationship", createKey);
     if (mapping) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "relationship", mapping.recordId);
       const row = await owned(ctx, "relationships", mapping.recordId, owner, "Relationship");
       return { id: row._id, created: false, updatedAt: row.updatedAt, createKey };
     }
+    assertPersonWithinBoundary(boundary, input.person1);
+    assertPersonWithinBoundary(boundary, input.person2);
     await owned(ctx, "persons", input.person1, owner, "Relationship person");
     await owned(ctx, "persons", input.person2, owner, "Relationship person");
     if (input.person1 === input.person2) machineError("VALIDATION_ERROR", "A person cannot be related to themself.", "Choose two different person IDs.");
@@ -804,6 +1095,7 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
     await rememberRecord(ctx, owner, "relationship", createKey, String(id));
     return { id, created: true, updatedAt: now, createKey };
   }
+  if (boundary && boundary.kind !== "whole_workspace") throwOutsideGrantBoundary();
   const row = await owned(ctx, "relationships", input.relationshipId, owner, "Relationship");
   assertFresh(row, input.expectedUpdatedAt, "Relationship");
   if (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import" ||
@@ -822,9 +1114,19 @@ async function saveRelationshipRecord(ctx: MutationCtx, owner: string, input: an
   return { id: row._id, created: false, updatedAt: now };
 }
 
-async function saveEventRecord(ctx: MutationCtx, owner: string, input: any) {
+async function saveEventRecord(
+  ctx: MutationCtx,
+  owner: string,
+  input: any,
+  boundary?: Doc<"mcpGrants">["boundary"],
+) {
   const now = Date.now();
   await assertOwnedPlaceRefs(ctx, owner, input, "Event place");
+  const roles = Array.isArray(input.personRoles) ? input.personRoles : [];
+  if (boundary && boundary.kind !== "whole_workspace") {
+    if (input.mode === "update" || roles.length === 0) throwOutsideGrantBoundary();
+    for (const role of roles) assertPersonWithinBoundary(boundary, role?.personId);
+  }
   let eventId: Id<"events">;
   let created = false;
   let createKey: string | undefined;
@@ -832,6 +1134,7 @@ async function saveEventRecord(ctx: MutationCtx, owner: string, input: any) {
     createKey = cleanKey(input.createKey, "createKey");
     const mapping = await mappedRecord(ctx, owner, "event", createKey);
     if (mapping) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "event", mapping.recordId);
       const row = await owned(ctx, "events", mapping.recordId, owner, "Event");
       eventId = row._id;
     } else {
@@ -884,7 +1187,12 @@ async function saveEventRecord(ctx: MutationCtx, owner: string, input: any) {
  * flag a conflict or reject its own reading, but accepting a conclusion is the
  * person's. Checked before the first write so a refused row saves nothing.
  */
-async function assertFactsAreProposals(ctx: MutationCtx, owner: string, facts: any[]) {
+async function assertFactsAreProposals(
+  ctx: MutationCtx,
+  owner: string,
+  facts: any[],
+  boundary?: Doc<"mcpGrants">["boundary"],
+) {
   for (const fact of facts) {
     if ((fact?.status === "accepted" || fact?.status === "ai_accepted")) {
       machineError(
@@ -895,6 +1203,9 @@ async function assertFactsAreProposals(ctx: MutationCtx, owner: string, facts: a
     }
     const mapping = typeof fact?.factKey === "string" ? await mappedRecord(ctx, owner, "source_fact", cleanKey(fact.factKey, "factKey")) : null;
     const existing = mapping ? await ctx.db.get(mapping.recordId as Id<"sourceFacts">) : null;
+    if (existing && matchesVaultOwner(existing.vaultOwnerId, owner)) {
+      assertPersonWithinBoundary(boundary, String(existing.personId));
+    }
     if (existing && matchesVaultOwner(existing.vaultOwnerId, owner) && (existing.humanEditedAt !== undefined || existing.status !== "candidate" && existing.status !== "conflict")) {
       machineError(
         "FORBIDDEN",
@@ -912,7 +1223,29 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   const now = Date.now();
   const sourceInput = input.source;
   const actor = provenance ? { clientId: provenance.actorId, operationId: provenance.operationId } : undefined;
-  await assertFactsAreProposals(ctx, owner, input.facts ?? []);
+  if (boundary && boundary.kind !== "whole_workspace") {
+    if (sourceInput?.overwrite === true || sourceInput?.mode === "update" || input.citation?.mode === "update") {
+      throwOutsideGrantBoundary();
+    }
+    let attributed = 0;
+    for (const link of input.links ?? []) {
+      if (link?.targetType !== "person") throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, link.targetId);
+      attributed += 1;
+    }
+    for (const fact of input.facts ?? []) {
+      assertPersonWithinBoundary(boundary, fact?.personId);
+      attributed += 1;
+    }
+    for (const persona of input.personas ?? []) {
+      if (persona?.personId) {
+        assertPersonWithinBoundary(boundary, persona.personId);
+        attributed += 1;
+      }
+    }
+    if (attributed === 0) throwOutsideGrantBoundary();
+  }
+  await assertFactsAreProposals(ctx, owner, input.facts ?? [], boundary);
   await assertOwnedPlaceRefs(ctx, owner, sourceInput, "Source coverage place");
   let sourceId: Id<"sources">;
   let sourceCreated = false;
@@ -920,6 +1253,9 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   if (sourceInput.mode === "create") {
     const key = cleanKey(sourceInput.createKey, "source.createKey");
     const mapping = await mappedRecord(ctx, owner, "source", key);
+    if (mapping) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "source", mapping.recordId);
+    }
     const identityInput = { ...sourceInput, importKey: `mcp:${key}` };
     const row = mapping
       ? await owned(ctx, "sources", mapping.recordId, owner, "Source")
@@ -1017,6 +1353,7 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     const key = cleanKey(citationInput.createKey, "citation.createKey");
     const mapping = await mappedRecord(ctx, owner, "citation", key);
     if (mapping) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "citation", mapping.recordId);
       const row = await owned(ctx, "citations", mapping.recordId, owner, "Citation");
       // A createKey names one citation of one source. Reusing it for another
       // source would hang this evidence on the wrong source's citation.
@@ -1150,18 +1487,30 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
   return { sourceId, citationId, sourceCreated, sourceReused, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
 }
 
-async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, provenance: McpProvenance) {
+async function saveResearchRecord(
+  ctx: MutationCtx,
+  owner: string,
+  input: any,
+  provenance: McpProvenance,
+  boundary?: Doc<"mcpGrants">["boundary"],
+) {
   const now = Date.now();
   const result: Record<string, unknown> = { updatedAt: now };
   if (input.task) {
     const task = input.task;
     let taskId: Id<"researchTasks">;
     let created = false;
+    if (boundary && boundary.kind !== "whole_workspace") {
+      if (task.mode === "update") throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, task.personId);
+    }
     if (task.mode === "create") {
       const key = cleanKey(task.createKey, "task.createKey");
       const mapping = await mappedRecord(ctx, owner, "research_task", key);
-      if (mapping) taskId = (await owned(ctx, "researchTasks", mapping.recordId, owner, "Research task"))._id;
-      else {
+      if (mapping) {
+        await assertExistingRecordInBoundary(ctx, owner, boundary, "research_task", mapping.recordId);
+        taskId = (await owned(ctx, "researchTasks", mapping.recordId, owner, "Research task"))._id;
+      } else {
         if (task.personId) await owned(ctx, "persons", task.personId, owner, "Research task person");
         taskId = await ctx.db.insert("researchTasks", {
           vaultOwnerId: owner,
@@ -1196,11 +1545,17 @@ async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, p
     const finding = input.finding;
     let findingId: Id<"researchLog">;
     let created = false;
+    if (boundary && boundary.kind !== "whole_workspace") {
+      if (finding.mode === "update" || finding.entityType !== "person") throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(boundary, finding.entityId);
+    }
     if (finding.mode === "create") {
       const key = cleanKey(finding.createKey, "finding.createKey");
       const mapping = await mappedRecord(ctx, owner, "research_log", key);
-      if (mapping) findingId = (await owned(ctx, "researchLog", mapping.recordId, owner, "Research finding"))._id;
-      else {
+      if (mapping) {
+        await assertExistingRecordInBoundary(ctx, owner, boundary, "research_log", mapping.recordId);
+        findingId = (await owned(ctx, "researchLog", mapping.recordId, owner, "Research finding"))._id;
+      } else {
         await assertOwnedFindingTarget(ctx, owner, finding.entityType, finding.entityId);
         findingId = await ctx.db.insert("researchLog", {
           vaultOwnerId: owner,
@@ -1248,8 +1603,26 @@ async function saveResearchRecord(ctx: MutationCtx, owner: string, input: any, p
   return result;
 }
 
-async function saveStoryRecord(ctx: MutationCtx, owner: string, input: any, provenance: McpProvenance) {
+async function saveStoryRecord(
+  ctx: MutationCtx,
+  owner: string,
+  input: any,
+  provenance: McpProvenance,
+  boundary?: Doc<"mcpGrants">["boundary"],
+) {
   const now = Date.now();
+  if (boundary && boundary.kind !== "whole_workspace") {
+    if (input.mode === "update" || input.relationshipId || (Array.isArray(input.contextPackIds) && input.contextPackIds.length > 0)) {
+      throwOutsideGrantBoundary();
+    }
+    assertPersonWithinBoundary(boundary, input.personId);
+    for (const citationId of input.citationIds ?? []) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "citation", citationId);
+    }
+    for (const sourceFactId of input.sourceFactIds ?? []) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "source_fact", sourceFactId);
+    }
+  }
 
   if (input.personId) await owned(ctx, "persons", input.personId, owner, "Story person");
   if (input.relationshipId) await owned(ctx, "relationships", input.relationshipId, owner, "Story relationship");
@@ -1260,6 +1633,7 @@ async function saveStoryRecord(ctx: MutationCtx, owner: string, input: any, prov
     const key = cleanKey(input.createKey, "createKey");
     const mapping = await mappedRecord(ctx, owner, "story", key);
     if (mapping) {
+      await assertExistingRecordInBoundary(ctx, owner, boundary, "story", mapping.recordId);
       const row = await owned(ctx, "stories", mapping.recordId, owner, "Story");
       return { id: row._id, created: false, updatedAt: row.updatedAt, createKey: key };
     }
@@ -1778,9 +2152,18 @@ async function connectionsFor(ctx: QueryCtx, owner: string, kind: string, id: st
 }
 
 export const getBrief = internalQuery({
-  args: { principal: principalValidator, queueRead: v.optional(v.boolean()), queueItemIds: v.optional(v.array(v.id("queueItems"))), suggestionPersonIds: v.optional(v.array(v.string())), wholeWorkspace: v.optional(v.boolean()), canWriteResearch: v.optional(v.boolean()) },
-  handler: async (ctx, { principal, queueRead = false, queueItemIds, suggestionPersonIds, wholeWorkspace = true, canWriteResearch = true }) => {
+  args: { principal: principalValidator, grantId: v.optional(v.string()), queueRead: v.optional(v.boolean()), queueItemIds: v.optional(v.array(v.id("queueItems"))), suggestionPersonIds: v.optional(v.array(v.string())), wholeWorkspace: v.optional(v.boolean()), canWriteResearch: v.optional(v.boolean()) },
+  handler: async (ctx, { principal, grantId, queueRead = false, queueItemIds, suggestionPersonIds, wholeWorkspace = true, canWriteResearch = true }) => {
     const owner = ownerFromPrincipal(principal);
+    if (grantId !== undefined) {
+      await assertGrantPermits(ctx, {
+        owner,
+        principal,
+        grantId,
+        toolName: "family_history_get_brief",
+        input: {},
+      });
+    }
     const limit = FAMILY_HISTORY_MCP_LIMITS.briefRows;
     const researchScan = FAMILY_HISTORY_MCP_LIMITS.searchScanPerType;
     const [people, stories, tasks, findings, queueView, storage, uploadFileCaps, batchLimits, instructions, vaultCounts] = await Promise.all([
@@ -2166,8 +2549,23 @@ export const getRecordContext = internalQuery({
   handler: async (ctx, args) => {
     const owner = ownerFromPrincipal(args.principal);
     const max = FAMILY_HISTORY_MCP_LIMITS.contextRows;
+    const contextGrant = args.grantId !== undefined || args.kind === "story"
+      ? await assertGrantPermits(ctx, {
+        owner,
+        grantId: args.grantId,
+        principal: args.principal,
+        toolName: "family_history_get_context",
+        input: { kind: args.kind, id: args.id },
+      })
+      : null;
     if (args.kind === "person") {
       const person = await owned(ctx, "persons", args.id, owner, "Person");
+      if (contextGrant?.boundary.kind === "selected_people") {
+        assertPersonWithinBoundary(contextGrant.boundary, String(person._id));
+      }
+      const allowedPeople = contextGrant?.boundary.kind === "selected_people"
+        ? new Set(contextGrant.boundary.personIds ?? [])
+        : null;
       const [asPerson1, asPerson2, personEventLinks, stories, tasks, findings] = await Promise.all([
         ctx.db.query("relationships").withIndex("by_person1", (q) => q.eq("person1", person._id)).take(max + 1),
         ctx.db.query("relationships").withIndex("by_person2", (q) => q.eq("person2", person._id)).take(max + 1),
@@ -2177,8 +2575,12 @@ export const getRecordContext = internalQuery({
         ctx.db.query("researchLog").withIndex("by_entity", (q) => q.eq("entityType", "person").eq("entityId", String(person._id))).order("desc").take(max + 1),
       ]);
       const relationships = [...asPerson1, ...asPerson2]
-        .filter((row) => matchesVaultOwner(row.vaultOwnerId, owner))
+        .filter((row) =>
+          matchesVaultOwner(row.vaultOwnerId, owner) &&
+          (!allowedPeople || (allowedPeople.has(String(row.person1)) && allowedPeople.has(String(row.person2)))),
+        )
         .slice(0, max);
+      const allowedRelIds = new Set(relationships.map(r => String(r._id)));
       const roles = personEventLinks.filter((row) => matchesVaultOwner(row.vaultOwnerId, owner)).slice(0, max);
       const events = (await Promise.all(roles.map((role) => ctx.db.get(role.eventId))))
         .filter((row): row is Doc<"events"> => Boolean(row && matchesVaultOwner(row.vaultOwnerId, owner)));
@@ -2204,20 +2606,16 @@ export const getRecordContext = internalQuery({
         events,
         eventRoles: roles,
         evidence: { citations, links: citationLinks.slice(0, max), sources },
-        stories: stories.filter((row) => matchesVaultOwner(row.vaultOwnerId, owner)).slice(0, max),
+        stories: stories.filter((row) =>
+          matchesVaultOwner(row.vaultOwnerId, owner) &&
+          (!allowedPeople || !row.relationshipId || allowedRelIds.has(String(row.relationshipId))),
+        ).slice(0, max),
         researchTasks: tasks.filter((row) => matchesVaultOwner(row.vaultOwnerId, owner)).slice(0, max),
         researchFindings: findings.filter((row) => matchesVaultOwner(row.vaultOwnerId, owner)).slice(0, max),
         truncated: [asPerson1, asPerson2, personEventLinks, stories, tasks, findings, citationLinks].some((rows) => rows.length > max),
       };
     }
     if (args.kind === "story") {
-      await assertGrantPermits(ctx, {
-        owner,
-        grantId: args.grantId,
-        principal: args.principal,
-        toolName: "family_history_get_context",
-        input: { kind: args.kind, id: args.id },
-      });
       const storyId = ctx.db.normalizeId("stories", args.id);
       const story = storyId ? await ctx.db.get(storyId) : null;
       if (!story || story.archivedAt !== undefined || !matchesVaultOwner(story.vaultOwnerId, owner)) return null;
@@ -2331,12 +2729,12 @@ export const savePerson = internalMutation({
 
 export const saveRelationship = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_relationship" }, async (owner, provenance) => ({ result: { relationship: await saveRelationshipRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance) }, detail: "Saved a relationship record through MCP." })),
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_relationship" }, async (owner, provenance, _personGrantId, grant) => ({ result: { relationship: await saveRelationshipRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance, grant?.boundary) }, detail: "Saved a relationship record through MCP." })),
 });
 
 export const saveEvent = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_event" }, async (owner) => ({ result: { event: await saveEventRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input)) }, detail: "Saved an event and additive person roles through MCP." })),
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_event" }, async (owner, _provenance, _personGrantId, grant) => ({ result: { event: await saveEventRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), grant?.boundary) }, detail: "Saved an event and additive person roles through MCP." })),
 });
 
 export const saveSourceEvidence = internalMutation({
@@ -2346,20 +2744,23 @@ export const saveSourceEvidence = internalMutation({
 
 export const saveResearchWork = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_research_work" }, async (owner, provenance) => ({ result: { research: await saveResearchRecord(ctx, owner, args.input, provenance) }, detail: "Saved research task or finding through MCP." })),
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_research_work" }, async (owner, provenance, _personGrantId, grant) => ({ result: { research: await saveResearchRecord(ctx, owner, args.input, provenance, grant?.boundary) }, detail: "Saved research task or finding through MCP." })),
 });
 
 export const saveStoryWork = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_story_work" }, async (owner, provenance) => ({ result: { story: await saveStoryRecord(ctx, owner, args.input, provenance) }, detail: "Saved story work and publication choices through MCP." })),
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_story_work" }, async (owner, provenance, _personGrantId, grant) => ({ result: { story: await saveStoryRecord(ctx, owner, args.input, provenance, grant?.boundary) }, detail: "Saved story work and publication choices through MCP." })),
 });
 
-/** Fixed-shape reduction of exposure. Grant activity and ownership are checked
+/** Fixed-shape reduction of exposure. Grant activity, record boundary, and ownership are checked
  * in this same mutation; no caller-supplied content or target status is accepted. */
 export const unpublishStory = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.object({ storyId: v.id("stories"), expectedUpdatedAt: v.number() }) },
-  handler: (ctx, args) => operation(ctx, { ...args, toolName: "family_history_unpublish_story" }, async owner => {
+  handler: (ctx, args) => operation(ctx, { ...args, toolName: "family_history_unpublish_story" }, async (owner, _provenance, _personGrantId, grant) => {
     const row = await owned(ctx, "stories", args.input.storyId, owner, "Story");
+    if (grant && grant.boundary.kind !== "whole_workspace") {
+      await assertExistingRecordInBoundary(ctx, owner, grant.boundary, "story", String(row._id));
+    }
     assertFresh(row, args.input.expectedUpdatedAt, "Story");
     if (row.status !== "published") return { result: { unchanged: true }, detail: "Story is not published; no state changed." };
     const now = Date.now();
@@ -2378,23 +2779,26 @@ export const saveCompleteResult = internalMutation({
     for (const [kind, rows] of Object.entries({ events: args.input.events ?? [], relationships: args.input.relationships ?? [], evidence: args.input.evidence ?? [], stories: args.input.stories ?? [] })) {
       if (!Array.isArray(rows) || rows.length > cap) machineError("VALIDATION_ERROR", `Complete result ${kind} exceed the safe batch limit.`, `Use at most ${cap} ${kind} per complete result or split the work.`);
     }
-    if (args.input.personId) await owned(ctx, "persons", args.input.personId, owner, "Complete-result person");
+    if (args.input.personId) {
+      assertPersonWithinBoundary(grant?.boundary, args.input.personId);
+      await owned(ctx, "persons", args.input.personId, owner, "Complete-result person");
+    }
     // Any placeCreateKey here must name a place saved by an earlier call.
     args = { ...args, input: await resolvePlaceKeys(ctx, owner, new Map(), args.input) };
     const results: Record<string, unknown> = {};
     if (args.input.person) results.person = await savePersonRecord(ctx, owner, args.input.person, provenance, grantId);
     const relationships = [];
-    for (const item of args.input.relationships ?? []) relationships.push(await saveRelationshipRecord(ctx, owner, item, provenance));
+    for (const item of args.input.relationships ?? []) relationships.push(await saveRelationshipRecord(ctx, owner, item, provenance, grant?.boundary));
     results.relationships = relationships;
     const events = [];
-    for (const item of args.input.events ?? []) events.push(await saveEventRecord(ctx, owner, item));
+    for (const item of args.input.events ?? []) events.push(await saveEventRecord(ctx, owner, item, grant?.boundary));
     results.events = events;
     const evidence = [];
     for (const item of args.input.evidence ?? []) evidence.push(await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), item), provenance, grant?.boundary));
     results.evidence = evidence;
-    if (args.input.research) results.research = await saveResearchRecord(ctx, owner, args.input.research, provenance);
+    if (args.input.research) results.research = await saveResearchRecord(ctx, owner, args.input.research, provenance, grant?.boundary);
     const stories = [];
-    for (const item of args.input.stories ?? []) stories.push(await saveStoryRecord(ctx, owner, item, provenance));
+    for (const item of args.input.stories ?? []) stories.push(await saveStoryRecord(ctx, owner, item, provenance, grant?.boundary));
     results.stories = stories;
     return { result: { saved: results, summary: cleanText(args.input.summary, "complete result summary", 1_000, true) }, detail: "Saved one complete Family History result atomically through MCP." };
   }),
@@ -2418,14 +2822,28 @@ async function resolveBatchPerson(
   batch: Map<string, string>,
   ref: { id?: unknown; createKey?: unknown },
   label: string,
+  boundary?: Doc<"mcpGrants">["boundary"],
 ): Promise<string> {
-  if (typeof ref.id === "string" && ref.id.trim()) return ref.id.trim();
+  if (typeof ref.id === "string" && ref.id.trim()) {
+    const id = ref.id.trim();
+    assertPersonWithinBoundary(boundary, id);
+    return id;
+  }
   if (typeof ref.createKey === "string" && ref.createKey.trim()) {
     const key = ref.createKey.trim();
     const inBatch = batch.get(key);
-    if (inBatch) return inBatch;
+    if (inBatch) {
+      assertPersonWithinBoundary(boundary, inBatch);
+      return inBatch;
+    }
     const mapping = await mappedRecord(ctx, owner, "person", key);
-    if (mapping) return mapping.recordId;
+    if (mapping) {
+      assertPersonWithinBoundary(boundary, mapping.recordId);
+      return mapping.recordId;
+    }
+    if (boundary && boundary.kind !== "whole_workspace") {
+      throwOutsideGrantBoundary();
+    }
     machineError(
       "VALIDATION_ERROR",
       `${label} names a createKey that was not created in this call and does not already exist.`,
@@ -2528,12 +2946,15 @@ async function saveOneBatchItem(
   grantId?: Id<"mcpGrants">,
 ): Promise<Omit<BatchItemOutcome, "keys">> {
   const createKey = typeof item?.createKey === "string" ? item.createKey : undefined;
+  const boundary = grantId ? (await ctx.db.get(grantId))?.boundary : undefined;
   switch (kind) {
     case "places": {
+      if (boundary && boundary.kind !== "whole_workspace") throwOutsideGrantBoundary();
       const saved = await savePlaceRecord(ctx, owner, item, provenance, maps.places);
       return { id: String(saved.id), status: statusOf(saved.created, item) };
     }
     case "topics": {
+      if (boundary && boundary.kind !== "whole_workspace") throwOutsideGrantBoundary();
       const saved = await saveTopicRecord(ctx, owner, item, provenance, maps.places, maps.topics);
       return { id: String(saved.id), status: statusOf(saved.created, item) };
     }
@@ -2552,12 +2973,12 @@ async function saveOneBatchItem(
     case "relationships": {
       const resolved = { ...item };
       if (item?.mode === "create") {
-        resolved.person1 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person1, createKey: item.person1CreateKey }, "person1");
-        resolved.person2 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person2, createKey: item.person2CreateKey }, "person2");
+        resolved.person1 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person1, createKey: item.person1CreateKey }, "person1", boundary);
+        resolved.person2 = await resolveBatchPerson(ctx, owner, maps.people, { id: item.person2, createKey: item.person2CreateKey }, "person2", boundary);
       }
       delete resolved.person1CreateKey;
       delete resolved.person2CreateKey;
-      const saved = await saveRelationshipRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance);
+      const saved = await saveRelationshipRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance, boundary);
       return { id: String(saved.id), status: statusOf(saved.created, item) };
     }
     case "events": {
@@ -2567,11 +2988,11 @@ async function saveOneBatchItem(
         for (const role of item.personRoles) {
           resolved.personRoles.push({
             role: role.role,
-            personId: await resolveBatchPerson(ctx, owner, maps.people, { id: role.personId, createKey: role.personCreateKey }, "personRoles.personId"),
+            personId: await resolveBatchPerson(ctx, owner, maps.people, { id: role.personId, createKey: role.personCreateKey }, "personRoles.personId", boundary),
           });
         }
       }
-      const saved = await saveEventRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved));
+      const saved = await saveEventRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), boundary);
       if (createKey) maps.events.set(createKey, String(saved.id));
       return { id: String(saved.id), status: statusOf(saved.created, item) };
     }
@@ -2582,7 +3003,7 @@ async function saveOneBatchItem(
         for (const link of item.links) {
           const copy = { ...link };
           if (link.targetType === "person") {
-            copy.targetId = await resolveBatchPerson(ctx, owner, maps.people, { id: link.targetId, createKey: link.targetCreateKey }, "links.targetId");
+            copy.targetId = await resolveBatchPerson(ctx, owner, maps.people, { id: link.targetId, createKey: link.targetCreateKey }, "links.targetId", boundary);
           }
           delete copy.targetCreateKey;
           resolved.links.push(copy);
@@ -2592,7 +3013,7 @@ async function saveOneBatchItem(
         resolved.facts = [];
         for (const fact of item.facts) {
           const copy = { ...fact };
-          copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: fact.personId, createKey: fact.personCreateKey }, "facts.personId");
+          copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: fact.personId, createKey: fact.personCreateKey }, "facts.personId", boundary);
           delete copy.personCreateKey;
           resolved.facts.push(copy);
         }
@@ -2602,13 +3023,12 @@ async function saveOneBatchItem(
         for (const persona of item.personas) {
           const copy = { ...persona };
           if (persona.personId || persona.personCreateKey) {
-            copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: persona.personId, createKey: persona.personCreateKey }, "personas.personId");
+            copy.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: persona.personId, createKey: persona.personCreateKey }, "personas.personId", boundary);
           }
           delete copy.personCreateKey;
           resolved.personas.push(copy);
         }
       }
-      const boundary = grantId ? (await ctx.db.get(grantId))?.boundary : undefined;
       const saved = await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, maps.places, resolved), provenance, boundary);
       const sourceKey = typeof item?.source?.createKey === "string" ? item.source.createKey : undefined;
       if (sourceKey) maps.sources.set(sourceKey, String(saved.sourceId));
@@ -2620,14 +3040,15 @@ async function saveOneBatchItem(
     case "stories": {
       const resolved = { ...item };
       if (item?.personCreateKey || item?.personId) {
-        resolved.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: item.personId, createKey: item.personCreateKey }, "story.personId");
+        resolved.personId = await resolveBatchPerson(ctx, owner, maps.people, { id: item.personId, createKey: item.personCreateKey }, "story.personId", boundary);
       }
       delete resolved.personCreateKey;
-      const saved = await saveStoryRecord(ctx, owner, resolved, provenance);
+      const saved = await saveStoryRecord(ctx, owner, resolved, provenance, boundary);
       if (createKey) maps.stories.set(createKey, String(saved.id));
       return { id: String(saved.id), status: statusOf(saved.created, item) };
     }
     case "connections": {
+      if (boundary && boundary.kind !== "whole_workspace") throwOutsideGrantBoundary();
       const connectionKeys = new Map<string, Map<string, string>>([
         ["person", maps.people], ["place", maps.places], ["topic", maps.topics],
         ["event", maps.events], ["source", maps.sources], ["story", maps.stories],
@@ -2878,28 +3299,42 @@ async function relationshipRows(ctx: QueryCtx, personId: Id<"persons">, personId
 
 export const getPersonSummary = internalQuery({
   args: {
-    principal: principalValidator, personIdentifier: v.string(), personIds: v.optional(v.array(v.string())),
+    principal: principalValidator, grantId: v.optional(v.string()), personIdentifier: v.string(), personIds: v.optional(v.array(v.string())),
     // A batch asks for fewer relatives and lists the section names once itself.
     relativeLimit: v.optional(v.number()), compact: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const owner = ownerFromPrincipal(args.principal);
+    const grant = args.grantId !== undefined
+      ? await assertGrantPermits(ctx, {
+        owner,
+        principal: args.principal,
+        grantId: args.grantId,
+        toolName: "family_history_get_context",
+        input: { kind: "person", id: args.personIdentifier },
+      })
+      : null;
+    if (grant?.boundary.kind === "queue_only") return null;
+    const allowedPersonIds = grant?.boundary.kind === "selected_people"
+      ? (grant.boundary.personIds ?? [])
+      : args.personIds;
     const max = FAMILY_HISTORY_MCP_LIMITS.contextRows;
     const relativeLimit = Math.max(0, Math.min(Math.floor(args.relativeLimit ?? 20), 20));
     const person = await findPersonByIdentifier(ctx, owner, args.personIdentifier);
     if (!person) return null;
+    if (allowedPersonIds !== undefined && !allowedPersonIds.includes(String(person._id))) return null;
     const living = person.living !== false || person.livingStatusUnknown === true;
     const live = <T extends { vaultOwnerId?: string; archivedAt?: number }>(rows: T[]) =>
       rows.filter(row => matchesVaultOwner(row.vaultOwnerId ?? "", owner) && row.archivedAt === undefined);
     const [scan, eventLinks, citationLinks, stories, tasks, findings, personas, related] = await Promise.all([
-      relationshipRows(ctx, person._id, args.personIds),
+      relationshipRows(ctx, person._id, allowedPersonIds),
       ctx.db.query("personEvents").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("citationLinks").withIndex("by_target", (q) => q.eq("targetType", "person").eq("targetId", String(person._id))).take(max + 1),
       living ? [] : ctx.db.query("stories").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("researchTasks").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
       ctx.db.query("researchLog").withIndex("by_entity", (q) => q.eq("entityType", "person").eq("entityId", String(person._id))).take(max + 1),
       ctx.db.query("recordPersonas").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
-      connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
+      connectionsFor(ctx, owner, "person", String(person._id), max, allowedPersonIds),
     ]);
     const otherId = (row: Doc<"relationships">) => row.person1 === person._id ? row.person2 : row.person1;
     // Hidden links are never read; rejected ones are counted apart and are never relatives.
@@ -2977,14 +3412,30 @@ export const getPersonSummary = internalQuery({
 
 /** The records-as-written and connections that sit beside a person's workspace. */
 export const getPersonOriginals = internalQuery({
-  args: { principal: principalValidator, personId: v.string(), personIds: v.optional(v.array(v.string())) },
+  args: { principal: principalValidator, grantId: v.optional(v.string()), personId: v.string(), personIds: v.optional(v.array(v.string())) },
   handler: async (ctx, args) => {
     const owner = ownerFromPrincipal(args.principal);
+    const grant = args.grantId !== undefined
+      ? await assertGrantPermits(ctx, {
+        owner,
+        principal: args.principal,
+        grantId: args.grantId,
+        toolName: "family_history_get_context",
+        input: { kind: "person", id: args.personId },
+      })
+      : null;
+    if (grant?.boundary.kind === "queue_only") throwOutsideGrantBoundary();
+    const allowedPersonIds = grant?.boundary.kind === "selected_people"
+      ? (grant.boundary.personIds ?? [])
+      : args.personIds;
     const max = FAMILY_HISTORY_MCP_LIMITS.contextRows;
     const person = await owned(ctx, "persons", args.personId, owner, "Person");
+    if (allowedPersonIds !== undefined && !allowedPersonIds.includes(String(person._id))) {
+      throwOutsideGrantBoundary();
+    }
     const [personas, related] = await Promise.all([
       ctx.db.query("recordPersonas").withIndex("by_person", (q) => q.eq("personId", person._id)).take(max + 1),
-      connectionsFor(ctx, owner, "person", String(person._id), max, args.personIds),
+      connectionsFor(ctx, owner, "person", String(person._id), max, allowedPersonIds),
     ]);
     return {
       recordPersonas: personas.filter((row) => row.vaultOwnerId === owner && row.linkState !== "rejected").slice(0, max),
@@ -2998,10 +3449,14 @@ export const getPersonOriginals = internalQuery({
 /** Reversible archive; records and their files are never deleted or purged. */
 export const archiveRecord = internalMutation({
   args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
-  handler: async (ctx, args) => operation(ctx, { ...args, toolName: "family_history_archive_record" }, async (owner) => {
+  handler: async (ctx, args) => operation(ctx, { ...args, toolName: "family_history_archive_record" }, async (owner, _provenance, _personGrantId, grant) => {
     const tables = { person: "persons", relationship: "relationships", event: "events", source: "sources", place: "places", topic: "topics", story: "stories", research_task: "researchTasks", research_finding: "researchLog" } as const;
     const table = tables[args.input.kind as keyof typeof tables];
     if (!table) throw new Error("Unsupported archive record kind");
+    if (grant && grant.boundary.kind !== "whole_workspace") {
+      if (grant.boundary.kind === "queue_only" || args.input.kind !== "person") throwOutsideGrantBoundary();
+      assertPersonWithinBoundary(grant.boundary, args.input.id);
+    }
     const row = await owned(ctx, table, args.input.id, owner, "Archive record");
     assertFresh(row, args.input.expectedUpdatedAt, "Archive record");
 
