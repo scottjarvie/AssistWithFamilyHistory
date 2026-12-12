@@ -123,7 +123,10 @@ export const getStoriesIndex = action({
   handler: async (ctx, args): Promise<StoriesPage> => {
     const vaultOwnerId = await authorizedOwner(ctx, "vault.getStoriesIndex", args.vaultOwnerId);
     const page = await ctx.runQuery(vaultInternal.getStoriesIndex, {...args, vaultOwnerId});
-    const rows = await Promise.all(page.page.map(story => ctx.runQuery(vaultInternal.getStoryIndexRow, {vaultOwnerId, storyId: story._id})));
+    // Each miss keeps its own read budget, just as before the projection.
+    const rows = await Promise.all(page.page.map(entry => "storyId" in entry
+      ? ctx.runQuery(vaultInternal.getStoryIndexRow, {vaultOwnerId, storyId: entry.storyId})
+      : entry));
     return {...page, page: rows.filter((row): row is NonNullable<typeof row> => row !== null)};
   },
 });

@@ -1,6 +1,7 @@
 import { isKnownDeceased } from "./lib/evidenceDecisions";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { claimExcerpt } from "../lib/atlas/snapshot";
+import { staleCount } from "./personScoreModel";
 import { countsReady } from "./vaultCounts";
 import { readDashboard, dashboardFromSnapshot, withFirstAiSetup, type DashboardSummary } from "./dashboard";
 import {buildAuditRecordPage} from "../lib/audit/records";
@@ -361,10 +362,11 @@ export function buildContextCoverage(
 }
 
 function buildPublishWarnings(params: {
-  checks: ReturnType<typeof inferResearchChecks>;
-  contextCoverage: ReturnType<typeof buildContextCoverage> | null;
+  checks: {checkKey: string; status: string; summary?: string}[];
+  contextReportCount: number;
+  missingPlacesCount: number;
   sourceCount: number;
-  media?: Doc<"media">[];
+  unreviewedMediaCount: number;
   storyStatus?: Doc<"stories">["status"];
 }) {
   const requiredKeys = new Set([
@@ -399,19 +401,19 @@ function buildPublishWarnings(params: {
     });
   }
 
-  if (!params.contextCoverage || params.contextCoverage.count === 0) {
+  if (params.contextReportCount === 0) {
     warnings.push({
       key: "historical_context",
       label: "Historical context reports",
       status: "missing",
       detail: "No place, era, church, building, news, or locality context report is linked to this person's known places and years.",
     });
-  } else if (params.contextCoverage.missingPlaces.length > 0) {
+  } else if (params.missingPlacesCount > 0) {
     warnings.push({
       key: "historical_context",
       label: "Partial place context",
       status: "in_progress",
-      detail: `${params.contextCoverage.missingPlaces.length} linked place${params.contextCoverage.missingPlaces.length === 1 ? "" : "s"} still lack context reports.`,
+      detail: `${params.missingPlacesCount} linked place${params.missingPlacesCount === 1 ? "" : "s"} still lack context reports.`,
     });
   }
 
@@ -424,13 +426,13 @@ function buildPublishWarnings(params: {
     });
   }
 
-  const unreviewedMedia = (params.media ?? []).filter((item) => !isPublicStoryMedia(item));
-  if (unreviewedMedia.length > 0) {
+  const {unreviewedMediaCount} = params;
+  if (unreviewedMediaCount > 0) {
     warnings.push({
       key: "media_privacy_review",
       label: "Media privacy and rights review",
       status: "needs_review",
-      detail: `${unreviewedMedia.length} linked memor${unreviewedMedia.length === 1 ? "y" : "ies"} or media item${unreviewedMedia.length === 1 ? "" : "s"} are private, unreviewed, or rights-restricted and will not appear publicly.`,
+      detail: `${unreviewedMediaCount} linked memor${unreviewedMediaCount === 1 ? "y" : "ies"} or media item${unreviewedMediaCount === 1 ? "" : "s"} are private, unreviewed, or rights-restricted and will not appear publicly.`,
     });
   }
 
@@ -452,7 +454,7 @@ export function isContextPackEligibleMedia(item: Doc<"media">) {
   );
 }
 
-function isPublicStoryMedia(item: Doc<"media">) {
+export function isPublicStoryMedia(item: Doc<"media">) {
   const reviewStatus = item.reviewStatus ?? "unreviewed";
   const privacyLevel = item.privacyLevel ?? "private";
   const rightsStatus = item.rightsStatus ?? "unknown";
@@ -615,9 +617,10 @@ export function buildStoryBundle(
     contextCoverage,
     publishWarnings: buildPublishWarnings({
       checks: researchChecks,
-      contextCoverage,
+      contextReportCount: contextCoverage?.count ?? 0,
+      missingPlacesCount: contextCoverage?.missingPlaces.length ?? 0,
       sourceCount: sourceRecords.groupedSources.length,
-      media: operations?.relatedMedia ?? [],
+      unreviewedMediaCount: operations?.relatedMedia.filter(item => !isPublicStoryMedia(item)).length ?? 0,
       storyStatus: story.status,
     }),
     evidence: sourceRecords.groupedSources.slice(0, 8).map((entry) => ({
@@ -1211,49 +1214,81 @@ export const getOwnedMediaFile = internalQuery({
   },
 });
 
-/** The rich row is hydrated in its own query, so a page never combines
- * several people's evidence graphs in one Convex transaction. */
-export function buildStoryIndexRow(snapshot: VaultSnapshot, story: Doc<"stories">, index = buildSnapshotIndex(snapshot)) {
-  const person = story.personId
-    ? snapshot.people.find((entry) => entry._id === story.personId) ?? null
-    : null;
-  const publicSlug = story.publicSlug ?? buildStoryPublicSlug({
-    storyId: String(story._id),
-    title: story.title,
-    personName: person ? formatPersonName(person) : undefined,
-  });
-  const operations = person ? buildPersonOperations(snapshot, index, person) : null;
-  const contextCoverage = person && operations ? buildContextCoverage(snapshot, person, operations) : null;
-  const sourceCount = operations?.relatedSources.length ?? 0;
-
+/** Share every story-specific field and warning between projected and legacy rows. */
+function storyIndexRow(story: Doc<"stories">, data: {
+  person: Pick<NonNullable<Doc<"personScoreRows">["readiness"]>, "_id" | "displayName" | "routeId" | "lifespan"> | null;
+  readiness: ReturnType<typeof buildOperationSummary> | null;
+  storyWorkflow: string;
+  placeCount: number;
+  memoryCount: number;
+} & Omit<Parameters<typeof buildPublishWarnings>[0], "storyStatus">) {
   return {
     ...story,
-    publicSlug,
-    publicIndexing: story.publicIndexing ?? "noindex",
-    person: person
-      ? {
-          _id: person._id,
-          displayName: formatPersonName(person),
-          routeId: person.fsId || String(person._id),
-          lifespan: getPersonLifespan(person),
-        }
-      : null,
-    readiness: operations?.summary ?? null,
-    storyWorkflow: operations && contextCoverage
-      ? getStoryWorkflowStatus({ operations, contextCoverage })
-      : "needs_genealogy_evidence",
-    publishWarnings: buildPublishWarnings({
-      checks: operations?.checks ?? [],
-      contextCoverage,
-      sourceCount,
-      media: operations?.relatedMedia ?? [],
-      storyStatus: story.status,
+    publicSlug: story.publicSlug ?? buildStoryPublicSlug({
+      storyId: String(story._id), title: story.title, personName: data.person?.displayName,
     }),
-    evidenceCount: sourceCount,
+    publicIndexing: story.publicIndexing ?? "noindex",
+    person: data.person,
+    readiness: data.readiness,
+    storyWorkflow: data.storyWorkflow,
+    publishWarnings: buildPublishWarnings({...data, storyStatus: story.status}),
+    evidenceCount: data.sourceCount,
+    placeCount: data.placeCount,
+    memoryCount: data.memoryCount,
+    contextReportCount: data.contextReportCount,
+  };
+}
+
+export function buildStoryIndexRow(snapshot: VaultSnapshot, story: Doc<"stories">, index = buildSnapshotIndex(snapshot)) {
+  const person = story.personId ? snapshot.people.find(entry => entry._id === story.personId) : null;
+  const operations = person ? buildPersonOperations(snapshot, index, person) : null;
+  const coverage = person && operations ? buildContextCoverage(snapshot, person, operations) : null;
+  return storyIndexRow(story, {
+    person: person ? {
+      _id: person._id, displayName: formatPersonName(person),
+      routeId: person.fsId || String(person._id), lifespan: getPersonLifespan(person),
+    } : null,
+    readiness: operations?.summary ?? null,
+    storyWorkflow: operations && coverage
+      ? getStoryWorkflowStatus({ operations, contextCoverage: coverage }) : "needs_genealogy_evidence",
+    checks: operations?.checks ?? [],
+    sourceCount: operations?.relatedSources.length ?? 0,
     placeCount: operations?.relatedPlaces.length ?? 0,
     memoryCount: operations?.relatedMedia.length ?? 0,
-    contextReportCount: contextCoverage?.count ?? 0,
-  };
+    contextReportCount: coverage?.count ?? 0,
+    missingPlacesCount: coverage?.missingPlaces.length ?? 0,
+    unreviewedMediaCount: operations?.relatedMedia.filter(item => !isPublicStoryMedia(item)).length ?? 0,
+  });
+}
+
+function projectedStoryIndexRow(story: Doc<"stories">, score?: Doc<"personScoreRows">) {
+  const meta = score?.storyIndexMeta;
+  if (!meta || !score.readiness || score.rowType !== "person" ||
+      score.vaultOwnerId !== story.vaultOwnerId || score.readiness._id !== story.personId)
+    return {storyId: story._id};
+
+  const {_id, displayName, routeId, lifespan} = score.readiness;
+  const op = score.operation;
+  return storyIndexRow(story, {
+    person: {_id, displayName, routeId, lifespan},
+    readiness: {
+      completionPercent: op.completionPercent,
+      applicableCount: op.researchChecks.filter(check => check.applicability !== "not_applicable").length,
+      requiredMissingCount: score.counts.required,
+      recommendedMissingCount: score.counts.recommended,
+      staleChecksCount: staleCount(score.reviews, Date.now()),
+      criticalMissing: op.missingCritical,
+      nextActions: op.nextActions,
+    },
+    storyWorkflow: op.storyWorkflow,
+    checks: op.researchChecks.map(check => ({...check, summary: meta.checkSummaries[check.checkKey]})),
+    sourceCount: op.sourceCount,
+    placeCount: meta.placeCount,
+    memoryCount: op.memoryCount,
+    contextReportCount: op.contextReportCount,
+    missingPlacesCount: meta.missingPlacesCount,
+    unreviewedMediaCount: meta.unreviewedMediaCount,
+  });
 }
 
 export const getStoriesIndex = internalQuery({
@@ -1262,7 +1297,16 @@ export const getStoriesIndex = internalQuery({
     const owner = normalizeVaultOwnerId(args.vaultOwnerId);
     const result = await ctx.db.query("stories").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc")
       .paginate({cursor: args.cursor ?? null, numItems: 10, maximumRowsRead: 10, maximumBytesRead: 250_000});
-    return {...result, page: result.page.filter(row => row.archivedAt === undefined)};
+    // During guest adoption the old owner can still have a score pending removal.
+    // Dependency discovery hands off to per-person invalidation before clearing its last job.
+    const pending = owner.startsWith("guest_") || await ctx.db.query("peopleExplorerDependencyFailures")
+      .withIndex("by_job_owner", q => q.eq("job.owner", owner)).first();
+    const ids = new Set(result.page.flatMap(story => story.personId && !pending ? [story.personId] : []));
+    const scores = new Map(await Promise.all([...ids].map(async id => [
+      id, await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", id)).unique(),
+    ] as const)));
+    return {...result, page: result.page.map(story =>
+      projectedStoryIndexRow(story, story.personId ? scores.get(story.personId) ?? undefined : undefined))};
   },
 });
 export const getStoryIndexRow = internalQuery({

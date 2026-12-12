@@ -1719,7 +1719,8 @@ export const backfillStoryPublicSlugs = mutation({
       "vaultMutations.backfillStoryPublicSlugs",
       args.vaultOwnerId,
     );
-    const stories = filterByVaultOwner(await ctx.db.query("stories").collect(), vaultOwnerId);
+    const stories = await ctx.db.query("stories")
+      .withIndex("by_owner", q => q.eq("vaultOwnerId", vaultOwnerId)).collect();
     const now = Date.now();
     let updated = 0;
 
@@ -1921,16 +1922,13 @@ export const upsertHistoricalContext = mutation({
       );
     }
     const now = Date.now();
-    const candidates = args.placeId
-      ? await ctx.db
-          .query("historicalContext")
-          .withIndex("by_place", (q) => q.eq("placeId", args.placeId))
-          .collect()
-      : await ctx.db.query("historicalContext").collect();
+    const candidates = await ctx.db.query("historicalContext")
+      .withIndex("by_owner_place_order", q => q.eq("vaultOwnerId", vaultOwnerId)
+        .eq("archivedAt", undefined).eq("placeId", args.placeId))
+      .collect();
     const existing =
-      filterByVaultOwner(candidates, vaultOwnerId).find(
+      candidates.find(
         (entry) =>
-          entry.placeId === args.placeId &&
           entry.topic === args.topic &&
           entry.title.trim().toLowerCase() === args.title.trim().toLowerCase() &&
           entry.timePeriod.startYear === args.timePeriod.startYear &&

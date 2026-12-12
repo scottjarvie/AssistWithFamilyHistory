@@ -139,7 +139,7 @@ export const EXPLORER_TABLES = ["persons", "personEvents", "events", "places", "
 const RELEVANT: Record<string, string[]> = {
   places: ["name", "fullName", "archivedAt", "vaultOwnerId"], sources: ["title", "type", "notes", "archivedAt", "vaultOwnerId"],
   citations: ["sourceId", "archivedAt", "vaultOwnerId"], events: ["type", "place.placeId", "archivedAt", "vaultOwnerId"],
-  media: ["personIds", "archivedAt", "vaultOwnerId"], documents: ["personId", "type", "archivedAt", "vaultOwnerId"],
+  media: ["personIds", "archivedAt", "vaultOwnerId", "privacyLevel", "reviewStatus", "rightsStatus"], documents: ["personId", "type", "archivedAt", "vaultOwnerId"],
   stories: ["personId", "type", "status", "archivedAt", "vaultOwnerId"],
   importRuns: ["personId", "personFsId", "warnings", "importedAt", "archivedAt", "vaultOwnerId"],
 };
@@ -194,6 +194,10 @@ async function scheduleJob(ctx: MutationCtx, job: DependencyJob) {
 }
 async function schedulePerson(ctx: MutationCtx, personId: Doc<"persons">["_id"]) {
   if (!ctx.db.normalizeId("persons", personId)) return;
+  // Hand off from the pending owner job atomically. A delayed or failed
+  // refresh must keep this person's stories on the exact snapshot path.
+  const score = await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", personId)).unique();
+  if (score?.storyIndexMeta) await ctx.db.patch(score._id, {storyIndexMeta: undefined});
   await ctx.scheduler.runAfter(0, internal.peopleExplorer.refreshScheduled, {personId});
 }
 
@@ -246,9 +250,14 @@ export const dependencyPage = internalMutation({args: jobArgs, handler: async (c
   const stage = job.stage ?? 0;
   let range: any;
   if(job.kind === "batch") {
-    const jobs=JSON.parse(job.id) as DependencyJob[];
-    if(jobs.length>25)throw new Error("Too many dependency jobs");
-    for(const child of jobs)await scheduleJob(ctx,child);
+    const batch = JSON.parse(job.id) as DependencyJob[] | {personIds: Doc<"persons">["_id"][]};
+    if (Array.isArray(batch)) {
+      if (batch.length > 25) throw new Error("Too many dependency jobs");
+      for (const child of batch) await scheduleJob(ctx, child);
+    } else {
+      if (batch.personIds.length > 100) throw new Error("Too many people");
+      for (const id of batch.personIds) await schedulePerson(ctx, id);
+    }
     await releaseProjectionGate(ctx);return;
   }
   if(job.kind === "provisionalRow") {
@@ -270,11 +279,11 @@ export const dependencyPage = internalMutation({args: jobArgs, handler: async (c
   const result = await range.paginate({cursor: job.cursor ?? null, numItems: 25, maximumBytesRead: 100_000});
   for (const row of result.page) {
     if(job.kind === "provisional") await scheduleJob(ctx,{kind:"provisionalRow",id:String(row._id)});
-    else if (job.kind === "source") await scheduleJob(ctx, {kind: "citation", id: String(row._id)});
+    else if (job.kind === "source") await scheduleJob(ctx, {kind: "citation", id: String(row._id), owner: job.owner});
     else if (job.kind === "citation") {
-      if (row.targetType === "event") await scheduleJob(ctx, {kind: "event", id: row.targetId});
+      if (row.targetType === "event") await scheduleJob(ctx, {kind: "event", id: row.targetId, owner: job.owner});
       else if (row.targetType === "person") await schedulePerson(ctx, row.targetId);
-    } else if (job.kind === "place" && stage === 2) await scheduleJob(ctx, {kind: "event", id: String(row._id)});
+    } else if (job.kind === "place" && stage === 2) await scheduleJob(ctx, {kind: "event", id: String(row._id), owner: job.owner});
     else {
       if (job.kind === "owner") {
         const score = await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", String(row._id))).unique();
@@ -389,10 +398,23 @@ export async function applyExplorerChanges(ctx: MutationCtx, changes: ExplorerCh
     if((change.table==="persons"&&change.before&&(!change.after||["fsId","archivedAt","vaultOwnerId"].some(k=>change.before[k]!==change.after[k])))||(change.table==="stories"&&row.personId&&(!change.before||!change.after||["personId","archivedAt","vaultOwnerId"].some(k=>change.before[k]!==change.after[k])))) queueExtra({kind:"provisional",id:String(change.table==="persons"?row._id:row.personId)});
     if(change.table==="provisionalRelatives"&&change.before&&(!change.after||change.before.vaultOwnerId!==change.after.vaultOwnerId||change.after.mergeState!=="provisional"))await removeScore(ctx,String(change.before._id));
     if(change.table==="provisionalRelatives") queueExtra({kind:"provisionalRow",id:String(row._id)});
-    if(change.table==="historicalContext") queueExtra(row.placeId?{kind:"place",id:String(row.placeId),owner:normalizeVaultOwnerId(row.vaultOwnerId)}:{kind:"owner",id:normalizeVaultOwnerId(row.vaultOwnerId)});
+    if (change.table === "historicalContext") {
+      const owner = normalizeVaultOwnerId(row.vaultOwnerId);
+      queueExtra(row.placeId ? {kind: "place", id: String(row.placeId), owner} : {kind: "owner", id: owner, owner});
+    }
   }
-  const jobs=[...extraJobs.values()];
-  for(let i=0;i<jobs.length;i+=25)await scheduleJob(ctx,{kind:"batch",id:JSON.stringify(jobs.slice(i,i+25))});
+  // Keep context discovery visible to the story reader from the first batch
+  // through the last page. Provisional-only jobs don't affect the story index.
+  const batches = new Map<string | undefined, DependencyJob[]>();
+  for (const job of extraJobs.values()) {
+    const jobs = batches.get(job.owner) ?? [];
+    jobs.push(job);
+    batches.set(job.owner, jobs);
+  }
+  for (const [owner, jobs] of batches) {
+    for (let i = 0; i < jobs.length; i += 25)
+      await scheduleJob(ctx, {kind: "batch", owner, id: JSON.stringify(jobs.slice(i, i + 25))});
+  }
   const sourceCtx = ctx;
   ctx = {...ctx, db: budgetDb(ctx.db, 1000)};
   const ids = new Set<Doc<"persons">["_id"]>();
@@ -427,8 +449,8 @@ export async function applyExplorerChanges(ctx: MutationCtx, changes: ExplorerCh
       else if (change.table === "importRuns") {person(row.personId); queue({kind: "personKey", id: row.personFsId, owner});}
       else if (change.table === "citationLinks") {
         if (row.targetType === "person") person(row.targetId);
-        else if (row.targetType === "event") queue({kind: "event", id: row.targetId});
-      } else queue({kind: ({places: "place", sources: "source", citations: "citation", events: "event"} as Record<string,DependencyJob["kind"]>)[change.table], id: String(row._id), ...(change.table === "places" ? {owner} : {})});
+        else if (row.targetType === "event") queue({kind: "event", id: row.targetId, owner});
+      } else queue({kind: ({places: "place", sources: "source", citations: "citation", events: "event"} as Record<string,DependencyJob["kind"]>)[change.table], id: String(row._id), owner});
     }
   };
   for (const change of changes) {try {for (const row of [change.before, change.after]) {
@@ -465,7 +487,14 @@ export async function applyExplorerChanges(ctx: MutationCtx, changes: ExplorerCh
     try {await refreshPerson(ctx, id);}
     catch {pending.push(id);}
   }
-  for (let i = 0; i < pending.length; i += 100) {
-    await sourceCtx.scheduler.runAfter(0, internal.peopleExplorer.refreshBatch, {personIds: pending.slice(i, i + 100)});
+  if (pending.length) {
+    // A batch can contain hundreds of people. Avoid a range read per ID
+    // inside the source transaction, which has already spent its inline budget.
+    const owners = new Set(changes.flatMap(change => [change.before, change.after]
+      .filter(Boolean).map(row => normalizeVaultOwnerId(row.vaultOwnerId))));
+    for (const owner of owners) {
+      for (let i = 0; i < pending.length; i += 100)
+        await scheduleJob(sourceCtx, {kind: "batch", owner, id: JSON.stringify({personIds: pending.slice(i, i + 100)})});
+    }
   }
 }

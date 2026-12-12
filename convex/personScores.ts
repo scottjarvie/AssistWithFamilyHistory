@@ -1,8 +1,8 @@
 import { RESEARCH_CHECK_DEFINITIONS } from "./vaultCore";
 import { v, type Infer } from "convex/values";
-import { internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { buildPeopleRows, getPersonLifespan, loadPersonScopedSnapshot, type VaultSnapshot } from "./vault";
+import { buildPeopleRows, isPublicStoryMedia, getPersonLifespan, loadPersonScopedSnapshot, type VaultSnapshot } from "./vault";
 import { counterShard, ownerTableCounter, scopedReadsReady } from "./vaultCounts";
 import { missingFlags, orderedNumber, STALE_AGE, staleCount, type OperationRow, type OperationsPage, type ReadinessPage } from "./personScoreModel";
 export function personScore(snapshot: VaultSnapshot, personId: Id<"persons">) {
@@ -12,7 +12,14 @@ export function personScore(snapshot: VaultSnapshot, personId: Id<"persons">) {
     const operation: OperationRow = { rowType: "person", id: row.routeId, personIdentifier: row.routeId, displayName: row.displayName, lifespan: getPersonLifespan(row, true), keyPlaces: row.keyPlaces, completionPercent: row.operations.completionPercent, sourceCount: row.stats.sources, memoryCount: row.stats.memories, documentCount: row.stats.documents, storyCount: row.stats.stories, openTaskCount: row.stats.tasks, contextReportCount: row.stats.contextReports, storyWorkflow: row.storyWorkflow, latestImportAt: row.latestImport?.importedAt ?? null, lastTouched: row.lastTouched, missingCritical: row.operations.criticalMissing, nextActions: row.operations.nextActions, staleChecksCount: 0, researchChecks: row.researchChecks.map(c => ({ checkKey: c.checkKey, status: c.status, applicability: c.applicability, lastReviewedAt: c.lastReviewedAt })), storyReadinessScore: (row.operations.requiredMissingCount === 0 ? 100 : row.operations.completionPercent) + (row.hasStory ? 20 : 0), anchorPersonIdentifier: row.routeId, badge: row.researchStatus };
     const readiness = { _id: row._id, displayName: row.displayName, routeId: row.routeId, lifespan: getPersonLifespan(row), storyWorkflow: row.storyWorkflow, completionPercent: row.operations.completionPercent, sourceCount: row.stats.sources, contextReportCount: row.stats.contextReports, storyCount: row.stats.stories, nextActions: row.operations.nextActions };
     const reviews = row.researchChecks.filter(c => c.applicability !== "not_applicable" && (c.lastReviewedAt ?? 0) > 0).map(c => c.lastReviewedAt!);
-    return scoreValue(String(row._id), row.vaultOwnerId, row._creationTime, operation, reviews, readiness, row.storyReadinessScore);
+    const storyIndexMeta = row.hasStory ? {
+        placeCount: row.contextCoverage.relatedPlaceCount,
+        missingPlacesCount: row.contextCoverage.missingPlaces.length,
+        unreviewedMediaCount: snapshot.media.filter(item => item.personIds.includes(personId) && !isPublicStoryMedia(item)).length,
+        checkSummaries: Object.fromEntries(row.researchChecks.flatMap(c =>
+            (c.status === "missing" || c.status === "needs_review") && c.summary ? [[c.checkKey, c.summary]] : [])),
+    } : undefined;
+    return { ...scoreValue(String(row._id), row.vaultOwnerId, row._creationTime, operation, reviews, readiness, row.storyReadinessScore), storyIndexMeta };
 }
 function scoreValue(recordId: string, vaultOwnerId: string, created: number, operation: OperationRow, reviews: number[], readiness?: Doc<"personScoreRows">["readiness"], score = 0) {
     const tie = `${orderedNumber(created)}:${recordId}`;
@@ -85,6 +92,26 @@ export async function refreshPersonScore(ctx: Pick<MutationCtx, "db">, id: Id<"p
     const snapshot = p?.vaultOwnerId && p.archivedAt === undefined ? await loadPersonScopedSnapshot(ctx as unknown as QueryCtx, p.vaultOwnerId, String(id), false, true) : null;
     await put(ctx, String(id), snapshot ? personScore(snapshot, id) : null);
 }
+/** Resume with continueCursor until isDone. One evidence graph per transaction,
+ * even when a page of stories would exceed the mutation read budget. */
+export const backfillStoryIndex = internalMutation({
+    args: { vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
+    handler: async (ctx, { vaultOwnerId, cursor }) => {
+        if (!await scopedReadsReady(ctx)) throw new Error("Finish the vault membership backfill first");
+        const { page, continueCursor, isDone } = await ctx.db.query("stories")
+            .withIndex("by_owner", q => q.eq("vaultOwnerId", vaultOwnerId))
+            .paginate({ cursor: cursor ?? null, numItems: 1 });
+        const story = page[0];
+        if (story?.personId && story.archivedAt === undefined) {
+            const id = story.personId;
+            const score = await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", id)).unique();
+            if (!score?.storyIndexMeta && (await ctx.db.get(id))?.vaultOwnerId === vaultOwnerId)
+                await refreshPersonScore(ctx, id);
+        }
+        return { continueCursor, isDone };
+    },
+});
+
 export async function refreshProvisionalScore(ctx: Pick<MutationCtx, "db">, id: Id<"provisionalRelatives">) {
     const r = await ctx.db.get(id);
     if (!r?.vaultOwnerId || r.mergeState !== "provisional") {
