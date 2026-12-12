@@ -47,12 +47,15 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const opKey = useRef<string | null>(null);
-  const { minutes, finish, leave } = request;
+  const { minutes, finish } = request;
+  const leave = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.button) request.leave();
+  };
 
   useLayoutEffect(() => {
     const modal = dialog.current;
     if (!modal) return;
-    modal.showModal();
+    if (!modal.open) modal.showModal();
     return () => modal.close();
   }, []);
 

@@ -1,3 +1,4 @@
+import { HeritagePrompts } from "@/components/marketing/HeritagePrompts";
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { EvidenceExamples } from "@/components/marketing/drawn/EvidenceExamples";
 import "@/components/marketing/drawn/home.css";
@@ -23,9 +24,10 @@ export default function IdeasAndUsagePage() {
       <main id="main-content" tabIndex={-1} className="fh-ideas-page pt-24 pb-16">
         <div className="mx-auto max-w-4xl space-y-8 px-4 sm:px-6 lg:px-8">
           <header className="space-y-3">
-            <h1 className="text-4xl font-bold text-foreground">What could your AI do with a memory of your family?</h1>
+            <h1 className="text-4xl font-bold text-foreground">What could your AI do with <em>a memory of your family?</em></h1>
             <p className="text-lg text-muted-foreground">{IDEAS_INTRO}</p>
           </header>
+          <HeritagePrompts/>
           <EvidenceExamples showAll={false} />
           <h2 className="text-3xl">More ways to use your workspace</h2>
           <ol className="space-y-4">

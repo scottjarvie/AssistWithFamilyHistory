@@ -1,3 +1,4 @@
+import { HeritagePrompts } from "@/components/marketing/HeritagePrompts";
 import { SafeLink } from "@/components/layout/SafeLink";
 import {
   boundsToViewBox,
@@ -6,16 +7,17 @@ import {
   projectMercator,
   type MapBox,
 } from "@/lib/atlas/worldMap";
+import { FaqList } from "../FamilyHistoryFaq";
 import { RecordMap } from "./RecordMap";
 import { EvidenceExamples } from "./EvidenceExamples";
 import { DrawingDefs, ConnectDrawing } from "./drawings";
 import {
-  MOTTO,
+
   SAMPLE_MOVES,
   SAMPLE_PLACES,
   SAMPLE_SHADED_COUNTRIES,
 } from "./content";
-import { Parts, IdeasButton, Faq } from "./Interactions";
+import { Parts, IdeasButton } from "./Interactions";
 import { SampleFanChart } from "./SampleFanChart";
 import { SampleAtlasPreviews, type SampleMapLayer, type SampleMapView } from "./SampleAtlasPreviews";
 
@@ -82,7 +84,7 @@ export function HomeLanding() {
       <DrawingDefs />
       <section className="fh-hero fh-width" aria-labelledby="fh-hero-heading">
         <div className="fh-hero-copy">
-          <h1 id="fh-hero-heading">{MOTTO}</h1>
+          <h1 id="fh-hero-heading">Assist your AI to assist you with <em>your family history.</em></h1>
           <p>
             Keep every ancestor tied to the record behind them, in a private
             vault your AI can read, search and add to. You review what it
@@ -101,6 +103,7 @@ export function HomeLanding() {
       </section>
       <div className="fh-width">
         <SampleAtlasPreviews map={map} />
+          <HeritagePrompts/>
         <section className="fh-parts" aria-labelledby="fh-parts-heading">
           <h2 id="fh-parts-heading">
             With the right data, your AI is even more helpful
@@ -157,7 +160,10 @@ export function HomeLanding() {
             <SafeLink href="/roadmap" className="fh-more inline-flex min-h-11 items-center md:pointer-fine:min-h-6">See the roadmap →</SafeLink>
             <IdeasButton />
           </section>
-          <Faq />
+          <section className="fh-faq" aria-labelledby="fh-faq-heading">
+            <h2 id="fh-faq-heading">Frequently Asked <em>Questions</em></h2>
+            <FaqList/>
+          </section>
         </div>
         <EvidenceExamples />
         <section

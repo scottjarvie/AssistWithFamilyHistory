@@ -1,5 +1,7 @@
 "use client";
 
+import { MediaGallery } from "./MediaShelf";
+import { playable, type HeritageItem } from "@/lib/media/viewerControls";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Save } from "lucide-react";
@@ -25,11 +27,11 @@ type ContextItem = {
 export function ContextItemsPanel({
   personIdentifier,
   contextItems,
-  readonlyPreview=false,
+  readonlyPreview=false, media=[], person,
 }: {
   personIdentifier: string;
   contextItems: ContextItem[];
-  readonlyPreview?:boolean;
+  readonlyPreview?:boolean; media?:HeritageItem[]; person?:string;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -84,6 +86,7 @@ export function ContextItemsPanel({
 
   return (
     <div className="space-y-5">
+      {media.some(playable) && <details><summary className="cursor-pointer py-3 text-primary">This person’s evidence files</summary><MediaGallery items={media} person={person}/></details>}
       <Card className="border-border">
         <CardHeader>
           <CardTitle role="heading" aria-level={2}>Loose Context Intake</CardTitle>

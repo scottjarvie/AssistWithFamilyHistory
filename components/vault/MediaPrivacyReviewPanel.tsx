@@ -15,17 +15,10 @@ import {
   MEDIA_UPLOAD_ACCEPT_ATTRIBUTE, mediaUploadError,
 } from "@/lib/media/uploadContract";
 
-type MediaItem = {
-  _id: string;
-  title: string;
-  type: string;
-  url?: string;
-  mimeType?: string;
-  storageId?: string;
-  b2Original?: { sha256: string; contentType: string };
-  b2Renditions?: { medium: { contentType: string } };
-  sizeBytes?: number;
-  description?: string;
+import { HeritageMediaViewer } from "./HeritageMediaViewer";
+import { playable, type HeritageItem } from "@/lib/media/viewerControls";
+
+type MediaItem = HeritageItem & {
   familySearchUrl?: string;
   privacyLevel?: "private" | "family_review" | "publish_candidate" | "public_source";
   reviewStatus?: "unreviewed" | "reviewed" | "redacted" | "rejected" | "ai_accepted";
@@ -34,22 +27,7 @@ type MediaItem = {
   rightsStatus?: "unknown" | "owned" | "permitted" | "public_domain" | "restricted";
   aiUseAllowed?: boolean;
   privacyReviewNote?: string;
-  metadataProposal?: {
-    temporal: {
-      cameraCaptureTime?: string;
-      scanTime?: string;
-      fileModifiedTime?: string;
-      uploadTime: string;
-      inferredHistoricalEventDate?: string;
-    };
-    location?: {
-      latitude: number;
-      longitude: number;
-      association: "person_media" | "event" | "place";
-      disclosurePrecision: "withheld" | "locality" | "region";
-    };
-    decision: "pending" | "accepted" | "declined";
-  };
+
 };
 
 function MediaPreview({ src, title }: { src: string; title: string }) {
@@ -86,8 +64,9 @@ async function uploadMediaFile(args: {
 
 export function MediaPrivacyReviewPanel({
   media,
-  personId,
+  personId, person,
 }: {
+  person?: string;
   media: MediaItem[];
   personId?: string;
 }) {
@@ -198,7 +177,7 @@ export function MediaPrivacyReviewPanel({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {previewSrc ? <MediaPreview key={previewSrc} src={previewSrc} title={item.title} /> : null}
+                  {playable(item) ? <HeritageMediaViewer item={item} siblings={media} person={person}/> : previewSrc ? <MediaPreview key={previewSrc} src={previewSrc} title={item.title} /> : null}
 
                   <div className="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground">
                     {held ? (

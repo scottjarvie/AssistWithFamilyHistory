@@ -2,6 +2,7 @@
 
 import { Fragment, isValidElement, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { LayoutGrid, List, Table2 } from "lucide-react";
+import { IconTip } from "./IconTip";
 import { cn } from "@/lib/utils";
 
 export type DefaultViewValue = "list" | "grid" | "table";
@@ -91,8 +92,8 @@ export function ViewSwitch<V extends string>({ options, value, onChange, label =
       {options.map((option, index) => {
         const checked = index === selectedIndex;
         return (
+          <IconTip key={option.value} label={option.label} hideFromMd>
           <button
-            key={option.value}
             type="button"
             role="radio"
             aria-checked={checked}
@@ -106,6 +107,7 @@ export function ViewSwitch<V extends string>({ options, value, onChange, label =
             <span aria-hidden="true" className="inline-flex">{resolveViewIcon(option)}</span>
             <span>{option.label}</span>
           </button>
+          </IconTip>
         );
       })}
     </div>

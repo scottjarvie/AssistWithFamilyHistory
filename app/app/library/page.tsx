@@ -1,9 +1,11 @@
+import { CollectionFilters } from "@/components/collections/CollectionFilters";
+import { MediaShelf } from "@/components/vault/MediaShelf";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { SafeAnchor, SafeLink as Link } from "@/components/layout/SafeLink";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { HelpToggle, SectionGlyph, type SectionGlyphKind } from "@/components/design";
+import { ProvenanceIcon, HelpToggle, SectionGlyph, type SectionGlyphKind } from "@/components/design";
 import { createPageMetadata } from "@/lib/seo";
 import {
   getAuthedConvexClient,
@@ -15,8 +17,8 @@ import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { CopyPrompt } from "./CopyPrompt";
 import { InstructionsEditor } from "./InstructionsEditor";
-import { ARCHIVE_DIRECTORY } from "@/lib/library/archiveDirectory";
-import { GENEALOGY_SKILLS } from "@/lib/library/skills";
+import { ARCHIVE_DIRECTORY as directory } from "@/lib/library/archiveDirectory";
+import { GENEALOGY_SKILLS as allSkills } from "@/lib/library/skills";
 import { availableLibraryPrompts } from "@/lib/library/prompts";
 
 export const metadata: Metadata = createPageMetadata({
@@ -30,9 +32,6 @@ export const dynamic = "force-dynamic";
 const textLink = "text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary";
 const summaryRow = "flex min-h-11 cursor-pointer list-none items-start gap-3 py-3 text-ink transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden";
 
-/** Every archive in the directory, summed across regions, so the shelf badge matches the links shown. */
-const ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY.reduce((total, group) => total + group.entries.length, 0);
-
 const STATUS_LABELS: Record<string, string> = {
   todo: "To do",
   in_progress: "In progress",
@@ -40,7 +39,7 @@ const STATUS_LABELS: Record<string, string> = {
   done: "Done",
 };
 
-export default async function LibraryPage() {
+export default async function LibraryPage({searchParams}:{searchParams:Promise<{q?:string}>}) {
   if (!isConvexConfigured()) {
     const issue = getConvexUnavailableState("Library", "The Library reads your research findings and resources.");
     return (
@@ -63,7 +62,16 @@ export default async function LibraryPage() {
     );
   }
 
-  const prompts = availableLibraryPrompts();
+  const params = await searchParams;
+  const q = typeof params.q === "string" ? params.q : "";
+  const needle=q.trim().toLowerCase();
+  const matches=(text:string)=>text.toLowerCase().includes(needle);
+  const prompts=availableLibraryPrompts().filter(p=>matches(p.title+" "+p.useWhen+" "+p.text));
+  const GENEALOGY_SKILLS=allSkills.filter(p=>matches(p.title+" "+p.useWhen+" "+p.text));
+  const ARCHIVE_DIRECTORY=directory.map(group=>({...group,entries:group.entries.filter(entry=>matches([group.region,entry.name,entry.era,entry.focus].join(" ")))})).filter(group=>group.entries.length);
+  /** Every archive in the directory, summed across regions, so the shelf badge matches the links shown. */
+  const ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY.reduce((total, group) => total + group.entries.length, 0);
+  shelves={...shelves,research:shelves.research.filter(row=>matches(row.title)),resources:shelves.resources.filter(row=>matches(row.title+" "+row.detail))};
   const shelfTabs: { href: string; label: string; count?: number }[] = [
     { href: "#instructions", label: "AI instructions" },
     { href: "#research", label: "Research", count: shelves.research.length },
@@ -83,6 +91,7 @@ export default async function LibraryPage() {
         <Link href="/app/archive" className={`inline-flex min-h-11 items-center text-sm ${textLink}`}>Open the archive to restore records</Link>
       </header>
 
+      <CollectionFilters path="/app/library" noun="library shelves" query={q} queryLabel="Search library shelves" placeholder="Search loaded research, playbooks, skills and archives"/>
       <nav aria-label="Shelves" className="mt-4 flex min-w-0 gap-1 overflow-x-auto border-b border-border-subtle [scrollbar-width:none]">
         {shelfTabs.map(tab => (
           <SafeAnchor key={tab.href} href={tab.href} className="-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm text-pencil transition-colors duration-150 hover:border-pencil-stroke hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
@@ -93,11 +102,12 @@ export default async function LibraryPage() {
       </nav>
 
       <div className="mt-6 space-y-10">
+        <MediaShelf />
         <InstructionsEditor saved={shelves.instructions} />
 
         <Shelf id="research" glyph="research" title="Research"
           note={shelves.researchMore ? "This shelf may show only part of your research." : undefined}>
-          {shelves.research.length === 0 ? (
+          {!shelves.research.length && needle ? <p>No matching research on this shelf.</p> : shelves.research.length === 0 ? (
             <p className="text-pencil">
               No research yet. Findings and tasks you or your AI save appear here. Start from a person on{" "}
               <Link className={textLink} href="/app/research">Research</Link>.
@@ -109,7 +119,7 @@ export default async function LibraryPage() {
                   <span className="min-w-0 flex-1 text-ink">{row.title}</span>
                   <span className="text-pencil">
                     {row.kind === "task" ? "Task" : "Finding"} · {STATUS_LABELS[row.status] ?? row.status}
-                    {row.byAi ? " · by your AI" : ""}
+                    {row.byAi ? <ProvenanceIcon origin="ai" detail="Added to your research by your AI."/> : null}
                   </span>
                 </li>
               ))}
@@ -194,7 +204,7 @@ export default async function LibraryPage() {
 
         <Shelf id="resources" glyph="places" title="Resources"
           note={shelves.resourcesMore ? "This shelf may show only part of your resources." : undefined}>
-          {shelves.resources.length === 0 ? (
+          {!shelves.resources.length && needle ? <p>No matching resources on this shelf.</p> : shelves.resources.length === 0 ? (
             <p className="text-pencil">
               No resources yet. Place-and-era research packs and topics (a parish, a migration, a trade)
               appear here once you or your AI save them. See <Link className={textLink} href="/app/places">Places</Link>.

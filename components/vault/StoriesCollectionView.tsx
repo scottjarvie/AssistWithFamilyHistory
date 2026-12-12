@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
-import { TrustMark } from "@/components/design";
+import { Plus } from "lucide-react";
+import { IconAction, TrustMark } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { countCollectionFacets } from "@/lib/collections/facets";
@@ -86,7 +87,7 @@ export function StoriesCollectionView({ loadedOnly = false, stories, query = "",
         description: loadedOnly
           ? "Search and sort the stories loaded here. Open a story to review its evidence and decide whether to share it."
           : "Open a story to review its evidence and decide whether to share it.",
-        action: <Button asChild className={actionSize}><SafeLink href="/app/story-writer">Open Story Writer</SafeLink></Button>,
+        action: <IconAction tone="primary" icon={<Plus/>} href="/app/story-writer" label="Open Story Writer"/>,
       }}
       countScope={{ singular: "story", total: stories.length, matching: Boolean(needle || status || workflow), loaded: loadedOnly }}
       rows={visible} columns={columns} preferenceKey={preferenceKey} filters={{ q: query, ...values }}

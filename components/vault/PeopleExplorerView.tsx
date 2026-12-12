@@ -2,7 +2,8 @@
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
-import { TrustMark, UtcDate } from "@/components/design";
+import { Plus } from "lucide-react";
+import { IconAction, TrustMark, UtcDate } from "@/components/design";
 import { FolioIcon } from "@/components/icons/FolioIcon";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
@@ -48,9 +49,7 @@ export function PeopleExplorerView({ people, firstStartEligible, query, status:r
     // The server only returns the selected state once that facet is active.
     count: !searching && (!status || status === value) ? countsByState.get(value) ?? 0 : undefined,
   }));
-  const action = <Button asChild className="h-auto min-h-11 max-w-full whitespace-normal md:pointer-fine:min-h-9">
-    {firstStartEligible ? <Link href="/app/people/new">Add someone you know</Link> : <Link href="/app/imports">Import a FamilySearch capture</Link>}
-  </Button>;
+  const action = <IconAction tone="primary" icon={<Plus/>} href={firstStartEligible ? "/app/people/new" : "/app/imports"} label={firstStartEligible ? "Add someone you know" : "Import a FamilySearch capture"}/>;
 
   return <div className="min-w-0 p-4 sm:p-8">
     <CollectionWorkspace

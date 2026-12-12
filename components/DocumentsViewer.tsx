@@ -1,5 +1,7 @@
 "use client";
 
+import { MediaGallery } from "./vault/MediaShelf";
+import { playable, type HeritageItem } from "@/lib/media/viewerControls";
 import { useEffect, useState } from "react";
 import { loadPersonDocuments } from "@/app/app/people/actions";
 import { UtcDate } from "@/components/design/UtcDate";
@@ -16,7 +18,8 @@ export interface DocumentRecord {
   updatedAt: string | number;
 }
 
-interface DocumentsViewerProps {
+interface MediaProps { media?:HeritageItem[]; person?:string }
+interface DocumentsViewerProps extends MediaProps {
   documents: DocumentRecord[];
   /**
    * Optional message when the documents store is unavailable (e.g. Convex not
@@ -26,7 +29,7 @@ interface DocumentsViewerProps {
 }
 
 /** Mounted by the visited panel only when Documents is first opened. */
-export function DeferredDocumentsViewer({ personId, owner }: { personId: string; owner: string }) {
+export function DeferredDocumentsViewer({ personId, owner, ...props }: MediaProps & { personId: string; owner: string }) {
   const [result, setResult] = useState<{ documents: DocumentRecord[]; error?: string }>();
   useEffect(() => {
     let current = true;
@@ -38,10 +41,14 @@ export function DeferredDocumentsViewer({ personId, owner }: { personId: string;
   }, [personId, owner]);
 
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading documents…</p>;
-  return <DocumentsViewer documents={result.documents} error={result.error} />;
+  return <DocumentsViewer {...props} documents={result.documents} error={result.error} />;
 }
 
-export function DocumentsViewer({ documents, error = null }: DocumentsViewerProps) {
+export function DocumentsViewer({media=[],person,...props}:DocumentsViewerProps) {
+  return <>{media.some(playable) && <MediaGallery items={media} person={person}/>}<DerivedDocuments {...props}/></>;
+}
+
+function DerivedDocuments({ documents, error = null }: DocumentsViewerProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopy = async (text: string, id: string) => {
@@ -101,14 +108,14 @@ export function DocumentsViewer({ documents, error = null }: DocumentsViewerProp
       {documents.map((doc) => (
         <TabsContent key={doc._id} value={doc._id}>
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between space-y-0 pb-4">
               <div>
                 <CardTitle role="heading" aria-level={2}>{doc.title}</CardTitle>
                 <CardDescription>
                   Updated <UtcDate value={new Date(doc.updatedAt).getTime()}/>
                 </CardDescription>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   size="sm"

@@ -1,5 +1,6 @@
 "use client";
 
+import { MediaShelf } from "@/components/vault/MediaShelf";
 import { GedcomImportCard } from "./GedcomImportCard";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { useEffect, useState, type ReactNode } from "react";
@@ -283,6 +284,7 @@ export default function ImportsPage() {
         </HelpToggle>
       </header>
 
+      <MediaShelf/>
       {backendStatus ? (
         <section aria-label="Vault backend" role="status" className={`mt-6 border-l-2 py-1 pl-4 ${backendStatus.tone === "ready" ? "border-evidence" : "border-annotation"}`}>
           <h2 className={`text-sm font-semibold ${backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}`}>{backendStatus.title}</h2>

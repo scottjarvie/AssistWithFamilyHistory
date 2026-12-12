@@ -4,7 +4,7 @@ import {getAuthedConvexClient} from "@/lib/convex/server";
 import {getVaultAccessContext} from "@/lib/vault/server";
 import {projectStoryRow} from "@/lib/vault/collectionRows";
 
-export async function loadStories(cursor: string, expectedOwner: string) {
+export async function loadStories(cursor: string | null, expectedOwner: string) {
   const {vaultOwnerId} = await getVaultAccessContext();
   if (vaultOwnerId !== expectedOwner) throw new Error("The active vault changed. Reload Stories.");
   const client = await getAuthedConvexClient();

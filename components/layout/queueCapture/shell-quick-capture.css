@@ -56,3 +56,19 @@
 .fh-quick-capture .queue2-choice input { inline-size: 1.1rem; block-size: 1.1rem; flex-shrink: 0; }
 
 .fh-quick-capture .queue2-panel a { color: var(--primary); text-decoration: underline; }
+
+html:has(.queue2-dialog[open]) {overflow:hidden}
+.capture-wrap {min-width:0;white-space:normal;color:var(--foreground)}
+.capture {border:1px solid var(--border-strong);background:var(--card);border-radius:1rem;padding:.35rem;overflow-wrap:anywhere}
+.capture:focus-within,.capture[data-dragging=true] {outline:2px solid var(--primary);outline-offset:2px}
+.capture[data-dragging=true] {background:var(--evidence-surface)}
+.capture textarea,.queue2-panel .capture textarea {width:100%;min-width:0;min-height:0;resize:vertical;padding:.65rem;border:none;background:transparent;color:var(--foreground);font:inherit;line-height:1.5}
+.capture textarea::placeholder {color:var(--muted-foreground)}
+.capture button,.queue2-panel .capture button {display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:44px;min-width:44px;padding:.45rem;border:none;border-radius:.6rem;background:transparent;color:var(--primary);font-size:.875rem;font-weight:600}
+.capture button svg {width:1.15rem;height:1.15rem}
+.capture button:hover,.capture button[aria-pressed=true] {background:var(--secondary)}
+.capture button.send,.queue2-panel .capture button.send {background:var(--primary);color:var(--primary-foreground);border-radius:50%}
+.capture button:disabled {cursor:default;opacity:.65}
+.capture-drawer {display:grid;grid-template-rows:0fr}
+.capture-drawer[data-open=true] {grid-template-rows:1fr}
+@media(prefers-reduced-motion:no-preference){.capture-drawer{transition:grid-template-rows .18s ease-out}}

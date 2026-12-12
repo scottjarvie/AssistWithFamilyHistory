@@ -12,7 +12,6 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUpRight,
-  Bot,
   Check,
   ChevronDown,
   CircleAlert,
@@ -268,7 +267,7 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
         </div>
         <div className="flex flex-col gap-4 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex max-w-xl gap-3 text-sm leading-6 text-muted-foreground">
-            <Bot className="mt-0.5 h-5 w-5 shrink-0 text-annotation" aria-hidden="true" />
+
             <p>The directive will wait for the compatible AI you connect through OAuth. Nothing runs automatically; that AI must connect and deliberately claim it.</p>
           </div>
           <Button type="submit" disabled={readonlyPreview || isPending || !directive.trim()} className="min-h-11 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90">
@@ -747,12 +746,12 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
 
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
-      <h1 className="text-4xl font-semibold sm:text-5xl">Your Queue</h1>
+      <h1 className="text-4xl font-semibold sm:text-5xl">Your <em>Queue</em></h1>
       <Button className="min-h-11" onClick={()=>setShowNew(true)}><Plus/>Leave a directive</Button>
     </header>
     {!preview ? <EvidenceDecisions initial={initialDecisions} promotionActions={promotionActions}/> : null}
     <h2 className="mb-2 border-b border-border pb-3 font-display text-2xl font-semibold sm:text-3xl">Research handoffs</h2>
-    <p className="mb-5 max-w-3xl text-sm leading-6 text-muted-foreground"><Bot className="mr-2 inline h-4 w-4 text-pencil"/>A compatible AI can connect through MCP and OAuth. <SafeLink href="/ai" className="text-primary underline">See setup</SafeLink>. Nothing runs until it deliberately claims a directive.</p>
+    <p className="mb-5 max-w-3xl text-sm leading-6 text-muted-foreground">Your AI must claim a directive before work begins. <SafeLink href="/ai" className="text-primary underline">See setup</SafeLink></p>
 
     {showNew&&<div className="mb-5"><NewDirectiveForm onCreated={handleCreated} onClose={()=>setShowNew(false)}/></div>}
     {preview&&<p className="mb-4 text-xs text-annotation">Synthetic preview: all writes are disabled; no backend connected.</p>}

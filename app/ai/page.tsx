@@ -1,3 +1,4 @@
+import { HeritagePrompts } from "@/components/marketing/HeritagePrompts";
 import { CopyConnectionText } from "@/components/ai/CopyConnectionText";
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
@@ -58,6 +59,7 @@ export default function AiSetupPage() {
         </section>
 
         <div className="mx-auto max-w-5xl space-y-12 px-5 py-12 sm:px-8">
+          <HeritagePrompts/>
           <section id="setup" className="scroll-mt-24 space-y-4" aria-labelledby="setup-title">
             <h2 id="setup-title" className="font-display text-3xl font-semibold sm:text-4xl">Set up a connection</h2>
             <div className="border-t border-border pt-5">

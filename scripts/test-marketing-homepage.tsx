@@ -112,7 +112,7 @@ test("SampleAtlasPreviews: offline map, timeline events and the Source Loupe fac
 
 test("HomeLanding renders the hero, previews and existing sections with no undefined or NaN", () => {
   const markup = html(<HomeLanding />);
-  assert.match(markup, /<h1 id="fh-hero-heading">Assist your AI to assist you with your family history\.<\/h1>/);
+  assert.match(markup, /<h1 id="fh-hero-heading">Assist your AI to assist you with <em>your family history\.<\/em><\/h1>/);
   assert.match(markup, /href="\/sign-up"[^>]*>Start your private vault</);
   assert.ok(markup.indexOf("fh-fan-svg") < markup.indexOf("fh-previews"), "the fan leads; previews follow");
   assert.match(markup, /id="connect"/);

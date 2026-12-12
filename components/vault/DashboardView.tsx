@@ -1,3 +1,4 @@
+import { HomeCapture } from "@/components/layout/queueCapture/ShellQuickCaptureComposer";
 import type { ReactNode } from "react";
 import { FirstAiSetupCard } from "@/components/ai/FirstAiSetupCard";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
@@ -131,8 +132,8 @@ export function DashboardView({
     {isEmptyWorkspace ? <EmptyWorkspace showFirstAiSetup={showFirstAiSetup} /> : <>
       <header className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)] lg:items-end">
         <div className="min-w-0">
-          <h1 className="font-display text-4xl font-semibold leading-[1.05] text-foreground sm:text-5xl">Your family workspace</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Pick up a person, work a research gap, or move a finished draft into Story Studio.</p>
+          <h1 className="font-display text-4xl font-semibold leading-[1.05] text-foreground sm:text-5xl">Your family <em>workspace</em></h1>
+          <HomeCapture/>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button asChild className="min-h-11"><Link href="/app/people">Find a person <span aria-hidden="true">→</span></Link></Button>
             <Button asChild variant="outline" className="min-h-11"><Link href="/app/operations">Work Research Queue</Link></Button>
@@ -170,7 +171,7 @@ export function DashboardView({
       </div>
 
       <div className="mt-8 grid gap-x-10 gap-y-8 lg:grid-cols-3">
-        <StudioSection id="recent-people-title" title="Recently touched" glyph="people" count={summary.counts.people} countLabel="people" summary="Pick up where you left off. People and the evidence around them." href="/app/people" linkLabel="All people" className="lg:col-span-2">
+        <StudioSection id="recent-people-title" title="Recently touched" glyph="people" count={summary.counts.people} countLabel="people" href="/app/people" linkLabel="All people" className="lg:col-span-2">
           {summary.recentPeople.length ? <ul className="divide-y divide-border">
             {summary.recentPeople.map((person) => <li key={String(person._id)}>
               <Link href={`/app/people/${person.routeId}`} className="flex min-h-14 items-center gap-3 py-2.5 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary">
@@ -191,7 +192,7 @@ export function DashboardView({
           {summary.counts.provisionalRelatives > 0 && <p className="mt-2 border-l border-pencil-stroke pl-3 text-sm leading-6 text-muted-foreground"><span className="font-medium tabular-nums text-foreground">{summary.counts.provisionalRelatives}</span> provisional relatives await review in Research Queue. Connections remain provisional until reviewed.</p>}
         </StudioSection>
 
-        <StudioSection id="recent-imports-title" title="Recent imports" glyph="imports" count={summary.counts.imports} countLabel="imports stored" summary="Latest FamilySearch captures merged into the vault." className="lg:col-span-2" href="/app/imports" linkLabel="Imports workspace">
+        <StudioSection id="recent-imports-title" title="Recent imports" glyph="imports" count={summary.counts.imports} countLabel="imports stored" className="lg:col-span-2" href="/app/imports" linkLabel="Imports workspace">
           {summary.recentImports.length ? <ul className="divide-y divide-border">{summary.recentImports.map((run) => <li key={String(run._id)}>
             <Link href={run.personRouteId ? `/app/people/${run.personRouteId}` : "/app/imports"} className="flex items-start justify-between gap-2 py-2.5 hover:bg-muted/50">
               <div className="min-w-0 break-words [overflow-wrap:anywhere]"><p className="font-medium text-foreground">{run.personName}</p><p className="mt-1 text-sm text-muted-foreground">{run.pageTypes.join(" + ")} import · <UtcDate value={run.importedAt} withTime/></p></div>

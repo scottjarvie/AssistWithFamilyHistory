@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 
 const tests = [
   "test-vault-core.ts",
+  "test-heritage.ts",
   "test-vault-migration.ts",
   "test-person-snapshot-parity.ts",
   "test-context-coverage-parity.ts",
