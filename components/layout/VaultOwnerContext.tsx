@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { clearCollectionPreferences } from "@/components/collections/collectionPreferencesStore";
 import { syncProviderSettingsForOwner } from "@/lib/ai/providerSettingsStorage";
 
 const VaultOwnerContext = createContext<string | null>(null);
@@ -8,7 +9,7 @@ const VaultOwnerContext = createContext<string | null>(null);
 /**
  * Exposes the server-verified signed-in vaultOwnerId to client components
  * without requiring Clerk hooks during static SSR/contract renders, and purges
- * any stale unscoped or cross-account browser provider keys on mount or account switch.
+ * browser preferences from other accounts when a signed-in vault opens.
  */
 export function VaultOwnerProvider({
   vaultOwnerId,
@@ -18,6 +19,8 @@ export function VaultOwnerProvider({
   children: ReactNode;
 }) {
   useEffect(() => {
+    // Local and guest previews also use the collection hook, with their own keys.
+    if (vaultOwnerId) clearCollectionPreferences(vaultOwnerId);
     syncProviderSettingsForOwner(vaultOwnerId);
   }, [vaultOwnerId]);
 

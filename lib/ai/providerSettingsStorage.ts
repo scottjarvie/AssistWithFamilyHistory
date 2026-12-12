@@ -61,8 +61,8 @@ function removeLegacyUnscoped(stores: BrowserStoragePair) {
 }
 
 /**
- * Purge legacy unscoped provider settings and any API keys belonging to other
- * signed-in accounts on this browser (safe to call on mount / account switch).
+ * Purge legacy unscoped settings and other accounts' provider preferences and
+ * API keys. The active account's API key can only live in sessionStorage.
  */
 export function syncProviderSettingsForOwner(
   ownerId: string | null | undefined,
@@ -72,16 +72,17 @@ export function syncProviderSettingsForOwner(
   const owner = normalizeOwnerId(ownerId);
   removeLegacyUnscoped(stores);
 
+  const keepPrefsKey = owner ? `${PROVIDER_PREFS_KEY_PREFIX}${owner}` : null;
   const keepSecretKey = owner ? `${PROVIDER_KEY_PREFIX}${owner}` : null;
   // Never leave any provider key in localStorage under any account.
   for (const key of listKeys(stores.local)) {
-    if (key.startsWith(PROVIDER_KEY_PREFIX)) {
+    if (key.startsWith(PROVIDER_KEY_PREFIX) || (key.startsWith(PROVIDER_PREFS_KEY_PREFIX) && key !== keepPrefsKey)) {
       safeRemove(stores.local, key);
     }
   }
-  // Remove any other account's session-scoped API key.
+  // Remove any other account's session-scoped API key or stale preferences.
   for (const key of listKeys(stores.session)) {
-    if (key.startsWith(PROVIDER_KEY_PREFIX) && key !== keepSecretKey) {
+    if ((key.startsWith(PROVIDER_KEY_PREFIX) && key !== keepSecretKey) || (key.startsWith(PROVIDER_PREFS_KEY_PREFIX) && key !== keepPrefsKey)) {
       safeRemove(stores.session, key);
     }
   }
@@ -177,7 +178,7 @@ export function saveProviderSettings(
     } else {
       stores.session.removeItem(keySlot);
     }
-    // Remove any other account's key if somehow present in this session.
+    // Remove any other account's settings if present in browser storage.
     syncProviderSettingsForOwner(owner, stores);
     return true;
   } catch {
