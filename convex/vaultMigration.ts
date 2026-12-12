@@ -25,6 +25,7 @@
  */
 import {mediaBytes,addCopies,removeStoredBytes} from "./usageLimits";
 import { v } from "convex/values";
+import { scheduleAdoptedVault } from "./peopleExplorer";
 import { deferredExplorerMutation as mutation } from "./searchServer";
 import type { TableNames } from "./_generated/dataModel";
 import { authorizeTenantMutation, handlePolicyViolationMutation } from "./access";
@@ -200,6 +201,7 @@ export const migrateGuestVault = mutation({
       fromVaultOwnerId,
       authenticatedDestination,
     );
+    await scheduleAdoptedVault(ctx, authenticatedDestination, result.perTable);
     // Moved Queue items and moved pulse counters both bypass the projection.
     // The guest's own counter may now sit beside the destination's, so collapse
     // any duplicate, end any watch it carried, and recount from scratch.

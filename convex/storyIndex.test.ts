@@ -211,3 +211,26 @@ test("context upserts and slug backfill read only the selected owner's indexed c
   expect(await user.mutation(api.vaultMutations.backfillStoryPublicSlugs, scope)).toEqual({checked: 1, updated: 1});
   expect(ranges).toEqual([{table: "stories", index: "by_owner", ids: [ids.story]}]);
 });
+
+test.each([false, true])("guest context adoption refreshes existing stories, with guest person = %s", async withPerson => {
+  vi.useFakeTimers();
+  vi.stubEnv("TRUST_BOUNDARY_MODE", "shadow");
+  const {t, user, parity} = benchmark();
+  const guest = "guest_inventedStory";
+  await t.run(async ({db}) => {
+    const person = {...base, name: {given: "Invented", surname: "Ancestor"}, living: false,
+      sex: "unknown" as const, researchStatus: "basic" as const};
+    const personId = await db.insert("persons", person);
+    await db.insert("stories", {...story, personId});
+    if (withPerson) await db.insert("persons", {...person, vaultOwnerId: guest});
+    await db.insert("historicalContext", {...base, ...report, vaultOwnerId: guest});
+  });
+  while (!await t.mutation(internal.vaultCounts.backfillStep, {})) { /* membership and scores */ }
+  expect((await parity()).result.page[0].contextReportCount).toBe(0);
+  await user.mutation(api.vaultMigration.migrateGuestVault, {fromVaultOwnerId: guest, toVaultOwnerId: owner});
+  const pending = await parity(2);
+  expect(pending.result.page[0].contextReportCount).toBe(1);
+  expect(pending.result.page[0].publishWarnings.some(w => w.key === "historical_context")).toBe(false);
+  await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  expect((await parity()).result).toEqual(pending.result);
+});

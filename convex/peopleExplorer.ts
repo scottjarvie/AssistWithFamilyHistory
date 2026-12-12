@@ -372,6 +372,14 @@ export const backfillStatus = internalQuery({args: {}, handler: async ctx => {
   return {complete: mediaComplete && peopleComplete, mediaComplete, peopleComplete, traversalComplete: peopleComplete || await state("peopleExplorerTraversal"), hasFailures: !!await hasProjectionFailures(ctx)};
 }});
 
+/** Guest evidence can affect existing people even when no person is moved.
+ * Use the migration counts because deferred writes only track people and media. */
+export async function scheduleAdoptedVault(ctx: MutationCtx, owner: string, perTable: Record<string, number>) {
+  if (!EXPLORER_TABLES.some(table => perTable[table] > 0)) return;
+  const ready = await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "mediaPeople")).unique();
+  if (ready?.complete) await scheduleJob(ctx, {kind: "owner", id: owner, owner, provisionals: true});
+}
+
 export async function applyExplorerChanges(ctx: MutationCtx, changes: ExplorerChange[], defer = false) {
   changes = changes.filter(affectsExplorer);
   if (!changes.length) return;
@@ -387,11 +395,7 @@ export async function applyExplorerChanges(ctx: MutationCtx, changes: ExplorerCh
     if (!(defer && change.before.vaultOwnerId?.startsWith("guest_") && change.after?.vaultOwnerId?.startsWith("user_")))
       await removeScore(ctx,String(change.before._id));
   }
-  if (defer) {
-    const owners = new Set<string>(changes.filter(c => c.table === "persons" && c.after).map(c => normalizeVaultOwnerId(c.after.vaultOwnerId)));
-    for (const owner of owners) await scheduleJob(ctx, {kind: "owner", id: owner, provisionals:true});
-    return;
-  }
+  if (defer) return; // Guest adoption queues one destination rebuild from its table counts.
   const extraJobs=new Map<string,DependencyJob>();
   const queueExtra=(job:DependencyJob)=>{extraJobs.set(dependencyKey(job),job);};
   for(const change of changes) for(const row of [change.before,change.after]) if(row) {
