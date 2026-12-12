@@ -1334,6 +1334,7 @@ export default defineSchema({
     description: v.optional(v.string()),
     fileName: v.string(),
     personIds: v.array(v.id("persons")),
+    targetMediaId: v.optional(v.id("media")),
     sourceId: v.optional(v.id("sources")),
     audioKind: v.optional(v.union(v.literal("audio"),v.literal("voicenote"))),
     declaredContentType: v.string(),

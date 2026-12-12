@@ -886,7 +886,10 @@ function websiteTokenKey(store: EvidenceB2Store) {
 /** An owner-checked browser capability has the same shape for all B2 files. */
 export const signOwnedPrivateB2Object = internalAction({
   args: {
-    vaultOwnerId: v.string(), mediaId: v.string(), rendition: v.optional(v.literal("tiny")), manifest: b2ObjectValidator,
+    vaultOwnerId: v.string(),
+    mediaId: v.string(),
+    rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
+    manifest: b2ObjectValidator,
   },
   handler: async (_ctx, { vaultOwnerId, mediaId, rendition, manifest }): Promise<string> => {
     const store = new EvidenceB2Store(loadEvidenceB2Config("private"));
@@ -916,7 +919,7 @@ export const resolveWebsiteEvidenceFile = internalAction({
       decipher.setAuthTag(payload.subarray(-16));
       const opened = Buffer.concat([decipher.update(payload.subarray(12, -16)), decipher.final()]);
       const [vaultOwnerId, mediaId, rendition, version, expiresAt] = JSON.parse(opened.toString()) as
-        [string, string, "tiny" | null, string, number];
+        [string, string, "tiny" | "medium" | "original" | null, string, number];
       const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
       if (ttl < 1 || ttl > WEBSITE_TOKEN_TTL_SECONDS) return null;
       const file = await ctx.runQuery(internal.vault.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition: rendition ?? undefined });

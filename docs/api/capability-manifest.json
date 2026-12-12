@@ -454,7 +454,37 @@
       "scopes": [
         "owner_session"
       ],
-      "notes": "Stores a scan, photo, record PDF, or recording in private Convex file storage so protected evidence delivery can hand an AI the record itself. Every upload arrives private, unreviewed, and aiUseAllowed:false; replacing bytes resets review."
+      "notes": "Legacy/local fallback upload route when private B2 is not configured. Stores a scan, photo, record PDF, or recording in private Convex file storage so protected evidence delivery can hand an AI the record itself. Every upload arrives private, unreviewed, and aiUseAllowed:false; replacing bytes resets review."
+    },
+    {
+      "route": "/api/media/upload/begin",
+      "methods": [
+        "POST"
+      ],
+      "capability": "media_b2_upload_begin",
+      "environment": "browser",
+      "agentSupport": "not-supported",
+      "reviewLevel": "trusted-human-review",
+      "risk": "medium",
+      "scopes": [
+        "owner_session"
+      ],
+      "notes": "Plans a checksum-bound direct-to-B2 browser media upload (single PUT up to 20 MiB or 16 MiB multipart chunks up to 512 MiB) via the Convex-site relay, with within-vault B2 deduplication and automatic local fallback when B2 is unconfigured. Never returns B2 credentials or signed URLs; every upload lands private, unreviewed, and aiUseAllowed:false."
+    },
+    {
+      "route": "/api/media/upload/finish",
+      "methods": [
+        "POST"
+      ],
+      "capability": "media_b2_upload_finish",
+      "environment": "browser",
+      "agentSupport": "not-supported",
+      "reviewLevel": "trusted-human-review",
+      "risk": "medium",
+      "scopes": [
+        "owner_session"
+      ],
+      "notes": "Verifies a staged browser B2 upload, generates metadata-clean tiny and medium WebP viewing copies, extracts private EXIF/GPS proposals, and commits with silent cross-user pooling. Resets review and AI-use gates on replacement."
     },
     {
       "route": "/api/media/review",

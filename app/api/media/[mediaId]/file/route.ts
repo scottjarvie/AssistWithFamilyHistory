@@ -2,6 +2,7 @@ import { mintPlaybackCapability, permitsPlayback } from "@/lib/media/playbackCap
 import { WEBSITE_EVIDENCE_CHUNK_BYTES, WEBSITE_EVIDENCE_FILE_PATH } from "@/lib/media/evidenceStandard";
 import { parseAudioRange } from "@/convex/lib/media/audio";
 import { CONVEX_THUMBNAIL_MAX_BYTES } from "@/lib/media/cardPreview";
+import { sanitizeDownloadFilename } from "@/lib/media/viewerContract";
 /**
  * Serve a stored media file to the person who owns it.
  *
@@ -36,7 +37,11 @@ export async function GET(
     const capability=_request.nextUrl.searchParams.get("capability");
     if(capability && !permitsPlayback(capability,vaultOwnerId,mediaId)) return NextResponse.json({error:"That media item is not available."},{status:404});
     const client = await getAuthedConvexClient();
-    const rendition = _request.nextUrl.searchParams.get("rendition") === "tiny" ? "tiny" : undefined;
+    const rawRendition = _request.nextUrl.searchParams.get("rendition");
+    const rendition = rawRendition === "tiny" || rawRendition === "medium" || rawRendition === "original"
+      ? rawRendition
+      : undefined;
+    const download = _request.nextUrl.searchParams.get("download") === "1";
     const file = await client.action(api.vaultReads.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition });
     const usesOpaqueB2Url = !!file && new URL(file.url).pathname.startsWith(WEBSITE_EVIDENCE_FILE_PATH);
     if (!file || (rendition === "tiny" && !usesOpaqueB2Url &&
@@ -70,7 +75,9 @@ export async function GET(
         // browser must not be able to hand the file to a viewer as a download
         // target under a guessed name.
         "Cache-Control": "private, no-store",
-        "Content-Disposition": "inline",
+        "Content-Disposition": download
+          ? `attachment; filename="${sanitizeDownloadFilename(file.title, file.mimeType)}"`
+          : "inline",
         "X-Content-Type-Options": "nosniff",
       },
     });

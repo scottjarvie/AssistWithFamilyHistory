@@ -67,6 +67,16 @@ export type EvidenceFileType = (typeof EVIDENCE_FILE_TYPES)[number];
 
 export const EVIDENCE_UPLOAD_TYPES = [...EVIDENCE_IMAGE_TYPES, ...EVIDENCE_FILE_TYPES] as const;
 
+/** Extra exact-kept file types accepted for website owner uploads on B2. */
+export const WEBSITE_EXTRA_FILE_TYPES = [
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+] as const;
+export type WebsiteExtraFileType = (typeof WEBSITE_EXTRA_FILE_TYPES)[number];
+export const WEBSITE_B2_UPLOAD_TYPES = [...EVIDENCE_UPLOAD_TYPES, ...WEBSITE_EXTRA_FILE_TYPES] as const;
+
 export function isRenderedEvidenceImage(contentType: string): contentType is EvidenceImageType {
   return (EVIDENCE_IMAGE_TYPES as readonly string[]).includes(contentType.toLowerCase());
 }
@@ -200,6 +210,47 @@ function isoBrand(bytes: Uint8Array): string | null {
   return String.fromCharCode(...bytes.slice(8, 12));
 }
 
+const MP4_BRANDS = new Set([
+  "isom", "iso2", "iso3", "iso4", "iso5", "iso6",
+  "mp41", "mp42", "avc1", "M4V ", "m4v ", "M4VH", "M4VP",
+  "dash", "msnv", "mp71", "f4v ", "3gp4", "3gp5", "3gp6",
+]);
+
+function hasEbmlWebmDocType(bytes: Uint8Array): boolean {
+  if (bytes.length < 16 || bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3) {
+    return false;
+  }
+  const limit = Math.min(bytes.length, 4096);
+  // Look for EBML DocType element (0x42 0x82) followed by size and "webm"
+  for (let i = 4; i + 7 <= limit; i += 1) {
+    if (bytes[i] === 0x42 && bytes[i + 1] === 0x82) {
+      const rawLen = bytes[i + 2];
+      const len = rawLen & 0x7f;
+      if (len === 4 && i + 3 + 4 <= limit && ascii(bytes, i + 3, "webm")) return true;
+    }
+  }
+  return false;
+}
+
+/** Determine website-only exact-kept media types (GIF and video) from magic bytes. */
+export function sniffWebsiteExtraFile(bytes: Uint8Array): WebsiteExtraFileType | null {
+  if (bytes.length >= 6 && (ascii(bytes, 0, "GIF87a") || ascii(bytes, 0, "GIF89a"))) return "image/gif";
+  const brand = isoBrand(bytes);
+  if (brand === "qt  ") return "video/quicktime";
+  if (brand && MP4_BRANDS.has(brand)) return "video/mp4";
+  // Check compatible brands in the ftyp box when major brand is generic (e.g. mp42/qt).
+  if (brand && bytes.length >= 20) {
+    const boxSize = Math.min(be32(bytes, 0), bytes.length, 256);
+    for (let offset = 16; offset + 4 <= boxSize; offset += 4) {
+      const compat = String.fromCharCode(...bytes.slice(offset, offset + 4));
+      if (compat === "qt  ") return "video/quicktime";
+      if (MP4_BRANDS.has(compat)) return "video/mp4";
+    }
+  }
+  if (hasEbmlWebmDocType(bytes)) return "video/webm";
+  return null;
+}
+
 /** Determine a non-rendered file's type from bytes, never from a header or name. */
 export function sniffEvidenceFile(bytes: Uint8Array, truncated = false): EvidenceFileType | null {
   if (ascii(bytes, 0, "%PDF-")) return "application/pdf";
@@ -273,9 +324,14 @@ export function hasEmbeddedImageMetadata(bytes: Uint8Array, contentType: string)
   return false;
 }
 
-export function assertEvidenceUploadShape(contentType: string, sizeBytes: number, cap?: number): void {
-  if (!(EVIDENCE_UPLOAD_TYPES as readonly string[]).includes(contentType.toLowerCase())) {
-    throw new Error(`This evidence upload accepts ${EVIDENCE_UPLOAD_TYPES.join(", ")}.`);
+export function assertEvidenceUploadShape(
+  contentType: string,
+  sizeBytes: number,
+  cap?: number,
+  allowedTypes: readonly string[] = EVIDENCE_UPLOAD_TYPES,
+): void {
+  if (!allowedTypes.includes(contentType.toLowerCase())) {
+    throw new Error(`This evidence upload accepts ${allowedTypes.join(", ")}.`);
   }
   const max = cap ?? (isRenderedEvidenceImage(contentType) ? EVIDENCE_ORIGINAL_MAX_BYTES : EVIDENCE_LARGE_ORIGINAL_MAX_BYTES);
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > max) {

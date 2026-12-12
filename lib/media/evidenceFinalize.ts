@@ -12,6 +12,7 @@ import {
   privateEvidenceObjectKey,
   sniffEvidenceFile,
   sniffEvidenceImage,
+  sniffWebsiteExtraFile,
   type EvidenceMetadataProposal,
 
   type ExactEvidenceObject,
@@ -303,9 +304,12 @@ export async function finalizeEvidenceFile(input: {
   now?: string;
   audioKind?: "audio" | "voicenote";
   maxVoiceNoteSeconds?: number;
+  allowWebsiteTypes?: boolean;
+  audience?: "ai" | "person";
 }): Promise<FinalizedEvidenceFile> {
   const verifiedAt = input.now ?? new Date().toISOString();
   const declared = input.declaredContentType.toLowerCase();
+  const audience = input.audience ?? "ai";
   const head = await input.store.head(input.objectKey);
   if (head.sizeBytes !== input.declaredSizeBytes) throw new Error("Evidence byte length changed.");
   if (head.contentType.toLowerCase() !== declared) throw new Error("Evidence stored content type changed.");
@@ -323,18 +327,19 @@ export async function finalizeEvidenceFile(input: {
   if (sha256 !== input.expectedSha256) throw new Error("Evidence SHA-256 did not match the declared original.");
   // A sample shorter than the whole file is judged as a sample (a multi-byte
   // character cut at its end is not held against the file).
-  const audioType = normalizeAudioMime(declared);
+  const audioType = !declared.startsWith("video/") ? normalizeAudioMime(declared) : null;
   if (audioType) {
     const reader = input.store.readRange ? {
       size: head.sizeBytes,
       read: (offset: number, length: number) => input.store.readRange!(input.objectKey, head.versionId, offset, length),
     } : read.head;
     const result = await validateAudioContainer(reader, audioType);
-    if (!result.valid) throw new ConvexError(audioContainerError(result.reason, "ai"));
+    if (!result.valid) throw new ConvexError(audioContainerError(result.reason, audience));
     if(input.audioKind === "voicenote" && result.durationSeconds !== null && input.maxVoiceNoteSeconds !== undefined && checkVoiceNoteDuration(result.durationSeconds,input.maxVoiceNoteSeconds))
-      throw new ConvexError(voiceNoteTooLongError(result.durationSeconds,input.maxVoiceNoteSeconds,"ai"));
+      throw new ConvexError(voiceNoteTooLongError(result.durationSeconds,input.maxVoiceNoteSeconds,audience));
   }
-  const sniffed = audioType ?? sniffEvidenceFile(read.head, read.head.byteLength < read.sizeBytes);
+  const websiteExtra = input.allowWebsiteTypes ? sniffWebsiteExtraFile(read.head) : null;
+  const sniffed = audioType ?? websiteExtra ?? sniffEvidenceFile(read.head, read.head.byteLength < read.sizeBytes);
   // HEIC and HEIF share a container; either brand satisfies either label.
   const heifFamily = new Set(["image/heic", "image/heif"]);
   const markdown = declared === "text/markdown" && sniffed === "text/plain";

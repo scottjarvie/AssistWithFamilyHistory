@@ -45,7 +45,7 @@ import { activeBoundProPassFor, activeProPassFor, isDeletedProPassAccount } from
  * over-limit upload gets the same friendly refusal the website shows.
  */
 
-export type UploadSource = "web" | "mcp";
+export type UploadSource = "web" | "web_b2" | "mcp";
 /** What the upload row remembers so commit or release can return the held room. */
 export type Reservation = { usageReservedBytes?: number; usageReservedDay?: string };
 
