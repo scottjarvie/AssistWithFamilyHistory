@@ -163,3 +163,15 @@ test("People and Stories render sparse projected rows with quiet trust cues and 
   assert.match(studio, /href="\/app\/stories\/jane-draft">Review story/);
   assert.match(studio, /href="\/stories\/maria">Open published story/);
 });
+
+test("an unfinished search says so instead of claiming nothing matches", () => {
+  const search = (props: Partial<React.ComponentProps<typeof StoriesCollectionView>>) => textContent(html(
+    <StoriesCollectionView stories={[]} preferenceKey="test.unfinished" query="lighthouse" total={0} collectionTotal={4_001} {...props} />,
+  ));
+  const unfinished = search({ totalIsExact: false, incomplete: "limit", hasMore: true });
+  assert.match(unfinished, /Nothing found in the part searched so far\. Load more to keep searching\./);
+  assert.doesNotMatch(unfinished, /No stories match/i);
+  const finished = search({ totalIsExact: true });
+  assert.doesNotMatch(finished, /Nothing found in the part searched so far/);
+  assert.match(finished, /No stories match/i);
+});

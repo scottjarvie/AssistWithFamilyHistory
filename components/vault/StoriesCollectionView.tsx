@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import { IconAction, TrustMark } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
+import type { ListGap } from "@/lib/collections/serverList";
 import type { StoryCollectionRow } from "@/lib/vault/collectionRows";
 
 const workflows = [
@@ -61,11 +62,13 @@ function NarrativePreview({ content }: { content: string }) {
 }
 
 /** Pages of a list the server searched, filtered, sorted and counted across every story. */
-export function StoriesCollectionView({ stories, total = stories.length, totalIsExact = true, collectionTotal = total, facetCounts, busy = false, onLoadMore, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey }: {
+export function StoriesCollectionView({ stories, total = stories.length, totalIsExact = true, incomplete, hasMore, collectionTotal = total, facetCounts, busy = false, onLoadMore, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey }: {
   stories: StoryCollectionRow[];
   /** Stories matching the search and filters. */
   total?: number;
   totalIsExact?: boolean;
+  incomplete?: ListGap;
+  hasMore?: boolean;
   /** Every saved story, whatever the filters. */
   collectionTotal?: number;
   facetCounts?: Record<string, Record<string, number>>;
@@ -81,7 +84,7 @@ export function StoriesCollectionView({ stories, total = stories.length, totalIs
   const values = { status, workflow };
   // A count is only shown when the server proved it for the whole collection.
   const counted = (key: string, options: { value: string; label: string }[]) => options.map(option => ({
-    ...option, count: facetCounts && totalIsExact ? facetCounts[key]?.[option.value] ?? 0 : undefined,
+    ...option, count: totalIsExact && facetCounts?.[key] ? facetCounts[key][option.value] ?? 0 : undefined,
   }));
   const facets = [
     { key: "status", label: "Story status", picker: false, options: counted("status", statuses) },
@@ -97,7 +100,7 @@ export function StoriesCollectionView({ stories, total = stories.length, totalIs
         description: "Open a story to review its evidence and decide whether to share it.",
         action: <IconAction tone="primary" icon={<Plus/>} href="/app/story-writer" label="Open Story Writer"/>,
       }}
-      countScope={{ singular: "story", total, totalIsExact, matching: Boolean(query.trim() || status || workflow), busy }} sortedByServer
+      countScope={{ singular: "story", total, totalIsExact, incomplete, more: hasMore, matching: Boolean(query.trim() || status || workflow), busy }} sortedByServer
       rows={stories} columns={columns} preferenceKey={preferenceKey} filters={{ q: query, ...values }}
       noun="stories" identityLabel="Story" primaryColumn="sources" defaultView="list" loadMoreHref={null} onLoadMore={onLoadMore}
       builtInViews={[

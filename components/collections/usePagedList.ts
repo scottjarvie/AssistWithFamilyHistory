@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ListGap } from "@/lib/collections/serverList";
 import { useCollectionPreferences } from "./useCollectionPreferences";
 
 export type ListOrderChoice = { sort?: string; descending?: boolean };
-export type ServerListPage<Row> = { page: Row[]; nextCursor: string | null; total: number; totalIsExact: boolean };
+export type ServerListPage<Row> = { page: Row[]; nextCursor: string | null; total: number; totalIsExact: boolean; incomplete?: ListGap };
 
 /** The person's remembered order, for lists the server sorts. Unknown keys mean the list's own order. */
 export function useListOrder(preferenceKey: string, sortable: readonly string[]): ListOrderChoice {

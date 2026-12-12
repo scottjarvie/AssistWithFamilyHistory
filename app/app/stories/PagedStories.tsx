@@ -11,7 +11,7 @@ export function PagedStories({initial, owner, query, status, workflow, preferenc
     load: ({cursor, sort, descending}) => loadStories({expectedOwner: owner, cursor, q: query, status, workflow, sort: sort as Request["sort"], descending}),
   });
   return <><StoriesCollectionView stories={result.page} query={query} status={status} workflow={workflow} preferenceKey={preferenceKey}
-      total={result.total} totalIsExact={result.totalIsExact} collectionTotal={result.collectionTotal} facetCounts={result.facets} busy={busy} onLoadMore={more}/>
+      total={result.total} totalIsExact={result.totalIsExact} incomplete={result.incomplete} hasMore={result.nextCursor !== null} collectionTotal={result.collectionTotal} facetCounts={result.facets} busy={busy} onLoadMore={more}/>
     {(busy || loadingMore) && <p role="status" className="px-4 pb-6 sm:px-8">Loading stories…</p>}
     {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not load stories. Reload if you changed trees, or <button className="underline" onClick={retry}>Try again</button>.</p>}
   </>;

@@ -12,6 +12,7 @@ import { resolveCollectionColumns } from "@/lib/collections/columnPreferences";
 import { canonicalFilters, applyCollectionFilters } from "@/lib/collections/viewFilters";
 import type { CollectionColumn, CollectionGroup, BuiltInCollectionView } from "./types";
 export type { CollectionColumn, CollectionGroup } from "./types";
+import type { ListGap } from "@/lib/collections/serverList";
 import { SINGLE_DENSITY, useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
 const viewSwitchTargets = "[&_button]:min-h-11 md:pointer-fine:[&_button]:min-h-9";
@@ -29,9 +30,18 @@ type CountScope = {
   total?: number;
   /** False when the server stopped counting at a limit; the total is then shown as "N+". */
   totalIsExact?: boolean;
+  /** Why the server's answer is not the whole list yet. */
+  incomplete?: ListGap;
+  /** The server has more of this list, even when nothing has matched so far. */
+  more?: boolean;
   matching?: boolean;
   loaded?: boolean;
   busy?: boolean;
+};
+
+const GAP_NOTES: Record<ListGap, string> = {
+  limit: "This list is too large to search and sort all at once. It comes in parts, each in order.",
+  updating: "Some records are still updating, so this list may be missing a few.",
 };
 
 // Allocate only from the submit handler, never while rendering.
@@ -120,19 +130,20 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       {` ${loaded ? "loaded " : ""}${countNoun}${countScope?.matching ? " matching filters" : ""}${onlySelected ? " selected" : ""}`}
     </>}
   </p>;
+  const gap = !countScope?.busy && countScope?.incomplete && <p className="mt-1 text-sm text-muted-foreground">{GAP_NOTES[countScope.incomplete]}</p>;
 
   return <div className="collection-workspace min-w-0">
     {heading ? <>
       <header className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-2">
         <div className="min-w-0">
           <h1 className="font-display text-5xl font-bold leading-none text-foreground [overflow-wrap:anywhere] sm:text-6xl">{heading.title}</h1>
-          <div className="mt-1.5">{count}</div>
+          <div className="mt-1.5">{count}{gap}</div>
           {heading.description && <p className="sr-only">{heading.description}</p>}
         </div>
         {heading.action}
       </header>
       {heading.after}
-    </> : <div className="mb-3">{count}</div>}
+    </> : <div className="mb-3">{count}{gap}</div>}
     {(!compactPanel || saved.length > 0) && <div aria-label="Saved views" className="mb-2 flex items-center gap-1 overflow-x-auto border-b border-border pb-1 md:flex-wrap md:overflow-visible">
       {!compactPanel && activeView && (!builtInViews.length || edited) && <Button variant="ghost" className="min-h-11" onClick={() => { setActiveView(null); setOnlySelected(false); }}>{builtInViews.length ? "Unsaved arrangement" : "Current arrangement"}</Button>}
       {builtInViews.map(value => <SafeLink key={value.href} href={value.href} onClick={event => { setActiveView(null); setOnlySelected(false); if(value.onSelect&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();value.onSelect();} }} aria-current={value.active ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm ${value.active ? "bg-secondary font-semibold" : "text-primary"}`}>{value.label}{value.count !== undefined && <span className="figure text-muted-foreground">{value.count}</span>}</SafeLink>)}
@@ -168,7 +179,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       {selected.length > 0 && <><span role="status">{selected.length} selected</span><Button variant="outline" className="min-h-11" aria-pressed={onlySelected} onClick={() => setOnlySelected(!onlySelected)}>{onlySelected ? "Show all loaded" : "Show selected"}</Button><Button variant="ghost" className="min-h-11" onClick={() => { setSelected([]); setOnlySelected(false); }}>Clear selection</Button></>}
     </div>
     {message && <p role="status" className="mb-3 text-sm text-annotation [overflow-wrap:anywhere]">{message}</p>}
-    {rows.length === 0 ? emptyState : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" className={touchHeight} onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
+    {rows.length === 0 ? (countScope?.more ? <p className="rounded-lg border border-dashed border-border bg-card p-4 text-sm text-muted-foreground">Nothing found in the part searched so far. Load more to keep searching.</p> : emptyState) : visibleRows.length === 0 ? <p className="rounded-lg border border-dashed border-border bg-card p-6 text-sm">No selected {noun} in this page. <Button variant="link" className={touchHeight} onClick={() => setOnlySelected(false)}>Show all loaded</Button></p> : <CollectionRecords grouped={orderedGroups} columns={visibleColumns} view={view} rowKey={rowKey} rowHref={rowHref} renderIdentity={renderIdentity} renderDetail={renderDetail} renderActions={renderActions} imageSlot={imageSlot} primaryColumn={primaryColumn} select={select} identityLabel={identityLabel} sortKey={sort?.key} descending={Boolean(settings.descending)} onSort={(key) => update({sort:key,descending:sort?.key === key ? !settings.descending : false})} />}
     {onLoadMore && <div className="mt-4"><Button variant="outline" className={touchHeight} onClick={onLoadMore}>Load more {noun}</Button></div>}
     {loadMoreHref && <div className="mt-4"><Button asChild variant="outline" className={touchHeight}><SafeLink href={loadMoreHref}>Load more {noun}</SafeLink></Button></div>}
     <Dialog open={saveOpen} onOpenChange={setSaveOpen}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();modalOrigin.current?.focus();}}><DialogHeader><DialogTitle>Save a view</DialogTitle><DialogDescription>Remember these filters and presentation in this browser, for this account. Saved search text stays here after sign-out until you remove the view. No record objects are copied.</DialogDescription></DialogHeader>

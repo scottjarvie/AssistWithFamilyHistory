@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { deceasedDateUnknownLabel } from "@/lib/vault/lifespan";
+import type { ListGap } from "@/lib/collections/serverList";
 import type { PeopleCollectionRow } from "@/lib/vault/peopleCollection";
 
 export type PeopleExplorerRow = PeopleCollectionRow;
@@ -33,8 +34,8 @@ const livingStatus = (person: PeopleExplorerRow) => person.livingStatusUnknown ?
 const researchStates = [["not_started", "Not started"], ["basic", "Basic"], ["in_progress", "In progress"], ["thorough", "Thorough"], ["complete", "Complete"]];
 
 /** Pages of a list the server searched, filtered, sorted and counted across the whole tree. */
-export function PeopleExplorerView({ people, total = people.length, totalIsExact = true, stateCounts, firstStartEligible, query, status:requestedStatus, loadMoreHref, onLoadMore, busy = false, preferenceKey = "awf.collection.people.local" }: {
-  people: PeopleExplorerRow[]; /** Everyone matching the search and filter. */ total?: number; totalIsExact?: boolean; stateCounts?: Record<string, number>;
+export function PeopleExplorerView({ people, total = people.length, totalIsExact = true, incomplete, hasMore, stateCounts, firstStartEligible, query, status:requestedStatus, loadMoreHref, onLoadMore, busy = false, preferenceKey = "awf.collection.people.local" }: {
+  people: PeopleExplorerRow[]; /** Everyone matching the search and filter. */ total?: number; totalIsExact?: boolean; incomplete?: ListGap; hasMore?: boolean; stateCounts?: Record<string, number>;
   firstStartEligible: boolean; query?: string; status?: string; loadMoreHref: string | null; onLoadMore?: () => void; busy?: boolean; preferenceKey?: string;
 }) {
   const status = researchStates.some(([value]) => value === requestedStatus) ? requestedStatus : "";
@@ -55,7 +56,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         action,
         after: !firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />,
       }}
-      countScope={{ singular: "person", total, totalIsExact, matching: filtered, busy }} sortedByServer
+      countScope={{ singular: "person", total, totalIsExact, incomplete, more: hasMore, matching: filtered, busy }} sortedByServer
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
       groups={[
         { key: "living", label: "Living status", value: livingStatus },

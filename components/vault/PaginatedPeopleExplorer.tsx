@@ -10,7 +10,7 @@ export function PaginatedPeopleExplorer({initial, initialTarget = 50, firstStart
     load: ({cursor, sort, descending}) => loadPeoplePage({expectedOwner: vaultOwnerId, search: query, researchStatus: status, cursor, sort: sort as Request["sort"], descending}),
   });
   return <>
-    <PeopleExplorerView people={result.page} total={result.total} totalIsExact={result.totalIsExact} stateCounts={result.facets.status} firstStartEligible={firstStartEligible} query={query} status={status} preferenceKey={preferenceKey} loadMoreHref={null} onLoadMore={more} busy={busy}/>
+    <PeopleExplorerView people={result.page} total={result.total} totalIsExact={result.totalIsExact} incomplete={result.incomplete} hasMore={result.nextCursor !== null} stateCounts={result.facets.status} firstStartEligible={firstStartEligible} query={query} status={status} preferenceKey={preferenceKey} loadMoreHref={null} onLoadMore={more} busy={busy}/>
     {(busy || loadingMore) && <p role="status" className="px-4 pb-6 sm:px-8">Loading people…</p>}
     {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not finish loading. Reload if you changed trees, or <button className="underline" onClick={retry}>Try again</button></p>}
   </>;

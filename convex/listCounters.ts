@@ -1,8 +1,9 @@
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { counterShard } from "./vaultCounts";
 
-/** Build markers for the list read models. Until one completes, its list counts from source rows. */
-export const LIST_BUILDS = { people: "listReads:people:v1", stories: "listReads:stories:v1", queue: "listReads:queue:v1" } as const;
+/** Build markers for the list read models, in the order they are filled. Until one completes, its list counts
+ * from source rows. `peopleWork` goes first: a ready People list can then trust its pending markers. */
+export const LIST_BUILDS = { peopleWork: "listReads:peopleWork:v1", people: "listReads:people:v1", stories: "listReads:stories:v1", queue: "listReads:queue:v1" } as const;
 export type ListBuild = keyof typeof LIST_BUILDS;
 export async function listReady(ctx: Pick<QueryCtx, "db">, list: ListBuild) {
   return !!(await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", LIST_BUILDS[list])).unique())?.complete;

@@ -40,34 +40,14 @@ import {
   summarizeDirective,
   type QueueActorKind,
   type QueueCommand,
-  type QueueExpiryTransition,
 } from "../lib/queue/contract";
 import {
   authorizeQueueAgentTool,
   type QueueAgentToolName,
   type VerifiedQueuePrincipal,
 } from "../lib/queue/agentTools";
-import { moveQueueBucket, queueBucket, queueContextTables, queueFilterArgs, queueForPerson, queueOrderArgs, queuePriorityValidator, queueStateValidator, readQueueCounts, readQueueList, type QueueList } from "./queueList";
+import { moveQueueBucket, queueBucket, QUEUE_EXPIRY_BATCH, queueItemNow, queueListExpiry, queueContextTables, queueFilterArgs, queueForPerson, queueOrderArgs, queuePriorityValidator, queueStateValidator, readQueueCounts, readQueueList, type QueueList } from "./queueList";
 import { STALE_LIST_CURSOR, type ListSummary } from "../lib/collections/serverList";
-
-/**
- * How a lapsed handoff reads once its expiry lands. AI reads show this and
- * schedule the expiry instead of writing it, so a read never takes the item lock.
- */
-function asExpired<T extends object>(item: T, transition: QueueExpiryTransition, now: number): T {
-  return {
-    ...item,
-    state: transition.state,
-    needsInput: { question: transition.requiredAction, raisedAt: now, actorId: "queue-expiry" },
-    condition: transition.condition,
-    requiredAction: transition.requiredAction,
-    activeActorKind: undefined,
-    activeActorId: undefined,
-    activeCredentialId: undefined,
-    leaseExpiresAt: undefined,
-    nextStep: undefined,
-  };
-}
 
 const contextValidator = v.union(
   v.object({ kind: v.literal("person"), refId: v.id("persons") }),
@@ -175,16 +155,16 @@ async function ensureCounters(ctx:MutationCtx,owner:string){
 async function updateCounters(ctx:MutationCtx,before:QueueItem|null,after:QueueItem|null,options:{pulse?:boolean}={}){
  const owner=(after??before)!.vaultOwnerId,counter=await ensureCounters(ctx,owner);
  if(options.pulse!==false)await applyQueuePulseTransition(ctx,owner,before,after);
- const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after),listBucket=after?queueBucket(after):undefined;
+ const previous=before?.counterIncluded?contribution(before):contribution(null),next=contribution(after),listBucket=after?queueBucket(after):undefined,listExpiresAt=after?queueListExpiry(after):undefined;
  await ctx.db.patch(counter._id,{openSuggestions:counter.openSuggestions+next.suggestions-previous.suggestions,needsInput:counter.needsInput+next.input-previous.input,totalRecords:counter.totalRecords+next.total-previous.total,waiting:counter.waiting+next.waiting-previous.waiting,working:counter.working+next.working-previous.working,answered:counter.answered+next.answered-previous.answered,updatedAt:Date.now(),buckets:moveQueueBucket(counter.buckets,(before??after)?.listBucket,listBucket)});
- if(after&&(!after.counterIncluded||after.listBucket!==listBucket))await ctx.db.patch(after._id,{counterIncluded:true,listBucket});
+ if(after&&(!after.counterIncluded||after.listBucket!==listBucket||after.listExpiresAt!==listExpiresAt))await ctx.db.patch(after._id,{counterIncluded:true,listBucket,listExpiresAt});
 }
 /** Count one item saved before list totals existed. The stored key makes a repeat harmless. */
 export async function countQueueItem(ctx:MutationCtx,item:QueueItem){
- const counter=await ensureCounters(ctx,item.vaultOwnerId),listBucket=queueBucket(item);
- if(item.listBucket===listBucket)return;
+ const counter=await ensureCounters(ctx,item.vaultOwnerId),listBucket=queueBucket(item),listExpiresAt=queueListExpiry(item);
+ if(item.listBucket===listBucket&&item.listExpiresAt===listExpiresAt)return;
  await ctx.db.patch(counter._id,{buckets:moveQueueBucket(counter.buckets,item.listBucket,listBucket)});
- await ctx.db.patch(item._id,{listBucket});
+ await ctx.db.patch(item._id,{listBucket,listExpiresAt});
 }
 
 /** Shared by every deletion path, including marked acceptance cleanup. */
@@ -714,30 +694,30 @@ async function parseWrappedQueueCursor<T>(
  * ending between pages cannot shift the list. */
 async function listQueuePage(
   ctx: Pick<ActionCtx, "runQuery">,
-  { paginationOpts, ...args }: Omit<Parameters<typeof readQueueList>[1], "cursor" | "limit" | "now"> & { paginationOpts: { numItems: number; cursor: string | null } },
+  { paginationOpts, ...args }: Omit<Parameters<typeof readQueueList>[1], "cursor" | "limit" | "now" | "readyAt"> & { paginationOpts: { numItems: number; cursor: string | null } },
 ): Promise<QueueList> {
-  let cursor = paginationOpts.cursor, now = Date.now();
+  const now = Date.now();
+  let cursor = paginationOpts.cursor, readyAt = now;
   if (cursor === "") invalidQueueCursor();
   if (args.readyOnly && cursor !== null) {
     const parsed = await parseWrappedQueueCursor(cursor, args, true, (value): value is string => typeof value === "string" && value.length > 0);
-    now = parsed.cutoff!;
+    readyAt = parsed.cutoff!;
     cursor = parsed.inner;
   }
   let result: QueueList;
   try {
-    result = await readQueueList(ctx, { ...args, cursor, limit: paginationOpts.numItems, now });
+    result = await readQueueList(ctx, { ...args, cursor, limit: paginationOpts.numItems, now, readyAt });
   } catch (error) {
     if (cursor !== null && String(error).includes(STALE_LIST_CURSOR)) invalidQueueCursor();
     throw error;
   }
   if (!args.readyOnly || !result.nextCursor) return result;
-  return { ...result, nextCursor: JSON.stringify({ v: 1, m: await signQueueCursor(args, now, result.nextCursor), cutoff: now, cursor: result.nextCursor }) };
+  return { ...result, nextCursor: JSON.stringify({ v: 1, m: await signQueueCursor(args, readyAt, result.nextCursor), cutoff: readyAt, cursor: result.nextCursor }) };
 }
 type QueueListPage = PaginationResult<QueueItem> & ListSummary;
-/** One list shape for the website and AI. `total` leaves out rows that stopped matching while this page was read. */
-const queueListPage = (result: ListSummary, page: QueueItem[], dropped: number): QueueListPage => ({
-  page, nextCursor: result.nextCursor, continueCursor: result.nextCursor ?? "", isDone: !result.nextCursor,
-  total: Math.max(0, result.total - dropped), totalIsExact: result.totalIsExact,
+/** One list shape for the website and AI. */
+const queueListPage = ({ page, nextCursor, total, totalIsExact, incomplete }: ListSummary & { page: QueueItem[] }): QueueListPage => ({
+  page: page.map(queueIdentity), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact, ...(incomplete ? { incomplete } : {}),
 });
 
 /**
@@ -748,7 +728,7 @@ const queueListPage = (result: ListSummary, page: QueueItem[], dropped: number):
  */
 export const listAllowedQueueItemsInternal = internalQuery({
   args: { ...listQueueArgs, queueItemIds: v.array(v.string()), now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<QueueListPage> => {
+  handler: async (ctx, args): Promise<QueueListPage & Pick<QueueList, "expired">> => {
     const cursor = args.paginationOpts.cursor;
     const allowedIds = new Set<Id<"queueItems">>();
     for (const raw of args.queueItemIds) {
@@ -788,10 +768,12 @@ export const listAllowedQueueItemsInternal = internalQuery({
         invalidQueueCursor();
       }
     }
-    const rows: QueueItem[] = [];
+    const rows: QueueItem[] = [], expired: Id<"queueItems">[] = [], now = Date.now();
     for (const id of allowedIds) {
-      const item = loadedById.get(id) ?? null;
-      if (!item || !matchesVaultOwner(item.vaultOwnerId, args.vaultOwnerId)) continue;
+      const saved = loadedById.get(id) ?? null;
+      if (!saved || !matchesVaultOwner(saved.vaultOwnerId, args.vaultOwnerId)) continue;
+      const { item, expired: lapsed } = queueItemNow(saved, now);
+      if (lapsed) expired.push(id);
       if(!!item.archivedAt!==(args.state==="needs_you"?false:!!args.archived))continue;
       if(args.suggestions){if(item.suggestionStatus!=="open"&&!(args.archived&&["dismissed","withdrawn"].includes(item.suggestionStatus??"")))continue;}
       else if(!args.archived&&args.state!=="needs_you"&&item.suggestionStatus==="open")continue;
@@ -830,6 +812,7 @@ export const listAllowedQueueItemsInternal = internalQuery({
       nextCursor: continueCursor || null,
       total: rows.length,
       totalIsExact: true,
+      expired: expired.slice(0, QUEUE_EXPIRY_BATCH),
     };
   },
 });
@@ -838,35 +821,21 @@ export const listQueueItems = action({
   args: listQueueArgs,
   handler: async (ctx, args): Promise<QueueListPage & { counts: Awaited<ReturnType<typeof readQueueCounts>>; facets: QueueList["facets"] }> => {
     const decision = await authorizeQueueTenantAction(ctx, "queue.listQueueItems", args.vaultOwnerId);
-    const result = await listQueuePage(ctx, {
+    const read = () => listQueuePage(ctx, {
       ...args,
       originTitles:true,
       includeCounts: true,
       facets: true,
       vaultOwnerId: decision.owner,
     });
-    const page: QueueItem[] = [];
-    let reconciledExpiry = false;
-    for (const item of result.page) {
-      const transition = queueExpiryTransition(queueIdentity(item), Date.now());
-      if (!transition) {
-        page.push(item);
-        continue;
-      }
-      const reconciled = await ctx.runMutation(internal.queue.reconcileQueueItemExpiry, {
-        vaultOwnerId: decision.owner,
-        queueItemId: item._id,
-      });
-      // The reconciliation can add a Needs your input flag. Read its updated count.
-      reconciledExpiry = true;
-      if (reconciled.item && (!args.state || reconciled.item.state === args.state)) {
-        page.push(reconciled.item);
-      }
+    let result = await read();
+    if (result.expired.length) {
+      // Record lapsed handoffs, then list again, so the person edits the version they see.
+      for (let i = 0; i < result.expired.length; i += QUEUE_EXPIRY_BATCH)
+        await ctx.runMutation(internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: decision.owner, queueItemIds: result.expired.slice(i, i + QUEUE_EXPIRY_BATCH) });
+      result = await read();
     }
-    const counts = reconciledExpiry || !result.counts
-      ? await ctx.runMutation(api.queue.queueCounts, { vaultOwnerId: decision.owner })
-      : result.counts;
-    return { ...queueListPage(result, page.map(queueIdentity), result.page.length - page.length), facets: result.facets, counts };
+    return { ...queueListPage(result), facets: result.facets, counts: result.counts! };
   },
 });
 
@@ -947,24 +916,9 @@ export const agentListQueueItems = internalAction({
     const result = args.queueItemIds && args.queueItemIds.length > 0
       ? await ctx.runQuery(internal.queue.listAllowedQueueItemsInternal, { ...listArgs, queueItemIds: args.queueItemIds })
       : await listQueuePage(ctx, listArgs);
-    const page: QueueItem[] = [];
-    for (const item of result.page) {
-      if(listArgs.actionable&&queueIdentity(item).needsInput)continue;
-      if (args.suggestions && item.raisedByCredentialId !== args.principal.credentialId) continue;
-      const now = Date.now();
-      const transition = queueExpiryTransition(queueIdentity(item), now);
-      if (!transition) {
-        page.push(item);
-        continue;
-      }
-      // Off the read path: the expiry is scheduled, and this page shows its result.
-      await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiry, { vaultOwnerId: actor.ownerId, queueItemId: item._id });
-      const expired = asExpired(item, transition, now);
-      if (!(listArgs.actionable&&queueIdentity(expired).needsInput) && (!args.state || expired.state === args.state)) {
-        page.push(expired);
-      }
-    }
-    return queueListPage(result, page.map(queueIdentity), result.page.length - page.length);
+    // Off the read path: this page already shows lapsed handoffs as expired, and the write is scheduled.
+    if (result.expired.length) await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiryBatch, { vaultOwnerId: actor.ownerId, queueItemIds: result.expired.slice(0, QUEUE_EXPIRY_BATCH) });
+    return queueListPage(result);
   },
 });
 
@@ -987,14 +941,13 @@ export const agentGetQueueItem = internalAction({
     // A read never writes the item. A lapsed handoff is shown as expired and
     // its expiry is scheduled (it was also scheduled when the lease was set).
     const first = await read();
-    const now = Date.now();
-    const transition = first && queueExpiryTransition(queueIdentity(first.item), now);
-    if (!first || !transition) return first;
+    const current = first && queueItemNow(first.item, Date.now());
+    if (!first || !current?.expired) return first;
     await ctx.scheduler.runAfter(0, internal.queue.reconcileQueueItemExpiry, {
       vaultOwnerId: actor.ownerId,
       queueItemId: args.queueItemId,
     });
-    return { ...first, item: asExpired(first.item, transition, now) };
+    return { ...first, item: current.item };
   },
 });
 
@@ -1377,40 +1330,48 @@ export const expireQueueHandoff = internalMutation({
   },
 });
 
+async function reconcileExpiry(ctx: MutationCtx, vaultOwnerId: string, queueItemId: Id<"queueItems">): Promise<QueueExpiryReconciliation> {
+  const item = await ctx.db.get(queueItemId);
+  if (!item) return { item: null, expired: false };
+  assertItemOwner(item, vaultOwnerId);
+  const transition = queueExpiryTransition(queueIdentity(item), Date.now());
+  if (!transition) return { item, expired: false };
+  const result = await runCommand(ctx, {
+    owner: vaultOwnerId,
+    itemId: queueItemId,
+    expectedVersion: item.version,
+    idempotencyKey: `queue-expiry:${item._id}:${transition.expiresAt}`,
+    command: "expire",
+    actor: { kind: "system", id: "queue-expiry" },
+    eventType: "expired",
+    summary: "Queue handoff expired and now needs the user to reconnect or reassign it.",
+    detail: transition.requiredAction,
+    patch: () => ({
+      state: transition.state,
+      needsInput: {question:transition.requiredAction,raisedAt:Date.now(),actorId:"queue-expiry"},
+      condition: transition.condition,
+      requiredAction: transition.requiredAction,
+      activeActorKind: undefined,
+      activeActorId: undefined,
+      activeCredentialId:undefined,
+      leaseExpiresAt: undefined,
+      nextStep: undefined,
+    }),
+  });
+  return { item: result.item, expired: true };
+}
 export const reconcileQueueItemExpiry = internalMutation({
   args: {
     vaultOwnerId: v.string(),
     queueItemId: v.id("queueItems"),
   },
-  handler: async (ctx, args): Promise<QueueExpiryReconciliation> => {
-    const item = await ctx.db.get(args.queueItemId);
-    if (!item) return { item: null, expired: false };
-    assertItemOwner(item, args.vaultOwnerId);
-    const transition = queueExpiryTransition(queueIdentity(item), Date.now());
-    if (!transition) return { item, expired: false as const };
-    const result = await runCommand(ctx, {
-      owner: args.vaultOwnerId,
-      itemId: args.queueItemId,
-      expectedVersion: item.version,
-      idempotencyKey: `queue-expiry:${item._id}:${transition.expiresAt}`,
-      command: "expire",
-      actor: { kind: "system", id: "queue-expiry" },
-      eventType: "expired",
-      summary: "Queue handoff expired and now needs the user to reconnect or reassign it.",
-      detail: transition.requiredAction,
-      patch: () => ({
-        state: transition.state,
-        needsInput: {question:transition.requiredAction,raisedAt:Date.now(),actorId:"queue-expiry"},
-        condition: transition.condition,
-        requiredAction: transition.requiredAction,
-        activeActorKind: undefined,
-        activeActorId: undefined,
-        activeCredentialId:undefined,
-        leaseExpiresAt: undefined,
-        nextStep: undefined,
-      }),
-    });
-    return { item: result.item, expired: true as const };
+  handler: (ctx, args): Promise<QueueExpiryReconciliation> => reconcileExpiry(ctx, args.vaultOwnerId, args.queueItemId),
+});
+/** Record the lapsed handoffs a list noticed. Items settled meanwhile are left alone. */
+export const reconcileQueueItemExpiryBatch = internalMutation({
+  args: { vaultOwnerId: v.string(), queueItemIds: v.array(v.id("queueItems")) },
+  handler: async (ctx, args): Promise<void> => {
+    for (const id of args.queueItemIds.slice(0, QUEUE_EXPIRY_BATCH)) await reconcileExpiry(ctx, args.vaultOwnerId, id);
   },
 });
 

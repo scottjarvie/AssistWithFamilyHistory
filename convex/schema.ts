@@ -297,6 +297,9 @@ export default defineSchema({
     updatedAt: v.number(), storyCreated: v.number(), facts: v.optional(storyListFacts),
   }).index("by_story", ["storyId"]).index("by_person", ["personId"]).index("by_owner_updated", ["vaultOwnerId", "updatedAt", "storyCreated"]),
 
+  /** People whose projection refresh is scheduled, running or failed. Their list rows may be missing or old. */
+  peopleExplorerPending: defineTable({personId: v.id("persons"), vaultOwnerId: v.string()})
+    .index("by_person", ["personId"]).index("by_owner", ["vaultOwnerId"]),
   peopleExplorerFailures: defineTable({personId: v.id("persons"), reason: v.string(), failedAt: v.number(), retryAttempt: v.optional(v.number()), retryPending: v.optional(v.boolean())}).index("by_person", ["personId"]),
 
   peopleExplorerDependencyFailures: defineTable({
@@ -1829,6 +1832,8 @@ export default defineSchema({
   queueItems: defineTable({
     counterIncluded:v.optional(v.boolean()),
     listBucket:v.optional(v.string()),
+    // When a handoff still open now lapses. Lets a list find every lapsed item before it counts.
+    listExpiresAt:v.optional(v.number()),
     wasDismissed:v.optional(v.boolean()),
     suggestionIdeaKey:v.optional(v.string()),
     addedBy: v.optional(v.union(v.literal("person"), v.literal("ai_on_request"), v.literal("ai_suggestion"))),
@@ -1937,6 +1942,7 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_updated", ["vaultOwnerId", "updatedAt"])
     .index("by_owner_bucket_updated", ["vaultOwnerId", "listBucket", "updatedAt"])
+    .index("by_owner_list_expiry", ["vaultOwnerId", "listExpiresAt"])
     .index("by_owner_idea", ["vaultOwnerId", "suggestionIdeaKey", "wasDismissed"])
     .index("by_owner_state_updated", ["vaultOwnerId", "state", "updatedAt"])
     .index("by_owner_priority_updated", ["vaultOwnerId", "priority", "updatedAt"]),

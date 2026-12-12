@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
     ));
     return NextResponse.json({
       success: true,
-      surfaceState: page.page.length === 0 ? "empty" : "ready",
+      surfaceState: page.page.length === 0 && !page.nextCursor ? "empty" : "ready",
       ...page,
     });
   } catch (error) {

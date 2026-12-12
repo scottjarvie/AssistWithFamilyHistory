@@ -519,21 +519,20 @@ describe("record boundaries", () => {
       expect(result.isError).toBe(false);
       return result.body as { page: Array<{ _id: string }>; isDone: boolean; continueCursor: string };
     };
+    // Expiry is applied before paging, so the lapsed row never costs the AI an empty page.
     const first = await list(null);
-    expect(first.page).toEqual([]);
-    expect(first.isDone).toBe(false);
+    expect(first.page.map((item) => item._id)).toEqual([String(ordered[1]._id)]);
+    expect(first).toMatchObject({ total: 2, totalIsExact: true, isDone: false });
     // The read writes nothing: the lapsed row is unchanged and its expiry is scheduled.
     const stored = await t.run((ctx) => ctx.db.get(ordered[0]._id));
     expect(stored).toMatchObject({ state: "working" });
     expect(stored?.needsInput).toBeUndefined();
     const pending = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect())
       .filter((job) => job.name.includes("reconcileQueueItemExpiry") && job.state.kind === "pending"));
-    expect(pending.some((job) => (job.args[0] as { queueItemId?: string }).queueItemId === ordered[0]._id)).toBe(true);
+    expect(pending.some((job) => (job.args[0] as { queueItemIds?: string[] }).queueItemIds?.includes(ordered[0]._id))).toBe(true);
     const second = await list(first.continueCursor);
-    expect(second.page.map((item) => item._id)).toEqual([String(ordered[1]._id)]);
-    const third = await list(second.continueCursor);
-    expect(third.page.map((item) => item._id)).toEqual([String(ordered[2]._id)]);
-    expect(third.isDone).toBe(true);
+    expect(second.page.map((item) => item._id)).toEqual([String(ordered[2]._id)]);
+    expect(second).toMatchObject({ total: 2, totalIsExact: true, isDone: true });
   });
 
   test("a whole-workspace grant without a Queue boundary still lists every Queue item", async () => {

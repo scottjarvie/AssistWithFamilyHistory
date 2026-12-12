@@ -11,7 +11,7 @@ export function PaginatedPlaces({initial, query, vaultOwnerId, preferenceKey}: {
     load: ({cursor, sort, descending}) => loadPlaces({expectedOwner: vaultOwnerId, cursor, search: query, sort: sort as Request["sort"], descending}),
   });
   return <>
-    <PlaceCollectionView action={<HistoricalPlaceLookup vaultOwnerId={vaultOwnerId}/>} places={result.page} query={query} preferenceKey={preferenceKey} total={result.total} totalIsExact={result.totalIsExact} collectionTotal={result.collectionTotal} mediaMode={result.mediaMode} busy={busy} onLoadMore={more}/>
+    <PlaceCollectionView action={<HistoricalPlaceLookup vaultOwnerId={vaultOwnerId}/>} places={result.page} query={query} preferenceKey={preferenceKey} total={result.total} totalIsExact={result.totalIsExact} incomplete={result.incomplete} hasMore={result.nextCursor !== null} collectionTotal={result.collectionTotal} mediaMode={result.mediaMode} busy={busy} onLoadMore={more}/>
     {(busy || loadingMore) && <p role="status" className="px-4 pb-6 sm:px-8">Loading places…</p>}
     {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not continue. Reload if you changed trees, or <button className="underline" onClick={retry}>Try again</button>.</p>}
   </>;

@@ -168,6 +168,7 @@ describe("People", () => {
     await parity(fixture, few);
     await buildProjections(t);
     await parity(fixture);
+    while (!(await t.query(internal.listReads.status, {})).peopleWork) await t.mutation(internal.listReads.step, {});
     await t.mutation(internal.listReads.step, {});
     expect((await t.query(internal.listReads.status, {})).people).toBe(false);
     await parity(fixture, few);
@@ -175,7 +176,7 @@ describe("People", () => {
     const browse = await measure(() => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, cursor: null }));
     const search = await measure(() => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, cursor: null, search: "abel", sort: "name" }));
     console.info("server lists: people", { browse: browse.cost, search: search.cost });
-    expect(browse.cost).toMatchObject({ transactions: 1, queries: 4 });
+    expect(browse.cost).toMatchObject({ transactions: 1, queries: 6 });
     expect(browse.cost.rows).toBeLessThanOrEqual(51 + 2 + 32);
     await parity(fixture, few);
 
@@ -204,10 +205,16 @@ describe("People", () => {
     });
     await buildProjections(t);
     await buildLists(t);
+    // One person was still waiting for a refresh. That debt moves too, and no total is exact until it is paid.
+    await t.run(async ({ db }) => { await db.insert("peopleExplorerPending", { personId: (await db.query("persons").first())!._id, vaultOwnerId: guest }); });
     await user.mutation(api.vaultMigration.migrateGuestVault, { fromVaultOwnerId: guest, toVaultOwnerId: owner });
+    const waiting = () => t.run(async ({ db }) => (await db.query("peopleExplorerPending").collect()).map(row => row.vaultOwnerId));
+    expect(await waiting()).toEqual([owner]);
+    expect(await user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, cursor: null })).toMatchObject({ totalIsExact: false, incomplete: "updating" });
     await settle(t);
+    expect(await waiting()).toEqual([]);
     const { first } = await readAll(cursor => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, cursor }), 50);
-    expect(first.total).toBe(60);
+    expect(first).toMatchObject({ total: 60, totalIsExact: true });
     expect(await t.run(ctx => ctx.db.query("listCounterShards").withIndex("by_owner_list_shard", q => q.eq("vaultOwnerId", guest)).collect())).toEqual([]);
   }, 120_000);
 });
@@ -287,7 +294,7 @@ describe("Stories", () => {
     await buildProjections(t);
     await parity(fixture, all);
     await buildLists(t);
-    expect(await t.query(internal.listReads.status, {})).toEqual({ people: true, stories: true, queue: true });
+    expect(await t.query(internal.listReads.status, {})).toEqual({ peopleWork: true, people: true, stories: true, queue: true });
     const browse = await measure(() => user.action(api.vaultReads.getStoriesIndex, scope));
     const search = await measure(() => user.action(api.vaultReads.getStoriesIndex, { ...scope, q: "harvest", workflow: "needs_genealogy_evidence", sort: "title" }));
     console.info("server lists: stories", { browse: browse.cost, search: search.cost });

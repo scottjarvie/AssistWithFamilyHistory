@@ -1,18 +1,16 @@
-import { v } from "convex/values";
+import { getDocumentSize, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
-import { finishList, LIST_SCAN, scanList, sortKey, staleListCursor, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { finishList, LIST_SCAN, openList, scanList, sortKey, staleListCursor, type ListRow, type ListSummary } from "../lib/collections/serverList";
 import { countsReady, ownerTableCounter } from "./vaultCounts";
-import { placeTotals } from "./placeCounts";
+import { placeShards, placeTotals } from "./placeCounts";
 import { activeOwnerRows, readLegacyPlaceWorkspace } from "./vault";
 import { normalizeVaultOwnerId } from "./vaultCore";
 export const placePageArgs={vaultOwnerId:v.string(),cursor:v.union(v.string(),v.null())};
 const placeSort=v.union(v.literal("name"),v.literal("kind"),v.literal("events"),v.literal("citations"),v.literal("media"));
 export const placeListArgs={...placePageArgs,search:v.optional(v.string()),sort:v.optional(placeSort),descending:v.optional(v.boolean())};
 export type PlaceListArgs={vaultOwnerId:string;cursor:string|null;search?:string;sort?:typeof placeSort.type;descending?:boolean};
-/** Each place spreads its counts over at most 32 shards. */
-const PLACE_SHARD_ROWS=400_000;
 export const sectionValidator=v.union(v.literal("events"),v.literal("people"),v.literal("sources"),v.literal("context"),v.literal("research"),v.literal("media"));
 /** `total` counts matches; `collectionTotal` counts every active place whatever the search. */
 export type PlaceListPage=ListSummary&{page:PlaceRow[];continueCursor:string;isDone:boolean;collectionTotal:number;mediaMode:"explicit"|"mentions"};
@@ -84,8 +82,8 @@ export const list = internalQuery({args: placePageArgs, handler: async (ctx, arg
   return {page, nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact: true, collectionTotal: total, mediaMode: "explicit"};
 }});
 /** One bounded index page of the vault's active places, reduced to what search and order need. */
-export const scan = internalQuery({args: {vaultOwnerId: v.string(), needle: v.optional(v.string()), sort: v.optional(placeSort), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
-  const result = await ownedPlaces(ctx, normalizeVaultOwnerId(args.vaultOwnerId))
+export const scan = internalQuery({args: {vaultOwnerId: v.string(), needle: v.optional(v.string()), sort: v.optional(placeSort), reverse: v.optional(v.boolean()), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
+  const result = await ownedPlaces(ctx, normalizeVaultOwnerId(args.vaultOwnerId)).order(args.reverse ? "desc" : "asc")
     .paginate({cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes});
   return {scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, indexed: await countsReady(ctx),
     rows: result.page.filter(p => !args.needle || `${p.name} ${p.fullName}`.toLowerCase().includes(args.needle)).map((p): ListRow => ({
@@ -93,14 +91,21 @@ export const scan = internalQuery({args: {vaultOwnerId: v.string(), needle: v.op
       ...(args.sort === "name" ? {sort: sortKey(p.fullName)} : args.sort === "kind" ? {sort: sortKey(p.type)} : {}),
     }))};
 }});
-/** Per-place counts for ordering, summed from the counter shards one index page at a time. */
-export const scanTotals = internalQuery({args: {vaultOwnerId: v.string(), kind: v.union(v.literal("events"), v.literal("citations"), v.literal("media")), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
-  const owner = normalizeVaultOwnerId(args.vaultOwnerId);
-  const result = await ctx.db.query("placeCounterShards").withIndex("by_place_shard", q => q.eq("vaultOwnerId", owner))
-    .paginate({cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes});
-  const totals = new Map<string, number>();
-  for (const row of result.page) totals.set(String(row.placeId), (totals.get(String(row.placeId)) ?? 0) + (row.counts[args.kind] ?? 0));
-  return {scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, totals: [...totals].map(([id, count]) => ({id, count}))};
+const TOTALS_BATCH = 100, TOTALS_BYTES = 4_000_000;
+/** Exact counts for ordering these places, summed over every shard of each one. A busy place also keeps a
+ * count per year, so this can stop early: the answer covers the first ids, and at least one of them. */
+export const totals = internalQuery({args: {vaultOwnerId: v.string(), kind: v.union(v.literal("events"), v.literal("citations"), v.literal("media")), ids: v.array(v.string())}, handler: async (ctx, args): Promise<number[]> => {
+  const owner = normalizeVaultOwnerId(args.vaultOwnerId), found: number[] = [];
+  let bytes = 0;
+  for (let i = 0; i < Math.min(args.ids.length, TOTALS_BATCH) && bytes < TOTALS_BYTES; i += 10)
+    found.push(...await Promise.all(args.ids.slice(i, i + 10).map(async value => {
+      const id = ctx.db.normalizeId("places", value);
+      if (!id) return 0;
+      const shards = await placeShards(ctx, owner, id);
+      for (const shard of shards) bytes += getDocumentSize(shard);
+      return shards.reduce((sum, shard) => sum + (shard.counts[args.kind] ?? 0), 0);
+    })));
+  return found;
 }});
 /** The chosen page, read again by ID. Ownership and archive state are checked here, not trusted from the scan. */
 export const rows = internalQuery({args: {vaultOwnerId: v.string(), ids: v.array(v.string())}, handler: async (ctx, args) => {
@@ -118,25 +123,28 @@ export async function readPlacePage(ctx: Pick<ActionCtx, "runQuery">, args: Plac
     const browse = await ctx.runQuery(internal.placePages.list, {vaultOwnerId, cursor});
     if (browse) return browse;
   }
-  const {pages, complete} = await scanList(next => ctx.runQuery(internal.placePages.scan, {vaultOwnerId, needle, sort, cursor: next}));
-  let rows = pages.flatMap(page => page.rows);
-  const indexed = pages.every(page => page.indexed);
+  const scope = ["places", normalizeVaultOwnerId(vaultOwnerId), needle, sort, !!args.descending], from = openList(cursor, scope);
+  const scan = await scanList(next => ctx.runQuery(internal.placePages.scan, {vaultOwnerId, needle, sort, reverse: !sort && !!args.descending, cursor: next}), from.window.start);
+  let rows = scan.pages.flatMap(page => page.rows);
+  const indexed = scan.pages.every(page => page.indexed);
   const hydrate = (ids: string[]) => ctx.runQuery(internal.placePages.rows, {vaultOwnerId, ids});
   if (sort === "events" || sort === "citations" || sort === "media") {
-    const totals = new Map<string, number>();
-    if (indexed) {
-      const shards = await scanList(next => ctx.runQuery(internal.placePages.scanTotals, {vaultOwnerId, kind: sort, cursor: next}), PLACE_SHARD_ROWS);
-      for (const page of shards.pages) for (const {id, count} of page.totals) totals.set(id, (totals.get(id) ?? 0) + count);
-    } else for (let i = 0; i < rows.length; i += PLACE_PAGE)
-      for (const place of (await hydrate(rows.slice(i, i + PLACE_PAGE).map(row => row.id))).page) totals.set(String(place._id), place.stats[sort]);
-    rows = rows.map(row => ({...row, sort: totals.get(row.id) ?? 0}));
+    const counts = new Map<string, number>(), batches: string[][] = [], size = indexed ? TOTALS_BATCH : PLACE_PAGE;
+    for (let i = 0; i < rows.length; i += size) batches.push(rows.slice(i, i + size).map(row => row.id));
+    const count = async (ids: string[]) => {
+      if (indexed) for (let at = 0; at < ids.length;) {
+        const found = await ctx.runQuery(internal.placePages.totals, {vaultOwnerId, kind: sort, ids: ids.slice(at)});
+        for (const total of found) counts.set(ids[at++], total);
+      } else for (const place of (await hydrate(ids)).page) counts.set(String(place._id), place.stats[sort]);
+    };
+    for (let i = 0; i < batches.length; i += 10) await Promise.all(batches.slice(i, i + 10).map(count));
+    rows = rows.map(row => ({...row, sort: counts.get(row.id) ?? 0}));
   }
-  const {ids, total, totalIsExact, nextCursor} = finishList(rows, {
-    facetKeys: [], selected: {}, complete, cursor, limit: PLACE_PAGE, order: {sorted: !!sort, descending: !!args.descending},
-    scope: ["places", normalizeVaultOwnerId(vaultOwnerId), needle, sort, !!args.descending],
+  const {ids, nextCursor, total, totalIsExact, incomplete} = finishList(rows, {
+    facetKeys: [], selected: {}, from, scan, limit: PLACE_PAGE, order: {sorted: !!sort, descending: !!args.descending}, scope,
   });
-  return {...await hydrate(ids), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact,
-    collectionTotal: pages.reduce((sum, page) => sum + page.scanned, 0)};
+  return {...await hydrate(ids), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact, ...(incomplete ? {incomplete} : {}),
+    collectionTotal: from.window.read + scan.scanned};
 }
 
 type Legacy = NonNullable<Awaited<ReturnType<typeof readLegacyPlaceWorkspace>>>;

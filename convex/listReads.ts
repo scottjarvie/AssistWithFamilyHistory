@@ -1,7 +1,7 @@
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { LIST_BUILDS, type ListBuild } from "./listCounters";
-import { countExplorerRow } from "./peopleExplorer";
+import { countExplorerRow, markPersonPending } from "./peopleExplorer";
 import { countQueueItem } from "./queue";
 import { syncStoryRow } from "./storyList";
 
@@ -17,6 +17,11 @@ const buildState = (ctx: Pick<MutationCtx, "db">, list: ListBuild) =>
 
 async function fillPage(ctx: MutationCtx, list: ListBuild, cursor: string | null) {
   const page = { cursor, numItems: 25, maximumBytesRead: 1_000_000 };
+  if (list === "peopleWork") {
+    const result = await ctx.db.query("peopleExplorerFailures").paginate(page);
+    for (const failure of result.page) await markPersonPending(ctx, failure.personId);
+    return result;
+  }
   if (list === "people") {
     const result = await ctx.db.query("peopleExplorerRows").paginate(page);
     for (const row of result.page) await countExplorerRow(ctx, row);

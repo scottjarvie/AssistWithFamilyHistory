@@ -5,6 +5,7 @@ import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionPage } from "@/components/collections/CollectionPage";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { MapIllustration } from "@/components/design/MapIllustration";
+import type { ListGap } from "@/lib/collections/serverList";
 import type { PlaceCollectionRow } from "@/lib/vault/collectionRows";
 
 function formatPlaceKind(kind: string): string {
@@ -45,6 +46,8 @@ export function PlaceCollectionView({
   preferenceKey,
   total,
   totalIsExact = true,
+  incomplete,
+  hasMore,
   collectionTotal,
   busy = false,
   onLoadMore,
@@ -56,6 +59,8 @@ export function PlaceCollectionView({
   /** Places matching the search, across the whole vault. */
   total?: number;
   totalIsExact?: boolean;
+  incomplete?: ListGap;
+  hasMore?: boolean;
   /** Every saved place, whatever the search. */
   collectionTotal?: number;
   busy?: boolean;
@@ -83,7 +88,7 @@ export function PlaceCollectionView({
       <CollectionWorkspace
         rows={places}
         sortedByServer
-        countScope={{ singular: "place", total, totalIsExact, matching: Boolean(query.trim()), busy }}
+        countScope={{ singular: "place", total, totalIsExact, incomplete, more: hasMore, matching: Boolean(query.trim()), busy }}
         columns={columns}
         preferenceKey={preferenceKey}
         filters={{ q: query }}

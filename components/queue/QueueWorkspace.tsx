@@ -64,6 +64,8 @@ type QueueListResponse = {
   continueCursor: string;
   total: number;
   totalIsExact: boolean;
+  nextCursor: string | null;
+  incomplete?: ListGap;
   facets?: FacetCounts;
   counts?: { available: boolean; suggestions: number | null; needsInput: number | null };
   error?: string;
@@ -87,7 +89,7 @@ import {QueueActionForm as InlineAction,type QueueCommand} from "./QueueActionFo
 import {QueueDrafts,useQueueDraft,useQueuePreview} from "./QueueDrafts";
 import {QueueCollection} from "./QueueCollection";
 import {useListOrder,type ListOrderChoice} from "@/components/collections/usePagedList";
-import type {FacetCounts} from "@/lib/collections/serverList";
+import type {FacetCounts,ListGap} from "@/lib/collections/serverList";
 import { useQueueNavCounts, type QueueCounts } from "./QueueNavCounts";
 import type { loadInitialWebsiteQueue } from "@/lib/queue/websiteReads";
 import {QUEUE_SORTS,normalizeQueueFilters,previewQueueFacets,queueMatchesView,type QueueFilterInput,type QueueFilters} from "@/lib/queue/viewFilters";
@@ -556,8 +558,8 @@ function availableCounts(counts: QueueListResponse["counts"]): QueueCounts {
 }
 /** Everything that changes which rows the server lists, or their order. The open thread does not. */
 const queueListKey = (filters: QueueFilters, order: ListOrderChoice = {}) => JSON.stringify([{...filters,item:"",q:filters.q.trim()},order]);
-type ListTotals = { total: number; exact: boolean; facets?: FacetCounts };
-const listTotals = (list: { total: number; totalIsExact: boolean; facets?: FacetCounts }): ListTotals => ({ total: list.total, exact: list.totalIsExact, facets: list.facets });
+type ListTotals = { total: number; exact: boolean; incomplete?: ListGap; more?: boolean; facets?: FacetCounts };
+const listTotals = (list: { total: number; totalIsExact: boolean; incomplete?: ListGap; nextCursor: string | null; facets?: FacetCounts }): ListTotals => ({ total: list.total, exact: list.totalIsExact, incomplete: list.incomplete, more: list.nextCursor !== null, facets: list.facets });
 export function QueueWorkspace(props:QueueWorkspaceProps){
  const serialized=props.preview?JSON.stringify(props.preview):null;
  const preview=useMemo(()=>serialized?JSON.parse(serialized) as QueuePreview:undefined,[serialized]);

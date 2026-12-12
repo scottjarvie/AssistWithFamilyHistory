@@ -40,7 +40,7 @@ const OWNED_TABLES = [
   "mediaUploadSessions",
   "mediaDeduplicationReceipts",
   "mediaObjectDeletions",
-  "persons",
+  "persons", "peopleExplorerPending",
   "relationships",
   "events",
   "personEvents",

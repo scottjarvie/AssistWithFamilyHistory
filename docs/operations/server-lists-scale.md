@@ -11,13 +11,29 @@ happened to load. One module owns the rules: `lib/collections/serverList.ts`.
 | `page` | Up to one page of records, authorized when they are read |
 | `nextCursor` | Pass back with the same search, filters and sort. `null` means finished |
 | `total` | Records matching the search and every filter |
-| `totalIsExact` | `false` only when a read limit was reached. Show `total` as `1,000+`, never as exact |
-| `facets` | Count per filter option. Each facet applies every other filter but ignores its own choice |
+| `totalIsExact` | `false` when the total is only a lower bound. Show it as `1,000+`, never as exact |
+| `incomplete` | Why it is not exact: `"limit"` (more records than one request may read) or `"updating"` (saved changes are still being processed). Absent when everything is whole |
+| `facets` | Count per filter option. Each facet applies every other filter but ignores its own choice. A facet the server cannot prove is left out, not guessed |
 | `collectionTotal` | Stories and Places: everything in the list, before search and filters |
 
 A cursor remembers the search, filters, sort and vault that made it. Used with
 anything else it is refused with "This list changed while you were reading it."
 Cursors describe a live list: an edit can move a record across a page boundary.
+
+### Lists larger than one request may read
+
+Such a list arrives in parts. Each part is filtered and ordered, every page in it
+carries `incomplete: "limit"`, and after its last page `nextCursor` opens the next
+part. So every record is reachable, and:
+
+- an empty page with a `nextCursor` is an unfinished search, not an empty result.
+  Only `nextCursor: null` ends a list;
+- order holds inside a part, not between parts. A list's own default order has no
+  such seam, forwards or backwards;
+- `total` counts the matches found so far.
+
+`LIST_SCAN` (50,000 records) and `STORY_LIMITS` (500 people, 4,000 story bodies)
+set the size of a part.
 
 ## How each list is read
 
@@ -26,15 +42,19 @@ single transaction reads a whole vault.
 
 | List | Plain browsing | Search, filter or sort |
 | --- | --- | --- |
-| People | Index page plus `listCounterShards` totals | Bounded scan of `peopleExplorerRows` |
-| Queue | `by_owner_bucket_updated` pages plus totals in `queueCounters.buckets` | Bounded scan of the matching buckets, or of the owner's Queue |
-| Stories | Index page plus a scan of `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches |
-| Places | Index page plus maintained totals | Bounded scan of places and their exact counters |
+| People | Index page plus `listCounterShards` totals | Scan of `peopleExplorerRows` |
+| Queue | `by_owner_bucket_updated` pages plus totals in `queueCounters.buckets` | Scan of the matching buckets, or of the owner's Queue |
+| Stories | Index page plus a scan of `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches, and a person sort or workflow filter first resolves every fact it needs |
+| Places | Index page plus maintained totals | Scan of places, then the sum of every counter shard of each place |
 
 Search keeps its old meaning: any run of letters anywhere in the text. Convex
 search indexes match whole words and prefixes, so they would drop results people
-get today. A scan stops at 50,000 records (`LIST_SCAN`) and story text search at
-4,000 bodies (`STORY_LIMITS`). Past those, `totalIsExact` is `false`.
+get today.
+
+Convex refuses a transaction that reads 16 MiB. Records here can be large, so
+every query is bounded by bytes as well as rows: scans by `LIST_SCAN.pageBytes`,
+Queue pages by `QUEUE_READ`. A Queue page whose items are very large ends early
+with a `nextCursor`.
 
 ## Who keeps the totals right
 
@@ -49,6 +69,17 @@ races an edit cannot count it twice. A count that would go below zero throws and
 rolls the source write back. A fixture or repair that inserts `queueItems`
 directly must call `countQueueItem`.
 
+**People waiting for their row.** An Explorer row is rebuilt after the source
+write commits. Until then the person has a `peopleExplorerPending` marker, written
+with the source change and removed by the rebuild. A failed rebuild keeps its
+marker. While a vault has one, People answers `incomplete: "updating"`.
+
+**Queue handoffs that lapse.** A deadline passes before the write that records it.
+`queueItemNow` applies it to each item first, so filters, order, counts, facets
+and pages all see the handoff as expired. `queueItems.listExpiresAt` and its index
+show in one lookup whether an owner has any; if not, the counters answer alone.
+The person's list then records the expiry. An AI's list only schedules that.
+
 ## Backfill
 
 One resumable job fills all three read models for records saved before them:
@@ -61,9 +92,13 @@ pnpm exec convex run --deployment accomplished-dodo-308 listReads:status '{}'
 Run it after the coordinated Vercel release, and repeat until it returns
 `{complete:true}`. It stops itself after 90 seconds. The cursor commits with each
 page of 25, so stopping, repeating or racing live edits is safe. No source field
-changes. Until a list's build completes it counts from its source records: the
-results are the same and the reads are larger. Run the older `peopleExplorer` and
+changes. The first step marks people whose earlier refresh failed. Until a list's
+build completes it counts from its source records: the results are the same and
+the reads are larger. People reads its source tables a bounded page at a time
+(`peopleRecords.ts`), so a large vault opens before any projection exists. Run the older `peopleExplorer` and
 `vaultCounts` backfills first on a deployment that never finished them.
 
 `convex/serverLists.test.ts` compares every list with the old full scan before,
 during and after the backfill, and prints the reads each list makes.
+`convex/serverListLimits.test.ts` covers each list at and past its limits, with
+pending work and with large records, under enforced transaction limits.
