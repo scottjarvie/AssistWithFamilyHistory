@@ -72,6 +72,8 @@
     "check:public-ai-truth": "tsx scripts/check-contracts.ts check:public-ai-truth",
     "check:truthful-workspace-states": "tsx scripts/check-contracts.ts check:truthful-workspace-states",
     "check:public-research-spine": "tsx scripts/check-contracts.ts check:public-research-spine",
+    "check:icons": "tsx scripts/check-contracts.ts check:icons",
+    "icons:build": "node scripts/icon-pack.mjs --write",
     "check:production-live": "tsx scripts/check-production-live.ts",
     "mcp:lifecycle": "tsx scripts/mcp-lifecycle.ts",
     "test:convex": "vitest run --maxWorkers=2",

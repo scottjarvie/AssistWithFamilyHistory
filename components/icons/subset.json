@@ -1,0 +1,15 @@
+{
+  "site": "family-history",
+  "ids": [
+    "family-history-person-record",
+    "family-history-census",
+    "source-citation",
+    "question-deep",
+    "ai-provenance",
+    "family-history-ancestor-place",
+    "pencil-edit",
+    "family-history-source-conflict",
+    "family-history-record-match",
+    "family-history-family-tree"
+  ]
+}

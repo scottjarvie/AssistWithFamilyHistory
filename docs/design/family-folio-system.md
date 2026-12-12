@@ -12,6 +12,7 @@ Structure follows Scott's Assist design playbook (4 November). Product nouns, pr
 - Base radius .5rem; hairline borders. Space with the existing 4px Tailwind scale. Compact controls retain 44px touch targets; mouse controls can be smaller when labelled and discoverable.
 - `.folio-tray`: restrained paper surface with a folder edge. `.folio-tray-tab`: the tray label on its folder edge. Each tray carries one count and a named footer destination. Do not create decorative empty panels.
 - `ArchiveIllustration`: Codex-written inline SVG, using currentColor, no network request. Decorative fallback for a missing image, never a claim that a portrait exists.
+- `FolioIcon`: the duotone Assist Icon Pack subset (navy ink, sepia accent, parchment wash; red pencil for conflicts). Add ids through [the icon pack pattern](../icon-pack-adoption.md); never import `components/iconPack`.
 
 ## Page families
 

@@ -1,0 +1,3083 @@
+{
+  "version": "2.0.0",
+  "contract": {
+    "tokens": [
+      "--icon-ink",
+      "--icon-accent",
+      "--icon-fill-soft",
+      "--icon-stroke-width"
+    ]
+  },
+  "coreFamilies": [
+    {
+      "id": "navigation",
+      "label": "Navigation & Shell",
+      "slots": [
+        {
+          "id": "home",
+          "label": "Home",
+          "purpose": "Return to the site start page.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "purpose": "Return to the previous level.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "forward",
+          "label": "Forward",
+          "purpose": "Open the next step or record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "chevron-down",
+          "label": "Expand",
+          "purpose": "Open content in place.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "chevron-up",
+          "label": "Collapse",
+          "purpose": "Close expanded content.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "chevrons-vertical",
+          "label": "Choose",
+          "purpose": "Open a compact value picker.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "sidebar-toggle",
+          "label": "Side navigation",
+          "purpose": "Show or hide the navigation rail.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "purpose": "Open primary navigation on compact layouts.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "profile",
+          "label": "Profile",
+          "purpose": "Open the signed-in person's menu.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "settings-gear",
+          "label": "Settings",
+          "purpose": "Change site or account preferences.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "question-deep",
+          "label": "More help",
+          "purpose": "Open deeper help for this part of the page.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "more-dots",
+          "label": "More actions",
+          "purpose": "Open the secondary action menu.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "external-link",
+          "label": "External link",
+          "purpose": "Open a destination outside this site.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "compass-discover",
+          "label": "Discover",
+          "purpose": "Browse the spaces or records available to explore.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "pin-location",
+          "label": "Map pin",
+          "purpose": "Jump to a geographic place on a map.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "close",
+          "label": "Close",
+          "purpose": "Dismiss the active panel or menu.",
+          "kind": "icon",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "collections",
+      "label": "Collections, Filters & Views",
+      "slots": [
+        {
+          "id": "view-table",
+          "label": "Table view",
+          "purpose": "Compare records in columns.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "view-list",
+          "label": "List view",
+          "purpose": "Scan records in compact rows.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "view-grid",
+          "label": "Grid view",
+          "purpose": "Browse records in a visual grid.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "view-map",
+          "label": "Map view",
+          "purpose": "Plot records by location.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "view-calendar",
+          "label": "Calendar view",
+          "purpose": "Show scheduled records by date.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "view-timeline",
+          "label": "Timeline view",
+          "purpose": "Read a sequence of dated records.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "filter-funnel",
+          "label": "Filter",
+          "purpose": "Narrow a collection with inline filters.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "sort-arrows",
+          "label": "Sort",
+          "purpose": "Choose the field and direction that order records.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "search",
+          "label": "Search",
+          "purpose": "Find records by a word or phrase.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "group-by",
+          "label": "Group by",
+          "purpose": "Collect related rows under a shared heading.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "select-all",
+          "label": "Select all",
+          "purpose": "Select every eligible record in the current scope.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "select-row",
+          "label": "Select record",
+          "purpose": "Include one record in a bulk action.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "columns",
+          "label": "Columns",
+          "purpose": "Choose which fields to show in the table.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "bookmark",
+          "label": "Saved view",
+          "purpose": "Keep the current view and its filters for later.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "archive",
+          "label": "Archive",
+          "purpose": "Move a record out of the active collection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "tag",
+          "label": "Tag",
+          "purpose": "Apply or inspect a record label.",
+          "kind": "icon",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "capture",
+      "label": "Media Capture & Queue Intake",
+      "slots": [
+        {
+          "id": "camera-shutter",
+          "label": "Camera",
+          "purpose": "Take a photo for the current record or request.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "voice-mic",
+          "label": "Voice capture",
+          "purpose": "Record a spoken observation or instruction.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "video-walkthrough",
+          "label": "Video walkthrough",
+          "purpose": "Record a short walkthrough with picture and sound.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "photo-library",
+          "label": "Photo library",
+          "purpose": "Pick an existing image.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "audio-file",
+          "label": "Audio file",
+          "purpose": "Attach a recording from a file.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "file-attachment",
+          "label": "Attach file",
+          "purpose": "Add a document or other supported file.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "upload",
+          "label": "Upload",
+          "purpose": "Transfer a local file to the site.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "queue-inbox",
+          "label": "Queue",
+          "purpose": "Open incoming requests and their results.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "capture-note",
+          "label": "Quick note",
+          "purpose": "Record a short observation in the Queue.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "record-stop",
+          "label": "Stop recording",
+          "purpose": "End the current recording and keep the captured media.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "play-preview",
+          "label": "Play preview",
+          "purpose": "Review audio or video before sending.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "camera-flip",
+          "label": "Switch camera",
+          "purpose": "Choose front or rear camera during capture.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "annotate-image",
+          "label": "Annotate image",
+          "purpose": "Mark an area or add a note to a photo.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "intake-send",
+          "label": "Send to Queue",
+          "purpose": "Submit the drafted request and its attachments.",
+          "kind": "icon",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "trust",
+      "label": "AI, Trust & Provenance",
+      "slots": [
+        {
+          "id": "ai-connect",
+          "label": "Connect your AI",
+          "purpose": "Start authorizing a person-selected AI connection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "ai-provenance",
+          "label": "AI attribution",
+          "purpose": "Open who wrote a value, when, and from what evidence.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "pro-diamond",
+          "label": "Pro feature",
+          "purpose": "Mark a feature that belongs to the site's Pro plan.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "access-scope",
+          "label": "Access scope",
+          "purpose": "Inspect the records and actions a connection can use.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "access-revoke",
+          "label": "Revoke access",
+          "purpose": "End a connection's authorization.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "source-citation",
+          "label": "Source citation",
+          "purpose": "Open the evidence behind a claim.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "confidence",
+          "label": "Confidence",
+          "purpose": "Show the assessed certainty of a suggestion.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "proposal",
+          "label": "Proposed change",
+          "purpose": "Review a change suggested by the AI.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "decision-person",
+          "label": "Needs your decision",
+          "purpose": "Mark the point where the person chooses how to proceed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "verified",
+          "label": "Verified",
+          "purpose": "Identify a value or claim someone has verified.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "provenance-history",
+          "label": "Attribution history",
+          "purpose": "Compare versions and their authors.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "ai-follow-up",
+          "label": "Ask a follow-up",
+          "purpose": "Continue the conversation about the current record or result.",
+          "kind": "icon",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "actions",
+      "label": "Everyday Actions, Copy & Time",
+      "slots": [
+        {
+          "id": "plus-add",
+          "label": "Add",
+          "purpose": "Create a new record in the current collection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "share-action",
+          "label": "Share",
+          "purpose": "Share the current item or link.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "download-export",
+          "label": "Download or export",
+          "purpose": "Save a file or export locally.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "copy-clipboard",
+          "label": "Copy",
+          "purpose": "Copy text, a prompt, or a link.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "refresh-sync",
+          "label": "Refresh",
+          "purpose": "Fetch the latest state without losing controls or position.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "clock-timeago",
+          "label": "Time ago",
+          "purpose": "Show freshness with the exact date and time available.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "pencil-edit",
+          "label": "Edit",
+          "purpose": "Open fields that can be changed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "save-confirm",
+          "label": "Save",
+          "purpose": "Persist the current edits.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "purpose": "Remove the selected record where deletion is supported.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "undo",
+          "label": "Undo",
+          "purpose": "Reverse the most recent reversible action.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "redo",
+          "label": "Redo",
+          "purpose": "Repeat an action that was undone.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "duplicate",
+          "label": "Duplicate",
+          "purpose": "Start a new record from a copy of the current one.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "link-chain",
+          "label": "Link records",
+          "purpose": "Connect two records or copy their relationship link.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "unlink",
+          "label": "Unlink records",
+          "purpose": "Remove a relationship between records.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "calendar-date",
+          "label": "Choose date",
+          "purpose": "Set a date or open date selection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "check-complete",
+          "label": "Complete",
+          "purpose": "Mark an action or task complete.",
+          "kind": "icon",
+          "status": "crafted"
+        }
+      ]
+    }
+  ],
+  "sites": [
+    {
+      "id": "animals",
+      "label": "Animals",
+      "world": "Field notebook and animal care",
+      "palette": {
+        "ink": "#3F281A",
+        "accent": "#DFBBA5",
+        "fillSoft": "#F0E2D5",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "animals-species-guide": {
+          "strokeWidth": 1.7
+        }
+      },
+      "slots": [
+        {
+          "id": "animals-species-guide",
+          "label": "Species guide",
+          "purpose": "Open traits and care notes for a species.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-animal-profile",
+          "label": "Animal profile",
+          "purpose": "Open the durable record for one animal.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-encounter",
+          "label": "Animal encounter",
+          "purpose": "Log a sighting or interaction.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-feed-bowl",
+          "label": "Feeding",
+          "purpose": "Record a meal or feeding routine.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-water-bowl",
+          "label": "Water",
+          "purpose": "Track a refill or hydration check.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-habitat",
+          "label": "Habitat",
+          "purpose": "Inspect the enclosure or outdoor home.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-weight-check",
+          "label": "Weight check",
+          "purpose": "Compare an animal's recorded weights.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-vet-visit",
+          "label": "Vet visit",
+          "purpose": "Open appointments and care notes.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-vaccination",
+          "label": "Vaccination",
+          "purpose": "Record an administered vaccine.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-medicine",
+          "label": "Medicine",
+          "purpose": "Track a prescribed dose or course.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-breed",
+          "label": "Breed",
+          "purpose": "Identify a recorded or suggested breed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-behavior",
+          "label": "Behavior",
+          "purpose": "Record a training or behavior observation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-adoption",
+          "label": "Adoption",
+          "purpose": "View adoption and rehoming details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-litter",
+          "label": "Litter",
+          "purpose": "Link animals that were born together.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-avatar-dog",
+          "label": "Dog avatar",
+          "purpose": "Stand in for a missing dog profile photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-avatar-cat",
+          "label": "Cat avatar",
+          "purpose": "Stand in for a missing cat profile photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-avatar-bird",
+          "label": "Bird avatar",
+          "purpose": "Stand in for a missing bird profile photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "animals-avatar-reptile",
+          "label": "Reptile avatar",
+          "purpose": "Stand in for a missing reptile profile photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "plants",
+      "label": "Plants",
+      "world": "Herbarium, greenhouse and garden beds",
+      "palette": {
+        "ink": "#2D3F1A",
+        "accent": "#C2DFA5",
+        "fillSoft": "#E8F0DA",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "camera-shutter": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "plants-plant-record",
+          "label": "Plant record",
+          "purpose": "Open a single plant's history and care.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-species-id",
+          "label": "Plant identification",
+          "purpose": "Compare possible taxa for an observed plant.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-water-can",
+          "label": "Watering",
+          "purpose": "Record watering or review the watering schedule.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-sun-exposure",
+          "label": "Sun exposure",
+          "purpose": "Describe the light a plant receives.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-soil-mix",
+          "label": "Soil mix",
+          "purpose": "Track the growing medium in a container or bed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-seed-packet",
+          "label": "Seeds",
+          "purpose": "Record seeds, sowing dates and varieties.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-germination",
+          "label": "Germination",
+          "purpose": "Log a seed that has sprouted.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-propagation",
+          "label": "Propagation",
+          "purpose": "Trace a cutting or division to its parent.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-repot",
+          "label": "Repotting",
+          "purpose": "Record a container or growing-medium change.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-fertilizer",
+          "label": "Fertilizer",
+          "purpose": "Track a feed or soil amendment.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-leaf-damage",
+          "label": "Leaf damage",
+          "purpose": "Capture damage location and appearance.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-pest-watch",
+          "label": "Pest check",
+          "purpose": "Inspect for pests and log observations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-flowering",
+          "label": "Flowering",
+          "purpose": "Record a bud or bloom stage.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-harvest",
+          "label": "Harvest",
+          "purpose": "Record produce collected from a plant.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-garden-bed",
+          "label": "Garden bed",
+          "purpose": "Group plants by growing area.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-avatar-succulent",
+          "label": "Succulent avatar",
+          "purpose": "Stand in for a missing succulent photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-avatar-houseplant",
+          "label": "Houseplant avatar",
+          "purpose": "Stand in for a missing foliage plant photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "plants-avatar-tree",
+          "label": "Tree avatar",
+          "purpose": "Stand in for a missing tree photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "adventures",
+      "label": "Adventures",
+      "world": "Topo maps and the expedition log",
+      "palette": {
+        "ink": "#432A16",
+        "accent": "#E5BD9F",
+        "fillSoft": "#F3E5D8",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "share-action": {
+          "strokeWidth": 1.7
+        }
+      },
+      "slots": [
+        {
+          "id": "adventures-summit",
+          "label": "Summit",
+          "purpose": "Mark a peak or a high point reached.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-trailhead",
+          "label": "Trailhead",
+          "purpose": "Show where a route starts.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-trail-loop",
+          "label": "Loop trail",
+          "purpose": "Identify a route that returns to its starting point.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-elevation-profile",
+          "label": "Elevation profile",
+          "purpose": "Review ascent and descent along a route.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-waypoint",
+          "label": "Waypoint",
+          "purpose": "Mark an intermediate location on a route.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-campsite",
+          "label": "Campsite",
+          "purpose": "Record a place to pitch camp or sleep.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-permit",
+          "label": "Permit",
+          "purpose": "Track access conditions or reservation details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-gear-list",
+          "label": "Gear list",
+          "purpose": "Plan what to pack for an outing.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-bucket-list",
+          "label": "Bucket list",
+          "purpose": "Gather experiences to complete.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-completed-outing",
+          "label": "Completed outing",
+          "purpose": "Mark an experience as done.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-conditions",
+          "label": "Trail conditions",
+          "purpose": "Record weather, closures or trail surface.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-water-source",
+          "label": "Water source",
+          "purpose": "Mark a fill point along a route.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-field-journal",
+          "label": "Field journal",
+          "purpose": "Read trip notes and observations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-avatar-hike",
+          "label": "Hike avatar",
+          "purpose": "Represent a hiking entry without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-avatar-camp",
+          "label": "Camp avatar",
+          "purpose": "Represent an overnight outing without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "adventures-avatar-paddle",
+          "label": "Paddle avatar",
+          "purpose": "Represent a water outing without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "hd-universe",
+      "label": "HD Universe",
+      "world": "Night sky and bodygraph",
+      "palette": {
+        "ink": "#0C1124",
+        "accent": "#E8B85A",
+        "fillSoft": "#EBE7FB",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "ai-provenance": {
+          "strokeWidth": 1.45
+        }
+      },
+      "slots": [
+        {
+          "id": "hd-universe-bodygraph",
+          "label": "Bodygraph",
+          "purpose": "Open the full Human Design chart.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-type",
+          "label": "Type",
+          "purpose": "Show the chart's Human Design type.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-strategy",
+          "label": "Strategy",
+          "purpose": "Show the strategy associated with the type.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-authority",
+          "label": "Authority",
+          "purpose": "Show the chart's decision-making authority.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-profile-lines",
+          "label": "Profile lines",
+          "purpose": "Pair the profile's conscious and unconscious lines.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-defined-center",
+          "label": "Defined center",
+          "purpose": "Identify a consistently defined center in a chart.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-open-center",
+          "label": "Open center",
+          "purpose": "Identify a center without definition.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-channel",
+          "label": "Channel",
+          "purpose": "Inspect the connection between two centers.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-gate",
+          "label": "Gate",
+          "purpose": "Inspect one gate and its activations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-incarnation-cross",
+          "label": "Incarnation cross",
+          "purpose": "Inspect the chart's cross and its four gates.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-planetary-placement",
+          "label": "Planetary placement",
+          "purpose": "Review a planet's position and activation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-transit",
+          "label": "Transit",
+          "purpose": "Compare current activations against the natal chart.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-connection-chart",
+          "label": "Connection chart",
+          "purpose": "Open the composite chart for two people.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-avatar-generator",
+          "label": "Generator avatar",
+          "purpose": "Represent a Generator chart without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-avatar-projector",
+          "label": "Projector avatar",
+          "purpose": "Represent a Projector chart without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "hd-universe-avatar-reflector",
+          "label": "Reflector avatar",
+          "purpose": "Represent a Reflector chart without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "how-you-rank",
+      "label": "How You Rank",
+      "world": "Game shelf and scorepad",
+      "palette": {
+        "ink": "#3C271D",
+        "accent": "#E7A373",
+        "fillSoft": "#FCEDDD",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "sort-arrows": {
+          "strokeWidth": 1.85
+        }
+      },
+      "slots": [
+        {
+          "id": "how-you-rank-rank-ladder",
+          "label": "Ranking ladder",
+          "purpose": "Compare the ordered games in a ranking.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-pairwise-choice",
+          "label": "Pairwise choice",
+          "purpose": "Choose between two games in a ranking session.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-catalog-game",
+          "label": "Game catalog entry",
+          "purpose": "Open the record for a specific game.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-edition",
+          "label": "Edition",
+          "purpose": "Open the printing or language edition of a game.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-game-mechanic",
+          "label": "Game mechanic",
+          "purpose": "Find games by a mechanism they use.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-player-count",
+          "label": "Player count",
+          "purpose": "Show the supported range of players.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-play-length",
+          "label": "Play length",
+          "purpose": "Show the usual duration of a session.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-scorepad",
+          "label": "Scorepad",
+          "purpose": "Record scores for the current game.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-rulebook",
+          "label": "Rulebook",
+          "purpose": "Open rules for the selected edition.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-player-aid",
+          "label": "Player aid",
+          "purpose": "Open an at-a-glance rules reference.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-session-log",
+          "label": "Play session",
+          "purpose": "Record a played game and its participants.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-expansion",
+          "label": "Expansion",
+          "purpose": "Connect an add-on to its base game.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-collection-shelf",
+          "label": "Collection shelf",
+          "purpose": "Browse the games a person has collected.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-avatar-card-game",
+          "label": "Card game avatar",
+          "purpose": "Represent a card game without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-avatar-board-game",
+          "label": "Board game avatar",
+          "purpose": "Represent a board game without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "how-you-rank-avatar-party-game",
+          "label": "Party game avatar",
+          "purpose": "Represent a party game without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "buying",
+      "label": "Buying",
+      "world": "Comparison bench and purchase notebook",
+      "palette": {
+        "ink": "#4A1F0F",
+        "accent": "#F1AC93",
+        "fillSoft": "#FBE3D8",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "search": {
+          "strokeWidth": 1.8
+        }
+      },
+      "slots": [
+        {
+          "id": "buying-product",
+          "label": "Product",
+          "purpose": "Open a product record and its evidence.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-compare",
+          "label": "Compare options",
+          "purpose": "Align candidate products by criteria.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-price-history",
+          "label": "Price history",
+          "purpose": "Read observed prices over time.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-offer",
+          "label": "Offer",
+          "purpose": "Open a seller's listing and price.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-seller",
+          "label": "Seller",
+          "purpose": "Identify the merchant offering a product.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-shortlist",
+          "label": "Shortlist",
+          "purpose": "Keep candidates under active consideration.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-tradeoff",
+          "label": "Trade-off",
+          "purpose": "Show a purchase criterion with competing benefits.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-receipt",
+          "label": "Receipt",
+          "purpose": "Open the saved proof of purchase.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-warranty",
+          "label": "Warranty",
+          "purpose": "Track coverage and expiration.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-return-window",
+          "label": "Return window",
+          "purpose": "Track the remaining time to return an item.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-delivery",
+          "label": "Delivery",
+          "purpose": "Inspect shipment or pickup information.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-review-evidence",
+          "label": "Review evidence",
+          "purpose": "Open a source behind a product assessment.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-owned-item",
+          "label": "Owned item",
+          "purpose": "Find an item already purchased.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-avatar-electronics",
+          "label": "Electronics avatar",
+          "purpose": "Represent an electronics item without an image.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-avatar-home-goods",
+          "label": "Home goods avatar",
+          "purpose": "Represent a household product without an image.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "buying-avatar-outdoor-gear",
+          "label": "Outdoor gear avatar",
+          "purpose": "Represent outdoor gear without an image.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "homes",
+      "label": "Homes",
+      "world": "Listing folio and neighborhood maps",
+      "palette": {
+        "ink": "#1E2A55",
+        "accent": "#A7B4EE",
+        "fillSoft": "#E1E4F5",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "photo-library": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "homes-listing",
+          "label": "Listing",
+          "purpose": "Open a property under consideration.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-floor-plan",
+          "label": "Floor plan",
+          "purpose": "Inspect room layout and dimensions.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-bedrooms",
+          "label": "Bedrooms",
+          "purpose": "Show the number of bedrooms.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-bathrooms",
+          "label": "Bathrooms",
+          "purpose": "Show the listed bathroom count.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-lot-boundary",
+          "label": "Lot boundary",
+          "purpose": "Display the shape and area of a parcel.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-neighborhood",
+          "label": "Neighborhood",
+          "purpose": "Browse amenities and local context.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-commute",
+          "label": "Commute",
+          "purpose": "Compare travel time from a listing.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-home-tour",
+          "label": "Home tour",
+          "purpose": "Record observations from a property visit.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-inspection",
+          "label": "Inspection",
+          "purpose": "Review condition and repair findings.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-price-change",
+          "label": "Price change",
+          "purpose": "Compare current and previous list prices.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-hoa",
+          "label": "HOA",
+          "purpose": "Inspect association dues and terms.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-offer",
+          "label": "Offer",
+          "purpose": "Track the state of a property offer.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-property-tax",
+          "label": "Property tax",
+          "purpose": "Show the amount or source for a tax estimate.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-avatar-house",
+          "label": "House avatar",
+          "purpose": "Represent a detached listing without photos.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-avatar-townhome",
+          "label": "Townhome avatar",
+          "purpose": "Represent an attached listing without photos.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "homes-avatar-condo",
+          "label": "Condo avatar",
+          "purpose": "Represent a unit without photos.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "splinterlands",
+      "label": "Splinterlands",
+      "world": "Battle cards and the collection ledger",
+      "palette": {
+        "ink": "#4A1E0B",
+        "accent": "#F0B08F",
+        "fillSoft": "#F6E0D4",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "view-grid": {
+          "strokeWidth": 1.85
+        }
+      },
+      "slots": [
+        {
+          "id": "splinterlands-battle",
+          "label": "Battle",
+          "purpose": "Open a recorded battle and its teams.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-battle-rule",
+          "label": "Battle rule",
+          "purpose": "Show an active battle ruleset.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-mana-cap",
+          "label": "Mana cap",
+          "purpose": "Show the available team mana.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-unit-card",
+          "label": "Unit card",
+          "purpose": "Inspect one playable unit.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-archon",
+          "label": "Archon",
+          "purpose": "Identify the leader of the team.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-ability",
+          "label": "Ability",
+          "purpose": "Explain a card's special ability.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-element",
+          "label": "Element",
+          "purpose": "Group cards by their battle element.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-rarity",
+          "label": "Rarity",
+          "purpose": "Display the rarity of a card.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-foil",
+          "label": "Foil",
+          "purpose": "Distinguish a foil printing.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-level",
+          "label": "Level",
+          "purpose": "Show a card's current level.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-format",
+          "label": "Format",
+          "purpose": "Identify the playable battle format.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-lineup",
+          "label": "Lineup",
+          "purpose": "Inspect positions in a saved team.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-rental",
+          "label": "Rental",
+          "purpose": "Open a card's rental record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-avatar-fire",
+          "label": "Fire card avatar",
+          "purpose": "Represent a Fire card without approved artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-avatar-water",
+          "label": "Water card avatar",
+          "purpose": "Represent a Water card without approved artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "splinterlands-avatar-earth",
+          "label": "Earth card avatar",
+          "purpose": "Represent an Earth card without approved artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "finances",
+      "label": "Finances",
+      "world": "Household ledger and cash-flow charts",
+      "palette": {
+        "ink": "#4A3708",
+        "accent": "#E9C664",
+        "fillSoft": "#FBEFD2",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "clock-timeago": {
+          "strokeWidth": 1.5
+        }
+      },
+      "slots": [
+        {
+          "id": "finances-account",
+          "label": "Account",
+          "purpose": "Open a bank, card or cash account.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-transaction",
+          "label": "Transaction",
+          "purpose": "Review a posted or pending transaction.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-transfer",
+          "label": "Transfer",
+          "purpose": "Link funds moving between accounts.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-budget",
+          "label": "Budget",
+          "purpose": "Compare category spending to a plan.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-cash-flow",
+          "label": "Cash flow",
+          "purpose": "Inspect inflows and outflows over time.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-recurring-charge",
+          "label": "Recurring charge",
+          "purpose": "Review a repeating expense.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-incoming",
+          "label": "Income",
+          "purpose": "Identify money received.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-reconcile",
+          "label": "Reconcile",
+          "purpose": "Match a statement entry to recorded activity.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-savings-goal",
+          "label": "Savings goal",
+          "purpose": "Review contributions and progress.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-statement",
+          "label": "Statement",
+          "purpose": "Open a source document for an account.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-category",
+          "label": "Spending category",
+          "purpose": "Group transactions by spending purpose.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-avatar-bank",
+          "label": "Bank account avatar",
+          "purpose": "Represent a bank account without a logo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-avatar-card",
+          "label": "Credit card avatar",
+          "purpose": "Represent a credit card without a logo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "finances-avatar-cash",
+          "label": "Cash account avatar",
+          "purpose": "Represent cash held outside a bank.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "travel",
+      "label": "Travel",
+      "world": "Transit map and trip journal",
+      "palette": {
+        "ink": "#0C3B39",
+        "accent": "#96D0CA",
+        "fillSoft": "#D9EBE9",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "download-export": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "travel-itinerary",
+          "label": "Itinerary",
+          "purpose": "Open the ordered plan for a trip.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-flight",
+          "label": "Flight",
+          "purpose": "Open an air segment and its booking details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-rail",
+          "label": "Rail",
+          "purpose": "Open a train segment and its booking details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-lodging",
+          "label": "Lodging",
+          "purpose": "Review an overnight reservation or option.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-reservation",
+          "label": "Reservation",
+          "purpose": "Open a booking confirmation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-passport",
+          "label": "Passport",
+          "purpose": "Identify a travel document record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-visa",
+          "label": "Visa",
+          "purpose": "Track an entry requirement or authorization.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-destination",
+          "label": "Destination",
+          "purpose": "Open a saved place to visit.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-local-time",
+          "label": "Local time",
+          "purpose": "Show the time zone at the destination.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-packing-list",
+          "label": "Packing list",
+          "purpose": "Track items for the trip.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-ground-transport",
+          "label": "Ground transport",
+          "purpose": "Open airport transfer or car hire details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-avatar-city",
+          "label": "City avatar",
+          "purpose": "Represent a city destination without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-avatar-coast",
+          "label": "Coastal avatar",
+          "purpose": "Represent a coastal stop without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "travel-avatar-road-trip",
+          "label": "Road trip avatar",
+          "purpose": "Represent a driving itinerary without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "family-history",
+      "label": "Family History",
+      "world": "Archive folio and lineage diagrams",
+      "palette": {
+        "ink": "#19402F",
+        "accent": "#A3E0C6",
+        "fillSoft": "#D9EADF",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "ai-provenance": {
+          "strokeWidth": 1.6
+        }
+      },
+      "slots": [
+        {
+          "id": "family-history-person-record",
+          "label": "Person record",
+          "purpose": "Open a person's genealogical record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-family-tree",
+          "label": "Family tree",
+          "purpose": "Browse connected families and generations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-parent-child",
+          "label": "Parent and child",
+          "purpose": "Inspect a parent-child relationship.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-marriage",
+          "label": "Marriage",
+          "purpose": "Open a documented union or marriage event.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-birth",
+          "label": "Birth",
+          "purpose": "Identify a birth event or certificate.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-death",
+          "label": "Death",
+          "purpose": "Identify a death event or certificate.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-census",
+          "label": "Census",
+          "purpose": "Open a household entry from a census.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-parish-register",
+          "label": "Parish register",
+          "purpose": "Open a baptism, marriage or burial entry.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-record-match",
+          "label": "Record match",
+          "purpose": "Compare a source record to a proposed person.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-source-conflict",
+          "label": "Source conflict",
+          "purpose": "Inspect disagreement between records.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-ancestor-place",
+          "label": "Ancestor place",
+          "purpose": "Trace a family's historical locations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-avatar-person",
+          "label": "Person avatar",
+          "purpose": "Represent an ancestor without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-avatar-household",
+          "label": "Household avatar",
+          "purpose": "Represent a household without a photograph.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "family-history-avatar-unidentified",
+          "label": "Unidentified person avatar",
+          "purpose": "Represent a person whose identity is still unresolved.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "food",
+      "label": "Food",
+      "world": "Recipe notebook and pantry labels",
+      "palette": {
+        "ink": "#421741",
+        "accent": "#DEA6DC",
+        "fillSoft": "#F0DBEF",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "plus-add": {
+          "strokeWidth": 1.8
+        }
+      },
+      "slots": [
+        {
+          "id": "food-recipe",
+          "label": "Recipe",
+          "purpose": "Open ingredients, quantities and steps.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-ingredient",
+          "label": "Ingredient",
+          "purpose": "Open the food item referenced in a recipe.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-pantry",
+          "label": "Pantry",
+          "purpose": "Browse food already on hand.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-fridge",
+          "label": "Fridge",
+          "purpose": "Browse refrigerated food and leftovers.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-meal-plan",
+          "label": "Meal plan",
+          "purpose": "Place meals on the schedule.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-grocery-list",
+          "label": "Grocery list",
+          "purpose": "Review ingredients to buy.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-serving",
+          "label": "Servings",
+          "purpose": "Scale recipe quantities to the number of portions.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-timer",
+          "label": "Kitchen timer",
+          "purpose": "Time a cooking step.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-substitution",
+          "label": "Substitution",
+          "purpose": "Compare an alternative ingredient.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-nutrition",
+          "label": "Nutrition",
+          "purpose": "Inspect the nutrition information on record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-allergen",
+          "label": "Allergen",
+          "purpose": "Flag an ingredient that needs attention.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "food-avatar-recipe",
+          "label": "Recipe avatar",
+          "purpose": "Represent an uncaptured dish with a serving mark.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "food-avatar-produce",
+          "label": "Produce avatar",
+          "purpose": "Represent a fruit or vegetable without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "food-avatar-staple",
+          "label": "Pantry staple avatar",
+          "purpose": "Represent a dry staple without a photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "health",
+      "label": "Health",
+      "world": "Care journal and simple trend lines",
+      "palette": {
+        "ink": "#1E3C34",
+        "accent": "#AAD9CD",
+        "fillSoft": "#DFEDE7",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "clock-timeago": {
+          "strokeWidth": 1.55
+        }
+      },
+      "slots": [
+        {
+          "id": "health-symptom",
+          "label": "Symptom",
+          "purpose": "Record what was felt, when it began and how it changed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-medication",
+          "label": "Medication",
+          "purpose": "Open the record for a medicine.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-dose",
+          "label": "Dose",
+          "purpose": "Record or review when a dose was taken.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-appointment",
+          "label": "Appointment",
+          "purpose": "Open an upcoming or past visit.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-lab-result",
+          "label": "Lab result",
+          "purpose": "Inspect a result and its source document.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-vital-sign",
+          "label": "Vital sign",
+          "purpose": "Track a measured vital over time.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-sleep",
+          "label": "Sleep",
+          "purpose": "Record sleep timing and quality.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-movement",
+          "label": "Movement",
+          "purpose": "Log or review activity.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-pain-scale",
+          "label": "Pain rating",
+          "purpose": "Record a person's reported pain level.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-care-plan",
+          "label": "Care plan",
+          "purpose": "Review the recorded next steps and routines.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-provider",
+          "label": "Provider",
+          "purpose": "Open information about a clinician or practice.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "health-avatar-person",
+          "label": "Person avatar",
+          "purpose": "Represent a care profile without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "health-avatar-provider",
+          "label": "Provider avatar",
+          "purpose": "Represent a provider without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "health-avatar-lab",
+          "label": "Lab avatar",
+          "purpose": "Represent a testing provider without a logo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "languages",
+      "label": "Languages",
+      "world": "Study desk and annotated phrases",
+      "palette": {
+        "ink": "#251D5C",
+        "accent": "#B2A8EE",
+        "fillSoft": "#E3DFF7",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "voice-mic": {
+          "strokeWidth": 1.7
+        }
+      },
+      "slots": [
+        {
+          "id": "languages-word-card",
+          "label": "Word card",
+          "purpose": "Open a vocabulary item and its meanings.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-phrase",
+          "label": "Phrase",
+          "purpose": "Save a phrase with its context.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-pronunciation",
+          "label": "Pronunciation",
+          "purpose": "Listen to or inspect how a word sounds.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-speaking-practice",
+          "label": "Speaking practice",
+          "purpose": "Open a spoken exercise.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-listening-practice",
+          "label": "Listening practice",
+          "purpose": "Open a listening exercise.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-grammar",
+          "label": "Grammar",
+          "purpose": "Review a rule with examples.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-translation",
+          "label": "Translation",
+          "purpose": "Compare source and target text.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-review-stack",
+          "label": "Review stack",
+          "purpose": "Open vocabulary due for practice.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-writing-system",
+          "label": "Writing system",
+          "purpose": "Explore letters, characters or syllables.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-verb-forms",
+          "label": "Verb forms",
+          "purpose": "Compare conjugated forms.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-quiz",
+          "label": "Quiz",
+          "purpose": "Start or resume a study quiz.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-avatar-language",
+          "label": "Language avatar",
+          "purpose": "Represent a language with a script label.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-avatar-lesson",
+          "label": "Lesson avatar",
+          "purpose": "Represent a lesson without artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "languages-avatar-speaker",
+          "label": "Speaker avatar",
+          "purpose": "Represent a practice partner without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "world": "Personal Rolodex and relationship notes",
+      "palette": {
+        "ink": "#1B313E",
+        "accent": "#A7C8DD",
+        "fillSoft": "#DEE8EE",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "pencil-edit": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "people-contact",
+          "label": "Contact",
+          "purpose": "Open a person's durable record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-relationship",
+          "label": "Relationship",
+          "purpose": "Inspect a connection or relationship context.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-interaction",
+          "label": "Interaction",
+          "purpose": "Record time spent or a conversation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-follow-up",
+          "label": "Follow-up",
+          "purpose": "Track the next touch point with someone.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-birthday",
+          "label": "Birthday",
+          "purpose": "Show a birthday or its next occurrence.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-occasion",
+          "label": "Occasion",
+          "purpose": "Remember a meaningful event involving a person.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-contact-group",
+          "label": "Contact group",
+          "purpose": "Browse people by a shared relationship or context.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-shared-place",
+          "label": "Shared place",
+          "purpose": "Connect a person to a meaningful place.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-introduction",
+          "label": "Introduction",
+          "purpose": "Record how people first connected.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-preference",
+          "label": "Preference",
+          "purpose": "Remember a person's stated preferences.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-private-note",
+          "label": "Private note",
+          "purpose": "Open a personal note attached to a contact.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "people-avatar-contact",
+          "label": "Contact avatar",
+          "purpose": "Use initials until a portrait is available.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "people-avatar-couple",
+          "label": "Couple avatar",
+          "purpose": "Represent a paired contact without an image.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "people-avatar-group",
+          "label": "Group avatar",
+          "purpose": "Represent a circle without a group photo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "label": "Research",
+      "world": "Reference desk and evidence cards",
+      "palette": {
+        "ink": "#2E2719",
+        "accent": "#D2C2A0",
+        "fillSoft": "#EEE7DA",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "copy-clipboard": {
+          "strokeWidth": 1.55
+        }
+      },
+      "slots": [
+        {
+          "id": "research-question",
+          "label": "Research question",
+          "purpose": "Open the question guiding an investigation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-hypothesis",
+          "label": "Hypothesis",
+          "purpose": "Record a possible explanation to evaluate.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-bibliography",
+          "label": "Bibliography",
+          "purpose": "Browse materials cited in a project.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-paper",
+          "label": "Paper",
+          "purpose": "Open a scholarly source and its metadata.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-excerpt",
+          "label": "Excerpt",
+          "purpose": "Inspect a saved passage in its source context.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-claim",
+          "label": "Claim",
+          "purpose": "Inspect the statement being tested.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-evidence",
+          "label": "Evidence",
+          "purpose": "Open material supporting or challenging a claim.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-contradiction",
+          "label": "Contradiction",
+          "purpose": "Compare sources that disagree.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-method",
+          "label": "Method",
+          "purpose": "Document how evidence was collected or assessed.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-reading-queue",
+          "label": "Reading queue",
+          "purpose": "Find sources waiting to be read.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-synthesis",
+          "label": "Synthesis",
+          "purpose": "Open conclusions and their supporting evidence.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "research-avatar-paper",
+          "label": "Paper avatar",
+          "purpose": "Represent a paper without a cover image.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "research-avatar-archive",
+          "label": "Archive avatar",
+          "purpose": "Represent a repository without a logo.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "research-avatar-dataset",
+          "label": "Dataset avatar",
+          "purpose": "Represent a dataset without a cover image.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "scriptures",
+      "label": "Scriptures",
+      "world": "Reading ribbon and study margins",
+      "palette": {
+        "ink": "#1A2B3F",
+        "accent": "#A5BFDE",
+        "fillSoft": "#DDE4EC",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "photo-library": {
+          "strokeWidth": 1.55
+        }
+      },
+      "slots": [
+        {
+          "id": "scriptures-volume",
+          "label": "Volume",
+          "purpose": "Open a scripture collection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-book",
+          "label": "Book",
+          "purpose": "Open a book within a volume.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-chapter",
+          "label": "Chapter",
+          "purpose": "Jump to the selected chapter.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-verse",
+          "label": "Verse",
+          "purpose": "Select one verse or open its details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-cross-reference",
+          "label": "Cross-reference",
+          "purpose": "Follow a link to a related passage.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-study-note",
+          "label": "Study note",
+          "purpose": "Open an annotation attached to a passage.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-highlight",
+          "label": "Highlight",
+          "purpose": "Mark a passage for later reading.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-reading-plan",
+          "label": "Reading plan",
+          "purpose": "Track scheduled readings and progress.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-topic",
+          "label": "Topic",
+          "purpose": "Open passages grouped by subject.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-translation",
+          "label": "Translation",
+          "purpose": "Compare editions or translations.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-memorize",
+          "label": "Memorize",
+          "purpose": "Review a passage saved for memorization.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-avatar-volume",
+          "label": "Volume avatar",
+          "purpose": "Represent a scripture volume without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-avatar-reading",
+          "label": "Reading avatar",
+          "purpose": "Represent a reading-plan entry without artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "scriptures-avatar-study",
+          "label": "Study avatar",
+          "purpose": "Represent a saved study topic without artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "moving",
+      "label": "Moving",
+      "world": "Packing labels and room plans",
+      "palette": {
+        "ink": "#3A1F2D",
+        "accent": "#D7ADC3",
+        "fillSoft": "#F2E1EA",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "refresh-sync": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "moving-box",
+          "label": "Box",
+          "purpose": "Open a labelled box and its contents.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-room",
+          "label": "Room",
+          "purpose": "Group items by the room they belong in.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-inventory",
+          "label": "Inventory",
+          "purpose": "Browse the household moving inventory.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-label",
+          "label": "Packing label",
+          "purpose": "Identify or print the label for a box.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-fragile",
+          "label": "Fragile",
+          "purpose": "Mark items that need careful handling.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-truck",
+          "label": "Moving truck",
+          "purpose": "Review transport and loading details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-storage-unit",
+          "label": "Storage unit",
+          "purpose": "Find items in temporary storage.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-checklist",
+          "label": "Move checklist",
+          "purpose": "Track tasks before and after moving day.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-quote",
+          "label": "Mover quote",
+          "purpose": "Compare an estimate from a moving company.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-handoff",
+          "label": "Key handoff",
+          "purpose": "Track when access changes hands.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-donation",
+          "label": "Donation",
+          "purpose": "Track items set aside to give away.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-avatar-room",
+          "label": "Room avatar",
+          "purpose": "Represent a room without a photograph.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-avatar-box",
+          "label": "Box avatar",
+          "purpose": "Represent a box without a photograph.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "moving-avatar-mover",
+          "label": "Moving company avatar",
+          "purpose": "Represent a mover without a logo.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "label": "Music",
+      "world": "Waveforms, studio notes and physical sleeves",
+      "palette": {
+        "ink": "#0F3D46",
+        "accent": "#8FD3DF",
+        "fillSoft": "#D8EAEE",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "audio-file": {
+          "strokeWidth": 1.55
+        }
+      },
+      "slots": [
+        {
+          "id": "music-track",
+          "label": "Track",
+          "purpose": "Open metadata for a song or recording.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-album",
+          "label": "Album",
+          "purpose": "Browse tracks in a release.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-artist",
+          "label": "Artist",
+          "purpose": "Open the credited artist's record.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-playlist",
+          "label": "Playlist",
+          "purpose": "Open the ordered listening list.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-lyrics",
+          "label": "Lyrics",
+          "purpose": "Open the lyrics or a writing draft.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-demo",
+          "label": "Demo",
+          "purpose": "Identify a recording used to develop a song.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-take",
+          "label": "Take",
+          "purpose": "Compare performances captured in a session.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-waveform",
+          "label": "Waveform",
+          "purpose": "Navigate by position in an audio recording.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-tempo",
+          "label": "Tempo",
+          "purpose": "Show the pulse in beats per minute.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-musical-key",
+          "label": "Musical key",
+          "purpose": "Identify the key of a song or recording.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-mix",
+          "label": "Mix",
+          "purpose": "Track a mix version and its notes.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "music-avatar-artist",
+          "label": "Artist avatar",
+          "purpose": "Represent an artist without a portrait.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "music-avatar-album",
+          "label": "Album avatar",
+          "purpose": "Represent a release without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "music-avatar-recording",
+          "label": "Recording avatar",
+          "purpose": "Represent an audio item without artwork.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "label": "Memory",
+      "world": "Indexed library and revision margins",
+      "palette": {
+        "ink": "#323D1D",
+        "accent": "#CBDBA9",
+        "fillSoft": "#E7EBD6",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "copy-clipboard": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "memory-document",
+          "label": "Document",
+          "purpose": "Open a saved document.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-prompt",
+          "label": "Prompt",
+          "purpose": "Open reusable instructions for an AI.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-folder",
+          "label": "Folder",
+          "purpose": "Browse items grouped in the library.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-version-stack",
+          "label": "Version history",
+          "purpose": "Browse prior versions of a saved item.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-difference",
+          "label": "Version comparison",
+          "purpose": "Inspect the changes between versions.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-related",
+          "label": "Related material",
+          "purpose": "Find linked documents and prompts.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-classification",
+          "label": "Classification",
+          "purpose": "Review a document's library labels.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-pinned",
+          "label": "Pinned item",
+          "purpose": "Locate items kept at the top of a collection.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-saved-search",
+          "label": "Saved search",
+          "purpose": "Run a previously saved library query.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-avatar-document",
+          "label": "Document avatar",
+          "purpose": "Represent a document without a thumbnail.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-avatar-prompt",
+          "label": "Prompt avatar",
+          "purpose": "Represent a reusable prompt without a thumbnail.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "memory-avatar-folder",
+          "label": "Folder avatar",
+          "purpose": "Represent a collection without cover art.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    },
+    {
+      "id": "life",
+      "label": "Life",
+      "world": "Family directory and the owner's reference shelf",
+      "palette": {
+        "ink": "#15211C",
+        "accent": "#B9DF88",
+        "fillSoft": "#E8F0DA",
+        "strokeWidth": 1.5
+      },
+      "overrides": {
+        "question-deep": {
+          "strokeWidth": 1.65
+        }
+      },
+      "slots": [
+        {
+          "id": "life-site-directory",
+          "label": "Site directory",
+          "purpose": "Browse the family of independent sites.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-family-link",
+          "label": "Family link",
+          "purpose": "Open a related Assist site.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-support-ticket",
+          "label": "Support ticket",
+          "purpose": "Open a problem reported to Assist With Life.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-feedback-note",
+          "label": "Feedback note",
+          "purpose": "Open a submitted idea or observation.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-design-guide",
+          "label": "Design guide",
+          "purpose": "Open the current family design reference.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-shared-kit",
+          "label": "Shared kit",
+          "purpose": "Find reusable code and its sync details.",
+          "kind": "icon",
+          "status": "crafted"
+        },
+        {
+          "id": "life-avatar-space",
+          "label": "Space avatar",
+          "purpose": "Represent an Assist site without a brand mark.",
+          "kind": "avatar",
+          "status": "crafted"
+        },
+        {
+          "id": "life-avatar-owner",
+          "label": "Owner avatar",
+          "purpose": "Represent the owner when a portrait is unavailable.",
+          "kind": "avatar",
+          "status": "crafted"
+        }
+      ]
+    }
+  ]
+}

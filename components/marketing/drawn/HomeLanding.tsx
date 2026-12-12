@@ -89,10 +89,10 @@ export function HomeLanding() {
             proposes and decide what stays.
           </p>
           <div className="fh-actions">
-            <SafeLink className="fh-button" href="/sign-up" prefetch={false}>
+            <SafeLink className="fh-button folio-press" href="/sign-up" prefetch={false}>
               Start your private vault
             </SafeLink>
-            <SafeLink className="fh-button fh-secondary" href="#connect">
+            <SafeLink className="fh-button fh-secondary folio-press" href="#connect">
               How to connect
             </SafeLink>
           </div>
@@ -173,7 +173,7 @@ export function HomeLanding() {
           </div>
           <ConnectDrawing />
           <div>
-            <SafeLink className="fh-button" href="/ai">
+            <SafeLink className="fh-button folio-press" href="/ai">
               See setup steps →
             </SafeLink>
             <p className="fh-ai-note">

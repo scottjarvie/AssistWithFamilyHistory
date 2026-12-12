@@ -1,6 +1,5 @@
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { EvidenceExamples } from "@/components/marketing/drawn/EvidenceExamples";
-import { DrawingDefs } from "@/components/marketing/drawn/drawings";
 import "@/components/marketing/drawn/home.css";
 import type { Metadata } from "next";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -21,7 +20,6 @@ export const metadata: Metadata = createPageMetadata({
 export default function IdeasAndUsagePage() {
   return (
     <MarketingPage folio>
-      <DrawingDefs />
       <main id="main-content" tabIndex={-1} className="fh-ideas-page pt-24 pb-16">
         <div className="mx-auto max-w-4xl space-y-8 px-4 sm:px-6 lg:px-8">
           <header className="space-y-3">
