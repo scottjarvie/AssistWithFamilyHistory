@@ -95,7 +95,8 @@ uses the same bounded dashboard data.
 ## Places and explicit media
 
 The place list uses owner/active pages, preserving arbitrary name/fullName
-substring search through bounded candidate pages and continuation. Each displayed
+substring search. Search, sorts and totals cover every place, see
+[server lists](server-lists-scale.md). Each displayed
 place has exact event, citation-link and media counts from maintained per-place
 shards. Workspace headers also have exact context/research counts and the min/max
 years of all linked active events. Event year buckets track old/new date, owner,

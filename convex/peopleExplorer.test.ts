@@ -6,13 +6,15 @@ import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { seedGrant } from "../lib/mcp/testSupport";
 import { internal, api } from "./_generated/api";
-import { jobArgs, applyExplorerChanges, type ExplorerChange } from "./peopleExplorer";
+import { jobArgs, applyExplorerChanges, readPeoplePage, type ExplorerChange, type PeoplePageArgs } from "./peopleExplorer";
 import { withSearchWrites } from "./searchWrites";
 import { projectPeopleCollectionRow } from "../lib/vault/peopleCollection";
 const modules = import.meta.glob("./**/*.ts");
 const owner = "user_syntheticExplorer";
 const fields = (i: number) => ({vaultOwnerId: owner, name: {given: `Invented${i}`, surname: "Finch"}, sex: "unknown" as const, living: false, researchStatus: "basic" as const, createdAt: i, updatedAt: i});
 const setup = () => convexTest(schema, modules);
+/** The whole server read, without the sign-in step the public action adds. */
+const people = (t: ReturnType<typeof setup>, args: PeoplePageArgs) => readPeoplePage({runQuery: t.query as never}, args);
 async function build(t: ReturnType<typeof setup>) {
   while (!await t.mutation(internal.peopleExplorer.backfillStep, {})) { /* resume */ }
   while (!await t.mutation(internal.peopleExplorer.projectionStep, {})) { /* resume */ }
@@ -30,19 +32,19 @@ describe("People cursor explorer", () => {
     let cursor: string | null = null;
     const ids = new Set<string>(); let pages = 0;
     for (;;) {
-      const r = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor});
+      const r = await people(t, {vaultOwnerId: owner, cursor});
       expect(r.page.length).toBeLessThanOrEqual(50);
       if (pages === 0) expect(r.page[0].displayName).toBe("Invented104 Finch");
       for (const p of r.page) {expect(ids.has(p._id)).toBe(false); ids.add(p._id);}
       pages++; if (r.isDone) break; cursor = r.continueCursor;
     }
     expect(ids.size).toBe(105); expect(pages).toBe(3);
-    const first = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
+    const first = await people(t, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
     expect(first.page).toEqual([]);
-    const found = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
+    const found = await people(t, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
     expect(found.page.map(p => p.displayName)).toEqual(["Invented0 Finch"]);
     expect(found.isDone).toBe(true);
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, researchStatus: "complete"})).page).toEqual([]);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null, researchStatus: "complete"})).page).toEqual([]);
   });
   test("matches legacy display counts; media backfill and central writes remain exact", async () => {
     const t = setup();
@@ -52,14 +54,14 @@ describe("People cursor explorer", () => {
       return {id, mediaId};
     });
     const legacy = await t.query(internal.vault.getPeopleExplorer, {vaultOwnerId: owner});
-    const before = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null});
+    const before = await people(t, {vaultOwnerId: owner, cursor: null});
     expect(before.page).toEqual(legacy.map(projectPeopleCollectionRow));
     await build(t);
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null})).page).toEqual(before.page);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null})).page).toEqual(before.page);
     await t.run(async ctx => {const changes: ExplorerChange[] = []; await withSearchWrites(ctx, changes).db.patch(mediaId, {personIds: []}); await applyExplorerChanges(ctx, changes);});
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null})).page[0].stats.memories).toBe(0);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null})).page[0].stats.memories).toBe(0);
     await t.run(async ctx => {const changes: ExplorerChange[] = []; await withSearchWrites(ctx, changes).db.patch("media", mediaId, {personIds: [id, id]}); await applyExplorerChanges(ctx, changes);});
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null})).page[0].stats.memories).toBe(1);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null})).page[0].stats.memories).toBe(1);
     await t.run(async ctx => {const changes: ExplorerChange[] = []; await withSearchWrites(ctx, changes).db.delete(mediaId); await applyExplorerChanges(ctx, changes);});
     expect((await t.run(ctx => ctx.db.query("mediaPeople").collect()))).toEqual([]);
   });
@@ -80,7 +82,7 @@ describe("People cursor explorer", () => {
     await build(t);
     const legacy = (await t.query(internal.vault.getPeopleExplorer, {vaultOwnerId: owner})).map(projectPeopleCollectionRow);
     for (const search of [undefined, "ford par", "out 1820", "synthetic-2"]) {
-      const actual = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, search});
+      const actual = await people(t, {vaultOwnerId: owner, cursor: null, search});
       expect(actual.page).toEqual(legacy);
       expect(actual.page[0].stats).toEqual({sources: 1, imports: 1, memories: 0, documents: 1, stories: 1});
       expect(actual.page[0].latestImport).toEqual({importedAt: 2});
@@ -98,22 +100,22 @@ describe("People cursor explorer", () => {
     });
     await build(t);
     await t.run(async ctx => {const changes: ExplorerChange[]=[]; await withSearchWrites(ctx, changes).db.patch(ids.place, {fullName: "New parish"}); await applyExplorerChanges(ctx, changes);});
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, search: "new par"})).page).toHaveLength(1);
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, search: "old par"})).page).toHaveLength(0);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null, search: "new par"})).page).toHaveLength(1);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null, search: "old par"})).page).toHaveLength(0);
     await t.run(async ctx => {const changes: ExplorerChange[]=[]; await withSearchWrites(ctx, changes).db.patch(ids.source, {archivedAt: 1}); await applyExplorerChanges(ctx, changes);});
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null})).page[0].stats.sources).toBe(0);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null})).page[0].stats.sources).toBe(0);
     await t.run(async ctx => {const changes: ExplorerChange[]=[]; await withSearchWrites(ctx, changes).db.delete(ids.person); await applyExplorerChanges(ctx, changes);});
-    expect((await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null})).page).toEqual([]);
+    expect((await people(t, {vaultOwnerId: owner, cursor: null})).page).toEqual([]);
   });
   test("sparse projected searches advance 2000 candidates without skipping old matches", async () => {
     const t = setup();
     await t.run(async ctx => {for(let i=0;i<2051;i++) await ctx.db.insert("persons", fields(i));});
     await build(t);
-    const first = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
+    const first = await people(t, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
     expect(first.page).toEqual([]); expect(first.isDone).toBe(false);
-    const second = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
+    const second = await people(t, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
     expect(second.page).toEqual([]); expect(second.isDone).toBe(false);
-    const last = await t.query(internal.peopleExplorer.page, {vaultOwnerId: owner, cursor: second.continueCursor, search: "ted0 fi"});
+    const last = await people(t, {vaultOwnerId: owner, cursor: second.continueCursor, search: "ted0 fi"});
     expect(last.page.map(p=>p.displayName)).toEqual(["Invented0 Finch"]); expect(last.isDone).toBe(true);
   }, 60_000);
   test("public action enforces tenant identity", async () => {
@@ -191,11 +193,11 @@ test("evidence-heavy person edits defer and repair outside the source transactio
   }finally{vi.useRealTimers();}
 });
 
-test("pre-backfill list uses the legacy slice and creation-ascending tie order", async () => {
+test("pre-backfill list matches the legacy slice and creation-ascending tie order", async () => {
   const t=setup();await t.run(async ctx=>{for(let i=0;i<70;i++)await ctx.db.insert("persons",{...fields(i),updatedAt:42});});
   const old=(await t.query(internal.vault.getPeopleExplorer,{vaultOwnerId:owner})).map(projectPeopleCollectionRow);
-  const first=await t.query(internal.peopleExplorer.page,{vaultOwnerId:owner,cursor:null});
-  const next=await t.query(internal.peopleExplorer.page,{vaultOwnerId:owner,cursor:first.continueCursor});
+  const first=await people(t,{vaultOwnerId:owner,cursor:null});
+  const next=await people(t,{vaultOwnerId:owner,cursor:first.continueCursor});
   expect(first.page).toEqual(old.slice(0,50));expect(next.page).toEqual(old.slice(50));expect(next.isDone).toBe(true);
 });
 

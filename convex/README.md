@@ -11,7 +11,8 @@ or `convex codegen` by hand against production. See
 - Pages read through public actions in `vaultReads.ts`. Each checks the owner,
   then calls an internal query in `vault.ts` or a page module
   (`peopleExplorer.ts`, `placePages.ts`, `researchPages.ts`, `personScores.ts`,
-  `auditPages.ts`).
+  `auditPages.ts`). Places
+  [searches, sorts and counts on the server](../docs/operations/server-lists-scale.md).
 - Pages write through `vaultMutations.ts`. Source mutations use the builders in
   `searchServer.ts`, which keep search projections and owner counters in step.
 - The AI connector is `httpRoutes/mcp.ts` (transport and tool list) over

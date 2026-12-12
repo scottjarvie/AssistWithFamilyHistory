@@ -77,6 +77,7 @@ import type * as media from "../media.js";
 import type * as mediaEvidenceControl from "../mediaEvidenceControl.js";
 import type * as mediaEvidenceStorage from "../mediaEvidenceStorage.js";
 import type * as peopleExplorer from "../peopleExplorer.js";
+import type * as peopleRecords from "../peopleRecords.js";
 import type * as personEvents from "../personEvents.js";
 import type * as personHistory from "../personHistory.js";
 import type * as personScoreModel from "../personScoreModel.js";
@@ -194,6 +195,7 @@ declare const fullApi: ApiFromModules<{
   mediaEvidenceControl: typeof mediaEvidenceControl;
   mediaEvidenceStorage: typeof mediaEvidenceStorage;
   peopleExplorer: typeof peopleExplorer;
+  peopleRecords: typeof peopleRecords;
   personEvents: typeof personEvents;
   personHistory: typeof personHistory;
   personScoreModel: typeof personScoreModel;
