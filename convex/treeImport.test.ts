@@ -926,7 +926,7 @@ test("replaying a 500-person legacy receipt with ~48 KB per person hydrates all 
   expect(replayed.results).toHaveLength(500);
   expect(replayed.results.map(r => r.personId)).toEqual(expectedIds);
   expect(replayed.results.map(r => r.recordId)).toEqual(expectedIds);
-}, 20_000);
+});
 
 test("source metadata collisions are explicit by import key or FamilySearch ID and keep old values", async () => {
   const { t, send } = await setup();

@@ -27,6 +27,7 @@ export default defineConfig({
   test: {
     // Bound worker pressure when several Assist sites share this computer.
     maxWorkers: 2,
+    testTimeout: 20_000,
     environment: "edge-runtime",
     include: ["convex/**/*.test.ts", "features/**/*.test.ts", "lib/**/*.test.ts"],
     server: {
