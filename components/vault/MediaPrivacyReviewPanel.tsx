@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { mediaCardPreview } from "@/lib/media/cardPreview";
+import { uploadVaultMediaFile } from "@/lib/media/browserUploadClient";
 import {
   MEDIA_UPLOAD_ACCEPT_ATTRIBUTE, mediaUploadError,
 } from "@/lib/media/uploadContract";
@@ -68,31 +69,19 @@ function MediaPreview({ src, title }: { src: string; title: string }) {
  * Returns the server's message on failure so the caller can show the person the
  * real reason rather than a generic one.
  */
-const uploadOperationIds=new WeakMap<File,Map<string,string>>();
-
 async function uploadMediaFile(args: {
   file: File;
   personId?: string;
   mediaId?: string;
   title?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
-  const body = new FormData();
-  body.append("file", args.file);
-  body.append("title", args.title?.trim() || args.file.name);
-  if (args.personId) body.append("personIds", args.personId);
-  if (args.mediaId) body.append("mediaId", args.mediaId);
-
-  let operations=uploadOperationIds.get(args.file);
-  if(!operations){operations=new Map();uploadOperationIds.set(args.file,operations);}
-  const target=`${args.personId ?? ""}:${args.mediaId ?? ""}`;
-  const operationId=operations.get(target) ?? crypto.randomUUID();
-  operations.set(target,operationId);
-  const response = await fetch("/api/media/upload", { method: "POST", headers:{"idempotency-key":operationId}, body });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    return { ok: false, message: mediaUploadError(payload) || "The file could not be uploaded." };
-  }
-  return { ok: true };
+  const result = await uploadVaultMediaFile({
+    file: args.file,
+    title: args.title,
+    personIds: args.personId ? [args.personId] : undefined,
+    mediaId: args.mediaId,
+  });
+  return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 
 export function MediaPrivacyReviewPanel({

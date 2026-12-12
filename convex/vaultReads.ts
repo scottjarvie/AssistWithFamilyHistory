@@ -93,7 +93,11 @@ export const getPersonStoryPage = action({
 });
 
 export const getOwnedMediaFile = action({
-  args: { vaultOwnerId: v.string(), mediaId: v.string(), rendition: v.optional(v.literal("tiny")) },
+  args: {
+    vaultOwnerId: v.string(),
+    mediaId: v.string(),
+    rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
+  },
   handler: async (
     ctx,
     args,

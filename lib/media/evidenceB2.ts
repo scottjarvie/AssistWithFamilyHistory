@@ -58,6 +58,16 @@ export function loadEvidenceB2Config(bucketClass: EvidenceBucketClass): Evidence
   };
 }
 
+/** Whether both private and public B2 buckets are configured in this runtime. */
+export function hasEvidenceB2Config(): boolean {
+  try {
+    assertEvidenceBucketSeparation(loadEvidenceB2Config("private"), loadEvidenceB2Config("public"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function assertEvidenceBucketSeparation(
   privateConfig: Pick<EvidenceB2Config, "bucket" | "endpoint">,
   publicConfig: Pick<EvidenceB2Config, "bucket" | "endpoint">,

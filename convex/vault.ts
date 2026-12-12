@@ -1163,7 +1163,7 @@ export const getOwnedMediaFile = internalQuery({
   args: {
     vaultOwnerId: v.string(),
     mediaId: v.string(),
-    rendition: v.optional(v.literal("tiny")),
+    rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
   },
   handler: async (ctx, args) => {
     const owner = normalizeVaultOwnerId(args.vaultOwnerId);
@@ -1172,19 +1172,28 @@ export const getOwnedMediaFile = internalQuery({
     // One shape for "no such item" and "someone else's item" — a media route
     // must never work as an existence oracle for another person's vault.
     if (!row || row.archivedAt !== undefined || !matchesVaultOwner(row.vaultOwnerId, owner)) return null;
-    if (row.mediaState === "ready" && row.b2Renditions?.medium) {
-      const rendition = args.rendition === "tiny" ? row.b2Renditions.tiny ?? row.b2Renditions.medium
-        : row.b2Renditions.medium;
-      return {
-        b2: rendition,
-        mimeType: rendition.contentType,
-        title: row.title,
-        sizeBytes: rendition.sizeBytes,
-      };
-    }
-    if (row.mediaState === "ready" && row.b2Original && !row.b2Renditions) {
-      if (args.rendition === "tiny") return null;
-      return { b2: row.b2Original, mimeType: row.b2Original.contentType, title: row.title, sizeBytes: row.b2Original.sizeBytes };
+    if (args.rendition === "original") {
+      if (row.mediaState === "ready" && row.b2Original) {
+        return { b2: row.b2Original, mimeType: row.b2Original.contentType, title: row.title, sizeBytes: row.b2Original.sizeBytes };
+      }
+      if (row.mediaState === "ready" && (row.b2Renditions || row.externalOriginal || row.trimmedOriginal)) {
+        return null;
+      }
+    } else {
+      if (row.mediaState === "ready" && row.b2Renditions?.medium) {
+        const rendition = args.rendition === "tiny" ? row.b2Renditions.tiny ?? row.b2Renditions.medium
+          : row.b2Renditions.medium;
+        return {
+          b2: rendition,
+          mimeType: rendition.contentType,
+          title: row.title,
+          sizeBytes: rendition.sizeBytes,
+        };
+      }
+      if (row.mediaState === "ready" && row.b2Original && !row.b2Renditions) {
+        if (args.rendition === "tiny") return null;
+        return { b2: row.b2Original, mimeType: row.b2Original.contentType, title: row.title, sizeBytes: row.b2Original.sizeBytes };
+      }
     }
     if (!row.storageId) return null;
     const sizeBytes = args.rendition === "tiny"

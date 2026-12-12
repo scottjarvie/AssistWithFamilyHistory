@@ -7,6 +7,7 @@ import type { QueueWatchMinutes } from "@/components/queue2Kit/contract";
 import { QueueWatchDialog, type WatchDialogRequest } from "./QueueWatchDialog";
 import { voiceRecordingSupported } from "./voiceSupport";
 import { quickCaptureRequest } from "@/lib/queue/quickCapture";
+import { uploadVaultMediaFile } from "@/lib/media/browserUploadClient";
 
 const noSubscription = () => () => undefined;
 
@@ -17,16 +18,14 @@ function recordVoice(previous?: Blob): Promise<Queue2VoiceRecording> {
 
 async function uploadVoiceNote(voice: Blob, operationKey: string): Promise<string> {
   const file = voice instanceof File ? voice : new File([voice], "voice-note.webm", { type: voice.type || "audio/webm" });
-  const form = new FormData();
-  form.set("file", file);
-  form.set("audioKind", "voicenote");
-  form.set("title", "Quick capture voice note");
-  const response = await fetch("/api/media/upload", {
-    method: "POST", headers: { "idempotency-key": `quick-capture-${operationKey}` }, body: form,
+  const result = await uploadVaultMediaFile({
+    file,
+    audioKind: "voicenote",
+    title: "Quick capture voice note",
+    operationId: `quick-capture-${operationKey}`,
   });
-  const body = await response.json().catch(() => null) as { mediaId?: unknown } | null;
-  if (!response.ok || typeof body?.mediaId !== "string") throw new Error("The voice note could not be saved.");
-  return body.mediaId;
+  if (!result.ok) throw new Error(result.message || "The voice note could not be saved.");
+  return result.mediaId;
 }
 
 function focusable(element: HTMLElement | null): element is HTMLElement {

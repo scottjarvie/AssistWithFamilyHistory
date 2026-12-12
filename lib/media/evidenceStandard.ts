@@ -67,6 +67,16 @@ export type EvidenceFileType = (typeof EVIDENCE_FILE_TYPES)[number];
 
 export const EVIDENCE_UPLOAD_TYPES = [...EVIDENCE_IMAGE_TYPES, ...EVIDENCE_FILE_TYPES] as const;
 
+/** Extra exact-kept file types accepted for website owner uploads on B2. */
+export const WEBSITE_EXTRA_FILE_TYPES = [
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+] as const;
+export type WebsiteExtraFileType = (typeof WEBSITE_EXTRA_FILE_TYPES)[number];
+export const WEBSITE_B2_UPLOAD_TYPES = [...EVIDENCE_UPLOAD_TYPES, ...WEBSITE_EXTRA_FILE_TYPES] as const;
+
 export function isRenderedEvidenceImage(contentType: string): contentType is EvidenceImageType {
   return (EVIDENCE_IMAGE_TYPES as readonly string[]).includes(contentType.toLowerCase());
 }
@@ -200,6 +210,151 @@ function isoBrand(bytes: Uint8Array): string | null {
   return String.fromCharCode(...bytes.slice(8, 12));
 }
 
+const MP4_BRANDS = new Set([
+  "isom", "iso2", "iso3", "iso4", "iso5", "iso6",
+  "mp41", "mp42", "avc1", "M4V ", "m4v ", "M4VH", "M4VP",
+  "dash", "msnv", "mp71", "f4v ", "3gp4", "3gp5", "3gp6",
+]);
+
+function readEbmlId(bytes: Uint8Array, offset: number): { id: number; next: number } | null {
+  if (offset >= bytes.length) return null;
+  const first = bytes[offset];
+  let width = 1;
+  while (width <= 4 && (first & (1 << (8 - width))) === 0) width += 1;
+  if (width > 4 || offset + width > bytes.length) return null;
+  let id = 0;
+  for (let i = 0; i < width; i += 1) id = id * 256 + bytes[offset + i];
+  return { id, next: offset + width };
+}
+
+function readEbmlSize(bytes: Uint8Array, offset: number): { value: number; unknown: boolean; next: number } | null {
+  if (offset >= bytes.length) return null;
+  const first = bytes[offset];
+  let width = 1;
+  while (width <= 8 && (first & (1 << (8 - width))) === 0) width += 1;
+  if (width > 8 || offset + width > bytes.length) return null;
+  const mask = (1 << (8 - width)) - 1;
+  let value = first & mask;
+  let allOnes = value === mask;
+  for (let i = 1; i < width; i += 1) {
+    const byte = bytes[offset + i];
+    if (byte !== 0xff) allOnes = false;
+    value = value * 256 + byte;
+  }
+  if (allOnes) return { value: 0, unknown: true, next: offset + width };
+  if (!Number.isSafeInteger(value)) return null;
+  return { value, unknown: false, next: offset + width };
+}
+
+function readUintBigEndian(bytes: Uint8Array, offset: number, length: number): number | null {
+  if (length < 1 || length > 6 || offset + length > bytes.length) return null;
+  let value = 0;
+  for (let i = 0; i < length; i += 1) value = value * 256 + bytes[offset + i];
+  return value;
+}
+
+/**
+ * Inspect EBML/WebM container headers and Tracks (`0x1654AE6B`) to distinguish
+ * video-only, audio-only, and mixed-track WebM containers by actual TrackType.
+ */
+export function inspectWebmTracks(bytes: Uint8Array): { hasVideo: boolean; hasAudio: boolean } | null {
+  const ebmlId = readEbmlId(bytes, 0);
+  if (!ebmlId || ebmlId.id !== 0x1a45dfa3) return null;
+  const ebmlSize = readEbmlSize(bytes, ebmlId.next);
+  if (!ebmlSize || ebmlSize.unknown || ebmlSize.next + ebmlSize.value > bytes.length) return null;
+
+  const headerEnd = ebmlSize.next + ebmlSize.value;
+  let docTypeWebm = false;
+  for (let at = ebmlSize.next; at < headerEnd;) {
+    const childId = readEbmlId(bytes, at);
+    if (!childId) return null;
+    const childSize = readEbmlSize(bytes, childId.next);
+    if (!childSize || childSize.unknown || childSize.next + childSize.value > headerEnd) return null;
+    if (childId.id === 0x4282 && childSize.value === 4 && ascii(bytes, childSize.next, "webm")) {
+      docTypeWebm = true;
+    }
+    at = childSize.next + childSize.value;
+  }
+  if (!docTypeWebm) return null;
+
+  let pos = headerEnd;
+  let hasVideo = false;
+  let hasAudio = false;
+  let sawTrack = false;
+
+  while (pos < bytes.length) {
+    const segId = readEbmlId(bytes, pos);
+    if (!segId) break;
+    const segSize = readEbmlSize(bytes, segId.next);
+    if (!segSize) break;
+    const segEnd = segSize.unknown ? bytes.length : Math.min(bytes.length, segSize.next + segSize.value);
+    if (segId.id !== 0x18538067) {
+      if (segSize.unknown) break;
+      pos = segSize.next + segSize.value;
+      continue;
+    }
+    let at = segSize.next;
+    while (at < segEnd) {
+      const elId = readEbmlId(bytes, at);
+      if (!elId) break;
+      const elSize = readEbmlSize(bytes, elId.next);
+      if (!elSize) break;
+      const elEnd = elSize.unknown ? segEnd : Math.min(segEnd, elSize.next + elSize.value);
+      if (elId.id === 0x1654ae6b) {
+        let trackAt = elSize.next;
+        while (trackAt < elEnd) {
+          const entryId = readEbmlId(bytes, trackAt);
+          if (!entryId) break;
+          const entrySize = readEbmlSize(bytes, entryId.next);
+          if (!entrySize || entrySize.unknown || entrySize.next + entrySize.value > elEnd) break;
+          if (entryId.id === 0xae) {
+            let fieldAt = entrySize.next;
+            const entryEnd = entrySize.next + entrySize.value;
+            while (fieldAt < entryEnd) {
+              const fId = readEbmlId(bytes, fieldAt);
+              if (!fId) break;
+              const fSize = readEbmlSize(bytes, fId.next);
+              if (!fSize || fSize.unknown || fSize.next + fSize.value > entryEnd) break;
+              if (fId.id === 0x83) {
+                const trackType = readUintBigEndian(bytes, fSize.next, fSize.value);
+                if (trackType === 1) { hasVideo = true; sawTrack = true; }
+                else if (trackType === 2) { hasAudio = true; sawTrack = true; }
+              }
+              fieldAt = fSize.next + fSize.value;
+            }
+          }
+          trackAt = entrySize.next + entrySize.value;
+        }
+        return sawTrack ? { hasVideo, hasAudio } : null;
+      }
+      if (elId.id === 0x1f43b675 || elSize.unknown) break;
+      at = elSize.next + elSize.value;
+    }
+    break;
+  }
+  return sawTrack ? { hasVideo, hasAudio } : null;
+}
+
+/** Determine website-only exact-kept media types (GIF and video) from magic bytes. */
+export function sniffWebsiteExtraFile(bytes: Uint8Array): WebsiteExtraFileType | null {
+  if (bytes.length >= 6 && (ascii(bytes, 0, "GIF87a") || ascii(bytes, 0, "GIF89a"))) return "image/gif";
+  const brand = isoBrand(bytes);
+  if (brand === "qt  ") return "video/quicktime";
+  if (brand && MP4_BRANDS.has(brand)) return "video/mp4";
+  // Check compatible brands in the ftyp box when major brand is generic (e.g. mp42/qt).
+  if (brand && bytes.length >= 20) {
+    const boxSize = Math.min(be32(bytes, 0), bytes.length, 256);
+    for (let offset = 16; offset + 4 <= boxSize; offset += 4) {
+      const compat = String.fromCharCode(...bytes.slice(offset, offset + 4));
+      if (compat === "qt  ") return "video/quicktime";
+      if (MP4_BRANDS.has(compat)) return "video/mp4";
+    }
+  }
+  const webm = inspectWebmTracks(bytes);
+  if (webm?.hasVideo) return "video/webm";
+  return null;
+}
+
 /** Determine a non-rendered file's type from bytes, never from a header or name. */
 export function sniffEvidenceFile(bytes: Uint8Array, truncated = false): EvidenceFileType | null {
   if (ascii(bytes, 0, "%PDF-")) return "application/pdf";
@@ -273,9 +428,14 @@ export function hasEmbeddedImageMetadata(bytes: Uint8Array, contentType: string)
   return false;
 }
 
-export function assertEvidenceUploadShape(contentType: string, sizeBytes: number, cap?: number): void {
-  if (!(EVIDENCE_UPLOAD_TYPES as readonly string[]).includes(contentType.toLowerCase())) {
-    throw new Error(`This evidence upload accepts ${EVIDENCE_UPLOAD_TYPES.join(", ")}.`);
+export function assertEvidenceUploadShape(
+  contentType: string,
+  sizeBytes: number,
+  cap?: number,
+  allowedTypes: readonly string[] = EVIDENCE_UPLOAD_TYPES,
+): void {
+  if (!allowedTypes.includes(contentType.toLowerCase())) {
+    throw new Error(`This evidence upload accepts ${allowedTypes.join(", ")}.`);
   }
   const max = cap ?? (isRenderedEvidenceImage(contentType) ? EVIDENCE_ORIGINAL_MAX_BYTES : EVIDENCE_LARGE_ORIGINAL_MAX_BYTES);
   if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > max) {

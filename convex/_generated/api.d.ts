@@ -15,6 +15,8 @@ import type * as apiKeys from "../apiKeys.js";
 import type * as atlasReads from "../atlasReads.js";
 import type * as auditMaintenance from "../auditMaintenance.js";
 import type * as auditPages from "../auditPages.js";
+import type * as browserMediaControl from "../browserMediaControl.js";
+import type * as browserMediaUpload from "../browserMediaUpload.js";
 import type * as citations from "../citations.js";
 import type * as contextPackBuilder from "../contextPackBuilder.js";
 import type * as crons from "../crons.js";
@@ -130,6 +132,8 @@ declare const fullApi: ApiFromModules<{
   atlasReads: typeof atlasReads;
   auditMaintenance: typeof auditMaintenance;
   auditPages: typeof auditPages;
+  browserMediaControl: typeof browserMediaControl;
+  browserMediaUpload: typeof browserMediaUpload;
   citations: typeof citations;
   contextPackBuilder: typeof contextPackBuilder;
   crons: typeof crons;

@@ -121,6 +121,9 @@ export const redriveObjectDeletions = internalAction({
   handler: async (ctx, args): Promise<void> => {
     if (args.before === undefined) {
       await ctx.runMutation(internal.sharedPool.redriveVersionSweeps, { before: Date.now() });
+      await ctx.runMutation(internal.browserMediaControl.redriveExpiredB2Sessions, {
+        before: Date.now() - 2 * 60 * 60_000,
+      });
     }
     const store = privateStore();
     if (!store) return;

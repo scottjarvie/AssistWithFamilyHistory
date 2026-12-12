@@ -95,18 +95,56 @@ function reusableEvidence(row: Doc<"media"> | null, grant: Doc<"mcpGrants">, upl
     ));
 }
 
-/** All AI session entry points share connection, grant and boundary checks. */
+type EvidenceConnectionPrincipal = { issuer: string; subject: string; clientId: string; scopes: string[] };
+
+/** All upload session entry points share connection, grant/capability, and boundary checks. */
+export async function requireEvidenceConnection(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    principal: EvidenceConnectionPrincipal;
+    grantId?: string; uploadRef?: string; operationId?: string; relayTokenHash?: string;
+    input?: { personId: string; additionalPersonIds?: string[] };
+    succeeded?: boolean;
+  },
+): Promise<{ session: Doc<"mediaUploadSessions"> | null; grant: Doc<"mcpGrants"> }>;
+export async function requireEvidenceConnection(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    principal?: EvidenceConnectionPrincipal;
+    grantId?: string; uploadRef?: string; operationId?: string; relayTokenHash?: string;
+    input?: { personId: string; additionalPersonIds?: string[] };
+    succeeded?: boolean;
+  },
+): Promise<{ session: Doc<"mediaUploadSessions"> | null; grant: Doc<"mcpGrants"> | null }>;
 export async function requireEvidenceConnection(ctx: QueryCtx | MutationCtx, args: {
-  principal?: { issuer: string; subject: string; clientId: string; scopes: string[] };
+  principal?: EvidenceConnectionPrincipal;
   grantId?: string; uploadRef?: string; operationId?: string; relayTokenHash?: string;
   input?: { personId: string; additionalPersonIds?: string[] };
   succeeded?: boolean;
-}) {
+}): Promise<{ session: Doc<"mediaUploadSessions"> | null; grant: Doc<"mcpGrants"> | null }> {
   const session = args.uploadRef && !args.input
     ? await ctx.db.query("mediaUploadSessions").withIndex("by_ref", q => q.eq("ref", args.uploadRef!)).unique()
     : args.principal && args.operationId
       ? await ctx.db.query("mediaUploadSessions").withIndex("by_owner_operation", q => q.eq("vaultOwnerId", args.principal!.subject.trim()).eq("operationId", args.operationId!)).unique()
       : null;
+  // First-party website owner uploads use the same relay capability contract without an MCP grant.
+  if (!args.principal && !args.grantId && !args.input && session?.sourceKind === "person") {
+    if (!args.relayTokenHash || args.relayTokenHash !== session.relayTokenHash || session.grantId || session.clientId) {
+      machineError("NOT_FOUND", "The evidence upload was not found.", "Use the original upload reference.");
+    }
+    if (args.succeeded === undefined) {
+      for (const pid of session.personIds) {
+        await ownedPerson(ctx, session.vaultOwnerId, String(pid));
+      }
+      if (session.targetMediaId) {
+        const target = await ctx.db.get(session.targetMediaId);
+        if (!target || target.archivedAt !== undefined || !matchesVaultOwner(target.vaultOwnerId, session.vaultOwnerId)) {
+          machineError("NOT_FOUND", "The evidence target was not found.", "Start a new upload for the current item.");
+        }
+      }
+    }
+    return { session, grant: null };
+  }
   const id = ctx.db.normalizeId("mcpGrants", args.grantId ?? String(session?.grantId ?? ""));
   const storedGrant = id ? await ctx.db.get(id) : null;
   const principal = args.principal ?? (storedGrant && session && args.relayTokenHash === session.relayTokenHash
@@ -456,7 +494,7 @@ export const recordMcpEvidencePart = internalMutation({
     const session = resolved!;
     if (
       !session
-      || session.sourceKind !== "chosen_ai"
+      || (session.sourceKind !== "chosen_ai" && session.sourceKind !== "person")
       || session.state !== "authorized"
       || session.relayTokenHash !== args.relayTokenHash
       || session.expiresAt <= Date.now()
@@ -484,7 +522,7 @@ export const relayAuthorization = internalMutation({
     const session = resolved!;
     if (
       !session
-      || session.sourceKind !== "chosen_ai"
+      || (session.sourceKind !== "chosen_ai" && session.sourceKind !== "person")
       || session.state !== "authorized"
       || session.relayTokenHash !== args.relayTokenHash
       || session.expiresAt <= Date.now()
