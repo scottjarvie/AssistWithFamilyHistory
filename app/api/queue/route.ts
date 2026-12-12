@@ -5,8 +5,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { getAuthedConvexClient, getConvexRuntimeIssue, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { classifyConvexWriteFailure } from "@/lib/convex/writeOutcome";
-import { normalizeQueueFilters, QUEUE_SORTS } from "@/lib/queue/viewFilters";
-import { readWebsiteQueueList, websiteQueueListArgs } from "@/lib/queue/websiteReads";
+import { readWebsiteQueueList } from "@/lib/queue/websiteReads";
 
 const ContextSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), refId: z.string().min(1) }),
@@ -54,18 +53,29 @@ export async function GET(request: NextRequest) {
   if (!isConvexConfigured()) return backendUnavailable();
   try {
     const { vaultOwnerId } = await getVaultAccessContext();
-    const params = request.nextUrl.searchParams;
-    const parsedLimit = Number.parseInt(params.get("limit") ?? "25", 10);
+    const state = request.nextUrl.searchParams.get("state");
+    const priority = request.nextUrl.searchParams.get("priority");
+    const parsedLimit = Number.parseInt(request.nextUrl.searchParams.get("limit") ?? "25", 10);
     const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(parsedLimit, 50)) : 25;
     const client = await getAuthedConvexClient();
-    if(params.get("counts")==="true")return NextResponse.json({success:true,counts:await client.mutation(api.queue.queueCounts,{vaultOwnerId})});
-    const page = await readWebsiteQueueList(client, websiteQueueListArgs(
-      vaultOwnerId, normalizeQueueFilters(Object.fromEntries(params)), { numItems: limit, cursor: params.get("cursor") },
-      { sort: QUEUE_SORTS.find(sort => sort === params.get("sort")), descending: params.get("descending") === "true" || undefined },
-    ));
+    if(request.nextUrl.searchParams.get("counts")==="true")return NextResponse.json({success:true,counts:await client.mutation(api.queue.queueCounts,{vaultOwnerId})});
+    const page = await readWebsiteQueueList(client, {
+      vaultOwnerId,
+      suggestions: request.nextUrl.searchParams.get("suggestions")==="true",
+      archived: request.nextUrl.searchParams.get("archived")==="true",
+      state:
+        state === "needs_you" || state === "working" || state === "waiting_for_your_ai" || state === "done"
+          ? state
+          : undefined,
+      priority: priority === "high" || priority === "normal" || priority === "low" ? priority : undefined,
+      paginationOpts: {
+        numItems: limit,
+        cursor: request.nextUrl.searchParams.get("cursor"),
+      },
+    });
     return NextResponse.json({
       success: true,
-      surfaceState: page.page.length === 0 && !page.nextCursor ? "empty" : "ready",
+      surfaceState: page.page.length === 0 ? "empty" : "ready",
       ...page,
     });
   } catch (error) {

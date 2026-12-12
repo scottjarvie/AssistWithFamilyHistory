@@ -26,8 +26,6 @@
 import {mediaBytes,addCopies,removeStoredBytes} from "./usageLimits";
 import { v } from "convex/values";
 import { scheduleAdoptedVault } from "./peopleExplorer";
-import { clearListCounts } from "./listCounters";
-import { mergeQueueCounters } from "./queueList";
 import { deferredExplorerMutation as mutation } from "./searchServer";
 import type { TableNames } from "./_generated/dataModel";
 import { authorizeTenantMutation, handlePolicyViolationMutation } from "./access";
@@ -40,7 +38,7 @@ const OWNED_TABLES = [
   "mediaUploadSessions",
   "mediaDeduplicationReceipts",
   "mediaObjectDeletions",
-  "persons", "peopleExplorerPending",
+  "persons",
   "relationships",
   "events",
   "personEvents",
@@ -203,9 +201,6 @@ export const migrateGuestVault = mutation({
       fromVaultOwnerId,
       authenticatedDestination,
     );
-    await clearListCounts(ctx, fromVaultOwnerId);
-    if ((result.perTable.queueItems ?? 0) + (result.perTable.queueCounters ?? 0) > 0)
-      await mergeQueueCounters(ctx, authenticatedDestination, result.perTable.queueCounters ?? 0);
     await scheduleAdoptedVault(ctx, authenticatedDestination, result.perTable);
     // Moved Queue items and moved pulse counters both bypass the projection.
     // The guest's own counter may now sit beside the destination's, so collapse

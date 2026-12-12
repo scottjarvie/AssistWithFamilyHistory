@@ -2,7 +2,6 @@ import { syncMediaObjectRefs } from "./lib/mediaFootprint";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {directPlaces} from "./placeCounts";
 import { refreshPlaceAudit } from "./auditMaintenance";
-import { syncStoryRow } from "./storyList";
 import { syncMediaPeople, EXPLORER_TABLES, type ExplorerChange } from "./peopleExplorer";
 import { COUNT_TABLES, syncCount, researchOrderTime, researchCursorKey, type CountTable } from "./vaultCounts";
 import type { Doc } from "./_generated/dataModel";
@@ -70,7 +69,6 @@ export async function syncSourceCount(ctx: Pick<MutationCtx, "db" | "scheduler">
   const oldContext = table === "historicalContext" ? await ctx.db.query("vaultCountMembers").withIndex("by_record",q=>q.eq("recordId",id)).unique() : null;
   if(row && table === "researchTasks" && row.auditOpen !== (row.status !== "done")) await ctx.db.patch(id as any,{auditOpen:row.status !== "done"});
   await syncCount(ctx, table, id, row, touch);
-  if(table === "stories") await syncStoryRow(ctx, id, row);
   if(table === "places") await refreshPlaceAudit(ctx,id);
   if(table === "historicalContext") {
     const oldPlaces=(oldContext?.places??[]).filter(p=>p.kind==="context"),nextPlaces=directPlaces(ctx,table,row);

@@ -8,7 +8,7 @@ import {
 import { placeReferenceData } from "./lib/placeReferenceUpstreams";
 import { personHistoryFields } from "../lib/vault/personHistory";
 import { scoreRowFields } from "./personScoreModel";
-import { peopleExplorerPayload, storyListFacts } from "../lib/vault/peopleExplorerValidator";
+import { peopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { defineSchema, defineTable } from "convex/server";
 import { usageLimitTables } from "./usageLimitsSchema";
 import { proPassFields, proPassReceiptsTable } from "./lib/usageLimits/proPassConvex";
@@ -281,25 +281,9 @@ export default defineSchema({
   personScoreReviews: defineTable({recordId:v.string(),vaultOwnerId:v.string(),reviewedAt:v.number()})
     .index("by_record",["recordId"]).index("by_owner_review",["vaultOwnerId","reviewedAt"]),
 
-  peopleExplorerRows: defineTable({personId: v.id("persons"), vaultOwnerId: v.string(), researchStatus: v.string(), orderKey: v.string(), text: v.string(), payload: peopleExplorerPayload,
-    // The list counter bucket this row is counted under; absent until it is counted.
-    listBucket: v.optional(v.string())})
+  peopleExplorerRows: defineTable({personId: v.id("persons"), vaultOwnerId: v.string(), researchStatus: v.string(), orderKey: v.string(), text: v.string(), payload: peopleExplorerPayload})
     .index("by_person", ["personId"]).index("by_owner_order", ["vaultOwnerId", "orderKey"]).index("by_owner_status_order", ["vaultOwnerId", "researchStatus", "orderKey"]),
 
-  /** Exact per-owner list totals by filter value. Machinery, not records: never exported. */
-  listCounterShards: defineTable({vaultOwnerId: v.string(), list: v.literal("people"), shard: v.number(), counts: v.record(v.string(), v.number())})
-    .index("by_owner_list_shard", ["vaultOwnerId", "list", "shard"]),
-  /** Small sortable and filterable facts for each active story, without its text.
-   * `facts` is absent while the person's scores are being recalculated. */
-  storyListRows: defineTable({
-    storyId: v.id("stories"), vaultOwnerId: v.string(), personId: v.optional(v.id("persons")),
-    title: v.string(), kind: v.string(), status: v.union(v.literal("draft"), v.literal("review"), v.literal("published")),
-    updatedAt: v.number(), storyCreated: v.number(), facts: v.optional(storyListFacts),
-  }).index("by_story", ["storyId"]).index("by_person", ["personId"]).index("by_owner_updated", ["vaultOwnerId", "updatedAt", "storyCreated"]),
-
-  /** People whose projection refresh is scheduled, running or failed. Their list rows may be missing or old. */
-  peopleExplorerPending: defineTable({personId: v.id("persons"), vaultOwnerId: v.string()})
-    .index("by_person", ["personId"]).index("by_owner", ["vaultOwnerId"]),
   peopleExplorerFailures: defineTable({personId: v.id("persons"), reason: v.string(), failedAt: v.number(), retryAttempt: v.optional(v.number()), retryPending: v.optional(v.boolean())}).index("by_person", ["personId"]),
 
   peopleExplorerDependencyFailures: defineTable({
@@ -1759,8 +1743,6 @@ export default defineSchema({
     vaultOwnerId:v.string(), openSuggestions:v.number(), needsInput:v.number(), totalRecords:v.number(), waiting:v.number(), working:v.number(), answered:v.number(), ready:v.boolean(), updatedAt:v.number(),
     backfillCursor:v.optional(v.union(v.string(),v.null())),
     lastBackfillCursor:v.optional(v.union(v.string(),v.null())),
-    // Exact item counts for every combination of list filters, see queueList.ts.
-    buckets:v.optional(v.record(v.string(),v.number())), bucketsReady:v.optional(v.boolean()),
     lastBackfillResult:v.optional(v.object({scanned:v.number(),changed:v.number(),suggestions:v.number(),needsInput:v.number(),isDone:v.boolean(),continueCursor:v.string()})),
   }).index("by_owner",["vaultOwnerId"]),
   /**
@@ -1831,9 +1813,6 @@ export default defineSchema({
 
   queueItems: defineTable({
     counterIncluded:v.optional(v.boolean()),
-    listBucket:v.optional(v.string()),
-    // When a handoff still open now lapses. Lets a list find every lapsed item before it counts.
-    listExpiresAt:v.optional(v.number()),
     wasDismissed:v.optional(v.boolean()),
     suggestionIdeaKey:v.optional(v.string()),
     addedBy: v.optional(v.union(v.literal("person"), v.literal("ai_on_request"), v.literal("ai_suggestion"))),
@@ -1941,8 +1920,6 @@ export default defineSchema({
   })
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_updated", ["vaultOwnerId", "updatedAt"])
-    .index("by_owner_bucket_updated", ["vaultOwnerId", "listBucket", "updatedAt"])
-    .index("by_owner_list_expiry", ["vaultOwnerId", "listExpiresAt"])
     .index("by_owner_idea", ["vaultOwnerId", "suggestionIdeaKey", "wasDismissed"])
     .index("by_owner_state_updated", ["vaultOwnerId", "state", "updatedAt"])
     .index("by_owner_priority_updated", ["vaultOwnerId", "priority", "updatedAt"]),

@@ -1,8 +1,9 @@
 import { PagedStories } from "./PagedStories";
-import { loadStories } from "./actions";
+import { projectStoryRow } from "@/lib/vault/collectionRows";
 import type { Metadata } from "next";
+import { api } from "@/convex/_generated/api";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
+import { getAuthedConvexClient, getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
 import { createPageMetadata } from "@/lib/seo";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
@@ -13,9 +14,6 @@ export const metadata: Metadata = createPageMetadata({
 });
 
 export const dynamic = "force-dynamic";
-
-const STATUSES = ["draft", "review", "published"] as const;
-const WORKFLOWS = ["needs_genealogy_evidence", "needs_context_research", "ready_to_draft", "ready_to_review", "published"] as const;
 
 export default async function StoriesIndexPage({
   searchParams,
@@ -35,13 +33,11 @@ export default async function StoriesIndexPage({
   }
 
   const { vaultOwnerId } = await getVaultAccessContext();
-  const params = await searchParams;
-  const query = params.q?.trim() ? params.q : undefined;
-  const status = STATUSES.find(value => value === params.status), workflow = WORKFLOWS.find(value => value === params.workflow);
+  const client = await getAuthedConvexClient();
   let stories;
 
   try {
-    stories = await loadStories({ expectedOwner: vaultOwnerId, cursor: null, q: query, status, workflow });
+    stories = await client.action(api.vaultReads.getStoriesIndex, { vaultOwnerId });
   } catch (error) {
     const issue = getConvexRuntimeIssue(error);
     return (
@@ -51,5 +47,6 @@ export default async function StoriesIndexPage({
     );
   }
 
-  return <PagedStories key={JSON.stringify([vaultOwnerId, query, status, workflow])} owner={vaultOwnerId} initial={stories} query={query} status={status} workflow={workflow} preferenceKey={`awf.collection.stories.${vaultOwnerId}`} />;
+  const params = await searchParams;
+  return <PagedStories key={vaultOwnerId} owner={vaultOwnerId} initial={{...stories, page: stories.page.map(projectStoryRow)}} query={params.q} status={params.status} workflow={params.workflow} preferenceKey={`awf.collection.stories.${vaultOwnerId}`} />;
 }

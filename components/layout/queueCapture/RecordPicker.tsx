@@ -31,9 +31,11 @@ export function RecordPicker({ owner, choose }: { owner: string; choose(ref: Rec
           cursor: data.isDone ? null : data.continueCursor,
         };
       }
-      const data = await loadStories({ expectedOwner: owner, cursor, q: query || undefined });
+      const data = await loadStories(cursor, owner);
       return {
-        rows: data.page.map((s) => ({ kind, refId: s.id, label: s.title })),
+        rows: data.page
+          .filter((s) => s.title.toLowerCase().includes(query.toLowerCase()))
+          .map((s) => ({ kind, refId: s.id, label: s.title })),
         cursor: data.isDone ? null : data.continueCursor,
       };
     }

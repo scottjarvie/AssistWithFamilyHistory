@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { deceasedDateUnknownLabel } from "@/lib/vault/lifespan";
-import type { ListGap } from "@/lib/collections/serverList";
 import type { PeopleCollectionRow } from "@/lib/vault/peopleCollection";
 
 export type PeopleExplorerRow = PeopleCollectionRow;
@@ -29,22 +28,26 @@ const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "stories", numeric: true, compactLabel: p => p.stats.stories === 1 ? "story" : "stories", label: "Story outputs", headerLabel: "Stories", render: (p) => p.stats.stories, sortValue: (p) => p.stats.stories },
   { key: "lastImport", fact: p => p.latestImport ? "prefix" : "bare", compactLabel: "Imported", label: "Last import (UTC)", render: (p) => p.latestImport ? <UtcDate value={p.latestImport.importedAt}/> : "Never imported", sortValue: (p) => p.latestImport?.importedAt || 0 },
 ];
-export const peopleSortKeys = columns.map(column => column.key);
 const livingStatus = (person: PeopleExplorerRow) => person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased";
 const researchStates = [["not_started", "Not started"], ["basic", "Basic"], ["in_progress", "In progress"], ["thorough", "Thorough"], ["complete", "Complete"]];
 
-/** Pages of a list the server searched, filtered, sorted and counted across the whole tree. */
-export function PeopleExplorerView({ people, total = people.length, totalIsExact = true, incomplete, hasMore, stateCounts, firstStartEligible, query, status:requestedStatus, loadMoreHref, onLoadMore, busy = false, preferenceKey = "awf.collection.people.local" }: {
-  people: PeopleExplorerRow[]; /** Everyone matching the search and filter. */ total?: number; totalIsExact?: boolean; incomplete?: ListGap; hasMore?: boolean; stateCounts?: Record<string, number>;
-  firstStartEligible: boolean; query?: string; status?: string; loadMoreHref: string | null; onLoadMore?: () => void; busy?: boolean; preferenceKey?: string;
+/** Search across the vault; compare and arrange its bounded loaded result without dropping fields. */
+export function PeopleExplorerView({ people, firstStartEligible, query, status:requestedStatus, loadMoreHref, onLoadMore, searching = false, preferenceKey = "awf.collection.people.local" }: {
+  people: PeopleExplorerRow[]; firstStartEligible: boolean; query?: string; status?: string; loadMoreHref: string | null; onLoadMore?: () => void; searching?: boolean; preferenceKey?: string;
 }) {
   const status = researchStates.some(([value]) => value === requestedStatus) ? requestedStatus : "";
   const filtered = Boolean(query?.trim() || status);
+  const loadingMore = Boolean(loadMoreHref || onLoadMore || searching);
+  const countsByState = new Map<string, number>();
+  for (const person of people) {
+    const state = person.researchStatus;
+    countsByState.set(state, (countsByState.get(state) ?? 0) + 1);
+  }
   const stateOptions = researchStates.map(([value, label]) => ({
     value,
     label,
-    // A count is only shown when the server proved it for the whole tree.
-    count: stateCounts && totalIsExact ? stateCounts[value] ?? 0 : undefined,
+    // The server only returns the selected state once that facet is active.
+    count: !searching && (!status || status === value) ? countsByState.get(value) ?? 0 : undefined,
   }));
   const action = <IconAction tone="primary" icon={<Plus/>} href={firstStartEligible ? "/app/people/new" : "/app/imports"} label={firstStartEligible ? "Add someone you know" : "Import a FamilySearch capture"}/>;
 
@@ -56,7 +59,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         action,
         after: !firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />,
       }}
-      countScope={{ singular: "person", total, totalIsExact, incomplete, more: hasMore, matching: filtered, busy }} sortedByServer
+      countScope={{ singular: "person", matching: filtered, loaded: loadingMore, busy: searching }}
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
       groups={[
         { key: "living", label: "Living status", value: livingStatus },
@@ -71,7 +74,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         </p>
       ) : null}
       searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Name, FamilySearch ID, or years" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:stateOptions}]}/>}
-      emptyState={busy ? null : filtered ? (
+      emptyState={searching ? null : filtered ? (
         <div className="flex flex-wrap items-center gap-x-4 rounded-lg border border-dashed border-border bg-card px-4 py-2">
           <p className="text-sm text-muted-foreground">No people match this view.</p>
           <Button asChild variant="link" className="min-h-11 px-0 md:pointer-fine:min-h-9"><Link href="/app/people">Reset filters</Link></Button>

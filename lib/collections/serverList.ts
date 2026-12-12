@@ -24,9 +24,8 @@ export type ListOrder = { sorted: boolean; descending: boolean };
  * Why an answer does not cover the whole collection yet.
  * - `limit`: the collection is too large to read at once. The list comes in parts,
  *   each searched and ordered on its own, and `nextCursor` reaches the next part.
- * - `updating`: records are still being recalculated, so some may be missing or old.
  */
-export type ListGap = "limit" | "updating";
+export type ListGap = "limit";
 export type ListSummary = {
   /** Pass back with the same filters and sort. Null when the list is finished.
    * A page can be empty and still have one: keep going until it is null. */
@@ -173,14 +172,13 @@ export async function scanList<Page extends { scanned: number; continueCursor: s
 export function finishList(rows: ListRow[], options: Parameters<typeof sliceList>[1] & {
   facetKeys: readonly string[]; selected: Record<string, string | undefined>;
   /** What `scanList` read for this part. */ scan: { scanned: number; next: string | null };
-  updating?: boolean;
 }): ListSummary & { ids: string[]; facets: FacetCounts } {
   const { from: { window }, scan, scope } = options;
   const matching = rows.filter(row => matchesFacets(row.facets, options.selected));
   const { ids, nextCursor } = sliceList(matching, options);
   const matched = window.matched + matching.length;
   // A collection read in parts was never counted or ordered at one moment, even at its end.
-  const incomplete = window.start !== null || scan.next !== null ? "limit" : options.updating ? "updating" : undefined;
+  const incomplete = window.start !== null || scan.next !== null ? "limit" : undefined;
   return {
     ids, total: matched, totalIsExact: !incomplete, ...(incomplete ? { incomplete } : {}),
     nextCursor: nextCursor ?? (scan.next === null ? null : positionCursor(scope, { start: scan.next, matched, read: window.read + scan.scanned }, null)),

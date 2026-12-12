@@ -2,14 +2,20 @@
 
 The website People list uses `peopleExplorerRows`: validated display DTOs, exact
 per-person counts, substring search text and an ordering key. Owner/research-state
-filters use index prefixes. Search, sorts and totals cover the whole tree, see
-[server lists](server-lists-scale.md). Arbitrary substring search remains linear
-overall; MCP word search cannot reproduce its semantics.
+filters use index prefixes. “All loaded people” counts the visible rows, not an
+estimated tree total. After backfill, browsing reads 50 compact rows and one flag;
+sparse substring search scans at most 2,000 candidates / 2 MB per call, returning
+at most 50 matches. Empty pages mean progress, not completion. Arbitrary substring
+search remains linear overall; MCP word search cannot reproduce its semantics.
 
-Ordering is updated-descending / creation-ascending. Load more appends; grouping
-and selection apply to loaded rows. Filters restart traversal. Concurrent
+Ordering is updated-descending / creation-ascending. Load more appends; sorting,
+grouping and selection apply to loaded rows. Filters restart traversal. Concurrent
 edits can move rows ahead of a cursor; reload for a current traversal. Server
 loads refuse an active-tree change. Versioned cursors restart across migration.
+
+Until the projection exists, `peopleRecords.ts` builds the same rows from the
+source tables. It reads each table to its end in byte-bounded pages, one
+transaction each, so a vault with large stories or documents still opens.
 
 ## Projection maintenance without blocking source edits
 

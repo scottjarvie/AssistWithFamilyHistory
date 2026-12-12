@@ -1,18 +1,26 @@
 "use client";
-import {StoriesCollectionView, storySortKeys} from "@/components/vault/StoriesCollectionView";
-import {useListOrder, usePagedList} from "@/components/collections/usePagedList";
+import {useState} from "react";
+import {StoriesCollectionView} from "@/components/vault/StoriesCollectionView";
+import {Button} from "@/components/ui/button";
+import type {StoryCollectionRow} from "@/lib/vault/collectionRows";
 import {loadStories} from "./actions";
 
-type Page = Awaited<ReturnType<typeof loadStories>>;
-type Request = Parameters<typeof loadStories>[0];
-export function PagedStories({initial, owner, query, status, workflow, preferenceKey}: {initial: Page; owner: string; query?: string; status?: Request["status"]; workflow?: Request["workflow"]; preferenceKey: string}) {
-  const {result, error, busy, loadingMore, more, retry} = usePagedList<Page["page"][number], Page>({
-    initial, order: useListOrder(preferenceKey, storySortKeys), rowKey: story => story.id,
-    load: ({cursor, sort, descending}) => loadStories({expectedOwner: owner, cursor, q: query, status, workflow, sort: sort as Request["sort"], descending}),
-  });
-  return <><StoriesCollectionView stories={result.page} query={query} status={status} workflow={workflow} preferenceKey={preferenceKey}
-      total={result.total} totalIsExact={result.totalIsExact} incomplete={result.incomplete} hasMore={result.nextCursor !== null} collectionTotal={result.collectionTotal} facetCounts={result.facets} busy={busy} onLoadMore={more}/>
-    {(busy || loadingMore) && <p role="status" className="px-4 pb-6 sm:px-8">Loading stories…</p>}
-    {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not load stories. Reload if you changed trees, or <button className="underline" onClick={retry}>Try again</button>.</p>}
-  </>;
+type Page = {page: StoryCollectionRow[]; continueCursor: string; isDone: boolean};
+export function PagedStories({initial, owner, ...props}: {initial: Page; owner: string; query?: string; status?: string; workflow?: string; preferenceKey: string}) {
+  const [state, setState] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function more() {
+    setPending(true); setError("");
+    try {
+      const next = await loadStories(state.continueCursor, owner);
+      setState(previous => ({...next, page: [...new Map([...previous.page, ...next.page].map(row => [row.id, row])).values()]}));
+    } catch (failure) {setError(failure instanceof Error ? failure.message : "Could not load stories.");}
+    finally {setPending(false);}
+  }
+  return <><StoriesCollectionView {...props} stories={state.page} loadedOnly/>
+    <div className="px-6 pb-8">
+      {error && <p role="alert">{error}</p>}
+      {!state.isDone && <Button className="min-h-11 md:pointer-fine:min-h-9" disabled={pending} onClick={() => void more()}>{pending ? "Loading…" : "Load more stories"}</Button>}
+    </div></>;
 }

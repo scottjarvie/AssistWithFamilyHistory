@@ -41,7 +41,6 @@ type CountScope = {
 
 const GAP_NOTES: Record<ListGap, string> = {
   limit: "This list is too large to search and sort all at once. It comes in parts, each in order.",
-  updating: "Some records are still updating, so this list may be missing a few.",
 };
 
 // Allocate only from the submit handler, never while rendering.

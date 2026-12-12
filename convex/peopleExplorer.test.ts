@@ -40,8 +40,10 @@ describe("People cursor explorer", () => {
     }
     expect(ids.size).toBe(105); expect(pages).toBe(3);
     const first = await people(t, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
-    expect(first.page.map(p => p.displayName)).toEqual(["Invented0 Finch"]);
-    expect(first).toMatchObject({isDone: true, nextCursor: null, total: 1, totalIsExact: true});
+    expect(first.page).toEqual([]);
+    const found = await people(t, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
+    expect(found.page.map(p => p.displayName)).toEqual(["Invented0 Finch"]);
+    expect(found.isDone).toBe(true);
     expect((await people(t, {vaultOwnerId: owner, cursor: null, researchStatus: "complete"})).page).toEqual([]);
   });
   test("matches legacy display counts; media backfill and central writes remain exact", async () => {
@@ -105,14 +107,16 @@ describe("People cursor explorer", () => {
     await t.run(async ctx => {const changes: ExplorerChange[]=[]; await withSearchWrites(ctx, changes).db.delete(ids.person); await applyExplorerChanges(ctx, changes);});
     expect((await people(t, {vaultOwnerId: owner, cursor: null})).page).toEqual([]);
   });
-  test("a search finds the oldest of 2051 people on its first page and counts them all", async () => {
+  test("sparse projected searches advance 2000 candidates without skipping old matches", async () => {
     const t = setup();
     await t.run(async ctx => {for(let i=0;i<2051;i++) await ctx.db.insert("persons", fields(i));});
     await build(t);
-    const found = await people(t, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
-    expect(found.page.map(p => p.displayName)).toEqual(["Invented0 Finch"]);
-    expect(found).toMatchObject({isDone: true, total: 1, totalIsExact: true});
-    expect(await people(t, {vaultOwnerId: owner, cursor: null, search: "finch"})).toMatchObject({isDone: false, total: 2051, totalIsExact: true});
+    const first = await people(t, {vaultOwnerId: owner, cursor: null, search: "ted0 fi"});
+    expect(first.page).toEqual([]); expect(first.isDone).toBe(false);
+    const second = await people(t, {vaultOwnerId: owner, cursor: first.continueCursor, search: "ted0 fi"});
+    expect(second.page).toEqual([]); expect(second.isDone).toBe(false);
+    const last = await people(t, {vaultOwnerId: owner, cursor: second.continueCursor, search: "ted0 fi"});
+    expect(last.page.map(p=>p.displayName)).toEqual(["Invented0 Finch"]); expect(last.isDone).toBe(true);
   }, 60_000);
   test("public action enforces tenant identity", async () => {
     vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce");
@@ -189,7 +193,7 @@ test("evidence-heavy person edits defer and repair outside the source transactio
   }finally{vi.useRealTimers();}
 });
 
-test("pre-backfill list uses the legacy slice and creation-ascending tie order", async () => {
+test("pre-backfill list matches the legacy slice and creation-ascending tie order", async () => {
   const t=setup();await t.run(async ctx=>{for(let i=0;i<70;i++)await ctx.db.insert("persons",{...fields(i),updatedAt:42});});
   const old=(await t.query(internal.vault.getPeopleExplorer,{vaultOwnerId:owner})).map(projectPeopleCollectionRow);
   const first=await people(t,{vaultOwnerId:owner,cursor:null});

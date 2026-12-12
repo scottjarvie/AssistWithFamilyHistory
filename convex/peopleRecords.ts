@@ -59,12 +59,10 @@ const groupBy = <T, K>(rows: T[], keys: (row: T) => (K | undefined)[]) => {
   return groups;
 };
 
-/** Every active person, in the list's stored order. `complete` is false when a table was too large to finish. */
+/** Every active person, unordered. A source table is always read to its end: a cut-off table would hide people. */
 export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string) {
-  let complete = true;
   const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> => {
-    const { pages, next } = await scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), null, scanned => scanned >= PEOPLE_RECORDS.maxRows);
-    if (next !== null) complete = false;
+    const { pages } = await scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), null, () => false);
     return pages.flatMap(page => page.rows) as Compact[T][];
   };
   const [persons, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
@@ -79,7 +77,7 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
   const mediaByPerson = groupBy(media, row => row.people);
   const importsByPerson = groupBy(importRuns, row => [row.person]), importsByFsId = groupBy(importRuns, row => [row.fsId || undefined]);
 
-  const people = persons.map(person => {
+  return persons.map(person => {
     const lived = (eventsByPerson.get(person.id) ?? []).flatMap(link => eventById.get(link.event) ?? []);
     const keyPlaces = [...new Set([...person.places, ...lived.flatMap(event => event.place ?? [])])].flatMap(id => placeById.get(id) ?? []).slice(0, 2);
     const links = [`person:${person.id}`, ...lived.map(event => `event:${event.id}`)].flatMap(target => linksByTarget.get(target) ?? []);
@@ -94,7 +92,4 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
     };
     return { payload, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
   });
-  return { people, complete };
 }
-/** Rows read from any one table before the answer is marked unfinished. */
-export const PEOPLE_RECORDS = { maxRows: 1_000_000 };
