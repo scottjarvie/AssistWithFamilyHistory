@@ -57,6 +57,7 @@ import { effectiveScopes } from "../../lib/mcp/grantDefaults";
 import { deliverEvidence } from "./evidenceDelivery";
 import { buildInstructions } from "../lib/mcpConnector/contract";
 import { sendFeedbackFromMcp, sendFeedbackTool, validateSendFeedback } from "../lib/feedbackKit/feedbackMcp";
+import { queueListSummary } from "../../lib/queue/identity";
 import { storyWorkForAi } from "../vault";
 import { PERSON_CONTEXT_SECTIONS } from "../mcpFamilyHistory";
 import { buildOperationSummary, RESEARCH_CHECK_DEFINITIONS } from "../vaultCore";
@@ -1676,7 +1677,7 @@ export function createFamilyHistoryServer(
     }));
   });
   const getQueueUnion = z.discriminatedUnion("action", [
-    z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), readyOnly: z.boolean().optional().describe("When true, skip retry_scheduled items whose nextRetryAt cooldown has not elapsed yet."), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(50).default(25) }).strict(),
+    z.object({ action: z.literal("list"), suggestions: z.boolean().optional(), archived: z.boolean().optional(), readyOnly: z.boolean().optional().describe("When true, skip retry_scheduled items whose nextRetryAt cooldown has not elapsed yet."), state: z.enum(["needs_you", "working", "waiting_for_your_ai", "done"]).optional().describe("Legacy needs_you filters a flag across all work states."), priority: z.enum(["high", "normal", "low"]).optional(), view: z.enum(["summary", "full"]).optional().describe("summary (default) returns compact items; full returns each complete Queue record."), cursor: z.string().max(500).nullable().optional().describe("nextCursor from the previous page, with the same filters."), limit: z.number().int().min(1).max(50).default(25) }).strict(),
     z.object({ action: z.literal("detail"), queueItemId: id, cursor: z.string().max(500).nullable().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict(),
   ]);
   // Listed for discovery. Calls are answered by the transport before this
@@ -1701,7 +1702,7 @@ export function createFamilyHistoryServer(
     return read("family_history_get_queue", async () => {
       if (input.action === "list") {
         const limit = input.limit ?? 25;
-        return await actionCtx.runAction(queue.agentListQueueItems, {
+        const list = await actionCtx.runAction(queue.agentListQueueItems, {
           principal: queuePrincipal,
           state: input.state,
           priority: input.priority,
@@ -1713,6 +1714,7 @@ export function createFamilyHistoryServer(
           queueItemIds: grant?.boundary?.queueItemIds?.length ? grant.boundary.queueItemIds : undefined,
           paginationOpts: { numItems: limit, cursor: input.cursor ?? null },
         });
+        return input.view === "full" ? list : { ...list, page: list.page.map(queueListSummary) };
       }
       const limit = input.limit ?? 50;
       await assertSuggestionReach(input.queueItemId);

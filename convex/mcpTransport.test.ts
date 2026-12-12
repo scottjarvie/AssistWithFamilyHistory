@@ -342,7 +342,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("0aa0c86709b536ee09024acdf5a84e6d69d1bf3acfae809df90379cb9a55af45");
+      .toBe("024de8630da7dd086cf2ecad486bd767b610e8d0df37a4571ab338d1c6dcea12");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -3388,6 +3388,15 @@ test("Gen 4 milestone fixes: captureCoverage, originalAvailability external_only
     expect((allQueue.page as Array<{ _id: string }>).map(i => i._id)).toEqual(
       expect.arrayContaining([(queuedReady.item as { _id: string })._id, (queuedReady2.item as { _id: string })._id, cooldownItem._id]),
     );
+    // Compact by default, with the whole Queue's total; full records only on request.
+    expect(allQueue).toMatchObject({ total: (allQueue.page as unknown[]).length, totalIsExact: true, nextCursor: null });
+    const compactItem = (allQueue.page as Array<Record<string, unknown>>)[0]!;
+    expect(compactItem).toMatchObject({ contextCount: 0, version: expect.any(Number), summary: expect.any(String), directive: expect.any(String) });
+    expect(compactItem).not.toHaveProperty("authority");
+    const fullQueue = await call("family_history_get_queue", { action: "list", view: "full", limit: 1 });
+    expect((fullQueue.page as unknown[])[0]).toHaveProperty("authority");
+    expect(fullQueue).toMatchObject({ total: allQueue.total, isDone: false, continueCursor: fullQueue.nextCursor });
+
     const readyQueue = await call("family_history_get_queue", { action: "list", readyOnly: true });
     const readyIds = (readyQueue.page as Array<{ _id: string }>).map(i => i._id);
     expect(readyIds).toEqual(expect.arrayContaining([(queuedReady.item as { _id: string })._id, (queuedReady2.item as { _id: string })._id]));

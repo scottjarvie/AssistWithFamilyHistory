@@ -1,8 +1,8 @@
-import { getDocumentSize, v, type Infer } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import { v, type Infer } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
-import { LIST_SCAN } from "../lib/collections/serverList";
+import { LIST_SCAN, scanList } from "../lib/collections/serverList";
 import type { PeopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { personFields, personOrderKey, personText } from "./peopleExplorer";
 import { normalizeVaultOwnerId } from "./vaultCore";
@@ -18,7 +18,7 @@ type RecordTable = Infer<typeof recordTable>;
 
 const compact = {
   persons: (row: Doc<"persons">) => ({
-    id: String(row._id), key: row.fsId || String(row._id), fsId: row.fsId, orderKey: personOrderKey(row), text: personText(row), researchStatus: row.researchStatus,
+    id: String(row._id), key: row.fsId || String(row._id), fsId: row.fsId, orderKey: personOrderKey(row), text: personText(row), fields: personFields(row),
     places: [row.birth?.place?.placeId, row.death?.place?.placeId].flatMap(id => id ? [String(id)] : []),
   }),
   personEvents: (row: Doc<"personEvents">) => ({ person: String(row.personId), event: String(row.eventId) }),
@@ -43,81 +43,9 @@ export const read = internalQuery({
       .paginate({ cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
     const project = compact[table] as (row: Doc<"persons">) => unknown;
     return {
-      continueCursor: result.continueCursor, isDone: result.isDone,
+      scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
       rows: result.page.filter(row => row.archivedAt === undefined).map(project),
     };
-  },
-});
-
-/** Every active record of one table. A source table is always read to its end: a cut-off table would hide people. */
-export async function eachRecord<T extends RecordTable>(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, table: T, visit: (row: Compact[T]) => void) {
-  for (let cursor: string | null = null; ;) {
-    const page: { rows: unknown[]; continueCursor: string; isDone: boolean } = await ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor });
-    for (const row of page.rows) visit(row as Compact[T]);
-    if (page.isDone) return;
-    cursor = page.continueCursor;
-  }
-}
-/** The fields of these people as they are now, loaded again by id. A person who was archived, moved, no longer
- * has this status, or no longer matches the search is left out. Records can be large, so `checked` says how many
- * ids the answer covers, and `removed` counts those no longer active in this vault. */
-export const people = internalQuery({
-  args: { vaultOwnerId: v.string(), ids: v.array(v.string()), researchStatus: v.optional(v.string()), needle: v.optional(v.string()) },
-  handler: async (ctx, { vaultOwnerId, ids, researchStatus, needle }) => {
-    const owner = normalizeVaultOwnerId(vaultOwnerId), page: ReturnType<typeof personFields>[] = [];
-    const search = needle?.trim().toLowerCase() || undefined;
-    const visible = <T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null): row is T =>
-      !!row && row.vaultOwnerId === owner && row.archivedAt === undefined;
-    const places = new Map<Id<"places">, Doc<"places"> | null>();
-    let bytes = 0, checked = 0, removed = 0;
-    const getPlace = async (id: Id<"places">) => {
-      if (places.has(id)) return places.get(id)!;
-      const place = await ctx.db.get(id);
-      if (place) bytes += getDocumentSize(place);
-      places.set(id, place);
-      return place;
-    };
-    const matchesSearch = async (person: Doc<"persons">, query: string) => {
-      const base = personText(person);
-      if (base.toLowerCase().includes(query)) return true;
-      const seen = new Set<Id<"places">>(), keyPlaces: string[] = [];
-      const addPlace = async (id?: Id<"places">) => {
-        if (!id || seen.has(id) || keyPlaces.length >= 2) return;
-        seen.add(id);
-        const place = await getPlace(id);
-        if (visible(place)) keyPlaces.push(place.fullName || place.name);
-      };
-      await addPlace(person.birth?.place?.placeId);
-      await addPlace(person.death?.place?.placeId);
-      if (keyPlaces.length < 2) {
-        for await (const link of ctx.db.query("personEvents").withIndex("by_person", q => q.eq("personId", person._id))) {
-          bytes += getDocumentSize(link);
-          if (!visible(link)) continue;
-          const event = await ctx.db.get(link.eventId);
-          if (event) bytes += getDocumentSize(event);
-          if (!visible(event)) continue;
-          await addPlace(event.place?.placeId);
-          if (keyPlaces.length >= 2) break;
-        }
-      }
-      return [base, ...keyPlaces].join(" ").toLowerCase().includes(query);
-    };
-    while (checked < ids.length && bytes < LIST_SCAN.pageBytes) {
-      const group = ids.slice(checked, checked + 5);
-      const loaded = await Promise.all(group.map(value => {
-        const id = ctx.db.normalizeId("persons", value);
-        return id ? ctx.db.get(id) : Promise.resolve(null);
-      }));
-      for (const person of loaded) {
-        if (person) bytes += getDocumentSize(person);
-        if (!visible(person)) removed++;
-        else if ((!researchStatus || person.researchStatus === researchStatus) && (!search || await matchesSearch(person, search)))
-          page.push(personFields(person));
-        checked++;
-        if (bytes >= LIST_SCAN.pageBytes) break;
-      }
-    }
-    return { page, checked, removed };
   },
 });
 
@@ -131,12 +59,13 @@ const groupBy = <T, K>(rows: T[], keys: (row: T) => (K | undefined)[]) => {
   return groups;
 };
 
-/** Every active person, unordered, with the counts that need other tables. */
+/** Every active person, in the list's stored order. `complete` is false when a table was too large to finish. */
 export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string) {
+  let complete = true;
   const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> => {
-    const rows: Compact[T][] = [];
-    await eachRecord(ctx, vaultOwnerId, table, row => { rows.push(row); });
-    return rows;
+    const { pages, next } = await scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), null, scanned => scanned >= PEOPLE_RECORDS.maxRows);
+    if (next !== null) complete = false;
+    return pages.flatMap(page => page.rows) as Compact[T][];
   };
   const [persons, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
     load("persons"), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
@@ -150,18 +79,22 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
   const mediaByPerson = groupBy(media, row => row.people);
   const importsByPerson = groupBy(importRuns, row => [row.person]), importsByFsId = groupBy(importRuns, row => [row.fsId || undefined]);
 
-  return persons.map(person => {
+  const people = persons.map(person => {
     const lived = (eventsByPerson.get(person.id) ?? []).flatMap(link => eventById.get(link.event) ?? []);
     const keyPlaces = [...new Set([...person.places, ...lived.flatMap(event => event.place ?? [])])].flatMap(id => placeById.get(id) ?? []).slice(0, 2);
     const links = [`person:${person.id}`, ...lived.map(event => `event:${event.id}`)].flatMap(target => linksByTarget.get(target) ?? []);
     const imports = new Map([...importsByPerson.get(person.id) ?? [], ...(person.fsId ? importsByFsId.get(person.fsId) ?? [] : [])].map(run => [run.id, run.importedAt]));
-    const counts: Pick<PeopleExplorerPayload, "stats" | "latestImport"> = {
+    const payload: PeopleExplorerPayload = {
+      ...person.fields,
       stats: {
         sources: new Set(links.flatMap(link => sourceByCitation.get(link.citation) ?? [])).size, memories: mediaByPerson.get(person.id)?.length ?? 0,
         documents: documentsByKey.get(person.key)?.length ?? 0, stories: storiesByPerson.get(person.id)?.length ?? 0, imports: imports.size,
       },
       latestImport: imports.size ? { importedAt: [...imports.values()].reduce((a, b) => Math.max(a, b)) } : null,
     };
-    return { id: person.id, researchStatus: person.researchStatus, counts, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
+    return { payload, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
   });
+  return { people, complete };
 }
+/** Rows read from any one table before the answer is marked unfinished. */
+export const PEOPLE_RECORDS = { maxRows: 1_000_000 };

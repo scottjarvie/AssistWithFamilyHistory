@@ -24,6 +24,10 @@ export async function GET(request: Request) {
       backendDescription: ready.description,
       people: page.page,
       count: page.page.length,
+      total: page.total,
+      totalIsExact: page.totalIsExact,
+      ...(page.incomplete ? { incomplete: page.incomplete } : {}),
+      nextCursor: page.nextCursor,
       continueCursor: page.continueCursor,
       isDone: page.isDone,
     });
