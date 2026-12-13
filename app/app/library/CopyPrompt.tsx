@@ -30,13 +30,15 @@ export function CopyPrompt({ text, name = "prompt" }: { text: string; name?: str
   return (
     <div className="relative mt-3">
       <pre ref={body} className="whitespace-pre-wrap break-words border-l-2 border-pencil-stroke bg-surface-2 py-3 pr-14 pl-4 font-mono text-[0.8125rem] leading-6 text-ink">{text}</pre>
-      <IconActionButton
-        icon={status === "Copied" ? "check" : "copy"}
-        label={`Copy ${name}`}
-        tip={status || "Copy"}
-        onClick={copy}
-        className="absolute top-1 right-1"
-      />
+      {/* The kit button is position: relative (unlayered), so the wrapper does the placing. */}
+      <div className="absolute top-1 right-1">
+        <IconActionButton
+          icon={status === "Copied" ? "check" : "copy"}
+          label={`Copy ${name}`}
+          tip={status || "Copy"}
+          onClick={copy}
+        />
+      </div>
       <span role="status" aria-live="polite" className="sr-only">{status}</span>
     </div>
   );

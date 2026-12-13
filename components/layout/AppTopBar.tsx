@@ -26,14 +26,16 @@ interface AppTopBarProps {
   isAdmin?: boolean;
   /** Signed-in people get one-tap Add to Queue. */
   quickCapture?: boolean;
+  /** Only signed-in owners get the account menu; anonymous vault previews do not. */
+  showAccount?: boolean;
 }
 
-export function AppTopBar({ clerkEnabled, isAdmin = false, quickCapture = false }: AppTopBarProps) {
+export function AppTopBar({ clerkEnabled, isAdmin = false, quickCapture = false, showAccount = false }: AppTopBarProps) {
   return (
     <div className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2 border-b border-border bg-card/95 px-6 backdrop-blur md:flex">
       {quickCapture ? <ShellQuickCapture variant="desktop" /> : null}
       {clerkEnabled && isAdmin ? <AdminMenuLink /> : null}
-      {clerkEnabled ? <ShellUserButton /> : null}
+      {clerkEnabled && showAccount ? <ShellUserButton /> : null}
     </div>
   );
 }
