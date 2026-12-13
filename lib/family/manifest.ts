@@ -1,4 +1,4 @@
-import snapshot from "./manifest-2026-11-12.json";
+import snapshot from "./manifest-2026-12-12.json";
 
 export interface FamilySpace {
   slug: string;
@@ -16,7 +16,7 @@ function safeHref(value: unknown): string | undefined {
   } catch { /* Missing/invalid destinations stay labels. */ }
 }
 
-/** Public Life manifest snapshot, retrieved 2026-11-12. No render-time fetch. */
+/** Validates the public Life manifest snapshot without a render-time fetch. */
 export function validateFamilyManifest(value: unknown): { home: string; spaces: FamilySpace[] } | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
