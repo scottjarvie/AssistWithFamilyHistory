@@ -92,8 +92,8 @@ async function peopleFromRecords(ctx: Pick<ActionCtx, "runQuery" | "runMutation"
         .sort((a, b) => a.orderKey < b.orderKey ? -1 : 1).map(({id, counts}): Saved => [id, counts])};
     },
     show: async saved => {
-      const counts = new Map(saved), {page, checked} = await ctx.runQuery(internal.peopleRecords.people, {vaultOwnerId, ids: saved.map(([id]) => id), researchStatus});
-      return {checked, page: page.map(person => ({...person, ...counts.get(person._id)!}))};
+      const counts = new Map(saved), {page, checked, removed} = await ctx.runQuery(internal.peopleRecords.people, {vaultOwnerId, ids: saved.map(([id]) => id), researchStatus, needle: needle || undefined});
+      return {checked, removed, page: page.map(person => ({...person, ...counts.get(person._id)!}))};
     },
   });
   return {page, continueCursor: nextCursor ?? "", isDone: nextCursor === null};

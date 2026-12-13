@@ -299,7 +299,7 @@ describe("An edit between two pages never hides or repeats a place", () => {
         return t.query(reference, args);
       };
       const page = await readPlacePage({ runQuery: runQuery as never, runMutation: t.mutation as never }, { ...scope, search: "albany", cursor: null });
-      expect(page).toMatchObject({ page: [], nextCursor: null, total: 0, totalIsExact: true });
+      expect(page).toMatchObject({ page: [], nextCursor: null, total: 0, collectionTotal: change.archivedAt ? 1 : 2, totalIsExact: true });
       await t.run(({ db }) => db.patch(only, { archivedAt: undefined, name: "Albany", fullName: "Albany" }));
     }
   });
@@ -313,7 +313,43 @@ describe("An edit between two pages never hides or repeats a place", () => {
     await t.run(async ({ db }) => { for (const i of [3, 60, 61]) await db.patch(ids[i], { archivedAt: 1 }); await db.insert("places", town("Town 0 added")); });
     const rest = await readAll(cursor => placesPage(user, { sort: "name" }, cursor ?? first.nextCursor));
     expect([...first.page, ...rest.rows].map(row => row._id)).toEqual(ids.filter((_, i) => i !== 60 && i !== 61));
-    expect(rest.pages.at(-1)).toMatchObject({ total: 118, totalIsExact: true });
+    expect(rest.pages.at(-1)).toMatchObject({ total: 118, collectionTotal: 118, totalIsExact: true });
+  });
+
+  test("archiving, deleting or moving an unseen place updates both totals, while renaming out of a search preserves collectionTotal", async () => {
+    const unfiltered = setup();
+    await build(unfiltered.t);
+    const ids: Id<"places">[] = [];
+    await inBatches(unfiltered.t, 51, 51, async (db, i) => ids.push(await db.insert("places", town(`Place ${String(i).padStart(2, "0")}`))));
+    const first = await placesPage(unfiltered.user, { sort: "name" }, null);
+    expect(first).toMatchObject({ total: 51, collectionTotal: 51, totalIsExact: true });
+    expect(first.page).toHaveLength(50);
+    await unfiltered.t.run(({ db }) => db.patch(ids[50], { archivedAt: 1 }));
+    expect(await placesPage(unfiltered.user, { sort: "name" }, first.nextCursor))
+      .toMatchObject({ page: [], total: 50, collectionTotal: 50, totalIsExact: true, nextCursor: null });
+    await unfiltered.t.run(({ db }) => db.patch(ids[50], { archivedAt: undefined, vaultOwnerId: other }));
+    expect(await placesPage(unfiltered.user, { sort: "name" }, first.nextCursor))
+      .toMatchObject({ page: [], total: 50, collectionTotal: 50, totalIsExact: true, nextCursor: null });
+    await unfiltered.t.run(({ db }) => db.delete(ids[50]));
+    expect(await placesPage(unfiltered.user, { sort: "name" }, first.nextCursor))
+      .toMatchObject({ page: [], total: 50, collectionTotal: 50, totalIsExact: true, nextCursor: null });
+
+    const filtered = setup();
+    await build(filtered.t);
+    const matchIds: Id<"places">[] = [];
+    await filtered.t.run(async ({ db }) => {
+      for (let i = 0; i < 51; i++) matchIds.push(await db.insert("places", town(`Match ${String(i).padStart(2, "0")}`)));
+      await db.insert("places", town("Other"));
+    });
+    const searchedFirst = await placesPage(filtered.user, { search: "match", sort: "name" }, null);
+    expect(searchedFirst).toMatchObject({ total: 51, collectionTotal: 52, totalIsExact: true });
+    expect(searchedFirst.page).toHaveLength(50);
+    await filtered.t.run(({ db }) => db.patch(matchIds[50], { name: "Renamed", fullName: "Renamed" }));
+    expect(await placesPage(filtered.user, { search: "match", sort: "name" }, searchedFirst.nextCursor))
+      .toMatchObject({ page: [], total: 50, collectionTotal: 52, totalIsExact: true, nextCursor: null });
+    await filtered.t.run(({ db }) => db.patch(matchIds[50], { archivedAt: 1 }));
+    expect(await placesPage(filtered.user, { search: "match", sort: "name" }, searchedFirst.nextCursor))
+      .toMatchObject({ page: [], total: 50, collectionTotal: 51, totalIsExact: true, nextCursor: null });
   });
 });
 
@@ -351,6 +387,42 @@ describe("An edit or a finished projection between two pages of People", () => {
     expect((await peoplePage(user, first.continueCursor, { researchStatus: "basic" })).page[0].displayName).toBe("Renamed Finch");
     await t.run(({ db }) => db.patch(ids[50], { researchStatus: "complete" }));
     expect(await peoplePage(user, first.continueCursor, { researchStatus: "basic" })).toMatchObject({ page: [], isDone: true });
+  });
+  test("a person renamed out of a search before page 2 disappears without skipping later matches, including joined place matches", async () => {
+    const { t, user } = setup();
+    const { ids, matchTown, eventTown } = await t.run(async ({ db }) => {
+      const matchTown = await db.insert("places", town("Matchfield", { fullName: "Matchfield, England" }));
+      const eventTown = await db.insert("places", town("Matchport", { fullName: "Matchport, England" }));
+      const ids: Id<"persons">[] = [];
+      for (let i = 0; i < 52; i++) ids.push(await db.insert("persons", person(`Match ${i}`, 100 - i)));
+      const byBirthPlace = await db.insert("persons", {
+        ...person("Quiet Birth", 48),
+        birth: { place: { original: "Matchfield", placeId: matchTown } },
+      });
+      const byEventPlace = await db.insert("persons", person("Quiet Event", 47));
+      const eventId = await db.insert("events", {
+        ...scope, type: "census", place: { original: "Matchport", placeId: eventTown }, createdAt: 1, updatedAt: 1,
+      });
+      await db.insert("personEvents", { ...scope, personId: byEventPlace, eventId, role: "primary", createdAt: 1 });
+      ids.push(byBirthPlace, byEventPlace);
+      return { ids, matchTown, eventTown };
+    });
+    const first = await peoplePage(user, null, { search: "match" });
+    expect(first.page.map(row => row._id)).toEqual(ids.slice(0, 50));
+    expect(first.isDone).toBe(false);
+    await t.run(({ db }) => db.patch(ids[50], { name: { given: "Renamed", surname: "Finch" } }));
+    const second = await peoplePage(user, first.continueCursor, { search: "match" });
+    expect(second.isDone).toBe(true);
+    expect(second.page.map(row => row._id)).toEqual([ids[51], ids[52], ids[53]]);
+    await t.run(async ({ db }) => {
+      await db.patch(matchTown, { name: "Bristol", fullName: "Bristol, England" });
+      await db.patch(eventTown, { archivedAt: 1 });
+    });
+    const afterPlaceEdit = await peoplePage(user, first.continueCursor, { search: "match" });
+    expect(afterPlaceEdit.isDone).toBe(true);
+    expect(afterPlaceEdit.page.map(row => row._id)).toEqual([ids[51]]);
+    await t.run(({ db }) => db.patch(ids[51], { name: { given: "Renamed Too", surname: "Finch" } }));
+    expect(await peoplePage(user, first.continueCursor, { search: "match" })).toMatchObject({ page: [], isDone: true });
   });
 });
 

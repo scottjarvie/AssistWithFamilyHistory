@@ -58,23 +58,66 @@ export async function eachRecord<T extends RecordTable>(ctx: Pick<ActionCtx, "ru
     cursor = page.continueCursor;
   }
 }
-/** The fields of these people as they are now, loaded again by id. A person who was archived, moved or no longer
- * has this status is left out. Records can be large, so `checked` says how many ids the answer covers. */
+/** The fields of these people as they are now, loaded again by id. A person who was archived, moved, no longer
+ * has this status, or no longer matches the search is left out. Records can be large, so `checked` says how many
+ * ids the answer covers, and `removed` counts those no longer active in this vault. */
 export const people = internalQuery({
-  args: { vaultOwnerId: v.string(), ids: v.array(v.string()), researchStatus: v.optional(v.string()) },
-  handler: async (ctx, { vaultOwnerId, ids, researchStatus }) => {
+  args: { vaultOwnerId: v.string(), ids: v.array(v.string()), researchStatus: v.optional(v.string()), needle: v.optional(v.string()) },
+  handler: async (ctx, { vaultOwnerId, ids, researchStatus, needle }) => {
     const owner = normalizeVaultOwnerId(vaultOwnerId), page: ReturnType<typeof personFields>[] = [];
-    let bytes = 0, checked = 0;
+    const search = needle?.trim().toLowerCase() || undefined;
+    const visible = <T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null): row is T =>
+      !!row && row.vaultOwnerId === owner && row.archivedAt === undefined;
+    const places = new Map<Id<"places">, Doc<"places"> | null>();
+    let bytes = 0, checked = 0, removed = 0;
+    const getPlace = async (id: Id<"places">) => {
+      if (places.has(id)) return places.get(id)!;
+      const place = await ctx.db.get(id);
+      if (place) bytes += getDocumentSize(place);
+      places.set(id, place);
+      return place;
+    };
+    const matchesSearch = async (person: Doc<"persons">, query: string) => {
+      const base = personText(person);
+      if (base.toLowerCase().includes(query)) return true;
+      const seen = new Set<Id<"places">>(), keyPlaces: string[] = [];
+      const addPlace = async (id?: Id<"places">) => {
+        if (!id || seen.has(id) || keyPlaces.length >= 2) return;
+        seen.add(id);
+        const place = await getPlace(id);
+        if (visible(place)) keyPlaces.push(place.fullName || place.name);
+      };
+      await addPlace(person.birth?.place?.placeId);
+      await addPlace(person.death?.place?.placeId);
+      if (keyPlaces.length < 2) {
+        for await (const link of ctx.db.query("personEvents").withIndex("by_person", q => q.eq("personId", person._id))) {
+          bytes += getDocumentSize(link);
+          if (!visible(link)) continue;
+          const event = await ctx.db.get(link.eventId);
+          if (event) bytes += getDocumentSize(event);
+          if (!visible(event)) continue;
+          await addPlace(event.place?.placeId);
+          if (keyPlaces.length >= 2) break;
+        }
+      }
+      return [base, ...keyPlaces].join(" ").toLowerCase().includes(query);
+    };
     while (checked < ids.length && bytes < LIST_SCAN.pageBytes) {
       const group = ids.slice(checked, checked + 5);
-      for (const person of await Promise.all(group.map(id => ctx.db.get(id as Id<"persons">)))) {
-        if (!person) continue;
-        bytes += getDocumentSize(person);
-        if (person.vaultOwnerId === owner && person.archivedAt === undefined && (!researchStatus || person.researchStatus === researchStatus)) page.push(personFields(person));
+      const loaded = await Promise.all(group.map(value => {
+        const id = ctx.db.normalizeId("persons", value);
+        return id ? ctx.db.get(id) : Promise.resolve(null);
+      }));
+      for (const person of loaded) {
+        if (person) bytes += getDocumentSize(person);
+        if (!visible(person)) removed++;
+        else if ((!researchStatus || person.researchStatus === researchStatus) && (!search || await matchesSearch(person, search)))
+          page.push(personFields(person));
+        checked++;
+        if (bytes >= LIST_SCAN.pageBytes) break;
       }
-      checked += group.length;
     }
-    return { page, checked };
+    return { page, checked, removed };
   },
 });
 

@@ -91,23 +91,29 @@ export const totals = internalQuery({args: {vaultOwnerId: v.string(), kind: v.un
   return found;
 }});
 /** The chosen rows, loaded again by id. Ownership, archive state and the search are checked here, not trusted from the
- * saved order. Places can be large, so this can stop early: `checked` says how many ids the answer covers. */
+ * saved order. Places can be large, so this can stop early: `checked` says how many ids the answer covers, and `removed`
+ * counts those that were deleted, archived or moved out of this vault. */
 export const rows = internalQuery({args: {vaultOwnerId: v.string(), ids: v.array(v.string()), needle: v.optional(v.string()), counted: v.boolean()}, handler: async (ctx, args) => {
   const owner = normalizeVaultOwnerId(args.vaultOwnerId), page: PlaceRow[] = [], ids = args.ids.slice(0, PLACE_PAGE);
-  let bytes = 0, checked = 0;
+  let bytes = 0, checked = 0, removed = 0;
   while (checked < ids.length && bytes < ROWS_BYTES) {
     const group = ids.slice(checked, checked + 5);
     const found = await Promise.all(group.map(async value => {
       const id = ctx.db.normalizeId("places", value), place = id && await ctx.db.get(id);
-      if (!place) return [];
+      if (!place) return "removed" as const;
       bytes += getDocumentSize(place);
-      if (!visible(place, owner) || args.needle && !searchText(place).includes(args.needle)) return [];
-      return [{_id: place._id, name: place.name, fullName: place.fullName, type: place.type,
-        stats: args.counted ? await statsOf(ctx, owner, place._id) : {events: 0, citations: 0, media: 0}}];
+      if (!visible(place, owner)) return "removed" as const;
+      if (args.needle && !searchText(place).includes(args.needle)) return null;
+      return {_id: place._id, name: place.name, fullName: place.fullName, type: place.type,
+        stats: args.counted ? await statsOf(ctx, owner, place._id) : {events: 0, citations: 0, media: 0}};
     }));
-    page.push(...found.flat()); checked += group.length;
+    for (const item of found) {
+      if (item === "removed") removed++;
+      else if (item) page.push(item);
+    }
+    checked += group.length;
   }
-  return {page, checked};
+  return {page, checked, removed};
 }});
 /** What a person would read on one bounded page of the vault's media. Transcripts are left out. */
 export const mediaText = internalQuery({args: {vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
@@ -175,10 +181,10 @@ export async function readPlacePage(ctx: Pick<ActionCtx, "runQuery" | "runMutati
       })};
     },
     show: async saved => {
-      const {page, checked} = await ctx.runQuery(internal.placePages.rows, {vaultOwnerId, ids: saved.map(([id]) => id), needle, counted: explicit});
-      if (explicit) return {page, checked};
+      const {page, checked, removed} = await ctx.runQuery(internal.placePages.rows, {vaultOwnerId, ids: saved.map(([id]) => id), needle, counted: explicit});
+      if (explicit) return {page, checked, removed};
       const stats = new Map(saved.map(([id, events = 0, citations = 0, media = 0]) => [id, {events, citations, media}]));
-      return {checked, page: page.map(place => ({...place, stats: stats.get(String(place._id))!}))};
+      return {checked, removed, page: page.map(place => ({...place, stats: stats.get(String(place._id))!}))};
     },
   });
   return {...result, continueCursor: result.nextCursor ?? "", isDone: !result.nextCursor, mediaMode: explicit ? "explicit" : "mentions"};

@@ -55,13 +55,14 @@ export type OpenedList<Saved> = { rows: Saved[]; scanned: number; next: string |
  * One page of an ordered list. `open` reads and orders the collection and runs only
  * when a list, or the next part of a very large one, is opened. `show` loads rows
  * again by id. It may stop early, and says how many it checked; a row it leaves out
- * is gone, and is taken off the total.
+ * is taken off the matched total, and a row no longer in the collection (`removed`)
+ * is also taken off the collection total.
  */
 export async function readListPage<Saved, Shown>(ctx: Ctx, { vaultOwnerId, scope, position, mode, limit, open, show }: {
   /** Already authorized and normalized. */ vaultOwnerId: string;
   scope: unknown; position: ListPosition | null; mode: string; limit: number;
   open: (start: string | null) => Promise<OpenedList<Saved>>;
-  show: (rows: Saved[]) => Promise<{ page: Shown[]; checked: number }>;
+  show: (rows: Saved[]) => Promise<{ page: Shown[]; checked: number; removed?: number }>;
 }): Promise<ListSummary & { page: Shown[]; collectionTotal: number }> {
   const from = position ?? { start: null, saved: null, matched: 0, read: 0, mode };
   let rows: Saved[] = [], rowsAt = 0, { saved, matched, read } = from;
@@ -80,7 +81,9 @@ export async function readListPage<Saved, Shown>(ctx: Ctx, { vaultOwnerId, scope
       if (at >= rowsAt + rows.length) throw staleListCursor();
     }
     const batch = rows.slice(at - rowsAt, at - rowsAt + limit - page.length), shown = await show(batch);
-    page.push(...shown.page); at += shown.checked; matched -= shown.checked - shown.page.length;
+    page.push(...shown.page); at += shown.checked;
+    matched = Math.max(0, matched - (shown.checked - shown.page.length));
+    read = Math.max(matched, read - (shown.removed ?? 0));
   }
   if (at < size && !key) key = await saveOrder(ctx, vaultOwnerId, rows);
   // A collection read in parts was never counted or ordered at one moment, even at its end.
