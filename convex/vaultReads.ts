@@ -18,10 +18,12 @@ import {auditMetrics} from "../lib/audit/contract";
 import { researchPageArgs } from "./researchPages";
 import type { TaskPage, LogPage } from "./researchPages";
 import { pageArgs, readPeoplePage, type PeoplePageResult } from "./peopleExplorer";
+import { readStoryList, storyListArgs, type StoryListSummary } from "./storyList";
 import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { decideTenantAccess, authorizeTenantAction, type TrustBoundaryShadowEntry } from "./access";
 import type * as vaultFunctions from "./vault";
+import { STORY_PAGE } from "./vault";
 
 type VaultInternalApi = FilterApi<
   ApiFromModules<{ vault: typeof vaultFunctions }>,
@@ -117,17 +119,13 @@ export const getOwnedMediaFile = action({
   },
 });
 
-export type StoriesPage = {page: ReturnType<typeof vaultFunctions.buildStoryIndexRow>[]; isDone: boolean; continueCursor: string};
+export type StoriesPage = StoryListSummary & {page: ReturnType<typeof vaultFunctions.buildStoryIndexRow>[]; isDone: boolean; continueCursor: string};
 export const getStoriesIndex = action({
-  args: {vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null()))},
-  handler: async (ctx, args): Promise<StoriesPage> => {
+  args: {vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())), ...storyListArgs},
+  handler: async (ctx, {cursor, ...args}): Promise<StoriesPage> => {
     const vaultOwnerId = await authorizedOwner(ctx, "vault.getStoriesIndex", args.vaultOwnerId);
-    const page = await ctx.runQuery(vaultInternal.getStoriesIndex, {...args, vaultOwnerId});
-    // Each miss keeps its own read budget, just as before the projection.
-    const rows = await Promise.all(page.page.map(entry => "storyId" in entry
-      ? ctx.runQuery(vaultInternal.getStoryIndexRow, {vaultOwnerId, storyId: entry.storyId})
-      : entry));
-    return {...page, page: rows.filter((row): row is NonNullable<typeof row> => row !== null)};
+    const list = await readStoryList(ctx, vaultOwnerId, {...args, cursor}, STORY_PAGE);
+    return {...list, isDone: !list.nextCursor, continueCursor: list.nextCursor ?? ""};
   },
 });
 

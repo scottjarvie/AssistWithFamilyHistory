@@ -180,3 +180,14 @@ test("spelling variants and research text survive a completed legacy search inde
     principal, query: "Variantname", personIds: [personId], kinds: ["person", "research_finding"],
   })).toMatchObject({ results: [{ id: personId, kind: "person" }] });
 });
+
+test("indexed multi-word search requires all words and keeps the last prefix", async () => {
+  const t = convexTest(schema, modules);
+  const newest = await t.run(async ctx => {
+    for (let i = 0; i < 48; i++) await ctx.db.insert("persons", syntheticPerson(i % 2 ? "Panorama Sunrise Mountain" : "Sunrise Utah"));
+    return ctx.db.insert("persons", syntheticPerson("Utah Mountain Sunrise Panorama"));
+  });
+  while (!await t.mutation(internal.searchBackfill.step, { table: "persons" })) { /* resume */ }
+  expect(await t.query(internal.mcpFamilyHistory.search, { principal, query: "panorama sunrise mountain uta", kinds: ["person"] }))
+    .toMatchObject({ results: [{ id: newest }], totalCount: 1, totalCountExact: true, refineRequired: false });
+});

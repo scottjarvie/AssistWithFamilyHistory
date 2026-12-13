@@ -2,7 +2,7 @@ import { getDocumentSize, v, type Infer } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
-import { LIST_SCAN } from "../lib/collections/serverList";
+import { LIST_SCAN, scanList } from "../lib/collections/serverList";
 import type { PeopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
 import { personFields, personOrderKey, personText } from "./peopleExplorer";
 import { normalizeVaultOwnerId } from "./vaultCore";
@@ -18,7 +18,7 @@ type RecordTable = Infer<typeof recordTable>;
 
 const compact = {
   persons: (row: Doc<"persons">) => ({
-    id: String(row._id), key: row.fsId || String(row._id), fsId: row.fsId, orderKey: personOrderKey(row), text: personText(row), researchStatus: row.researchStatus,
+    id: String(row._id), key: row.fsId || String(row._id), fsId: row.fsId, orderKey: personOrderKey(row), text: personText(row), fields: personFields(row),
     places: [row.birth?.place?.placeId, row.death?.place?.placeId].flatMap(id => id ? [String(id)] : []),
   }),
   personEvents: (row: Doc<"personEvents">) => ({ person: String(row.personId), event: String(row.eventId) }),
@@ -40,10 +40,11 @@ export const read = internalQuery({
   handler: async (ctx, { vaultOwnerId, table, cursor }) => {
     // Every table here has the same `by_owner` index; its order is creation order.
     const result = await ctx.db.query(table as "persons").withIndex("by_owner", q => q.eq("vaultOwnerId", normalizeVaultOwnerId(vaultOwnerId)))
+      .filter(q => q.eq(q.field("archivedAt"), undefined))
       .paginate({ cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
     const project = compact[table] as (row: Doc<"persons">) => unknown;
     return {
-      continueCursor: result.continueCursor, isDone: result.isDone,
+      bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
       rows: result.page.filter(row => row.archivedAt === undefined).map(project),
     };
   },
@@ -131,15 +132,16 @@ const groupBy = <T, K>(rows: T[], keys: (row: T) => (K | undefined)[]) => {
   return groups;
 };
 
-/** Every active person, unordered, with the counts that need other tables. */
-export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string) {
+/** Active people, unordered, from `start` in the persons table up to the list limit. `scan.next` is where the rest begins.
+ * Every other table is always read to its end: a cut-off one would miscount the people who are here. */
+export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, start: string | null) {
   const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> => {
     const rows: Compact[T][] = [];
     await eachRecord(ctx, vaultOwnerId, table, row => { rows.push(row); });
     return rows;
   };
-  const [persons, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
-    load("persons"), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
+  const [scan, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
+    scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table: "persons", cursor }), start), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
   ]);
   const eventById = new Map(events.map(row => [row.id, row])), placeById = new Map(places.map(row => [row.id, row.name]));
   const activeSources = new Set(sources.map(row => row.id));
@@ -150,18 +152,20 @@ export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, va
   const mediaByPerson = groupBy(media, row => row.people);
   const importsByPerson = groupBy(importRuns, row => [row.person]), importsByFsId = groupBy(importRuns, row => [row.fsId || undefined]);
 
-  return persons.map(person => {
+  const people = (scan.pages.flatMap(page => page.rows) as Compact["persons"][]).map(person => {
     const lived = (eventsByPerson.get(person.id) ?? []).flatMap(link => eventById.get(link.event) ?? []);
     const keyPlaces = [...new Set([...person.places, ...lived.flatMap(event => event.place ?? [])])].flatMap(id => placeById.get(id) ?? []).slice(0, 2);
     const links = [`person:${person.id}`, ...lived.map(event => `event:${event.id}`)].flatMap(target => linksByTarget.get(target) ?? []);
     const imports = new Map([...importsByPerson.get(person.id) ?? [], ...(person.fsId ? importsByFsId.get(person.fsId) ?? [] : [])].map(run => [run.id, run.importedAt]));
-    const counts: Pick<PeopleExplorerPayload, "stats" | "latestImport"> = {
+    const payload: PeopleExplorerPayload = {
+      ...person.fields,
       stats: {
         sources: new Set(links.flatMap(link => sourceByCitation.get(link.citation) ?? [])).size, memories: mediaByPerson.get(person.id)?.length ?? 0,
         documents: documentsByKey.get(person.key)?.length ?? 0, stories: storiesByPerson.get(person.id)?.length ?? 0, imports: imports.size,
       },
       latestImport: imports.size ? { importedAt: [...imports.values()].reduce((a, b) => Math.max(a, b)) } : null,
     };
-    return { id: person.id, researchStatus: person.researchStatus, counts, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
+    return { payload, orderKey: person.orderKey, text: [person.text, ...keyPlaces].join(" ").toLowerCase() };
   });
+  return { people, scan };
 }

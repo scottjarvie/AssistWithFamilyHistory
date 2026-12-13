@@ -9,3 +9,9 @@ export const peopleExplorerPayload = v.object({
   latestImport: v.union(v.object({importedAt: v.number()}), v.null()),
 });
 export type PeopleExplorerPayload = Infer<typeof peopleExplorerPayload>;
+/** What the Stories list shows, filters and sorts by that belongs to the linked person. */
+export const storyListFacts = v.object({
+  person: v.string(), workflow: v.string(), sources: v.number(), places: v.number(),
+  context: v.number(), ready: v.number(), warnings: v.number(),
+});
+export type StoryListFacts = Infer<typeof storyListFacts>;
