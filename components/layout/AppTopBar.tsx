@@ -3,7 +3,7 @@
 /**
  * GEN-82: Desktop top bar for the authenticated app shell.
  *
- * Adds the conventional top-right user menu (Clerk `<UserButton>`) that the
+ * Adds the conventional top-right account menu (Taste Kit profile menu) that the
  * sidebar-only layout was missing. Sits to the right of the sidebar on
  * desktop and is `md:hidden` on mobile, where the existing AppMobileNav
  * already exposes the account drawer.
@@ -33,7 +33,7 @@ export function AppTopBar({ clerkEnabled, isAdmin = false, quickCapture = false 
     <div className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2 border-b border-border bg-card/95 px-6 backdrop-blur md:flex">
       {quickCapture ? <ShellQuickCapture variant="desktop" /> : null}
       {clerkEnabled && isAdmin ? <AdminMenuLink /> : null}
-      {clerkEnabled ? <ShellUserButton elements={{ userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} /> : null}
+      {clerkEnabled ? <ShellUserButton /> : null}
     </div>
   );
 }

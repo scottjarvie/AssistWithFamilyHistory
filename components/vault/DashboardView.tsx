@@ -7,6 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PedigreeSketch } from "@/components/design/PedigreeSketch";
+import { SectionHeader } from "@/components/design/SectionHeader";
 import { SectionGlyph, type SectionGlyphKind } from "@/components/design/SectionGlyph";
 import { FolioIcon } from "@/components/icons/FolioIcon";
 import { UtcDate } from "@/components/design/UtcDate";
@@ -54,32 +55,24 @@ function statusLabel(value: string | null | undefined) {
   return (value ?? "").replace(/_/g, " ").trim();
 }
 
-/** A de-boxed studio section: hairline rule, display heading, one count, named way in. */
+/** A studio section under a Ledger-line header (Taste Law 31): glyph, title, count pill, rule, named way in. */
 function StudioSection({ id, title, glyph, count, countLabel, summary, href, linkLabel, className = "", children }: {
   id: string; title: string; glyph: SectionGlyphKind; count?: number; countLabel?: string; summary?: ReactNode;
   href: string; linkLabel: string; className?: string; children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className={`min-w-0 border-t border-foreground/20 pt-4 ${className}`}>
-      <header className="flex items-start gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 id={id} className="flex items-center gap-2 font-display text-2xl font-semibold leading-tight text-foreground">
-            <SectionGlyph kind={glyph} className="h-4 w-4 shrink-0 text-muted-foreground" />
-            {title}
-          </h2>
-          {summary ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{summary}</p> : null}
-        </div>
-        {typeof count === "number" ? (
-          <p className="shrink-0 text-right">
-            <span className="block font-display text-3xl leading-none tabular-nums text-foreground">{figure(count)}</span>
-            {countLabel ? <span className="mt-1 block font-mono text-[11px] text-muted-foreground">{countLabel}</span> : null}
-          </p>
-        ) : null}
-      </header>
-      <div className="mt-2 min-w-0">{children}</div>
-      <Link href={href} className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline">
-        {linkLabel}<span aria-hidden="true">&nbsp;→</span>
-      </Link>
+    <section aria-labelledby={id} className={`min-w-0 ${className}`}>
+      <SectionHeader
+        id={id}
+        title={title}
+        glyph={glyph}
+        count={typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : undefined}
+        countText={typeof count === "number" ? figure(count) : undefined}
+        countLabel={typeof count === "number" ? `${figure(count)} ${countLabel ?? ""}`.trim() : undefined}
+        action={{ href, label: linkLabel }}
+        sub={summary}
+      />
+      <div className="min-w-0">{children}</div>
     </section>
   );
 }

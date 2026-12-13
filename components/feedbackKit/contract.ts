@@ -1,6 +1,6 @@
-// assist-feedback-kit-contract v1.0.0 sha256:1fbb0a6ae0b747d5f4d43dcc7f1a4f8e013b14a884be9519f93a47242989cbb5
+// assist-feedback-kit-contract v1.1.0 sha256:31c3e8a20bdc04f7119e54a54a97d197ecaf4358142bc4ba8c8921f28be4e4be
 // Synced from assistwithlife shared/feedback-kit/contract.ts. Do not edit here; change it upstream and re-sync.
-export const FEEDBACK_CONTRACT_VERSION = "1.0.0";
+export const FEEDBACK_CONTRACT_VERSION = "1.1.0";
 export const FEEDBACK_PRODUCT_IDS = [
   "assist-with-life", "assist-with-finances", "assist-with-buying", "assist-with-music",
   "assist-with-memory", "assist-with-moving", "assist-with-homes", "assist-with-family-history",
@@ -13,12 +13,54 @@ export const FEEDBACK_AFFILIATE_IDS = ["assist-with-games", "assist-with-adventu
 export type FeedbackProduct = typeof FEEDBACK_PRODUCT_IDS[number] | typeof FEEDBACK_AFFILIATE_IDS[number];
 export const FEEDBACK_KINDS = { bug: "Bug", idea: "Feature idea", support: "Need help / Support", general: "General" } as const;
 export type FeedbackKind = keyof typeof FEEDBACK_KINDS;
+/**
+ * What the person sees (Taste Law 35), in order. The wire `kind` values above never change;
+ * only these words do. "Other" is stored as `general`.
+ */
+export const FEEDBACK_CHOICES: readonly { kind: FeedbackKind; label: string }[] = [
+  { kind: "idea", label: "Idea" },
+  { kind: "bug", label: "Bug" },
+  { kind: "support", label: "Account support" },
+  { kind: "general", label: "Other" },
+];
+/** Optional one-tap detail on a bug. Sent as the first line of the message, never as a new field. */
+export const FEEDBACK_BUG_TOPICS = ["Something broke", "Looks wrong", "Slow", "Can't find it"] as const;
+export type FeedbackBugTopic = typeof FEEDBACK_BUG_TOPICS[number];
 export type FeedbackChannel = "web" | "mcp";
 export const FEEDBACK_MAX_BYTES = 20 * 1024;
 export const FEEDBACK_MAX_MESSAGE = 2500;
 export const FEEDBACK_SIGNATURE_WINDOW_MS = 5 * 60_000;
 export const FEEDBACK_RATE_WINDOW_MS = 15 * 60_000;
 export const FEEDBACK_SOURCE_LIMIT = 30;
+
+// Attachments. The shape is locked here so the hub can store files against it; no form shows a
+// picker yet, and `validateFeedbackPayload` drops the field until the hub stores attachments.
+/** Images one message may carry. */
+export const FEEDBACK_ATTACHMENT_MAX_COUNT = 5;
+/** Largest single image: 10 MB. */
+export const FEEDBACK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const FEEDBACK_ATTACHMENT_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export type FeedbackAttachmentMimeType = typeof FEEDBACK_ATTACHMENT_MIME_TYPES[number];
+
+/** One uploaded image, as a submission refers to it. */
+export interface FeedbackAttachmentRef {
+  /** Opaque id issued by the upload endpoint: 8 to 128 of A-Z a-z 0-9 _ -. Never a URL or a storage key. */
+  id: string;
+  mimeType: FeedbackAttachmentMimeType;
+  /** Size of the stored file in bytes, from 1 to FEEDBACK_ATTACHMENT_MAX_BYTES. */
+  sizeBytes: number;
+  /** The person's own file name, for display only: 1 to 120 characters, no line breaks. */
+  fileName?: string;
+}
+
+/**
+ * Uploads one picked image and resolves to its reference. The host supplies it; it must reject
+ * when the upload fails or `signal` aborts. The bytes never travel in the feedback JSON body.
+ */
+export type FeedbackAttachmentUploader = (
+  file: File,
+  options?: { signal?: AbortSignal },
+) => Promise<FeedbackAttachmentRef>;
 
 export interface FeedbackMessage {
   kind: FeedbackKind;
@@ -31,6 +73,8 @@ export interface FeedbackPayload extends FeedbackMessage {
   sourceRouteKey?: string;
   submissionChannel: FeedbackChannel;
   website?: string;
+  /** Reserved: at most FEEDBACK_ATTACHMENT_MAX_COUNT. Dropped by the validator until the hub stores files. */
+  attachments?: FeedbackAttachmentRef[];
   sender?: { provider: string; subject: string; displayName?: string };
 }
 
@@ -46,6 +90,34 @@ export function isFeedbackKind(value: unknown): value is FeedbackKind {
 export function feedbackRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
+}
+
+/** Puts a bug topic on the message's first line; leaves the person's words alone if it would not fit. */
+export function withFeedbackTopic(message: string, topic?: string | null): string {
+  if (!topic) return message;
+  const combined = `${topic}: ${message}`;
+  return combined.length > FEEDBACK_MAX_MESSAGE ? message : combined;
+}
+
+/** Strict check for the attachments list: the parsed references, or null when any entry is invalid. */
+export function validateFeedbackAttachments(value: unknown): FeedbackAttachmentRef[] | null {
+  if (!Array.isArray(value) || value.length > FEEDBACK_ATTACHMENT_MAX_COUNT) return null;
+  const refs: FeedbackAttachmentRef[] = [];
+  for (const item of value) {
+    const record = feedbackRecord(item);
+    const mimeType = FEEDBACK_ATTACHMENT_MIME_TYPES.find((type) => type === record?.mimeType);
+    if (!record || !mimeType || typeof record.id !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(record.id) ||
+      typeof record.sizeBytes !== "number" || !Number.isInteger(record.sizeBytes) ||
+      record.sizeBytes < 1 || record.sizeBytes > FEEDBACK_ATTACHMENT_MAX_BYTES ||
+      (record.fileName !== undefined && (typeof record.fileName !== "string" ||
+        !record.fileName || record.fileName.length > 120 || /[\r\n]/.test(record.fileName))) ||
+      refs.some((ref) => ref.id === record.id)) return null;
+    refs.push({
+      id: record.id, mimeType, sizeBytes: record.sizeBytes,
+      ...(record.fileName === undefined ? {} : { fileName: record.fileName as string }),
+    });
+  }
+  return refs;
 }
 
 export function validateFeedbackMessage(value: unknown): FeedbackMessage | null {

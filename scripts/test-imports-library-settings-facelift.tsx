@@ -73,7 +73,8 @@ test("page and section titles use the bold display face", () => {
   for (const file of ["app/app/imports/page.tsx", "app/app/library/page.tsx", "app/app/settings/data/page.tsx", "components/settings/ProviderSettings.tsx"]) {
     const source = readFileSync(file, "utf8");
     assert.match(source, /<h1 className="font-display [^"]*font-semibold/, `${file} page title must be Newsreader semibold`);
-    assert.match(source, /<h2 [^>]*className="[^"]*font-display [^"]*font-semibold/, `${file} section titles must be Newsreader semibold`);
+    if (file === "app/app/library/page.tsx") assert.match(source, /<SectionHeader /, "Library shelves use the Ledger-line SectionHeader (display face, semibold)");
+    else assert.match(source, /<h2 [^>]*className="[^"]*font-display [^"]*font-semibold/, `${file} section titles must be Newsreader semibold`);
   }
 });
 
@@ -161,8 +162,9 @@ test("CopyPrompt shows the whole prompt, a 44 px copy button and a live status",
   assertCleanMarkup(markup, "CopyPrompt");
   assert.ok(markup.includes(text));
   assert.match(markup, /<pre[^>]*class="[^"]*bg-surface-2[^"]*text-ink/);
-  assert.ok(markup.includes(">Copy prompt</button>"));
-  assertAttrs(tag(markup, "button", 'type="button"'), "min-h-11");
+  // Corner copy icon (Laws 18 and 30): named for the prompt, 44 px from the kit's icon button.
+  assert.match(markup, /<button[^>]*aria-label="Copy prompt"/);
+  assert.match(markup, /class="awk-iconbtn/);
   assert.match(markup, /role="status"/);
   const source = readFileSync("app/app/library/CopyPrompt.tsx", "utf8");
   assert.ok(source.includes("navigator.clipboard.writeText(text)") && source.includes("Copy the selected prompt."), "Clipboard fallback must stay");
@@ -202,7 +204,7 @@ test("Library shelves are inline tabs that each land on a hairline section", () 
   assert.match(source, /className="-mb-px inline-flex min-h-11/);
   assert.match(source, /count: ARCHIVE_ENTRY_COUNT \}/, "The archive badge counts entries, not regions");
   assert.match(source, /ARCHIVE_ENTRY_COUNT = ARCHIVE_DIRECTORY\.reduce\(\(total, group\) => total \+ group\.entries\.length, 0\)/);
-  for (const fragment of ["<CopyPrompt text={prompt.text} />", "<CopyPrompt text={skill.text} />", "availableLibraryPrompts()", "GENEALOGY_SKILLS.map", "ARCHIVE_DIRECTORY.map", "shelves.researchMore", "shelves.resourcesMore", "BCG ethics and standards", "/app/archive", "HelpToggle", "SectionGlyph"]) {
+  for (const fragment of ["<CopyPrompt text={prompt.text}", "<CopyPrompt text={skill.text}", "availableLibraryPrompts()", "GENEALOGY_SKILLS.map", "ARCHIVE_DIRECTORY.map", "shelves.researchMore", "shelves.resourcesMore", "BCG ethics and standards", "/app/archive", "HelpToggle", "SectionHeader"]) {
     assert.ok(source.includes(fragment), `Library lost ${fragment}`);
   }
   assert.doesNotMatch(source, /rounded-lg border border-border bg-card/, "Library shelves must not be boxed cards");

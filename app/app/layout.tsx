@@ -76,7 +76,7 @@ export default async function AppLayout({
       <main className="min-h-screen min-w-0 overflow-x-clip flex flex-col md:ml-64">
         <AppTopBar clerkEnabled={isClerkEnabled()} isAdmin={isAdmin} quickCapture={accessContext.mode === "user"} />
         <div className="min-w-0 flex-1">{children}</div>
-        <div className="pb-[env(safe-area-inset-bottom)]"><AppFamilyRow signedIn={accessContext.mode === "user"} /><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">
+        <div className="pb-[env(safe-area-inset-bottom)]"><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-0 md:gap-y-2">
             <span>Assist With Family History</span>
             <SafeLink href="/privacy" className="inline-flex min-h-11 items-center hover:text-foreground hover:underline md:pointer-fine:min-h-0">
@@ -89,7 +89,7 @@ export default async function AppLayout({
               Updates
             </SafeLink>
           </div>
-        </footer></div>
+        </footer><AppFamilyRow signedIn={accessContext.mode === "user"} /></div>
       </main>
     </div>
     </QueueNavCountsProvider>

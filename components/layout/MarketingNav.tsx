@@ -79,7 +79,7 @@ export function MarketingNav() {
               {navLinks.map(link => <SafeLink prefetch={false} key={link.href} className={textLink} href={link.href}>{link.label}</SafeLink>)}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <ThemeSwitch />
+              <div className="hidden lg:block"><ThemeSwitch className="fh-theme-switch-bar" /></div>
               <div className="hidden items-center gap-1 text-sm lg:flex"><AccountLinks /></div>
               <button
                 ref={menuToggleRef}
@@ -98,6 +98,7 @@ export function MarketingNav() {
             <div className="flex flex-col gap-1">
               {navLinks.map(link => <SafeLink prefetch={false} key={link.href} className={textLink} href={link.href} onClick={closeMenu}>{link.label}</SafeLink>)}
               <AccountLinks closeMenu={closeMenu} />
+              <ThemeSwitch className="fh-theme-switch-menu mt-2 border-t pt-3" />
             </div>
           </div>
         </div>

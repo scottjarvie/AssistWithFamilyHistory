@@ -2,7 +2,7 @@
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { useUser } from "@clerk/nextjs";
-import { ShellUserButton } from "@/components/layout/ShellUserButton";
+import { AccountActionsInline } from "@/components/layout/ShellUserButton";
 import { HardDriveDownload, LogIn, ShieldCheck, ShieldHalf, UserRound, UserRoundPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,6 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-1">
-        <ShellUserButton elements={{ userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} />
         <AccountFeedback collapsed />
       </div>
     );
@@ -64,34 +63,25 @@ function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed
 
   // GEN-82: removed the raw `vaultOwnerId` card (font-mono `user_…`) from the
   // signed-in branch — it was a debugging artifact leaked into production UX.
-  // The top-right UserButton in AppTopBar is the primary sign-out affordance;
+  // The top-right account menu in AppTopBar is the primary sign-out affordance;
   // this sidebar card is the secondary one (the redundancy is intentional
   // because sidebar collapses on small screens, but the top bar stays).
   return (
     <div className="rounded-lg border border-rail-border bg-rail-raised/60 text-rail-foreground p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge className="border-rail-border bg-transparent text-rail-foreground hover:bg-transparent">
-              Signed in
-            </Badge>
-            <span className="text-xs text-rail-muted">
-              Private vault
-            </span>
-          </div>
-          <p className="mt-3 line-clamp-2 break-words text-sm font-medium text-rail-foreground">
+          <p className="line-clamp-2 break-words text-sm font-medium text-rail-foreground">
             {isLoaded ? displayName : "Loading account..."}
           </p>
-          <p className="mt-1 text-sm text-rail-muted">
-            This research vault is tied to your account.
-          </p>
+          <p className="mt-1 text-xs text-rail-muted">Private vault</p>
         </div>
-        <ShellUserButton elements={{ userButtonBox: "!shrink-0", userButtonTrigger: "!min-h-11 !min-w-11 !p-1.5" }} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <AccountFeedback />
         {isAdmin ? <AdminMenuLink surface="rail" /> : null}
       </div>
+      {/* Desktop keeps these in the top-right account menu; the phone drawer shows them inline. */}
+      <div className="md:hidden"><AccountActionsInline /></div>
     </div>
   );
 }

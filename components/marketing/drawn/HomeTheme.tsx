@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { AppearanceSegmented } from "@/components/tasteKit/TasteKit";
 
 type Theme = "light" | "dark";
 type ThemeChoice = Theme | "device";
@@ -81,18 +82,14 @@ export function useHomeTheme() {
   return useContext(ThemeContext);
 }
 
-export function ThemeSwitch() {
+/** Appearance as one row of sun / moon / auto icons (Taste Law 36), each with a press-hold label. */
+export function ThemeSwitch({ className = "" }: { className?: string }) {
   const choice = useSyncExternalStore(subscribe, readChoice, () => "device" as ThemeChoice);
   return (
-    <select
-      className="h-11 min-w-0 rounded-md border bg-card px-1 text-xs text-foreground sm:px-2"
-      value={choice}
-      onChange={event => chooseTheme(event.target.value as ThemeChoice)}
-      aria-label="Colour theme"
-    >
-      <option value="device">Device</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select>
+    <AppearanceSegmented
+      className={`fh-theme-switch ${className}`}
+      value={choice === "device" ? "system" : choice}
+      onChange={next => chooseTheme(next === "system" ? "device" : next)}
+    />
   );
 }

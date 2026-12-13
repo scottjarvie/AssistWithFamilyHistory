@@ -107,8 +107,9 @@ for (const theme of ["light", "dark"] as const) {
 
     const nextTheme = theme === "light" ? "dark" : "light";
     await page
-      .getByRole("combobox", { name: "Colour theme" })
-      .selectOption(nextTheme);
+      .getByRole("radiogroup", { name: "Appearance" })
+      .getByRole("radio", { name: nextTheme === "dark" ? "Dark" : "Light" })
+      .click();
     await expect(page.locator(".fh-home")).toHaveClass(
       new RegExp(`\\b${nextTheme}\\b`),
     );

@@ -9,10 +9,9 @@ import {
 } from "@/lib/atlas/worldMap";
 import { FaqList } from "../FamilyHistoryFaq";
 import { RecordMap } from "./RecordMap";
-import { EvidenceExamples } from "./EvidenceExamples";
 import { DrawingDefs, ConnectDrawing } from "./drawings";
+import { DisclosureIcon } from "./DisclosureIcon";
 import {
-
   SAMPLE_MOVES,
   SAMPLE_PLACES,
   SAMPLE_SHADED_COUNTRIES,
@@ -86,16 +85,12 @@ export function HomeLanding() {
         <div className="fh-hero-copy">
           <h1 id="fh-hero-heading">Assist your AI to assist you with <em>your family history.</em></h1>
           <p>
-            Keep every ancestor tied to the record behind them, in a private
-            vault your AI can read, search and add to. You review what it
-            proposes and decide what stays.
+            A private vault your AI can read and add to, with every ancestor tied
+            to the record behind them.
           </p>
           <div className="fh-actions">
             <SafeLink className="fh-button folio-press" href="/sign-up" prefetch={false}>
               Start your private vault
-            </SafeLink>
-            <SafeLink className="fh-button fh-secondary folio-press" href="#connect">
-              How to connect
             </SafeLink>
           </div>
         </div>
@@ -103,22 +98,37 @@ export function HomeLanding() {
       </section>
       <div className="fh-width">
         <SampleAtlasPreviews map={map} />
-          <HeritagePrompts/>
+        <HeritagePrompts />
+        <section
+          className="fh-connect"
+          id="connect"
+          aria-labelledby="fh-connect-heading"
+        >
+          <div>
+            <h2 id="fh-connect-heading">Connect your AI</h2>
+            <p>Use the setup guide to connect the AI you choose.</p>
+          </div>
+          <ConnectDrawing />
+          <div>
+            <SafeLink className="fh-button folio-press" href="/ai">
+              See setup steps →
+            </SafeLink>
+            <p className="fh-ai-note">
+              AI reading this page? Start with <a href="/ai.txt">/ai.txt</a>.
+            </p>
+          </div>
+        </section>
         <section className="fh-parts" aria-labelledby="fh-parts-heading">
           <h2 id="fh-parts-heading">
             With the right data, your AI is even more helpful
           </h2>
           <RecordMap />
-          <details className="fh-other-ways"><summary>More ways to use your research desk</summary><Parts /></details>
+          <details className="fh-other-ways fh-disclosure"><summary><DisclosureIcon kind="more" />More ways to use your research desk</summary><Parts /></details>
         </section>
         <div className="fh-freedom-faq">
           <section className="fh-freedom" aria-labelledby="fh-freedom-heading">
             <h2 id="fh-freedom-heading">Freedom to change AI tools</h2>
             <p className="fh-pair">AI models change. Your data stays.</p>
-            <p className="fh-lede">
-              Try another compatible AI. The people, sources, questions and
-              stories you save stay in your Assist With Family History account.
-            </p>
             <ul className="fh-facts">
               <li>
                 <b>Switch whenever you like.</b> Connect another compatible AI
@@ -133,8 +143,8 @@ export function HomeLanding() {
                 media files are separate.
               </li>
             </ul>
-            <details>
-              <summary>You, your AI, and this site</summary>
+            <details className="fh-disclosure">
+              <summary><DisclosureIcon />You, your AI, and this site</summary>
               <p>
                 <b>You</b> choose the research, accept conclusions and decide
                 what to share.
@@ -148,45 +158,24 @@ export function HomeLanding() {
                 available to revisit.
               </p>
             </details>
-            <details>
-              <summary>One record, a research trail</summary>
-              <p className="fh-label">An example</p>
+            <details className="fh-disclosure">
+              <summary><DisclosureIcon kind="info" />One record, a research trail</summary>
               <p>
                 You save a census page. Your AI reads the household and proposes
                 links to your people. You review the claims. Later, another AI
                 can return to the same source before drafting a story.
               </p>
             </details>
-            <SafeLink href="/roadmap" className="fh-more inline-flex min-h-11 items-center md:pointer-fine:min-h-6">See the roadmap →</SafeLink>
-            <IdeasButton />
+            <div className="fh-freedom-links">
+              <SafeLink href="/roadmap" className="fh-more inline-flex min-h-11 items-center">See the roadmap →</SafeLink>
+              <IdeasButton />
+            </div>
           </section>
           <section className="fh-faq" aria-labelledby="fh-faq-heading">
             <h2 id="fh-faq-heading">Frequently Asked <em>Questions</em></h2>
             <FaqList/>
           </section>
         </div>
-        <EvidenceExamples />
-        <section
-          className="fh-connect"
-          id="connect"
-          aria-labelledby="fh-connect-heading"
-        >
-          <div>
-            <h2 id="fh-connect-heading">Connect your AI</h2>
-            <p>
-              Use the setup guide to connect the AI you choose.
-            </p>
-          </div>
-          <ConnectDrawing />
-          <div>
-            <SafeLink className="fh-button folio-press" href="/ai">
-              See setup steps →
-            </SafeLink>
-            <p className="fh-ai-note">
-              AI reading this page? Start with <a href="/ai.txt">/ai.txt</a>.
-            </p>
-          </div>
-        </section>
       </div>
     </main>
   );

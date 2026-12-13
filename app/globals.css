@@ -1,4 +1,6 @@
 @import "../components/layout/family-row.css";
+@import "../components/tasteKit/taste-kit.css";
+@import "../components/design/section-header.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../components/icons/icon-pack.css";
@@ -499,4 +501,17 @@ h1 em, h2 em {color:var(--primary);font-family:var(--font-newsreader),Georgia,se
   .collection-toolbar .compact-select:focus-within {outline:2px solid var(--ring)}
   .collection-toolbar [role=radio] {justify-content:center;width:44px}
   .collection-toolbar [role=radio]>span:last-child {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+
+/* Taste Kit roles (AW-TOKENS) mapped onto this site's palette, re-resolved on every
+   element that redefines the palette so kit controls follow light, dark and the home folio. */
+:root, .dark, .fh-home, .light-island, .fh-dialog {
+  --surface: var(--card);
+  --line: var(--border);
+  --ink-2: var(--muted-foreground);
+  --ink-3: var(--muted-foreground);
+  --site-accent: var(--primary);
+  --site-accent-ink: var(--primary);
+  --site-accent-wash: color-mix(in srgb, var(--primary) 14%, transparent);
+  --site-accent-foreground: var(--primary-foreground);
 }

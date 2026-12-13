@@ -1,6 +1,5 @@
 import { HeritagePrompts } from "@/components/marketing/HeritagePrompts";
 import { MarketingPage } from "@/components/layout/MarketingPage";
-import { EvidenceExamples } from "@/components/marketing/drawn/EvidenceExamples";
 import "@/components/marketing/drawn/home.css";
 import type { Metadata } from "next";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -28,7 +27,6 @@ export default function IdeasAndUsagePage() {
             <p className="text-lg text-muted-foreground">{IDEAS_INTRO}</p>
           </header>
           <HeritagePrompts/>
-          <EvidenceExamples showAll={false} />
           <h2 className="text-3xl">More ways to use your workspace</h2>
           <ol className="space-y-4">
             {IDEAS.map((idea) => (

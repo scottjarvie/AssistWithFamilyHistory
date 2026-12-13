@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { SafeAnchor, SafeLink as Link } from "@/components/layout/SafeLink";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { ProvenanceIcon, HelpToggle, SectionGlyph, type SectionGlyphKind } from "@/components/design";
+import { ProvenanceIcon, HelpToggle, type SectionGlyphKind } from "@/components/design";
 import { createPageMetadata } from "@/lib/seo";
 import {
   getAuthedConvexClient,
@@ -16,6 +16,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { CopyPrompt } from "./CopyPrompt";
+import { SectionHeader } from "@/components/design/SectionHeader";
 import { InstructionsEditor } from "./InstructionsEditor";
 import { ARCHIVE_DIRECTORY as directory } from "@/lib/library/archiveDirectory";
 import { GENEALOGY_SKILLS as allSkills } from "@/lib/library/skills";
@@ -143,7 +144,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
                       <span className="block text-sm font-normal text-pencil">{prompt.useWhen}</span>
                     </span>
                   </summary>
-                  <div className="pb-4 pl-7"><CopyPrompt text={prompt.text} /></div>
+                  <div className="pb-4 pl-7"><CopyPrompt text={prompt.text} name={`prompt: ${prompt.title}`} /></div>
                 </details>
               </li>
             ))}
@@ -163,7 +164,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
                     </span>
                   </summary>
                   <div className="pb-4 pl-7">
-                    <CopyPrompt text={skill.text} />
+                    <CopyPrompt text={skill.text} name={`skill: ${skill.title}`} />
                     {skill.id === "gps-auditor" && (
                       <SafeAnchor className={`mt-3 inline-flex min-h-11 items-center text-sm ${textLink}`} href="https://bcgcertification.org/ethics-standards">BCG ethics and standards</SafeAnchor>
                     )}
@@ -231,15 +232,8 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
 /** One library shelf on an archival hairline: glyph-led display heading, optional help and partial-shelf note. */
 function Shelf({ id, glyph, title, note, help, children }: { id: string; glyph: SectionGlyphKind; title: string; note?: string; help?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-20 border-t border-border-subtle pt-6">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 id={`${id}-heading`} className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
-          <SectionGlyph kind={glyph} className="size-4 shrink-0 text-primary" />
-          {title}
-        </h2>
-        {help}
-      </div>
-      {note ? <p className="mb-3 text-sm text-pencil">{note}</p> : null}
+    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-20 pt-4">
+      <SectionHeader id={`${id}-heading`} title={title} glyph={glyph} trailing={help} sub={note} />
       {children}
     </section>
   );

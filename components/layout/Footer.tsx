@@ -1,84 +1,79 @@
-/**
- * Footer Component
- * 
- * Purpose: Site footer for all pages
- * 
- * Key Elements:
- * - Logo and brand
- * - Navigation links
- * - Copyright
- * 
- * Dependencies:
- * - next/link
- * - lucide-react icons
- * 
- * Last Updated: Initial setup
- */
-
 import { SafeLink } from "@/components/layout/SafeLink";
+import { TasteIcon } from "@/components/tasteKit/icons";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 import { FamilyRow } from "./FamilyRow";
 import { SiteMark } from "./SiteMark";
 
+const groups = [
+  { title: "Product", links: [
+    { href: "/features", label: "Features" },
+    { href: "/ai", label: "Connect your AI" },
+    { href: "/ideas-and-usage", label: "Ideas" },
+    { href: "/extension", label: "Extension" },
+    { href: "/updates", label: "Updates" },
+    { href: "/roadmap", label: "Roadmap" },
+  ] },
+  { title: "Help", links: [
+    { href: "/about", label: "About" },
+    { href: "/support", label: "Support" },
+    { href: "/contact", label: "Contact" },
+    { href: "/feedback", label: "Feedback" },
+  ] },
+  { title: "Your data", links: [
+    { href: "/privacy", label: "Privacy" },
+    { href: "/terms", label: "Terms" },
+    { href: "/delete-account", label: "Deleting your account" },
+  ] },
+] as const;
+
+/**
+ * The public footer (Taste Laws 28 and 34): a Give us feedback block up front
+ * with the support address as its quiet second line, the brand mark and
+ * grouped links, then the Assist With family rail at the very bottom.
+ */
 export function Footer() {
   return (
-    <div><FamilyRow /><footer className="relative overflow-hidden border-t border-[#2c4f5d] bg-[#132b35] py-14 text-[#d9cdb5]">
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col items-center justify-between gap-8 md:flex-row">
-          <div className="flex shrink-0 items-center gap-3">
-            <SiteMark className="h-10 w-10 flex-shrink-0 rounded-lg border border-[#f2d7af77]" />
-            <div>
-              <p className="text-[10px] font-semibold text-[#b8a987]">Assist With</p>
-              <p className="mt-1 whitespace-nowrap text-xl text-[#fff6e5]" data-display="true">Family History</p>
+    <div className="fh-site-footer">
+      <footer className="border-t border-[#2c4f5d] bg-[#132b35] text-[#d9cdb5]">
+        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:py-12 lg:px-8">
+          <div className="flex min-w-0 flex-col gap-6">
+            <div className="flex items-center gap-3">
+              <SiteMark className="h-10 w-10 flex-shrink-0 rounded-lg border border-[#f2d7af77]" />
+              <p className="whitespace-nowrap text-xl leading-tight text-[#fff6e5]" data-display="true">
+                <span className="block text-[11px] font-semibold text-[#c9bb98]">Assist With</span>
+                Family History
+              </p>
+            </div>
+            <div className="max-w-sm rounded-xl border border-[#f2d7af55] bg-[#183743] p-4">
+              <SafeLink href="/feedback" className="inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full bg-[#e2cda9] px-5 font-semibold text-[#132b35] hover:bg-[#f0dcbb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2cda9]">
+                <TasteIcon name="feedback" size={18} />
+                Give us feedback
+              </SafeLink>
+              <p className="mt-2 text-sm text-[#c9bb98]">
+                Ideas and bugs make the site better. Account help:{" "}
+                <a href={SUPPORT_EMAIL_HREF} className="inline-flex min-h-11 min-w-11 items-center break-all underline underline-offset-4 hover:text-[#fff6e5]">{SUPPORT_EMAIL}</a>
+              </p>
             </div>
           </div>
-
-          <nav className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 md:gap-x-8">
-            <SafeLink href="/features" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Features
-            </SafeLink>
-            <SafeLink href="/extension" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Extension
-            </SafeLink>
-            <SafeLink href="/about" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              About
-            </SafeLink>
-            <SafeLink href="/roadmap" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Roadmap
-            </SafeLink>
-            <SafeLink href="/updates" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Updates
-            </SafeLink>
-            <SafeLink href="/ai" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Connect your AI
-            </SafeLink>
-            <SafeLink href="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Privacy
-            </SafeLink>
-            <SafeLink href="/terms" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Terms
-            </SafeLink>
-            <SafeLink href="/contact" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Contact
-            </SafeLink>
-            <SafeLink href="/ideas-and-usage" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Ideas
-            </SafeLink>
-            <SafeLink href="/support" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Support
-            </SafeLink>
-            <SafeLink href="/feedback" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Feedback
-            </SafeLink>
-            <SafeLink href="/delete-account" className="inline-flex min-h-11 min-w-11 items-center justify-center transition-colors hover:text-[#fff6e5] md:pointer-fine:min-h-6 md:pointer-fine:min-w-0">
-              Deleting your account
-            </SafeLink>
+          <nav aria-label="Footer" className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3">
+            {groups.map(group => (
+              <div key={group.title} className="min-w-0">
+                <p id={`footer-${group.title.replace(/\s+/g, "-").toLowerCase()}`} className="text-xs font-semibold text-[#c9bb98]">{group.title}</p>
+                <ul className="mt-1" aria-labelledby={`footer-${group.title.replace(/\s+/g, "-").toLowerCase()}`}>
+                  {group.links.map(link => (
+                    <li key={link.href}>
+                      <SafeLink href={link.href} className="inline-flex min-h-11 min-w-11 items-center text-[15px] text-[#e9dfcb] transition-colors hover:text-[#fff6e5] hover:underline">
+                        {link.label}
+                      </SafeLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </nav>
-
-          <p className="max-w-xs text-sm leading-6 text-[#b8a987]">
-            A durable research-to-story workspace for you and your chosen AI.
-          </p>
         </div>
-      </div>
-    </footer></div>
+      </footer>
+      <FamilyRow />
+    </div>
   );
 }

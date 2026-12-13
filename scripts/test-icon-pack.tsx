@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FolioIcon } from "../components/icons/FolioIcon";
 import { GLYPHS, ICON_PACK_VERSION } from "../components/icons/glyphs.generated";
 import subset from "../components/icons/subset.json";
-import { EvidenceExamples } from "../components/marketing/drawn/EvidenceExamples";
+import { HeritagePrompts } from "../components/marketing/HeritagePrompts";
 import { RecordMap } from "../components/marketing/drawn/RecordMap";
 import { PeopleExplorerView } from "../components/vault/PeopleExplorerView";
 import { importsFullPack, inspect } from "./icon-pack.mjs";
@@ -65,7 +65,10 @@ test("the homepage records, examples and first empty state wear their own glyphs
     "family-history-person-record", "family-history-census", "source-citation", "question-deep",
     "ai-provenance", "family-history-ancestor-place", "pencil-edit",
   ]);
-  assert.deepEqual(icons(html(<EvidenceExamples />)), ["family-history-source-conflict", "family-history-record-match"]);
+  assert.deepEqual(icons(html(<HeritagePrompts />)), [
+    "family-history-census", "family-history-ancestor-place", "family-history-source-conflict",
+    "family-history-record-match", "family-history-family-tree", "family-history-person-record",
+  ]);
   assert.deepEqual(icons(html(<PeopleExplorerView people={[]} firstStartEligible loadMoreHref={null} />)), ["family-history-family-tree"]);
 });
 

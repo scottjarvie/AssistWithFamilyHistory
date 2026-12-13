@@ -24,14 +24,20 @@ vi.mock("react", async (importOriginal) => ({
 }));
 
 vi.mock("@clerk/nextjs", () => ({
-  useClerk: () => ({ signOut }),
-  UserButton: Object.assign(({ children }: { children: ReactNode }) => children, {
-    MenuItems: ({ children }: { children: ReactNode }) => children,
-    Action: ({ label, onClick }: { label: string; onClick?: () => void }) => {
-      if (label === "Sign out" && onClick) signOutAction(onClick);
-      return null;
-    },
-  }),
+  useClerk: () => ({ signOut, openUserProfile: vi.fn() }),
+  useUser: () => ({ user: null }),
+}));
+
+// The account menu is the Taste Kit profile menu; capture its Sign out row.
+vi.mock("@/components/tasteKit/TasteKit", () => ({
+  TopRightProfileMenu: ({ children }: { children: ReactNode }) => children,
+  MenuGroup: ({ children }: { children: ReactNode }) => children,
+  FeedbackMenuItem: () => null,
+  AppearanceSegmented: () => null,
+  MenuItem: ({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) => {
+    if (children === "Sign out" && onSelect) signOutAction(onSelect);
+    return null;
+  },
 }));
 
 vi.mock("@/lib/queue/watchClient", () => ({ stopQueueWatchBeforeSignOut: stopQueueWatch }));
@@ -132,7 +138,7 @@ test("ShellUserButton clears browser preferences before Clerk signs out", async 
   local.setItem(providerKey(accountA), "stale-local-api-key");
   local.setItem(`awf.collection.stories.${accountA}`, storedView);
 
-  renderClient(jsx(ShellUserButton, { elements: {} }));
+  renderClient(jsx(ShellUserButton, {}));
   const click = signOutAction.mock.lastCall?.[0];
   expect(click).toBeTypeOf("function");
   click!();
