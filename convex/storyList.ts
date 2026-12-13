@@ -1,9 +1,11 @@
-import { v } from "convex/values";
+import { getDocumentSize, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { StoryListFacts } from "../lib/vault/peopleExplorerValidator";
-import { finishList, LIST_SCAN, openList, scanList, sortKey, type FacetCounts, type ListSummary } from "../lib/collections/serverList";
+import { countFacets, LIST_SCAN, matchesFacets, openList, orderRows, scanList, type FacetCounts, type ListSummary } from "../lib/collections/serverList";
+import { sortKey } from "../lib/collections/nameOrder";
+import { readListPage } from "./listOrders";
 import { listReady } from "./listCounters";
 import { loadStoryPeople } from "./storyFacts";
 import { buildStoryIndexRow, ownerJobPending, projectedStoryIndexRow, STORY_PAGE, type VaultSnapshot } from "./vault";
@@ -80,10 +82,10 @@ export async function writeStoryFacts(ctx: Writer, rows: Doc<"storyListRows">[],
   }
 }
 
-type ScannedStory = { id: Id<"stories">; personId?: Id<"persons">; title: string; kind: string; status: string; at: [number, number]; facts?: StoryListFacts };
+type ScannedStory = { id: Id<"stories">; personId?: Id<"persons">; title: string; kind: string; status: string; facts?: StoryListFacts };
 const scanned = (story: ListStory, facts?: StoryListFacts): ScannedStory => ({
   id: story._id, ...(story.personId ? { personId: story.personId } : {}), title: story.title, kind: story.type, status: story.status,
-  at: [-story.updatedAt, -story._creationTime], ...(facts ? { facts } : {}),
+  ...(facts ? { facts } : {}),
 });
 const PENDING_PEOPLE = 4_000;
 /** A queued or failed refresh makes a person's saved facts unknown, not merely old. */
@@ -103,7 +105,7 @@ export const scan = internalQuery({
     if (await listReady(ctx, "stories")) {
       const result = await ctx.db.query("storyListRows").withIndex("by_owner_updated", q => q.eq("vaultOwnerId", owner)).order(order)
         .paginate({ ...at, numItems: args.rows });
-      return { scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, rows: result.page.map(row => scanned(
+      return { bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone, rows: result.page.map(row => scanned(
         { _id: row.storyId, _creationTime: row.storyCreated, title: row.title, type: row.kind as ListStory["type"], status: row.status, updatedAt: row.updatedAt, personId: row.personId },
         row.personId && unsettled(row.personId) ? undefined : row.facts)) };
     }
@@ -112,7 +114,7 @@ export const scan = internalQuery({
       .paginate({ ...at, numItems: Math.min(args.rows, 100) });
     const people = new Set(result.page.flatMap(story => story.personId && !unsettled(story.personId) ? [story.personId] : []));
     const scores = new Map(await Promise.all([...people].map(async id => [id, await scoreFor(ctx, id)] as const)));
-    return { scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
+    return { bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
       rows: result.page.map(story => scanned(story, projectedFacts(story, story.personId && scores.get(story.personId)))) };
   },
 });
@@ -131,13 +133,13 @@ export const matchBodies = internalQuery({
   args: { vaultOwnerId: v.string(), needle: v.string(), stories: v.array(v.object({ id: v.id("stories"), lead: v.string() })) },
   handler: async (ctx, args) => {
     const owner = normalizeVaultOwnerId(args.vaultOwnerId), found: Id<"stories">[] = [];
-    let checked = 0, characters = 0;
+    let checked = 0, bytes = 0;
     for (const { id, lead } of args.stories.slice(0, BODY_BATCH)) {
-      if (characters > 1_500_000) break;
+      if (bytes >= LIST_SCAN.pageBytes) break;
       const story = await ctx.db.get(id);
       checked++;
+      if (story) bytes += getDocumentSize(story);
       if (!story || story.archivedAt !== undefined || normalizeVaultOwnerId(story.vaultOwnerId) !== owner) continue;
-      characters += story.content.length;
       if (`${lead}${story.content}`.toLowerCase().includes(args.needle)) found.push(id);
     }
     return { found, checked };
@@ -153,63 +155,102 @@ export type StoryListSummary = ListSummary & {
   /** A facet is left out when its counts could not be proven. */ facets: FacetCounts;
   /** Every active story read so far, ignoring search and filters. */ collectionTotal: number;
 };
-export const isPlainStoryList = (args: StoryListArgs) => !args.q?.trim() && !args.status && !args.workflow && !args.sort && !args.descending;
+type StoryRow = ReturnType<typeof buildStoryIndexRow>;
+type SavedStory = { id: Id<"stories">; status: string; workflow?: string };
+const isPlainStoryList = (args: StoryListArgs) => !args.q?.trim() && !args.status && !args.workflow && !args.sort && !args.descending;
 
 /** Search, filter, sort and count across every story. `vaultOwnerId` must already be authorized. */
-export async function readStoryList(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, args: StoryListArgs & { cursor?: string | null }, limit: number): Promise<StoryListSummary & { ids: Id<"stories">[] }> {
+export async function readStoryList(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, vaultOwnerId: string, args: StoryListArgs & { cursor?: string | null }, limit: number): Promise<StoryListSummary & { page: StoryRow[] }> {
   const needle = args.q?.trim().toLowerCase() || undefined;
   const scope = ["stories", vaultOwnerId, needle, args.status, args.workflow, args.sort, !!args.descending], from = openList(args.cursor, scope);
-  const facts = new Map<string, StoryListFacts>();
-  const missing = (rows: ScannedStory[]) => new Set<string>(rows.flatMap(row => !row.facts && row.personId && !facts.has(row.personId) ? [row.personId] : []));
-  const resolve = async (people: Set<string>) => {
-    const queue = [...people];
-    for (let i = 0; i < queue.length; i += 100) {
-      const ids = queue.slice(i, i + 100), rowFor = await loadStoryPeople(ctx, vaultOwnerId, ids);
-      for (const personId of ids) facts.set(personId, factsOf(rowFor({ personId, status: "review" } as Doc<"stories">)));
-    }
-  };
-  const factsFor = (row: ScannedStory) => row.facts ?? (row.personId ? facts.get(row.personId) : undefined);
-  // These choices cannot be answered without every person's facts, so reading stops where the facts do.
-  const needsFacts = !!needle || !!args.workflow || (!!args.sort && !["title", "kind", "status"].includes(args.sort));
-  const hits = new Set<string>();
-  let bodies = 0;
-  const scan = await scanList(async cursor => {
-    const read = (rows: number) => ctx.runQuery(internal.storyList.scan, { vaultOwnerId, cursor, rows, reverse: !args.sort && !!args.descending });
-    let page = await read(needle ? Math.min(LIST_SCAN.pageRows, STORY_LIMITS.bodies - bodies) : LIST_SCAN.pageRows);
-    if (!needsFacts) return page;
-    const left = STORY_LIMITS.people - facts.size;
-    if (missing(page.rows).size > left) page = await read(left); // No more stories than people still allowed.
-    await resolve(missing(page.rows));
-    if (!needle) return page;
-    const rest: { id: Id<"stories">; lead: string }[] = [];
-    for (const row of page.rows) {
-      const lead = `${row.title} ${factsFor(row)?.person ?? ""} `;
-      if (lead.toLowerCase().includes(needle)) hits.add(row.id); else rest.push({ id: row.id, lead });
-    }
-    for (let at = 0; at < rest.length;) {
-      const result = await ctx.runQuery(internal.storyList.matchBodies, { vaultOwnerId, needle, stories: rest.slice(at, at + BODY_BATCH) });
-      for (const id of result.found) hits.add(id);
-      at += result.checked;
-    }
-    bodies += rest.length;
-    return page;
-  }, from.window.start, scanned => scanned >= LIST_SCAN.maxRows || facts.size >= STORY_LIMITS.people || bodies >= STORY_LIMITS.bodies);
-  const stories = scan.pages.flatMap(page => page.rows);
-  if (!needsFacts && missing(stories).size <= STORY_LIMITS.people) await resolve(missing(stories));
-  const rows = stories.map(story => ({ ...story, facts: factsFor(story) })), known = rows.every(row => row.facts);
-  const sortValue = (row: typeof rows[number], key: NonNullable<StoryListArgs["sort"]>) => {
-    if (key === "title" || key === "kind" || key === "status") return sortKey(row[key]);
-    if (key === "person") return sortKey(row.facts!.person);
-    return row.facts![key] + (key === "warnings" ? draftWarning(row.status) : 0);
-  };
-  const { ids, ...list } = finishList(rows.filter(row => (!needle || hits.has(row.id)) && (!needsFacts || row.facts)).map(row => ({
-    id: row.id, at: row.at, facets: { status: [row.status], workflow: row.facts ? [row.facts.workflow] : [] },
-    ...(args.sort ? { sort: sortValue(row, args.sort) } : {}),
-  })), {
-    facetKeys: known ? ["status", "workflow"] : ["status"], selected: { status: args.status, workflow: args.workflow },
-    from, limit, scope, scan, order: { sorted: !!args.sort, descending: !!args.descending },
-    // A story whose facts vanished between reads is left out and said to be.
-    updating: needsFacts && !known,
+  const selected = { status: args.status, workflow: args.workflow };
+  return readListPage<SavedStory, StoryRow>(ctx, {
+    vaultOwnerId, scope, position: from, mode: "stories", limit,
+    open: async start => {
+      const facts = new Map<string, StoryListFacts>();
+      const missing = (rows: ScannedStory[]) => new Set<string>(rows.flatMap(row => !row.facts && row.personId && !facts.has(row.personId) ? [row.personId] : []));
+      const resolve = async (people: Set<string>) => {
+        const queue = [...people];
+        for (let i = 0; i < queue.length; i += 100) {
+          const ids = queue.slice(i, i + 100), rowFor = await loadStoryPeople(ctx, vaultOwnerId, ids);
+          for (const personId of ids) facts.set(personId, factsOf(rowFor({ personId, status: "review" } as Doc<"stories">)));
+        }
+      };
+      const factsFor = (row: ScannedStory) => row.facts ?? (row.personId ? facts.get(row.personId) : undefined);
+      // These choices cannot be answered without every person's facts, so reading stops where the facts do.
+      const needsFacts = !!needle || !!args.workflow || (!!args.sort && !["title", "kind", "status"].includes(args.sort));
+      const hits = new Set<string>();
+      let bodies = 0;
+      const scan = await scanList(async cursor => {
+        const read = (rows: number) => ctx.runQuery(internal.storyList.scan, { vaultOwnerId, cursor, rows, reverse: !args.sort && !!args.descending });
+        let page = await read(needle ? Math.min(LIST_SCAN.pageRows, STORY_LIMITS.bodies - bodies) : LIST_SCAN.pageRows);
+        if (!needsFacts) return page;
+        const left = STORY_LIMITS.people - facts.size;
+        if (missing(page.rows).size > left) page = await read(left); // No more stories than people still allowed.
+        await resolve(missing(page.rows));
+        if (!needle) return page;
+        const rest: { id: Id<"stories">; lead: string }[] = [];
+        for (const row of page.rows) {
+          const lead = `${row.title} ${factsFor(row)?.person ?? ""} `;
+          if (lead.toLowerCase().includes(needle)) hits.add(row.id); else rest.push({ id: row.id, lead });
+        }
+        for (let at = 0; at < rest.length;) {
+          const result = await ctx.runQuery(internal.storyList.matchBodies, { vaultOwnerId, needle, stories: rest.slice(at, at + BODY_BATCH) });
+          for (const id of result.found) hits.add(id);
+          at += result.checked;
+        }
+        bodies += rest.length;
+        return page;
+      }, start, () => facts.size >= STORY_LIMITS.people || bodies >= STORY_LIMITS.bodies);
+      const stories = scan.pages.flatMap(page => page.rows);
+      if (!needsFacts && missing(stories).size <= STORY_LIMITS.people) await resolve(missing(stories));
+      const rows = stories.map(story => ({ ...story, facts: factsFor(story) })), known = rows.every(row => row.facts);
+      const sortValue = (row: typeof rows[number], key: NonNullable<StoryListArgs["sort"]>) => {
+        if (key === "title" || key === "kind" || key === "status") return sortKey(row[key]);
+        if (key === "person") return sortKey(row.facts!.person);
+        return row.facts![key] + (key === "warnings" ? draftWarning(row.status) : 0);
+      };
+      const searched = rows.filter(row => (!needle || hits.has(row.id)) && (!needsFacts || row.facts)).map(row => ({
+        id: row.id, status: row.status, workflow: row.facts?.workflow,
+        facets: { status: [row.status], workflow: row.facts ? [row.facts.workflow] : [] },
+        ...(args.sort ? { sort: sortValue(row, args.sort) } : {}),
+      }));
+      const ordered = orderRows(searched.filter(row => matchesFacets(row.facets, selected)), { sorted: !!args.sort, descending: !!args.descending });
+      return {
+        scanned: scan.scanned, next: scan.next, updating: needsFacts && !known,
+        facets: countFacets(searched, known ? ["status", "workflow"] : ["status"], selected),
+        rows: ordered.map(({ id, status, workflow }) => ({ id, status, workflow })),
+      };
+    },
+    show: async (saved, facets) => {
+      const storyIds = saved.map(row => row.id);
+      // The first plain page usually fits a single range read. An edit or a byte
+      // boundary can separate it from the saved order, in which case use the ids.
+      const first = !from && isPlainStoryList(args) ? await ctx.runQuery(internal.vault.getStoriesIndex, { vaultOwnerId }) : null;
+      const result = first && first.page.length === saved.length && first.page.every((row, i) =>
+        ("storyId" in row ? row.storyId : row._id) === storyIds[i]) ? first
+        : await ctx.runQuery(internal.vault.getStoriesIndex, { vaultOwnerId, storyIds });
+      const missing = result.page.flatMap(entry => "storyId" in entry ? [entry.storyId] : []);
+      const stories = missing.length ? await ctx.runQuery(internal.storyList.records, { vaultOwnerId, ids: missing }) : [];
+      const rowFor = await loadStoryPeople(ctx, vaultOwnerId, [...new Set(stories.flatMap(story => story.personId ? [story.personId] : []))]);
+      const live = new Map(stories.map(story => [story._id, rowFor(story)]));
+      for (const entry of result.page) if (!("storyId" in entry)) live.set(entry._id, entry);
+      const page: StoryRow[] = [];
+      for (const old of saved) {
+        const row = live.get(old.id);
+        const hit = row && (!needle || `${row.title} ${row.person?.displayName || "Unlinked story"} ${row.content}`.toLowerCase().includes(needle));
+        const status = hit && (!args.workflow || row.storyWorkflow === args.workflow);
+        const workflow = hit && (!args.status || row.status === args.status);
+        if (status && workflow) page.push(row);
+        for (const key of ["status", "workflow"] as const) {
+          const before = old[key], after = key === "status" ? status && row.status : workflow && row.storyWorkflow;
+          const counts = facets[key];
+          if (!counts || before === after) continue;
+          if (before) counts[before] = Math.max(0, (counts[before] ?? 0) - 1);
+          if (after) counts[after] = (counts[after] ?? 0) + 1;
+        }
+      }
+      return { page, checked: saved.length, removed: saved.length - live.size };
+    },
   });
-  return { ...list, ids: ids as Id<"stories">[], collectionTotal: from.window.read + scan.scanned };
 }

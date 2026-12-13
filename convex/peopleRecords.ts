@@ -1,5 +1,5 @@
-import { v, type Infer } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import { getDocumentSize, v, type Infer } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
 import { LIST_SCAN, scanList } from "../lib/collections/serverList";
@@ -40,12 +40,85 @@ export const read = internalQuery({
   handler: async (ctx, { vaultOwnerId, table, cursor }) => {
     // Every table here has the same `by_owner` index; its order is creation order.
     const result = await ctx.db.query(table as "persons").withIndex("by_owner", q => q.eq("vaultOwnerId", normalizeVaultOwnerId(vaultOwnerId)))
+      .filter(q => q.eq(q.field("archivedAt"), undefined))
       .paginate({ cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
     const project = compact[table] as (row: Doc<"persons">) => unknown;
     return {
-      scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
+      bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
       rows: result.page.filter(row => row.archivedAt === undefined).map(project),
     };
+  },
+});
+
+/** Every active record of one table. A source table is always read to its end: a cut-off table would hide people. */
+export async function eachRecord<T extends RecordTable>(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, table: T, visit: (row: Compact[T]) => void) {
+  for (let cursor: string | null = null; ;) {
+    const page: { rows: unknown[]; continueCursor: string; isDone: boolean } = await ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor });
+    for (const row of page.rows) visit(row as Compact[T]);
+    if (page.isDone) return;
+    cursor = page.continueCursor;
+  }
+}
+/** The fields of these people as they are now, loaded again by id. A person who was archived, moved, no longer
+ * has this status, or no longer matches the search is left out. Records can be large, so `checked` says how many
+ * ids the answer covers, and `removed` counts those no longer active in this vault. */
+export const people = internalQuery({
+  args: { vaultOwnerId: v.string(), ids: v.array(v.string()), researchStatus: v.optional(v.string()), needle: v.optional(v.string()) },
+  handler: async (ctx, { vaultOwnerId, ids, researchStatus, needle }) => {
+    const owner = normalizeVaultOwnerId(vaultOwnerId), page: ReturnType<typeof personFields>[] = [];
+    const search = needle?.trim().toLowerCase() || undefined;
+    const visible = <T extends { vaultOwnerId?: string; archivedAt?: number }>(row: T | null): row is T =>
+      !!row && row.vaultOwnerId === owner && row.archivedAt === undefined;
+    const places = new Map<Id<"places">, Doc<"places"> | null>();
+    let bytes = 0, checked = 0, removed = 0;
+    const getPlace = async (id: Id<"places">) => {
+      if (places.has(id)) return places.get(id)!;
+      const place = await ctx.db.get(id);
+      if (place) bytes += getDocumentSize(place);
+      places.set(id, place);
+      return place;
+    };
+    const matchesSearch = async (person: Doc<"persons">, query: string) => {
+      const base = personText(person);
+      if (base.toLowerCase().includes(query)) return true;
+      const seen = new Set<Id<"places">>(), keyPlaces: string[] = [];
+      const addPlace = async (id?: Id<"places">) => {
+        if (!id || seen.has(id) || keyPlaces.length >= 2) return;
+        seen.add(id);
+        const place = await getPlace(id);
+        if (visible(place)) keyPlaces.push(place.fullName || place.name);
+      };
+      await addPlace(person.birth?.place?.placeId);
+      await addPlace(person.death?.place?.placeId);
+      if (keyPlaces.length < 2) {
+        for await (const link of ctx.db.query("personEvents").withIndex("by_person", q => q.eq("personId", person._id))) {
+          bytes += getDocumentSize(link);
+          if (!visible(link)) continue;
+          const event = await ctx.db.get(link.eventId);
+          if (event) bytes += getDocumentSize(event);
+          if (!visible(event)) continue;
+          await addPlace(event.place?.placeId);
+          if (keyPlaces.length >= 2) break;
+        }
+      }
+      return [base, ...keyPlaces].join(" ").toLowerCase().includes(query);
+    };
+    while (checked < ids.length && bytes < LIST_SCAN.pageBytes) {
+      const group = ids.slice(checked, checked + 5);
+      const loaded = await Promise.all(group.map(value => {
+        const id = ctx.db.normalizeId("persons", value);
+        return id ? ctx.db.get(id) : Promise.resolve(null);
+      }));
+      for (const person of loaded) {
+        if (person) bytes += getDocumentSize(person);
+        if (!visible(person)) removed++;
+        else if ((!researchStatus || person.researchStatus === researchStatus) && (!search || await matchesSearch(person, search)))
+          page.push(personFields(person));
+        checked++;
+        if (bytes >= LIST_SCAN.pageBytes) break;
+      }
+    }
+    return { page, checked, removed };
   },
 });
 
@@ -62,12 +135,13 @@ const groupBy = <T, K>(rows: T[], keys: (row: T) => (K | undefined)[]) => {
 /** Active people, unordered, from `start` in the persons table up to the list limit. `scan.next` is where the rest begins.
  * Every other table is always read to its end: a cut-off one would miscount the people who are here. */
 export async function readPeopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, vaultOwnerId: string, start: string | null) {
-  const pagesOf = (table: RecordTable, from: string | null, isFull?: (scanned: number) => boolean) =>
-    scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table, cursor }), from, isFull);
-  const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> =>
-    (await pagesOf(table, null, () => false)).pages.flatMap(page => page.rows) as Compact[T][];
+  const load = async <T extends RecordTable>(table: T): Promise<Compact[T][]> => {
+    const rows: Compact[T][] = [];
+    await eachRecord(ctx, vaultOwnerId, table, row => { rows.push(row); });
+    return rows;
+  };
   const [scan, personEvents, events, places, citationLinks, citations, sources, documents, stories, importRuns, media] = await Promise.all([
-    pagesOf("persons", start), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
+    scanList(cursor => ctx.runQuery(internal.peopleRecords.read, { vaultOwnerId, table: "persons", cursor }), start), load("personEvents"), load("events"), load("places"), load("citationLinks"), load("citations"), load("sources"), load("documents"), load("stories"), load("importRuns"), load("media"),
   ]);
   const eventById = new Map(events.map(row => [row.id, row])), placeById = new Map(places.map(row => [row.id, row.name]));
   const activeSources = new Set(sources.map(row => row.id));

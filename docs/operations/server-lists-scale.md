@@ -2,7 +2,7 @@
 
 People, Your Queue, Stories and Places apply search, every filter and every sort
 to the whole collection on the server. A page never claims a total for rows it
-happened to load. One module owns the rules: `lib/collections/serverList.ts`.
+happened to load. The shared rules live in `lib/collections/serverList.ts` and `convex/listOrders.ts`.
 
 ## What every list returns
 
@@ -18,12 +18,36 @@ happened to load. One module owns the rules: `lib/collections/serverList.ts`.
 
 A cursor remembers the search, filters, sort and vault that made it. Used with
 anything else it is refused with "This list changed while you were reading it."
-Cursors describe a live list: an edit can move a record across a page boundary.
+
+### Saved orders
+
+Opening a search or sort reads one part of the collection in bounded steps.
+Stories also uses this path for plain browsing. If the results span multiple
+pages, `listOrders` saves the ordered IDs, compact filter values and any
+fallback counts for six hours. Names, search terms and drafts stay out of the
+saved rows. Each order belongs to one vault. An expired order requires a reload.
+
+Each later page loads its own piece and checks current ownership, archive state,
+search terms and filters. An edit to a sort key leaves the record in its original
+position. Newly added records appear on refresh. A record already shown still
+counts toward the walk. Each skipped match lowers the matching total. A record
+removed from the collection also lowers the saved total. The cursor carries
+the reconciled counts forward. A People list opened before the projection was
+built finishes in that same order.
+
+AI search uses a separate index. `kindTotals` gives exact counts where known
+for the kinds searched on that page, including zeroes. For an unfinished kind
+the count is null and `kindTotalsAtLeast` reports the lower bound. A full
+rollout window or a search beyond the 1,000-result depth sets `refineRequired`.
+For multi-word queries, the index finds candidates using the last word as a
+prefix. Each candidate must contain every preceding word. Reaching 1,024
+candidates or 900,000 bytes without exhausting the range also sets
+`refineRequired` and leaves the count inexact.
 
 ### Lists larger than one request may read
 
 Such a list arrives in parts. Each part is filtered and ordered, every page in it
-carries `incomplete: "limit"`, and after its last page `nextCursor` opens the next
+carries `incomplete: "limit"` and `refineRequired: true`, and after its last page `nextCursor` opens the next
 part. So every record is reachable, and:
 
 - an empty page with a `nextCursor` is an unfinished search, not an empty result.
@@ -32,7 +56,7 @@ part. So every record is reachable, and:
   such seam, forwards or backwards;
 - `total` counts the matches found so far.
 
-`LIST_SCAN` (50,000 records) and `STORY_LIMITS` (500 people, 4,000 story bodies)
+`LIST_SCAN` (50,000 records or 250 MB) and `STORY_LIMITS` (500 people, 4,000 story bodies)
 set the size of a part.
 
 ## How each list is read
@@ -44,7 +68,7 @@ single transaction reads a whole vault.
 | --- | --- | --- |
 | People | Index page plus `listCounterShards` totals | Scan of `peopleExplorerRows` |
 | Queue | `by_owner_bucket_updated` pages plus totals in `queueCounters.buckets` | Scan of the matching buckets, or of the owner's Queue |
-| Stories | Index page plus a scan of `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches. Person sort, the workflow filter and workflow counts first work out every person who has no current score |
+| Stories | Saved order from `storyListRows`, which hold no story text | The same scan. Text search also opens story bodies in batches. Person sort, the workflow filter and workflow counts first work out every person who has no current score |
 | Places | Index page plus maintained totals | Scan of places, then the sum of every counter shard of each place |
 
 Search keeps its old meaning: any run of letters anywhere in the text. Convex
@@ -106,8 +130,8 @@ pnpm exec convex run --deployment accomplished-dodo-308 listReads:backfill '{}'
 pnpm exec convex run --deployment accomplished-dodo-308 listReads:status '{}'
 ```
 
-Run it after the coordinated Vercel release, and repeat until it returns
-`{complete:true}`. It stops itself after 90 seconds. The cursor commits with each
+After the coordinated release, repeat the backfill until it returns
+`{complete:true}`. Confirm that `search`, `peopleWork`, `people`, `stories` and `queue` are all true in the status result. Each backfill run stops itself after 90 seconds. The cursor commits with each
 page, so stopping, repeating or racing live edits is safe. No source field
 changes. Pages are small enough for the largest records. Search comes first:
 before its index is complete an AI search sees only each kind's newest 251

@@ -7,7 +7,9 @@ import { queueIdentity, suggestionWithinPeople } from "../lib/queue/identity";
 import { QUEUE_LIMITS, QUEUE_STATES, queueExpiryDeadline, queueExpiryTransition } from "../lib/queue/contract";
 import { queueConditionLabel } from "../lib/queue/presentation";
 import { startOfQueueWeekUTC } from "../lib/queue/viewFilters";
-import { countFacets, finishList, LIST_SCAN, matchesFacets, openList, positionCursor, scanList, sortKey, type FacetCounts, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { countFacets, listCursor, LIST_SCAN, matchesFacets, openList, orderRows, scanList, staleListCursor, type FacetCounts, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { sortKey } from "../lib/collections/nameOrder";
+import { readListPage } from "./listOrders";
 import { listReady } from "./listCounters";
 import { matchesVaultOwner } from "./vaultCore";
 
@@ -234,6 +236,14 @@ export const QUEUE_READ = { items: 4_000_000, total: 7_000_000, buckets: 200 };
 const pageArgs = { vaultOwnerId: v.string(), ...queueFilterArgs, originTitles: v.optional(v.boolean()), ...clockArgs };
 type QueuePageRows = { page: QueueItem[]; counts?: Awaited<ReturnType<typeof readQueueCounts>> };
 const positionOf = (item: QueueItem) => ({ id: String(item._id), at: [-item.updatedAt, -item._creationTime] });
+function browseAnchor(value: string | null) {
+  try {
+    const row = JSON.parse(value ?? "null");
+    if (typeof row?.id === "string" && Array.isArray(row.at) && row.at.length === 2 && row.at.every(Number.isFinite))
+      return row as ReturnType<typeof positionOf>;
+  } catch { /* stale cursor */ }
+  throw staleListCursor();
+}
 const newestFirst = (a: QueueItem, b: QueueItem) => b.updatedAt - a.updatedAt || b._creationTime - a._creationTime || (a._id < b._id ? -1 : 1);
 async function inGroups<T>(rows: T[], work: (row: T) => Promise<void>, keepGoing: () => boolean) {
   for (let i = 0; i < rows.length; i += 8) {
@@ -276,8 +286,9 @@ function bucketStream(ctx: Pick<QueryCtx, "db">, owner: string, key: string, aft
 export const browse = internalQuery({
   args: { ...pageArgs, ...queueOrderArgs, includeCounts: v.optional(v.boolean()), facets: v.optional(v.boolean()), cursor: v.union(v.string(), v.null()), limit: v.number() },
   handler: async (ctx, args): Promise<{ scan: string[] | null } | QueuePageRows & ListSummary & { facets?: FacetCounts }> => {
-    const owner = args.vaultOwnerId, scope = queueScope(args), { window, after } = openList(args.cursor, scope);
-    const buckets = window.start === null ? await readyBuckets(ctx, owner) : null;
+    const owner = args.vaultOwnerId, scope = queueScope(args), position = openList(args.cursor, scope);
+    const after = position ? browseAnchor(position.start) : null;
+    const buckets = await readyBuckets(ctx, owner);
     // A lapsed handoff still sits under its old bucket, so neither the index nor the counter can answer.
     if (!buckets || await ctx.db.query("queueDeadlines").withIndex("by_owner", q => q.eq("vaultOwnerId", owner).lte("at", args.now)).first()) return { scan: null };
     const limit = Math.max(1, Math.min(args.limit, QUEUE_LIMITS.itemPage));
@@ -310,7 +321,7 @@ export const browse = internalQuery({
       page.push(...await Promise.all(picked.slice(i, i + 8).map(item => queueForPerson(ctx, item, !!args.originTitles, spend))));
     more ||= page.length < picked.length;
     return {
-      page, nextCursor: more ? positionCursor(scope, window, positionOf(picked[page.length - 1])) : null, total: held(matching), totalIsExact: true,
+      page, nextCursor: more ? listCursor(scope, { mode: "browse", start: JSON.stringify(positionOf(picked[page.length - 1])), saved: null, matched: (position?.matched ?? 0) + page.length, read: held(matching) }) : null, total: held(matching), totalIsExact: true,
       ...(args.facets ? { facets: queueFacets(buckets, args) } : {}),
       ...(args.includeCounts ? { counts: await readQueueCounts(ctx, owner, args.now) } : {}),
     };
@@ -321,13 +332,21 @@ export const scan = internalQuery({
   args: { vaultOwnerId: v.string(), ...queueFilterArgs, sort: v.optional(queueSort), reverse: v.optional(v.boolean()), ...clockArgs, bucket: v.optional(v.string()), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, args) => {
     const base = ctx.db.query("queueItems");
-    const result = await (args.bucket !== undefined
+    const indexed = args.bucket !== undefined
       ? base.withIndex("by_owner_bucket_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId).eq("listBucket", args.bucket))
-      : base.withIndex("by_owner_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId)))
-      .order(args.reverse ? "asc" : "desc").paginate({ cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
+      : base.withIndex("by_owner_updated", q => q.eq("vaultOwnerId", args.vaultOwnerId));
+    // Keep exclusions on the database range, including the alternate bucket
+    // path. The flagged view may also need non-flagged rows for state facets.
+    const visible = args.state === "needs_you" ? indexed : indexed.filter(q => {
+      const archived = q.neq(q.field("archivedAt"), undefined);
+      if (args.archived) return archived;
+      const suggestion = q.eq(q.field("suggestionStatus"), "open");
+      return q.and(q.not(archived), args.suggestions ? suggestion : q.not(suggestion));
+    });
+    const result = await visible.order(args.reverse ? "asc" : "desc").paginate({ cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes });
     const current = result.page.map(saved => queueItemNow(saved, args.now));
     return {
-      scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
+      bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
       expired: current.filter(row => row.expired).map(({ item }) => item._id),
       rows: current.filter(({ item }) => itemMatches(item, args, args.readyAt)).map(({ item }) => ({
         ...positionOf(item), bucket: queueBucket(item),
@@ -339,17 +358,21 @@ export const scan = internalQuery({
 /** The chosen page, read again by ID with every filter and the owner rechecked. `rest` did not fit this transaction. */
 export const rows = internalQuery({
   args: { ...pageArgs, ids: v.array(v.string()) },
-  handler: async (ctx, args): Promise<{ page: QueueItem[]; rest: string[] }> => {
-    const ids = args.ids.slice(0, QUEUE_LIMITS.itemPage), page: QueueItem[] = [];
+  handler: async (ctx, args): Promise<{ page: QueueItem[]; rest: string[]; expired: Id<"queueItems">[]; removed: number }> => {
+    const ids = args.ids.slice(0, QUEUE_LIMITS.itemPage), page: QueueItem[] = [], expired: Id<"queueItems">[] = [];
+    let removed = 0;
     let bytes = 0, read = 0;
     const spend = (row: Record<string, unknown>) => { bytes += getDocumentSize(row as never); };
     for (; read < ids.length && bytes < QUEUE_READ.items; read += 4) page.push(...(await Promise.all(ids.slice(read, read + 4).map(async value => {
       const id = ctx.db.normalizeId("queueItems", value), saved = id && await ctx.db.get(id);
       if (saved) spend(saved);
-      const item = saved && queueItemNow(saved, args.now).item;
+      if (!saved || !matchesVaultOwner(saved.vaultOwnerId, args.vaultOwnerId)) { removed++; return []; }
+      const { item, expired: lapsed } = queueItemNow(saved, args.now);
+      if (lapsed) expired.push(saved._id);
+      if (!!args.archived !== (item.archivedAt !== undefined)) removed++;
       return stillListed(item, args.vaultOwnerId, args, args) ? [await queueForPerson(ctx, item, !!args.originTitles, spend)] : [];
     }))).flat());
-    return { page, rest: ids.slice(read) };
+    return { page, rest: ids.slice(read), expired, removed };
   },
 });
 /** Which of these named items are listed, without their text. `rest` did not fit this transaction. */
@@ -395,34 +418,73 @@ const queueScope = (args: QueueFilterValues & QueueOrder & { vaultOwnerId: strin
 export type QueueList = QueuePageRows & ListSummary & { facets?: FacetCounts; expired: Doc<"queueItems">["_id"][] };
 export const QUEUE_EXPIRY_BATCH = 25;
 /** Filter, search, sort and count the whole Queue. `vaultOwnerId` must already be authorized. */
-export async function readQueueList(ctx: Pick<ActionCtx, "runQuery">, args: QueueFilterValues & QueueOrder & QueueClock & {
+export async function readQueueList(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, args: QueueFilterValues & QueueOrder & QueueClock & {
   vaultOwnerId: string; cursor: string | null; limit: number;
   originTitles?: boolean; includeCounts?: boolean; /** Filter option counts, for the person's own page only. */ facets?: boolean;
 }): Promise<QueueList> {
   const { cursor, limit: asked, facets: wantsFacets, originTitles, includeCounts, sort, descending, ...filters } = args;
   const limit = Math.max(1, Math.min(asked, QUEUE_LIMITS.itemPage)), scope = queueScope(args), from = openList(cursor, scope);
-  const browsed = await ctx.runQuery(internal.queueList.browse, args);
-  if (!("scan" in browsed)) return { ...browsed, expired: [] };
-  const read = (bucket?: string) => (next: string | null) => ctx.runQuery(internal.queueList.scan, { ...filters, sort, reverse: !sort && !!descending, bucket, cursor: next });
-  // Chosen buckets are known to fit one request. The whole Queue may not, so it can continue in parts.
-  const scans = browsed.scan ? await Promise.all(browsed.scan.map(bucket => scanList(read(bucket), null, () => false))) : [await scanList(read(), from.window.start)];
-  const pages = scans.flatMap(scan => scan.pages);
-  // An item that changed bucket mid-scan can be read twice; its first reading counts.
-  const found = new Map(pages.flatMap(page => page.rows).map(row => [row.id, row]));
-  const counted = [...found.values()].map(row => {
-    const bucket = parseBucket(row.bucket);
-    return { ...row, bucket, facets: bucketFacets(bucket, row.thisWeek) };
+  const { vaultOwnerId, now } = args;
+  // A list that opened from a scan must stay on its saved order, even if
+  // recording the last expiry made the bucket index usable again.
+  const browse = from?.mode === "browse";
+  const browsed = !from || browse ? await ctx.runQuery(internal.queueList.browse, args) : null;
+  if (browsed && !("scan" in browsed)) return { ...browsed, expired: [] };
+  const after = browse ? browseAnchor(from.start) : null;
+  const expired = new Set<Id<"queueItems">>();
+  type Saved = { id: string; bucket: string };
+  const list = await readListPage<Saved, QueueItem>(ctx, {
+    vaultOwnerId, scope, limit, mode: "queue",
+    position: browse ? { ...from, mode: "queue", start: null, read: from.matched } : from,
+    open: async start => {
+      const read = (bucket?: string) => (cursor: string | null) => ctx.runQuery(internal.queueList.scan, {
+        ...filters, sort, reverse: !sort && !!descending, bucket, cursor,
+      });
+      // A partial bucket walk cannot resume on a different index. Use one
+      // owner range whenever a selected bucket reaches a byte or row limit.
+      const buckets = browsed?.scan;
+      const parts = buckets && buckets.length <= QUEUE_READ.buckets ? await Promise.all(buckets.map(key => scanList(read(key)))) : null;
+      const scans = parts && parts.every(part => part.next === null) ? parts : [await scanList(read(), start)];
+      const pages = scans.flatMap(scan => scan.pages);
+      for (const page of pages) for (const id of page.expired) expired.add(id);
+      const found = new Map(pages.flatMap(page => page.rows).map(row => [row.id, row]));
+      const counted = [...found.values()].map(row => {
+        const bucket = parseBucket(row.bucket);
+        return { ...row, bucket, key: row.bucket, facets: bucketFacets(bucket, row.thisWeek) };
+      });
+      const matching = counted.filter(row => inScope(row.bucket, args) && matchesFacets(row.facets, choices(args)));
+      // The bucket streams need a common stored order. If a handoff lapsed
+      // since an indexed browse, continue after its frozen timestamp and id.
+      const compare = (a: ReturnType<typeof positionOf>, b: ReturnType<typeof positionOf>) =>
+        a.at[0] - b.at[0] || a.at[1] - b.at[1] || (a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+      const ordered = sort ? orderRows(matching, { sorted: true, descending: !!descending })
+        : matching.sort((a, b) => (descending ? -1 : 1) * compare(a, b));
+      const rows = ordered.filter(row => !after || compare(row, after) > 0).map(row => ({ id: row.id, bucket: row.key }));
+      return { rows, scanned: rows.length, next: scans[0]?.next ?? null, facets: wantsFacets ? queueFacets(counted, args) : undefined };
+    },
+    show: async (saved, facets) => {
+      const chunk = await ctx.runQuery(internal.queueList.rows, { ...filters, originTitles, ids: saved.map(row => row.id) });
+      for (const id of chunk.expired) expired.add(id);
+      const checked = saved.length - chunk.rest.length;
+      if (wantsFacets) {
+        for (const old of saved.slice(0, checked)) {
+          const item = chunk.page.find(row => row._id === old.id);
+          const current = item && queueBucket(item);
+          if (current === old.bucket) continue;
+          for (const [key, delta] of [[old.bucket, -1], [current, 1]] as const) {
+            if (!key) continue;
+            const bucket = parseBucket(key);
+            const changes = queueFacets([{ bucket, facets: bucketFacets(bucket, !!args.doneThisWeek) }], args);
+            for (const [name, values] of Object.entries(changes)) for (const value of Object.keys(values)) {
+              const group = facets[name] ??= {};
+              group[value] = Math.max(0, (group[value] ?? 0) + delta);
+            }
+          }
+        }
+      }
+      return { checked, page: chunk.page, removed: chunk.removed };
+    },
   });
-  const { ids, ...list } = finishList(counted.filter(row => inScope(row.bucket, args)), {
-    facetKeys: [], selected: choices(args), from, limit, scope, order: { sorted: !!sort, descending: !!descending },
-    scan: { scanned: scans.reduce((sum, scan) => sum + scan.scanned, 0), next: browsed.scan ? null : scans[0].next },
-  });
-  const [page, counts] = await Promise.all([
-    readQueueItems(ctx, { ...filters, originTitles }, ids),
-    includeCounts ? ctx.runQuery(internal.queueList.counts, { vaultOwnerId: args.vaultOwnerId, now: args.now }) : undefined,
-  ]);
-  return {
-    ...list, page, ...(counts ? { counts } : {}), facets: wantsFacets ? queueFacets(counted, args) : undefined,
-    expired: [...new Set(pages.flatMap(found => found.expired))],
-  };
+  const counts = includeCounts ? await ctx.runQuery(internal.queueList.counts, { vaultOwnerId, now }) : undefined;
+  return { ...list, ...(counts ? { counts } : {}), facets: wantsFacets ? list.facets : undefined, expired: [...expired] };
 }

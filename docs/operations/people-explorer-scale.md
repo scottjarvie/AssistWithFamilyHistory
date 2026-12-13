@@ -7,8 +7,8 @@ filters use index prefixes. Search, sorts and totals cover the whole tree, see
 overall; MCP word search cannot reproduce its semantics.
 
 Ordering is updated-descending / creation-ascending. Load more appends; grouping
-and selection apply to loaded rows. Filters restart traversal. Concurrent
-edits can move rows ahead of a cursor; reload for a current traversal. Server
+and selection apply to loaded rows. Filters restart traversal. Search and sort use [saved orders](server-lists-scale.md#saved-orders) across
+edits and projection rollout. Plain indexed browsing uses the last order key. Server
 loads refuse an active-tree change. Versioned cursors restart across migration.
 
 ## Projection maintenance without blocking source edits

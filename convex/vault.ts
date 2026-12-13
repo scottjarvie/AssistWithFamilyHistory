@@ -1315,9 +1315,11 @@ export const getStoriesIndex = internalQuery({
       .paginate({cursor: args.cursor ?? null, numItems: STORY_PAGE, maximumRowsRead: STORY_PAGE, maximumBytesRead: 250_000});
     const pending = await ownerJobPending(ctx, owner);
     const ids = new Set(result.page.flatMap(story => story.personId && !pending ? [story.personId] : []));
-    const scores = new Map(await Promise.all([...ids].map(async id => [
-      id, await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", id)).unique(),
-    ] as const)));
+    const scores = new Map(await Promise.all([...ids].map(async id => {
+      // A saved search must not use a former name or workflow while its score is being refreshed.
+      const refreshing = args.storyIds && await ctx.db.query("peopleExplorerPending").withIndex("by_person", q => q.eq("personId", id)).first();
+      return [id, refreshing ? null : await ctx.db.query("personScoreRows").withIndex("by_record", q => q.eq("recordId", id)).unique()] as const;
+    })));
     return {...result, page: result.page.map(story =>
       projectedStoryIndexRow(story, story.personId ? scores.get(story.personId) ?? undefined : undefined))};
   },

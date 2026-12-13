@@ -3,7 +3,9 @@ import type { PeopleExplorerPayload } from "../lib/vault/peopleExplorerValidator
 import { readPeopleFromRecords } from "./peopleRecords";
 import { getDocumentSize, v, type Infer } from "convex/values";
 import { internalQuery, internalMutation, internalAction, type ActionCtx, type QueryCtx, type MutationCtx } from "./_generated/server";
-import { finishList, openList, scanList, sortKey, countFacets, LIST_SCAN, staleListCursor, type FacetCounts, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { isListCursor, openList, orderRows, scanList, countFacets, LIST_SCAN, staleListCursor, type FacetCounts, type ListRow, type ListSummary } from "../lib/collections/serverList";
+import { sortKey } from "../lib/collections/nameOrder";
+import { readListPage } from "./listOrders";
 import { listCounts, listReady, moveListCount } from "./listCounters";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -95,17 +97,6 @@ async function rowForPerson(ctx: Pick<QueryCtx, "db">, person: Doc<"persons">, e
 }
 
 export type PeoplePageResult = ListSummary & {page: PeopleExplorerPayload[]; continueCursor: string; isDone: boolean; facets: FacetCounts};
-/** Until the projection is built, every answer comes from the source records, read in bounded pages.
- * A tree past the list limit comes in parts, and the cursor always reaches the next one. */
-async function peopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, args: PeoplePageArgs): Promise<PeoplePageResult> {
-  const needle = searchNeedle(args), options = peopleOptions(args), from = openList(args.cursor, options.scope);
-  const {people, scan} = await readPeopleFromRecords(ctx, normalizeVaultOwnerId(args.vaultOwnerId), from.window.start);
-  const rows = people.filter(({text}) => !needle || text.includes(needle)).map(({payload, orderKey}): ListRow =>
-    ({id: payload._id, at: [orderKey], facets: {status: [payload.researchStatus]}, ...(args.sort ? {sort: peopleSortValue(payload, args.sort)} : {})}));
-  const {ids, ...list} = finishList(rows, {...options, from, scan});
-  const byId = new Map(people.map(({payload}) => [payload._id, payload]));
-  return {...list, page: ids.map(id => byId.get(id)!), continueCursor: list.nextCursor ?? "", isDone: !list.nextCursor};
-}
 /** Work that could still add, change or remove a row of this tree's projection. Includes failed work. */
 async function projectionPending(ctx: Pick<QueryCtx, "db">, owner: string) {
   return !!await ctx.db.query("peopleExplorerPending").withIndex("by_owner", q => q.eq("vaultOwnerId", owner)).first()
@@ -190,7 +181,7 @@ export const page = internalQuery({args: pageArgs, handler: async (ctx, args): P
   const owner = normalizeVaultOwnerId(args.vaultOwnerId), listsReady = await listReady(ctx, "people"), pending = await projectionPending(ctx, owner);
   // Marking comes first in the rollout, so finished totals mean every failure is marked.
   const unmarked = !pending && !listsReady && !await listReady(ctx, "peopleWork") && !!await ctx.db.query("peopleExplorerFailures").first();
-  if (searchNeedle(args) || args.sort || args.descending) return {built: true, pending, unmarked, browse: null};
+  if (isListCursor(args.cursor) || searchNeedle(args) || args.sort || args.descending) return {built: true, pending, unmarked, browse: null};
   // Both prefixes predate the list totals; a page open during a deploy keeps its place.
   if (args.cursor && !/^p:[sl]:/.test(args.cursor)) throw staleListCursor();
   const after = args.cursor?.slice(4) ?? "";
@@ -206,9 +197,9 @@ export const page = internalQuery({args: pageArgs, handler: async (ctx, args): P
 export const scan = internalQuery({args: {vaultOwnerId: v.string(), needle: v.optional(v.string()), sort: peopleSort, reverse: v.optional(v.boolean()), cursor: v.union(v.string(), v.null())}, handler: async (ctx, args) => {
   const result = await ctx.db.query("peopleExplorerRows").withIndex("by_owner_order", q => q.eq("vaultOwnerId", normalizeVaultOwnerId(args.vaultOwnerId))).order(args.reverse ? "desc" : "asc")
     .paginate({cursor: args.cursor, numItems: LIST_SCAN.pageRows, maximumBytesRead: LIST_SCAN.pageBytes});
-  return {scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
+  return {bytes: result.page.reduce((n, row) => n + getDocumentSize(row), 0), scanned: result.page.length, continueCursor: result.continueCursor, isDone: result.isDone,
     rows: result.page.flatMap((row): ListRow[] => !args.needle || row.text.includes(args.needle)
-      ? [{id: String(row.personId), at: [row.orderKey], facets: {status: [row.researchStatus]}, ...(args.sort ? {sort: peopleSortValue(row.payload, args.sort)} : {})}] : [])};
+      ? [{id: String(row.personId), facets: {status: [row.researchStatus]}, ...(args.sort ? {sort: peopleSortValue(row.payload, args.sort)} : {})}] : [])};
 }});
 /** The chosen page, read again by ID. Ownership is checked here, not trusted from the scan. */
 export const rows = internalQuery({args: {vaultOwnerId: v.string(), ids: v.array(v.string())}, handler: async (ctx, args): Promise<PeopleExplorerPayload[]> => {
@@ -219,23 +210,72 @@ export const rows = internalQuery({args: {vaultOwnerId: v.string(), ids: v.array
   }));
   return found.flatMap(row => row && row.vaultOwnerId === owner ? [row.payload] : []);
 }});
-/** People, searched, filtered and sorted across the whole tree. `vaultOwnerId` must already be authorized. */
-export async function readPeoplePage(ctx: Pick<ActionCtx, "runQuery">, args: PeoplePageArgs): Promise<PeoplePageResult> {
-  const state = await ctx.runQuery(internal.peopleExplorer.page, args);
-  if (!state.built) return peopleFromRecords(ctx, args);
-  const {browse} = state, pending = state.pending || (state.unmarked && await hasLegacyFailure(ctx, normalizeVaultOwnerId(args.vaultOwnerId))), updating = pending ? {totalIsExact: false, incomplete: "updating" as const} : {};
+type SavedPerson = {id: string; status: string; counts?: Pick<PeopleExplorerPayload, "stats" | "latestImport">};
+/** People, searched, filtered and sorted across the whole tree. Keep the same source through a rollout. */
+export async function readPeoplePage(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, args: PeoplePageArgs): Promise<PeoplePageResult> {
+  const vaultOwnerId = normalizeVaultOwnerId(args.vaultOwnerId), needle = searchNeedle(args), options = peopleOptions(args);
+  const position = isListCursor(args.cursor) ? openList(args.cursor, options.scope) : null;
+  if (args.cursor && !position && (needle || args.sort || args.descending)) throw staleListCursor();
+  const state = position?.mode === "records" ? null : await ctx.runQuery(internal.peopleExplorer.page, args);
+  if (!state?.built && args.cursor && position?.mode !== "records") throw staleListCursor();
+  const pending = !!state?.built && (state.pending || (state.unmarked && await hasLegacyFailure(ctx, vaultOwnerId)));
+  const browse = state?.built ? state.browse : null;
   if (browse?.counts) {
     const buckets = Object.entries(browse.counts).filter(([, n]) => n > 0).map(([value, count]) => ({facets: {status: [value]}, count}));
     const total = buckets.reduce((sum, row) => sum + (!args.researchStatus || row.facets.status[0] === args.researchStatus ? row.count : 0), 0);
     return {page: browse.page, nextCursor: browse.nextCursor, continueCursor: browse.nextCursor ?? "", isDone: !browse.nextCursor,
-      total, totalIsExact: true, ...updating, facets: countFacets(buckets, ["status"], {status: args.researchStatus})};
+      total, totalIsExact: !pending, ...(pending ? {incomplete: "updating" as const} : {}), facets: countFacets(buckets, ["status"], options.selected)};
   }
-  const options = peopleOptions(args), from = openList(browse ? null : args.cursor, options.scope);
-  const scan = await scanList(cursor => ctx.runQuery(internal.peopleExplorer.scan, {vaultOwnerId: args.vaultOwnerId, needle: searchNeedle(args), sort: args.sort, reverse: !args.sort && args.descending, cursor}), from.window.start);
-  const {ids, ...list} = finishList(scan.pages.flatMap(page => page.rows), {...options, from, scan, updating: pending});
-  const page = browse ? browse.page : await ctx.runQuery(internal.peopleExplorer.rows, {vaultOwnerId: args.vaultOwnerId, ids});
-  const nextCursor = browse ? browse.nextCursor : list.nextCursor;
-  return {...list, page, nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor};
+  const open = async (start: string | null) => {
+    if (state?.built) {
+      const scan = await scanList(cursor => ctx.runQuery(internal.peopleExplorer.scan, {vaultOwnerId, needle, sort: args.sort, reverse: !args.sort && args.descending, cursor}), start);
+      const rows = scan.pages.flatMap(page => page.rows);
+      return {scanned: scan.scanned, next: scan.next, updating: pending, facets: countFacets(rows, ["status"], options.selected),
+        rows: orderRows(rows.filter(row => !args.researchStatus || row.facets!.status.includes(args.researchStatus)), options.order)
+          .map(row => ({id: row.id, status: row.facets!.status[0]}))};
+    }
+    const {people, scan} = await readPeopleFromRecords(ctx, vaultOwnerId, start);
+    const rows = people.filter(({text}) => !needle || text.includes(needle)).map(({payload, orderKey}) => ({
+      id: payload._id, sort: args.sort ? peopleSortValue(payload, args.sort) : orderKey,
+      facets: {status: [payload.researchStatus]}, counts: {stats: payload.stats, latestImport: payload.latestImport},
+    }));
+    return {scanned: people.length, next: scan.next, facets: countFacets(rows, ["status"], options.selected),
+      rows: orderRows(rows.filter(row => !args.researchStatus || row.facets.status.includes(args.researchStatus)), {sorted: true, descending: !!args.descending})
+        .map(({id, counts, facets}) => ({id, counts, status: facets.status[0]}))};
+  };
+  // During the counter backfill an index browse still uses its own keyset cursor.
+  if (browse) {
+    const summary = await open(null);
+    const incomplete = summary.next ? "limit" : pending ? "updating" : undefined;
+    return {page: browse.page, nextCursor: browse.nextCursor, total: summary.rows.length, totalIsExact: !incomplete, incomplete, refineRequired: !!summary.next,
+      facets: summary.facets, continueCursor: browse.nextCursor ?? "", isDone: !browse.nextCursor};
+  }
+  const result = await readListPage<SavedPerson, PeopleExplorerPayload>(ctx, {
+    vaultOwnerId, scope: options.scope, position, mode: state?.built ? "projection" : "records", limit: PEOPLE_PAGE, open,
+    show: async (saved, facets) => {
+      // Source records also catch changes while a projection refresh is queued.
+      const ids = saved.map(row => row.id);
+      const current = await ctx.runQuery(internal.peopleRecords.people, {vaultOwnerId, ids, needle, researchStatus: args.researchStatus});
+      const counts = new Map(saved.map(row => [row.id, row.counts]));
+      if (state?.built) {
+        const projected = await ctx.runQuery(internal.peopleExplorer.rows, {vaultOwnerId, ids: current.page.map(row => row._id)});
+        for (const { _id, stats, latestImport } of projected) counts.set(_id, {stats, latestImport});
+      }
+      const page = current.page.flatMap(row => {
+        const value = counts.get(row._id);
+        return value ? [{...row, ...value}] : [];
+      });
+      for (const row of saved.slice(0, current.checked)) {
+        const status = page.find(person => person._id === row.id)?.researchStatus;
+        if (status === row.status) continue;
+        facets.status[row.status] = Math.max(0, (facets.status[row.status] ?? 0) - 1);
+        if (status) facets.status[status] = (facets.status[status] ?? 0) + 1;
+      }
+      return {...current, page};
+    },
+  });
+  return {...result, ...(pending && !result.incomplete ? {totalIsExact: false, incomplete: "updating" as const} : {}),
+    continueCursor: result.nextCursor ?? "", isDone: !result.nextCursor};
 }
 
 export const backfillStep = internalMutation({

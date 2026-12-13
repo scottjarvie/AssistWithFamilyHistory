@@ -18,9 +18,7 @@ import {auditMetrics} from "../lib/audit/contract";
 import { researchPageArgs } from "./researchPages";
 import type { TaskPage, LogPage } from "./researchPages";
 import { pageArgs, readPeoplePage, type PeoplePageResult } from "./peopleExplorer";
-import { loadStoryPeople } from "./storyFacts";
-import { isPlainStoryList, readStoryList, storyListArgs, type StoryListSummary } from "./storyList";
-import { staleListCursor } from "../lib/collections/serverList";
+import { readStoryList, storyListArgs, type StoryListSummary } from "./storyList";
 import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { decideTenantAccess, authorizeTenantAction, type TrustBoundaryShadowEntry } from "./access";
@@ -126,19 +124,8 @@ export const getStoriesIndex = action({
   args: {vaultOwnerId: v.string(), cursor: v.optional(v.union(v.string(), v.null())), ...storyListArgs},
   handler: async (ctx, {cursor, ...args}): Promise<StoriesPage> => {
     const vaultOwnerId = await authorizedOwner(ctx, "vault.getStoriesIndex", args.vaultOwnerId);
-    // The plain list keeps its index cursor; only its totals come from the story list.
-    const plain = isPlainStoryList(args);
-    if (plain && cursor?.startsWith("l1:")) throw staleListCursor();
-    const {ids, ...list} = await readStoryList(ctx, vaultOwnerId, {...args, cursor: plain ? null : cursor}, STORY_PAGE);
-    const page = await ctx.runQuery(vaultInternal.getStoriesIndex, plain ? {vaultOwnerId, cursor} : {vaultOwnerId, storyIds: ids});
-    const nextCursor = plain ? (page.isDone ? null : page.continueCursor) : list.nextCursor;
-    // A story whose person has no saved score is worked out from the records, a bounded step at a time.
-    const missing = page.page.flatMap(entry => "storyId" in entry ? [entry.storyId] : []);
-    const stories = missing.length ? await ctx.runQuery(internal.storyList.records, {vaultOwnerId, ids: missing}) : [];
-    const rowFor = await loadStoryPeople(ctx, vaultOwnerId, [...new Set(stories.flatMap(story => story.personId ? [story.personId] : []))]);
-    const rows = new Map(stories.map(story => [story._id, rowFor(story)]));
-    return {...list, nextCursor, isDone: !nextCursor, continueCursor: nextCursor ?? "",
-      page: page.page.flatMap(entry => "storyId" in entry ? rows.get(entry.storyId) ?? [] : entry)};
+    const list = await readStoryList(ctx, vaultOwnerId, {...args, cursor}, STORY_PAGE);
+    return {...list, isDone: !list.nextCursor, continueCursor: list.nextCursor ?? ""};
   },
 });
 

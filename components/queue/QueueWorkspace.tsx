@@ -88,7 +88,8 @@ type QueueDetailResponse = {
 import {QueueActionForm as InlineAction,type QueueCommand} from "./QueueActionForm";
 import {QueueDrafts,useQueueDraft,useQueuePreview} from "./QueueDrafts";
 import {QueueCollection} from "./QueueCollection";
-import {useListOrder,type ListOrderChoice} from "@/components/collections/usePagedList";
+import type {ListOrderChoice} from "@/lib/collections/pagedList";
+import {useListOrder} from "@/components/collections/usePagedList";
 import type {FacetCounts,ListGap} from "@/lib/collections/serverList";
 import { useQueueNavCounts, type QueueCounts } from "./QueueNavCounts";
 import type { loadInitialWebsiteQueue } from "@/lib/queue/websiteReads";

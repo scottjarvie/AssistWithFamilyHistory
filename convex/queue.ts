@@ -11,9 +11,9 @@ import {queueIdentity,suggestionWithinPeople} from "../lib/queue/identity";
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
+import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { action, internalAction, internalMutation, internalQuery, mutation } from "./_generated/server";
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import {
   requireWebsitePerson,
   authorizeTenantAction,
@@ -697,7 +697,7 @@ async function parseWrappedQueueCursor<T>(
  * readyOnly cursor also carries the moment the first page was read, so a cooldown
  * ending between pages cannot shift the list. */
 async function listQueuePage(
-  ctx: Pick<ActionCtx, "runQuery">,
+  ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
   { paginationOpts, ...args }: Omit<Parameters<typeof readQueueList>[1], "cursor" | "limit" | "now" | "readyAt"> & { paginationOpts: { numItems: number; cursor: string | null } },
 ): Promise<QueueList> {
   const now = Date.now();
@@ -721,7 +721,7 @@ async function listQueuePage(
 type QueueListPage = PaginationResult<QueueItem> & ListSummary;
 /** One list shape for the website and AI. */
 const queueListPage = ({ page, nextCursor, total, totalIsExact, incomplete }: ListSummary & { page: QueueItem[] }): QueueListPage => ({
-  page: page.map(queueIdentity), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact, ...(incomplete ? { incomplete } : {}),
+  page: page.map(queueIdentity), nextCursor, continueCursor: nextCursor ?? "", isDone: !nextCursor, total, totalIsExact, ...(incomplete ? { incomplete, refineRequired: incomplete === "limit" } : {}),
 });
 
 /**

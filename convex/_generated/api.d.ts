@@ -69,6 +69,7 @@ import type * as lib_validators from "../lib/validators.js";
 import type * as lib_vaultSnapshot from "../lib/vaultSnapshot.js";
 import type * as lib_vaultWrites_evidence from "../lib/vaultWrites/evidence.js";
 import type * as listCounters from "../listCounters.js";
+import type * as listOrders from "../listOrders.js";
 import type * as listReads from "../listReads.js";
 import type * as mcpAcceptanceFixture from "../mcpAcceptanceFixture.js";
 import type * as mcpClientTrust from "../mcpClientTrust.js";
@@ -192,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   "lib/vaultSnapshot": typeof lib_vaultSnapshot;
   "lib/vaultWrites/evidence": typeof lib_vaultWrites_evidence;
   listCounters: typeof listCounters;
+  listOrders: typeof listOrders;
   listReads: typeof listReads;
   mcpAcceptanceFixture: typeof mcpAcceptanceFixture;
   mcpClientTrust: typeof mcpClientTrust;

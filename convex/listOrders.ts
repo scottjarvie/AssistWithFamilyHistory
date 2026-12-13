@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
-import { listCursor, staleListCursor, type ListPosition, type ListSummary } from "../lib/collections/serverList";
+import { listCursor, staleListCursor, type FacetCounts, type ListPosition, type ListSummary } from "../lib/collections/serverList";
 
 /**
  * The order of a list somebody is reading, saved when it is opened so each later
@@ -50,7 +50,7 @@ async function saveOrder(ctx: Ctx, vaultOwnerId: string, rows: unknown[]) {
 }
 
 /** What opening one part of a list found: its matches in their final order. */
-export type OpenedList<Saved> = { rows: Saved[]; scanned: number; next: string | null };
+export type OpenedList<Saved> = { rows: Saved[]; scanned: number; next: string | null; facets?: FacetCounts; updating?: boolean };
 /**
  * One page of an ordered list. `open` reads and orders the collection and runs only
  * when a list, or the next part of a very large one, is opened. `show` loads rows
@@ -62,12 +62,19 @@ export async function readListPage<Saved, Shown>(ctx: Ctx, { vaultOwnerId, scope
   /** Already authorized and normalized. */ vaultOwnerId: string;
   scope: unknown; position: ListPosition | null; mode: string; limit: number;
   open: (start: string | null) => Promise<OpenedList<Saved>>;
-  show: (rows: Saved[]) => Promise<{ page: Shown[]; checked: number; removed?: number }>;
-}): Promise<ListSummary & { page: Shown[]; collectionTotal: number }> {
+  show: (rows: Saved[], facets: FacetCounts) => Promise<{ page: Shown[]; checked: number; removed?: number }>;
+}): Promise<ListSummary & { page: Shown[]; collectionTotal: number; facets: FacetCounts }> {
   const from = position ?? { start: null, saved: null, matched: 0, read: 0, mode };
+  const facets = from.facets ?? {};
+  let updating = from.updating;
   let rows: Saved[] = [], rowsAt = 0, { saved, matched, read } = from;
   if (!saved) {
     const opened = await open(from.start);
+    updating ||= opened.updating;
+    for (const [name, values] of Object.entries(opened.facets ?? {})) {
+      const group = facets[name] ??= {};
+      for (const [key, n] of Object.entries(values)) group[key] = (group[key] ?? 0) + n;
+    }
     rows = opened.rows; matched += rows.length; read += opened.scanned;
     saved = { key: "", at: 0, size: rows.length, next: opened.next };
   }
@@ -80,15 +87,17 @@ export async function readListPage<Saved, Shown>(ctx: Ctx, { vaultOwnerId, scope
       rows = JSON.parse(found.rows) as Saved[]; rowsAt = found.at;
       if (at >= rowsAt + rows.length) throw staleListCursor();
     }
-    const batch = rows.slice(at - rowsAt, at - rowsAt + limit - page.length), shown = await show(batch);
+    const batch = rows.slice(at - rowsAt, at - rowsAt + Math.min(stop - at, limit - page.length)), shown = await show(batch, facets);
+    if (shown.checked < 1 || shown.checked > batch.length || shown.page.length > shown.checked) throw staleListCursor();
     page.push(...shown.page); at += shown.checked;
     matched = Math.max(0, matched - (shown.checked - shown.page.length));
     read = Math.max(matched, read - (shown.removed ?? 0));
   }
   if (at < size && !key) key = await saveOrder(ctx, vaultOwnerId, rows);
   // A collection read in parts was never counted or ordered at one moment, even at its end.
-  const incomplete = from.start !== null || next !== null ? "limit" as const : undefined;
-  const nextCursor = at < size ? listCursor(scope, { ...from, saved: { key, at, size, next }, matched, read })
-    : next === null ? null : listCursor(scope, { start: next, saved: null, matched, read, mode: from.mode });
-  return { page, nextCursor, total: matched, totalIsExact: !incomplete, ...(incomplete ? { incomplete } : {}), collectionTotal: read };
+  const checkedLimit = at >= stop && at < size && page.length < limit;
+  const incomplete = from.start !== null || next !== null || checkedLimit ? "limit" as const : updating ? "updating" as const : undefined;
+  const nextCursor = at < size ? listCursor(scope, { ...from, facets, updating, saved: { key, at, size, next }, matched, read })
+    : next === null ? null : listCursor(scope, { start: next, facets, updating, saved: null, matched, read, mode: from.mode });
+  return { page, facets, nextCursor, total: matched, totalIsExact: !incomplete, ...(incomplete ? { incomplete, refineRequired: incomplete === "limit" } : {}), collectionTotal: read };
 }

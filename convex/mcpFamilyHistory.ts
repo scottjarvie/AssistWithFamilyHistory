@@ -2418,9 +2418,9 @@ function readSearchCursor(cursor: string | undefined, tag: string, kindCount: nu
 /**
  * Every remaining kind is read in parallel and merged in a stable kind order.
  * The cursor records the kind and the offset inside it, so each page reads at
- * most offset + limit + 1 rows of the kind it is in and limit + 1 of the rest,
- * and paging continues through every match a kind can return (up to
- * searchMaxDepth per kind, the search index's own ceiling). totalCount is only
+ * most offset + limit + 1 matches of the kind it is in and limit + 1 of the rest.
+ * Multi-word search may check more candidates, bounded by rows and bytes.
+ * Paging ends at searchMaxDepth per kind. totalCount is only
  * ever exact: until the remaining kinds have all been read to their end it is
  * null and totalCountAtLeast says how many matches are already proven. Once
  * the exact counters are ready, vaultTotals gives each kind's active records.
@@ -2467,7 +2467,7 @@ export const search = internalQuery({
         const { rows, coverage } = await searchRows(ctx, SEARCH_TABLE[kind], owner, needle, fetch);
         // A full read may have more behind it; an old-row window can hide older matches.
         const more = rows.length >= fetch && fetch <= depth;
-        const exact = rows.length < fetch && !(coverage.source === "recent_window" && coverage.windowReached);
+        const exact = rows.length < fetch && !(coverage.source === "recent_window" ? coverage.windowReached : coverage.capped);
         // Offsets never pass the depth a cursor may carry.
         return { kind, from, rows: rows.slice(0, depth) as any[], coverage: coverage as SearchRowCoverage | null, more, exact, depthReached: rows.length >= fetch && fetch > depth };
       })),
@@ -2512,6 +2512,11 @@ export const search = internalQuery({
       // Matches for this query and kinds: given only when proven exact.
       totalCount: exact ? proven : null,
       totalCountExact: exact,
+      // A kind can have no rows on this page. Report what was proved even
+      // then, separating lower bounds from complete counts.
+      kindTotals: Object.fromEntries(perKind.map(read => [read.kind, read.exact ? read.rows.length : null])),
+      kindTotalsAtLeast: Object.fromEntries(perKind.filter(read => !read.exact).map(read => [read.kind, read.rows.length])),
+      refineRequired: start.incomplete || windowReached || visitedKinds.some(read => read.source === "text_index" && read.capped) || depthReachedKinds.length > 0 || !!(approved && approved.length > SELECTED_PEOPLE_SCAN),
       ...(exact ? {} : { totalCountAtLeast: proven }),
       ...(vaultTotals ? { vaultTotals } : {}),
       truncated: nextCursor !== null || !exact || windowReached,
