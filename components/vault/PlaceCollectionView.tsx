@@ -5,6 +5,7 @@ import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionPage } from "@/components/collections/CollectionPage";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
 import { MapIllustration } from "@/components/design/MapIllustration";
+import type { ListGap } from "@/lib/collections/serverList";
 import type { PlaceCollectionRow } from "@/lib/vault/collectionRows";
 
 function formatPlaceKind(kind: string): string {
@@ -37,18 +38,32 @@ const columns: CollectionColumn<PlaceCollectionRow>[] = [
   })),
 ];
 
+export const placeSortKeys = columns.map((column) => column.key);
+
 export function PlaceCollectionView({
   places,
   query = "",
   preferenceKey,
   total,
+  totalIsExact = true,
+  incomplete,
+  hasMore,
+  collectionTotal,
+  busy = false,
   onLoadMore,
   action,
   mediaMode = "explicit",
 }: {
   action?: ReactNode;
   mediaMode?: "explicit" | "mentions";
+  /** Places matching the search, across the whole vault. */
   total?: number;
+  totalIsExact?: boolean;
+  incomplete?: ListGap;
+  hasMore?: boolean;
+  /** Every saved place, whatever the search. */
+  collectionTotal?: number;
+  busy?: boolean;
   onLoadMore?: () => void;
   places: PlaceCollectionRow[];
   query?: string;
@@ -61,11 +76,10 @@ export function PlaceCollectionView({
       description="Explore the locations that shaped migration, worship, residence, marriage, and memory."
     >
       <VisualizationLaunchBar context="places" className="mb-4" />
-      {total !== undefined ? (
+      {collectionTotal !== undefined ? (
         <p className="mb-4 border-b border-border-subtle pb-3 text-sm leading-6 text-muted-foreground">
-          <span className="figure font-medium text-foreground">{total}</span> saved{" "}
-          {total === 1 ? "place" : "places"} ·{" "}
-          <span className="figure font-medium text-foreground">{places.length}</span> loaded.{" "}
+          <span className="figure font-medium text-foreground">{collectionTotal.toLocaleString("en-US")}{totalIsExact ? "" : "+"}</span> saved{" "}
+          {collectionTotal === 1 ? "place" : "places"}.{" "}
           {mediaMode === "explicit"
             ? "Counts describe each whole place; media counts use accepted explicit Connections."
             : "Counts describe each whole place; media counts currently describe text mentions, not confirmed links."}
@@ -73,6 +87,8 @@ export function PlaceCollectionView({
       ) : null}
       <CollectionWorkspace
         rows={places}
+        sortedByServer
+        countScope={{ singular: "place", total, totalIsExact, incomplete, more: hasMore, matching: Boolean(query.trim()), busy }}
         columns={columns}
         preferenceKey={preferenceKey}
         filters={{ q: query }}
@@ -99,7 +115,7 @@ export function PlaceCollectionView({
         emptyState={
           <p className="rounded-lg border border-dashed border-border-subtle bg-surface-1 px-6 py-8 text-sm leading-6 text-muted-foreground">
             No places match this search. Places appear here when connected to your evidence; clear
-            the search to browse all loaded places.
+            the search to browse every place.
           </p>
         }
       />

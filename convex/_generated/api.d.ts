@@ -68,6 +68,7 @@ import type * as lib_usageLimits_proPasses from "../lib/usageLimits/proPasses.js
 import type * as lib_validators from "../lib/validators.js";
 import type * as lib_vaultSnapshot from "../lib/vaultSnapshot.js";
 import type * as lib_vaultWrites_evidence from "../lib/vaultWrites/evidence.js";
+import type * as listOrders from "../listOrders.js";
 import type * as mcpAcceptanceFixture from "../mcpAcceptanceFixture.js";
 import type * as mcpClientTrust from "../mcpClientTrust.js";
 import type * as mcpEvidence from "../mcpEvidence.js";
@@ -77,6 +78,7 @@ import type * as media from "../media.js";
 import type * as mediaEvidenceControl from "../mediaEvidenceControl.js";
 import type * as mediaEvidenceStorage from "../mediaEvidenceStorage.js";
 import type * as peopleExplorer from "../peopleExplorer.js";
+import type * as peopleRecords from "../peopleRecords.js";
 import type * as personEvents from "../personEvents.js";
 import type * as personHistory from "../personHistory.js";
 import type * as personScoreModel from "../personScoreModel.js";
@@ -185,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators": typeof lib_validators;
   "lib/vaultSnapshot": typeof lib_vaultSnapshot;
   "lib/vaultWrites/evidence": typeof lib_vaultWrites_evidence;
+  listOrders: typeof listOrders;
   mcpAcceptanceFixture: typeof mcpAcceptanceFixture;
   mcpClientTrust: typeof mcpClientTrust;
   mcpEvidence: typeof mcpEvidence;
@@ -194,6 +197,7 @@ declare const fullApi: ApiFromModules<{
   mediaEvidenceControl: typeof mediaEvidenceControl;
   mediaEvidenceStorage: typeof mediaEvidenceStorage;
   peopleExplorer: typeof peopleExplorer;
+  peopleRecords: typeof peopleRecords;
   personEvents: typeof personEvents;
   personHistory: typeof personHistory;
   personScoreModel: typeof personScoreModel;

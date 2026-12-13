@@ -1,7 +1,7 @@
 import {operationsArgs, readinessArgs} from "./personScores";
 import type {OperationsPage,ReadinessPage} from "./personScoreModel";
 
-import {placePageArgs,sectionValidator,type PlaceWorkspace,type SectionPage,type PlaceSection,type PlaceListPage,type PlaceMention} from "./placePages";
+import {placePageArgs,placeListArgs,readPlacePage,sectionValidator,type PlaceWorkspace,type SectionPage,type PlaceSection,type PlaceListPage,type PlaceMention} from "./placePages";
 
 import type {
   ApiFromModules,
@@ -17,7 +17,7 @@ import {projectAuditSummary} from "../lib/audit/presentation";
 import {auditMetrics} from "../lib/audit/contract";
 import { researchPageArgs } from "./researchPages";
 import type { TaskPage, LogPage } from "./researchPages";
-import { pageArgs, type PeoplePageResult } from "./peopleExplorer";
+import { pageArgs, readPeoplePage, type PeoplePageResult } from "./peopleExplorer";
 import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { decideTenantAccess, authorizeTenantAction, type TrustBoundaryShadowEntry } from "./access";
@@ -62,7 +62,7 @@ async function authorizedOwner(ctx: ActionCtx, functionName: string, suppliedOwn
 export const getPeopleExplorerPage = action({
   args: pageArgs,
   handler: async (ctx, args): Promise<PeoplePageResult> =>
-    ctx.runQuery(internal.peopleExplorer.page, {...args, vaultOwnerId: await authorizedOwner(ctx, "vault.getPeopleExplorer", args.vaultOwnerId)}),
+    readPeoplePage(ctx, {...args, vaultOwnerId: await authorizedOwner(ctx, "vault.getPeopleExplorer", args.vaultOwnerId)}),
 });
 
 export const getPersonWorkspace = action({
@@ -273,8 +273,8 @@ export const getStoryReadinessPage = action({
 });
 
 export const getPlacesPage = action({
-  args:{...placePageArgs,search:v.optional(v.string())},
-  handler:async(ctx,args):Promise<PlaceListPage>=>ctx.runQuery(internal.placePages.list,{...args,vaultOwnerId:await authorizedOwner(ctx,"vault.getPlacesExplorer",args.vaultOwnerId)}),
+  args:placeListArgs,
+  handler:async(ctx,args):Promise<PlaceListPage>=>readPlacePage(ctx,{...args,vaultOwnerId:await authorizedOwner(ctx,"vault.getPlacesExplorer",args.vaultOwnerId)}),
 });
 export const getPlaceSection = action({
   args:{...placePageArgs,placeId:v.id("places"),section:sectionValidator},

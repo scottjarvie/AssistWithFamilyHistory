@@ -309,7 +309,7 @@ test("one purposeful count per collection: the loaded-row count appears once", (
   const workspace = readFileSync("components/collections/CollectionWorkspace.tsx", "utf8");
   assert.equal([...workspace.matchAll(/const count = <p aria-live="polite"/g)].length, 1);
   assert.equal([...workspace.matchAll(/\{count\}/g)].length, 2, "count renders in exactly one branch of heading ? ... : ...");
-  assert.match(workspace, /heading \? <>[\s\S]*\{count\}[\s\S]*<\/> : <div className="mb-3">\{count\}<\/div>/);
+  assert.match(workspace, /heading \? <>[\s\S]*\{count\}[\s\S]*<\/> : <div className="mb-3">\{count\}\{gap\}<\/div>/);
   assert.match(workspace, /loaded \? "loaded " : ""/);
   const operations = readFileSync("components/operations/OperationsView.tsx", "utf8");
   assert.doesNotMatch(operations, /rows\.length\} loaded|"Loaded rows"/);

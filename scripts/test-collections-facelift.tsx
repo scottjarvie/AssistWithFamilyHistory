@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CollectionFilters, type CollectionFacet } from "../components/collections/CollectionFilters";
 import { CollectionWorkspace } from "../components/collections/CollectionWorkspace";
+import { PlaceCollectionView } from "../components/vault/PlaceCollectionView";
 import { PeopleExplorerView, type PeopleExplorerRow } from "../components/vault/PeopleExplorerView";
 import { StoriesCollectionView } from "../components/vault/StoriesCollectionView";
 import type { StoryCollectionRow } from "../lib/vault/collectionRows";
@@ -156,4 +157,17 @@ test("People and Stories render sparse projected rows with quiet trust cues and 
   assert.match(studio, /Read full preview/);
   assert.match(studio, /href="\/app\/stories\/jane-draft">Review story/);
   assert.match(studio, /href="\/stories\/maria">Open published story/);
+});
+
+test("an unfinished Places search says so instead of claiming nothing matches", () => {
+  const search = (props: Partial<React.ComponentProps<typeof PlaceCollectionView>>) => textContent(html(
+    <PlaceCollectionView places={[]} preferenceKey="test.unfinished" query="lighthouse" total={0} collectionTotal={50_000} {...props} />,
+  ));
+  const unfinished = search({ totalIsExact: false, incomplete: "limit", hasMore: true });
+  assert.match(unfinished, /Nothing found in the part searched so far\. Load more to keep searching\./);
+  assert.match(unfinished, /50,000\+ saved places/);
+  assert.doesNotMatch(unfinished, /No places match/);
+  const finished = search({ totalIsExact: true });
+  assert.doesNotMatch(finished, /Nothing found in the part searched so far|50,000\+/);
+  assert.match(finished, /No places match/);
 });

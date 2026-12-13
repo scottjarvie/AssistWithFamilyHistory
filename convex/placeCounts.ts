@@ -62,8 +62,11 @@ export async function refreshMediaAvailability(ctx:Pick<MutationCtx,"db">,id:str
     await ctx.db.patch(member._id,{active});
   }
 }
+/** Every shard of one place: at most one row per shard number, so never more than 32. */
+export const placeShards=(ctx:Pick<QueryCtx,"db">,owner:string,placeId:Id<"places">)=>
+  ctx.db.query("placeCounterShards").withIndex("by_place_shard",q=>q.eq("vaultOwnerId",owner).eq("placeId",placeId)).collect();
 export async function placeTotals(ctx:Pick<QueryCtx,"db">,owner:string,placeId:Id<"places">) {
-  const rows=await ctx.db.query("placeCounterShards").withIndex("by_place_shard",q=>q.eq("vaultOwnerId",owner).eq("placeId",placeId)).collect();
+  const rows=await placeShards(ctx,owner,placeId);
   const counts:Record<string,number>={events:0,citations:0,media:0,context:0,research:0};
   for(const row of rows)for(const[key,n]of Object.entries(row.counts))counts[key]=(counts[key]??0)+n;
   const years=Object.keys(counts).filter(key=>key.startsWith("year:")&&counts[key]>0).map(key=>Number(key.slice(5)));

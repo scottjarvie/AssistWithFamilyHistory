@@ -233,6 +233,8 @@ export default defineSchema({
    * Core entity representing an individual (alive or deceased)
    * GEDCOM X: Person extends Subject extends Conclusion
    */
+  /** The order of a list somebody is paging through. Ids and counts only; deletes itself (`listOrders.ts`). */
+  listOrders: defineTable({ vaultOwnerId: v.string(), key: v.string(), at: v.number(), rows: v.string() }).index("by_key", ["key", "at"]),
   searchBuildState: defineTable({ table: v.string(), cursor: v.union(v.string(), v.null()), complete: v.boolean() }).index("by_table", ["table"]),
 
   vaultCounts: defineTable({vaultOwnerId: v.string(), table: v.string(), counts: v.record(v.string(), v.number()), revision: v.optional(v.number())})
