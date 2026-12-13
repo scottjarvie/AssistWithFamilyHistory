@@ -23,6 +23,7 @@ export function AccountFeedback({ collapsed = false }: { collapsed?: boolean }) 
       <FeedbackModal
         {...formProps}
         sourceRouteKey="account-menu"
+        triggerLabel={collapsed ? "Feedback" : "Give us feedback"}
         triggerClassName={collapsed
           ? "account-feedback-trigger account-feedback-trigger-compact"
           : "account-feedback-trigger account-feedback-trigger-expanded"}

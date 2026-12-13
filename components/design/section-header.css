@@ -1,0 +1,116 @@
+/* Ledger-line section header (Taste Law 31). Pairs with SectionHeader.tsx. */
+.fh-sh {
+  --sh-ink: var(--foreground);
+  --sh-muted: var(--muted-foreground);
+  --sh-line: var(--border-strong, var(--border));
+  --sh-accent: var(--primary);
+  --sh-tint: color-mix(in srgb, var(--primary) 12%, transparent);
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0 0 6px;
+}
+.fh-sh-head { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px; }
+.fh-sh-glyph { flex: none; width: 20px; height: 20px; color: var(--sh-accent); }
+.fh-sh-title {
+  margin: 0;
+  min-width: 0;
+  font: 600 21px/1.15 var(--font-display, Newsreader, Georgia, serif);
+  color: var(--sh-ink);
+  letter-spacing: -.005em;
+  /* The rule has no basis, so it only fills spare room: it is gone before the title has to wrap. */
+  flex: 0 1 auto;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.fh-sh-count {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--sh-tint);
+  color: var(--sh-accent);
+  font: 600 12px/1 var(--font-instrument-sans, ui-sans-serif, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.fh-sh-count[data-zero] { background: transparent; box-shadow: inset 0 0 0 1px var(--sh-line); color: var(--sh-muted); }
+.fh-sh-rule {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1px;
+  background: linear-gradient(to right, var(--sh-line), var(--sh-line) 70%, transparent);
+}
+.fh-sh-act {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 44px;
+  font: 600 13.5px var(--font-instrument-sans, ui-sans-serif, system-ui, sans-serif);
+  color: var(--sh-accent);
+  white-space: nowrap;
+  text-underline-offset: 4px;
+}
+.fh-sh-act:hover { text-decoration: underline; }
+.fh-sh-act:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
+.fh-sh-sub { margin: -4px 0 8px 29px; color: var(--sh-muted); font-size: 14px; line-height: 1.5; }
+.fh-sh:not(:has(.fh-sh-glyph)) .fh-sh-sub { margin-left: 0; }
+
+/* Fit 320: the rule collapses first (no basis), then the glyph drops, then the title wraps. Never cut it. */
+@container (max-width: 340px) {
+  .fh-sh-glyph { display: none; }
+  .fh-sh-sub { margin-left: 0; }
+}
+@container (min-width: 900px) {
+  .fh-sh-head { gap: 12px; }
+  .fh-sh-title { font-size: 26px; }
+  .fh-sh-glyph { width: 22px; height: 22px; }
+  .fh-sh-sub { margin-left: 34px; }
+}
+
+/* Appearance switch placements (Law 36). The bar shows icons only; the label stays for screen readers. */
+.fh-theme-switch-bar { padding: 0; }
+.fh-theme-switch-bar .awk-appearance-label, .fh-theme-switch-rail .awk-appearance-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fh-theme-switch-menu { padding-left: 8px; padding-top: 12px; }
+
+/* R4 · Designed disclosures (Law 23): a leading icon and a circled chevron, no browser triangle. */
+details.fh-disclosure > summary,
+details.fh-disclosure[open] > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+}
+details.fh-disclosure > summary::-webkit-details-marker { display: none; }
+details.fh-disclosure > summary::marker { content: ""; }
+details.fh-disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border: 1px solid var(--accent-gold-ink);
+  border-radius: 50%;
+  background:
+    linear-gradient(45deg, transparent 46%, var(--accent-gold-ink) 46% 54%, transparent 54%) 7px 8px / 7px 7px no-repeat,
+    linear-gradient(-45deg, transparent 46%, var(--accent-gold-ink) 46% 54%, transparent 54%) 12px 8px / 7px 7px no-repeat;
+}
+details.fh-disclosure[open] > summary::after { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  details.fh-disclosure > summary::after { transition: transform .16s ease-out; }
+}
+.fh-disclosure-icon { flex: none; color: var(--accent-gold-ink); }
+.fh-theme-switch-rail {
+  justify-content: flex-start;
+  padding-left: 8px;
+  color: var(--rail-foreground);
+  --awk-ink: var(--rail-foreground);
+  --awk-ink-2: var(--rail-foreground);
+  --awk-surface-2: var(--rail-raised);
+  --awk-surface: var(--rail-foreground);
+  --awk-accent-ink: var(--rail);
+}

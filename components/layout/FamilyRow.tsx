@@ -66,14 +66,14 @@ function FamilyRail() {
     const up = natural <= above || above >= below;
     setPosition({ width: Math.min(560, innerWidth - 16), right: Math.max(8, innerWidth - box.right), maxHeight: Math.max(44, up ? above : below), ...(up ? { bottom: innerHeight - box.top + 4 } : { top: box.bottom + 4 }) });
   }
-  return <nav className="family-row" aria-label="Assist With family">
-    <ul ref={rail} className={`family-rail${overflow ? " family-overflow" : ""}`}>
+  return <nav className="family-row awk-familyrail" aria-label="Assist With family">
+    <ul ref={rail} className="family-rail awk-familyrail-track">
       <li className="family-kicker">Assist With</li>
       {familySpaces.map((space) => <li key={space.slug}><Entry space={space} /></li>)}
       <li><SafeAnchor className="family-entry" href={lifeDirectoryHref}><span aria-hidden="true" className="family-dot" style={{ background: "var(--muted-foreground)" }} />Life · all spaces</SafeAnchor></li>
     </ul>
     <Dialog.Root open={open} onOpenChange={setOpen} modal={phone}>
-      {overflow && <Dialog.Trigger asChild><button ref={trigger} className="family-all" type="button" aria-expanded={open}>All {familySpaces.length} <span aria-hidden="true">⌃</span></button></Dialog.Trigger>}
+      {overflow && <Dialog.Trigger asChild><button ref={trigger} className="family-all awk-familyrail-all" type="button" aria-expanded={open}>All {familySpaces.length} <span aria-hidden="true">⌃</span></button></Dialog.Trigger>}
       <Dialog.Portal>
         {phone && <Dialog.Overlay className="family-scrim" onClick={() => setOpen(false)} />}
         <Dialog.Content ref={surface} className={`family-roster${phone ? " family-sheet" : ""}`} style={phone ? undefined : position}

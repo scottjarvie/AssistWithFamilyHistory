@@ -1,5 +1,7 @@
 "use client";
 
+import { TasteIcon } from "@/components/tasteKit/icons";
+
 import { useState } from "react";
 import { loadShelf } from "@/app/app/library/mediaActions";
 import { useVaultOwnerId } from "@/components/layout/VaultOwnerContext";
@@ -88,13 +90,15 @@ export function MediaShelf() {
   }
   return (
     <details
-      className="my-4 min-w-0 border-y border-border py-1"
+      className="group my-4 min-w-0 border-y border-border py-1"
       onToggle={(e) => {
         if (e.currentTarget.open && !page) void load();
       }}
     >
-      <summary className="cursor-pointer py-3 font-display text-xl font-semibold text-primary">
-        Vault photos, PDFs & recordings
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 font-display text-xl font-semibold text-primary [&::-webkit-details-marker]:hidden">
+        <TasteIcon name="image" size={18} />
+        <span className="min-w-0 flex-1">Vault photos, PDFs & recordings</span>
+        <TasteIcon name="expand" size={18} className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       {page && <MediaGallery items={page.items} />}
       {failed && <p role="alert">Files unavailable. Reload if you changed vaults.</p>}

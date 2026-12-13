@@ -1,6 +1,7 @@
 import { HeritagePrompts } from "@/components/marketing/HeritagePrompts";
 import { CopyConnectionText } from "@/components/ai/CopyConnectionText";
 import { MarketingPage } from "@/components/layout/MarketingPage";
+import { DisclosureIcon } from "@/components/marketing/drawn/DisclosureIcon";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { AI_SETTINGS_URL } from "@/lib/mcp/accessCopy";
 import {
@@ -82,8 +83,8 @@ export default function AiSetupPage() {
                 <SafeAnchor href={CLAUDE_REMOTE_HELP} className="inline-flex min-h-11 items-center text-primary underline">Custom connector instructions</SafeAnchor>
               </p>
             </div>
-            <details className="border-y border-border">
-              <summary className="cursor-pointer py-3 font-semibold">Other AI apps</summary>
+            <details className="fh-disclosure border-y border-border">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold"><DisclosureIcon kind="more" />Other AI apps</summary>
               <p className="pb-4 text-muted-foreground">
                 Look for custom remote MCP over Streamable HTTP with OAuth. Use the address above and sign in
                 when prompted. Menu names and connector availability vary by app.
@@ -102,8 +103,9 @@ export default function AiSetupPage() {
             <SafeAnchor href={AI_SETTINGS_URL} className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
               Manage AI connections
             </SafeAnchor>
-            <details className="border-y border-border">
-              <summary className="cursor-pointer py-3 font-semibold">
+            <details className="fh-disclosure border-y border-border">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+                <DisclosureIcon kind="settings" />
                 Access details · {FAMILY_HISTORY_SCOPE_INFO.length} permissions · {FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} tools
               </summary>
               <dl className="space-y-4 pb-4 text-sm">

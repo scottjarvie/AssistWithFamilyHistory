@@ -105,7 +105,8 @@ test("public SSR includes the real signed-out links, theme control and page with
   assert.equal(html, render());
   assert.match(html, /href="\/sign-in"[^>]*>Sign in<\/a>/);
   assert.match(html, /href="\/sign-up"[^>]*>Get started<\/a>/);
-  assert.match(html, /aria-label="Colour theme"/);
+  assert.match(html, /role="radiogroup" aria-labelledby="[^"]+"/);
+  assert.match(html, />Appearance<\/span>/);
   assert.match(html, /<h1>Support<\/h1><textarea name="message">/);
   assert.doesNotMatch(html, /<template|data-clerk-js-script|data-sonner-toaster|Open workspace/);
 });
