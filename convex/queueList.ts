@@ -430,12 +430,16 @@ export async function readQueueList(ctx: Pick<ActionCtx, "runQuery" | "runMutati
   const browse = from?.mode === "browse";
   const browsed = !from || browse ? await ctx.runQuery(internal.queueList.browse, args) : null;
   if (browsed && !("scan" in browsed)) return { ...browsed, expired: [] };
-  const after = browse ? browseAnchor(from.start) : null;
+  // A scan may need several parts just to reach the last item already shown.
+  // Keep its frozen sort key separate from the database cursor in `start`.
+  const anchored = "queue-after:";
+  const after = browse ? browseAnchor(from.start)
+    : from?.mode.startsWith(anchored) ? browseAnchor(from.mode.slice(anchored.length)) : null;
   const expired = new Set<Id<"queueItems">>();
   type Saved = { id: string; bucket: string };
   const list = await readListPage<Saved, QueueItem>(ctx, {
     vaultOwnerId, scope, limit, mode: "queue",
-    position: browse ? { ...from, mode: "queue", start: null, read: from.matched } : from,
+    position: browse ? { ...from, mode: anchored + from.start, start: null, read: from.matched } : from,
     open: async start => {
       const read = (bucket?: string) => (cursor: string | null) => ctx.runQuery(internal.queueList.scan, {
         ...filters, sort, reverse: !sort && !!descending, bucket, cursor,

@@ -303,6 +303,44 @@ describe("People totals during the rollout", () => {
 });
 
 describe("AI search is part of the same rollout", () => {
+  test.each([
+    { count: 50, bytes: 20_000, query: "Zephaniah Smith", surname: "Smith", given: "Zephaniah" },
+    { count: 1_050, bytes: 0, query: "Zephaniah Smith", surname: "Smith", given: "Zephaniah" },
+    { count: 1_025, bytes: 0, query: "panorama sunrise mountain uta", surname: "Utah", given: "Mountain Sunrise Panorama" },
+  ])("ranked search finds $query on call one past $count partial hits", async ({ count, bytes, query, surname, given }) => {
+    const { t } = setup();
+    const principal = { issuer: "https://synthetic.example", subject: owner, clientId: "synthetic", scopes: ["family_history:read"] };
+    const record = (given: string, i: number) => ({
+      ...person(given, i), name: { given, surname }, ...(bytes ? { notes: "n".repeat(bytes) } : {}),
+    });
+    await inBatches(t, count, 100, (db, i) => {
+      const partial = surname === "Utah" ? (i % 2 ? "Panorama Mountain" : "Sunrise") : `Common${i}`;
+      return db.insert("persons", record(partial, i));
+    });
+    const newest = await t.run(ctx => ctx.db.insert("persons", record(given, count)));
+    while (!await t.mutation(internal.searchBackfill.step, { table: "persons" })) { /* resume */ }
+    const result = await t.query(internal.mcpFamilyHistory.search, { principal, query, kinds: ["person"] });
+    expect(result).toMatchObject({
+      results: [{ id: newest, kind: "person" }], nextCursor: null,
+      totalCount: null, totalCountExact: false, totalCountAtLeast: 1, refineRequired: true,
+      coverage: { visitedKinds: [{ kind: "person", source: "text_index", capped: true }] },
+    });
+  }, 60_000);
+
+  test("before backfill a byte-limited story window finds the newest hit and reports partial coverage", async () => {
+    const { t } = setup();
+    const principal = { issuer: "https://synthetic.example", subject: owner, clientId: "synthetic", scopes: ["family_history:read"] };
+    await inBatches(t, 40, 5, (db, i) => db.insert("stories", {
+      ...story(i === 39 ? "Lighthouse" : `Other ${i}`, i), content: "x".repeat(500_000),
+    }));
+    const result = await t.query(internal.mcpFamilyHistory.search, { principal, query: "Lighthouse", kinds: ["story"] });
+    expect(result).toMatchObject({
+      results: [{ kind: "story", title: "Lighthouse" }], nextCursor: null,
+      totalCount: null, totalCountExact: false, totalCountAtLeast: 1, refineRequired: true,
+      coverage: { visitedKinds: [{ kind: "story", source: "recent_window", windowReached: true }] },
+    });
+  }, 60_000);
+
   test("the newest sole hit is found on call one, with counts for off-page and empty kinds", async () => {
     const { t } = setup();
     await inBatches(t, 48, 48, (db, i) => db.insert("persons", person(i === 47 ? "Solehit" : "Other", i)));
@@ -494,6 +532,24 @@ describe("Lapsed Queue handoffs are expired before anything is counted", () => {
     const saved = new Map((await items(t)).map(item => [item._id, item.version]));
     expect(expired.page.map(item => saved.get(item._id))).toEqual(expired.page.map(item => item.version));
   }, 120_000);
+
+  test("a browse anchor survives a lapse and multiple scan parts before the first unseen item", async () => {
+    const { user, ids } = await seed(40, i => i === 0);
+    const expired = Date.now();
+    vi.setSystemTime(expired - 10);
+    Object.assign(LIST_SCAN, { maxRows: 12, pageRows: 6 });
+    const page = (cursor: string | null) => user.action(api.queue.listQueueItems, { ...scope, paginationOpts: { numItems: 25, cursor } });
+    const first = await page(null);
+    const order = [...ids].reverse();
+    expect(first).toMatchObject({ total: 40, totalIsExact: true, nextCursor: expect.any(String) });
+    expect(first.page.map(row => row._id)).toEqual(order.slice(0, 25));
+    vi.setSystemTime(expired);
+    const rest = await readAll(cursor => page(cursor ?? first.nextCursor));
+    expect(rest.rows.map(row => row._id)).toEqual(order.slice(25));
+    expect(rest.rows.at(-1)).toMatchObject({ _id: ids[0], condition: "expired" });
+    expect(rest.pages.at(-1)).toMatchObject({ total: 40, nextCursor: null });
+    expect(rest.pages.every(part => !part.totalIsExact && part.incomplete === "limit" && part.refineRequired)).toBe(true);
+  }, 60_000);
 
   test("101 lapsed handoffs page 25 at a time without moving, while time passes and more lapse", async () => {
     const { t, user, ids } = await seed(101, i => i % 3 !== 0, 50);
