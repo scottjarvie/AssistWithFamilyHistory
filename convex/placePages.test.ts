@@ -37,7 +37,7 @@ test("place pages keep exact totals, accepted unique media, complete bounded sec
   expect(before.workspace.header.totals.media).toBe(1);
   expect(before.workspace.pages.context?.page).toHaveLength(2);
  }
- const legacyList=await readPlacePage({runQuery:t.query as never},{vaultOwnerId:owner,cursor:null,search:"ashford"});
+ const legacyList=await readPlacePage({runQuery:t.query as never,runMutation:t.mutation as never},{vaultOwnerId:owner,cursor:null,search:"ashford"});
  expect(legacyList).toMatchObject({total:1,totalIsExact:true,collectionTotal:2,mediaMode:"mentions",page:[{_id:ids.a,stats:{events:120,citations:1,media:1}}]});
  while(!await t.mutation(internal.vaultCounts.backfillStep,{})) { /* resume */ }
  const initial=await t.withIdentity({subject:owner}).action(api.vaultReads.getPlaceWorkspace,{vaultOwnerId:owner,placeId:ids.a});

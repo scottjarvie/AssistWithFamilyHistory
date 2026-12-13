@@ -158,7 +158,7 @@ describe.each(["shadow", "enforce"])("vault evidence writes in %s mode", (mode) 
     const link = await read(linkId);
     expect(link).toMatchObject(args);
     expect(link?.pageOrderKey?.endsWith(`:${linkId}`)).toBe(true);
-    const page = await readPeoplePage({ runQuery: t.query as never }, {
+    const page = await readPeoplePage({ runQuery: t.query as never, runMutation: t.mutation as never }, {
       ...scope, cursor: null, search: "alder synthetic parish",
     });
     expect(page.page.map((person) => person._id)).toEqual([own.personId]);

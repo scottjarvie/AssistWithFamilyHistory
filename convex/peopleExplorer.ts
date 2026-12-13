@@ -1,5 +1,7 @@
 import {refreshPersonScore, refreshProvisionalScore, removeScore} from "./personScores";
 import type { PeopleExplorerPayload } from "../lib/vault/peopleExplorerValidator";
+import { isListCursor, openList, staleListCursor } from "../lib/collections/serverList";
+import { readListPage } from "./listOrders";
 import { readPeopleFromRecords } from "./peopleRecords";
 import { v, type Infer } from "convex/values";
 import { internalQuery, internalMutation, internalAction, type ActionCtx, type QueryCtx, type MutationCtx } from "./_generated/server";
@@ -76,15 +78,25 @@ async function rowForPerson(ctx: Pick<QueryCtx, "db">, person: Doc<"persons">, e
 }
 
 export type PeoplePageResult = {page: PeopleExplorerPayload[]; continueCursor: string; isDone: boolean};
-/** Until the projection is built, rows come from the source records, read in byte-bounded pages. */
-async function peopleFromRecords(ctx: Pick<ActionCtx, "runQuery">, args: PeoplePageArgs): Promise<PeoplePageResult> {
-  const parsed = args.cursor?.startsWith("s:") ? Number(args.cursor.slice(2)) : 0;
-  const offset = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
-  const needle = args.search?.trim().toLowerCase();
-  const rows = (await readPeopleFromRecords(ctx, normalizeVaultOwnerId(args.vaultOwnerId)))
-    .filter(({payload, text}) => (!args.researchStatus || payload.researchStatus === args.researchStatus) && (!needle || text.includes(needle)))
-    .sort((a, b) => a.orderKey < b.orderKey ? -1 : 1);
-  return {page: rows.slice(offset, offset + 50).map(({payload}) => payload), continueCursor: `s:${offset + 50}`, isDone: rows.length <= offset + 50};
+/** Until the projection is built, rows come from the source records, read in byte-bounded pages.
+ * Opening the list reads them all and saves its order; later pages read only their own people. */
+async function peopleFromRecords(ctx: Pick<ActionCtx, "runQuery" | "runMutation">, args: PeoplePageArgs): Promise<PeoplePageResult> {
+  const vaultOwnerId = normalizeVaultOwnerId(args.vaultOwnerId), needle = args.search?.trim().toLowerCase(), {researchStatus} = args;
+  const scope = ["people", vaultOwnerId, needle || undefined, researchStatus];
+  type Saved = [id: string, counts: Pick<PeopleExplorerPayload, "stats" | "latestImport">];
+  const {page, nextCursor} = await readListPage<Saved, PeopleExplorerPayload>(ctx, {vaultOwnerId, scope, position: openList(args.cursor, scope), mode: "", limit: 50,
+    open: async () => {
+      const everyone = await readPeopleFromRecords(ctx, vaultOwnerId);
+      return {scanned: everyone.length, next: null, rows: everyone
+        .filter(person => (!researchStatus || person.researchStatus === researchStatus) && (!needle || person.text.includes(needle)))
+        .sort((a, b) => a.orderKey < b.orderKey ? -1 : 1).map(({id, counts}): Saved => [id, counts])};
+    },
+    show: async saved => {
+      const counts = new Map(saved), {page, checked} = await ctx.runQuery(internal.peopleRecords.people, {vaultOwnerId, ids: saved.map(([id]) => id), researchStatus});
+      return {checked, page: page.map(person => ({...person, ...counts.get(person._id)!}))};
+    },
+  });
+  return {page, continueCursor: nextCursor ?? "", isDone: nextCursor === null};
 }
 
 /** Projection refresh happens once per affected person at the end of a central mutation. */
@@ -109,6 +121,8 @@ export async function refreshPerson(ctx: {db: MutationCtx["db"]}, personId: Doc<
 export const page = internalQuery({args: pageArgs, handler: async (ctx, args): Promise<PeoplePageResult | null> => {
   const ready = (await ctx.db.query("searchBuildState").withIndex("by_table", q => q.eq("table", "peopleExplorerRows")).unique())?.complete;
   if (!ready) return null;
+  // A cursor from before the projection counts rows, not people. Starting over would repeat them.
+  if (args.cursor && !args.cursor.startsWith("p:")) throw staleListCursor();
   const owner = normalizeVaultOwnerId(args.vaultOwnerId);
   const needle = args.search?.trim().toLowerCase();
   const cap = needle && args.cursor?.startsWith("p:l:") ? 2000 : 50;
@@ -128,9 +142,9 @@ export const page = internalQuery({args: pageArgs, handler: async (ctx, args): P
   }
   return {page: rows, continueCursor: `p:${rows.length < 50 ? "l" : "s"}:${cursor}`, isDone: processed === page.length && candidates.isDone};
 }});
-/** `vaultOwnerId` must already be authorized. */
-export const readPeoplePage = async (ctx: Pick<ActionCtx, "runQuery">, args: PeoplePageArgs): Promise<PeoplePageResult> =>
-  await ctx.runQuery(internal.peopleExplorer.page, args) ?? peopleFromRecords(ctx, args);
+/** `vaultOwnerId` must already be authorized. A list opened before the projection was built stays on its saved order. */
+export const readPeoplePage = async (ctx: Pick<ActionCtx, "runQuery" | "runMutation">, args: PeoplePageArgs): Promise<PeoplePageResult> =>
+  (isListCursor(args.cursor) ? null : await ctx.runQuery(internal.peopleExplorer.page, args)) ?? peopleFromRecords(ctx, args);
 
 export const backfillStep = internalMutation({
   args: {},

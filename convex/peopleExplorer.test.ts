@@ -14,7 +14,7 @@ const owner = "user_syntheticExplorer";
 const fields = (i: number) => ({vaultOwnerId: owner, name: {given: `Invented${i}`, surname: "Finch"}, sex: "unknown" as const, living: false, researchStatus: "basic" as const, createdAt: i, updatedAt: i});
 const setup = () => convexTest(schema, modules);
 /** The whole server read, without the sign-in step the public action adds. */
-const people = (t: ReturnType<typeof setup>, args: PeoplePageArgs) => readPeoplePage({runQuery: t.query as never}, args);
+const people = (t: ReturnType<typeof setup>, args: PeoplePageArgs) => readPeoplePage({runQuery: t.query as never, runMutation: t.mutation as never}, args);
 async function build(t: ReturnType<typeof setup>) {
   while (!await t.mutation(internal.peopleExplorer.backfillStep, {})) { /* resume */ }
   while (!await t.mutation(internal.peopleExplorer.projectionStep, {})) { /* resume */ }

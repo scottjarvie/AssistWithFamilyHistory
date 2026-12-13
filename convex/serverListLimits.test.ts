@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
+import { getFunctionName } from "convex/server";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import schema from "./schema";
+import { readPlacePage } from "./placePages";
 import { LIST_SCAN } from "../lib/collections/serverList";
 import { projectPeopleCollectionRow } from "../lib/vault/peopleCollection";
 
@@ -21,9 +23,9 @@ const defaults = { ...LIST_SCAN };
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 10, 12, 12)); vi.stubEnv("TRUST_BOUNDARY_MODE", "enforce"); vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://convex.test"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); Object.assign(LIST_SCAN, defaults); });
 
-/** `largest.bytes` is the most any one list query read. */
+/** `largest.bytes` is the most any one list query read. `read` counts the documents all of them read. */
 function setup() {
-  const largest = { bytes: 0 };
+  const largest = { bytes: 0 }, read = { documents: 0 };
   const metered = (load: () => Promise<unknown>) => async () => Object.fromEntries(Object.entries(await load() as Record<string, unknown>).map(([name, value]) => {
     if (typeof value !== "function" || !("isQuery" in value) || !("isInternal" in value)) return [name, value];
     return [name, new Proxy(value, { get(target, key) {
@@ -31,14 +33,17 @@ function setup() {
       if (key !== "_handler") return own;
       return async (ctx: QueryCtx, args: unknown) => {
         const result = await (own as (ctx: QueryCtx, args: unknown) => Promise<unknown>)(ctx, args);
-        largest.bytes = Math.max(largest.bytes, (await ctx.meta.getTransactionMetrics()).bytesRead.used);
+        const used = await ctx.meta.getTransactionMetrics();
+        largest.bytes = Math.max(largest.bytes, used.bytesRead.used); read.documents += used.documentsRead.used;
         return result;
       };
     } })];
   }));
-  const lists = ["peopleRecords", "placePages"];
+  const lists = ["peopleRecords", "placePages", "peopleExplorer", "listOrders"];
   const t = convexTest({ schema, transactionLimits: true, modules: { ...modules, ...Object.fromEntries(lists.map(name => [`./${name}.ts`, metered(modules[`./${name}.ts`])])) } });
-  return { t, largest, user: t.withIdentity({ subject: owner }) };
+  /** The result, with how many documents it took. */
+  const documents = async <T,>(run: () => Promise<T>) => { read.documents = 0; const result = await run(); return { result, documents: read.documents }; };
+  return { t, largest, documents, user: t.withIdentity({ subject: owner }) };
 }
 type Fixture = ReturnType<typeof setup>;
 type Test = Fixture["t"];
@@ -191,4 +196,208 @@ describe("People before the projection exists", () => {
     expect(page.isDone).toBe(true);
     expect(await all(user, {})).toHaveLength(13);
   });
+});
+
+const town = (name: string, rest = {}) => ({ ...scope, name, fullName: name, type: "city" as const, createdAt: 1, updatedAt: 1, ...rest });
+const photo = (title: string, rest = {}) => ({ ...scope, title, type: "photo" as const, personIds: [], createdAt: 1, updatedAt: 1, ...rest });
+type PlacesArgs = { search?: string; sort?: "name" | "kind" | "events" | "citations" | "media"; descending?: boolean };
+const placesPage = (user: User, args: PlacesArgs, cursor: string | null) => user.action(api.vaultReads.getPlacesPage, { ...scope, ...args, cursor });
+const peoplePage = (user: User, cursor: string | null, args = {}) => user.action(api.vaultReads.getPeopleExplorerPage, { ...scope, ...args, cursor });
+const STALE = /list changed while you were reading/;
+
+describe("Places with large records stay inside the byte limit", () => {
+  test("60 places with 350 KB notes can be searched, sorted and read to the end", async () => {
+    const { t, user, largest } = setup();
+    await build(t);
+    await inBatches(t, 60, 10, (db, i) => db.insert("places", town(`Town ${i}`, { notes: "n".repeat(350_000) })));
+    for (const args of [{ search: "town" }, { sort: "name" }, { descending: true }, { sort: "events" }, {}] as PlacesArgs[]) {
+      const { pages, rows } = await readAll(cursor => placesPage(user, args, cursor));
+      expect(new Set(rows.map(row => row._id)).size, JSON.stringify(args)).toBe(60);
+      expect(pages[0].mediaMode).toBe("explicit");
+      // Nothing maintained counts for rows a test inserts, so the browse total is not checked here.
+      if (Object.keys(args).length) expect(pages.every(page => page.total === 60 && page.totalIsExact)).toBe(true);
+    }
+    console.info("places with large notes, largest transaction in bytes", largest.bytes);
+    expect(largest.bytes).toBeLessThan(MiB16 / 2);
+  }, 300_000);
+
+  test("before the counters, 300 media with 60 KB transcripts do not stop any order", async () => {
+    const { t, user, largest } = setup();
+    await t.run(async ({ db }) => { for (const name of ["Leeds", "York", "Whitby"]) await db.insert("places", town(name)); });
+    await inBatches(t, 300, 50, (db, i) => db.insert("media", photo(i % 3 ? "View of York" : "Leeds and York", { transcript: "w".repeat(60_000) })));
+    for (const args of [{ search: "e" }, { sort: "media", descending: true }, { sort: "name" }, {}] as PlacesArgs[]) {
+      const { rows, pages } = await readAll(cursor => placesPage(user, args, cursor));
+      const media = Object.fromEntries(rows.map(row => [row.name, row.stats.media]));
+      expect(media, JSON.stringify(args)).toEqual(args.search ? { Leeds: 100 } : { Leeds: 100, York: 300, Whitby: 0 });
+      expect(pages.every(page => page.totalIsExact && page.mediaMode === "mentions")).toBe(true);
+      if (args.sort === "media") expect(rows.map(row => row.name)).toEqual(["York", "Leeds", "Whitby"]);
+    }
+    console.info("places before counters, largest transaction in bytes", largest.bytes);
+    expect(largest.bytes).toBeLessThan(MiB16 / 2);
+  }, 300_000);
+});
+
+describe("Later pages do a small, fixed amount of work", () => {
+  test("5,000 places: page one reads them all, every later page only its own", async () => {
+    const { t, user, documents } = setup();
+    await build(t);
+    await inBatches(t, 5_000, 1_000, (db, i) => db.insert("places", town(`Town ${i}`)));
+    for (const args of [{ sort: "name" }, { search: "town" }] as PlacesArgs[]) {
+      const first = await documents(() => placesPage(user, args, null));
+      const second = await documents(() => placesPage(user, args, first.result.nextCursor));
+      const third = await documents(() => placesPage(user, args, second.result.nextCursor));
+      console.info("5,000 places, documents read by pages 1, 2 and 3", args, first.documents, second.documents, third.documents);
+      expect(first.documents).toBeGreaterThanOrEqual(5_000);
+      expect(Math.max(second.documents, third.documents)).toBeLessThan(120);
+      expect([first, second, third].map(({ result }) => [result.page.length, result.total, result.totalIsExact])).toEqual(Array(3).fill([50, 5_000, true]));
+      expect(new Set([first, second, third].flatMap(({ result }) => result.page.map(row => row._id))).size).toBe(150);
+    }
+  }, 600_000);
+
+  test("5,000 people before the projection: the same", async () => {
+    const { t, user, documents } = setup();
+    await inBatches(t, 5_000, 1_000, (db, i) => db.insert("persons", person(`Person ${i}`, i)));
+    const first = await documents(() => peoplePage(user, null));
+    const second = await documents(() => peoplePage(user, first.result.continueCursor));
+    console.info("5,000 people, documents read by pages 1 and 2", first.documents, second.documents);
+    expect(first.documents).toBeGreaterThanOrEqual(5_000);
+    expect(second.documents).toBeLessThan(120);
+    expect([...first.result.page, ...second.result.page].map(row => row.displayName)).toEqual(Array.from({ length: 100 }, (_, i) => `Person ${4_999 - i} Finch`));
+  }, 600_000);
+});
+
+describe("An edit between two pages never hides or repeats a place", () => {
+  test("in a vault read in parts, archiving a shown match leaves every other match reachable", async () => {
+    const { t, user } = setup();
+    Object.assign(LIST_SCAN, { maxRows: 100, pageRows: 25 });
+    await build(t);
+    const ids: Id<"places">[] = [];
+    // 60 matches in the first part, then a long stretch without any, then Albany.
+    await inBatches(t, 130, 130, async (db, i) => ids.push(await db.insert("places", town(i === 129 ? "Match Albany" : i < 60 ? `Match ${i}` : `Other ${i}`))));
+    for (const sort of [undefined, "name"] as const) {
+      const first = await placesPage(user, { search: "match", sort }, null);
+      expect(first).toMatchObject({ total: 60, totalIsExact: false, incomplete: "limit" });
+      const shown = first.page[10]._id;
+      await t.run(({ db }) => db.patch(shown, { archivedAt: 1 }));
+      const rest = await readAll(cursor => placesPage(user, { search: "match", sort }, cursor ?? first.nextCursor));
+      const seen = [...first.page, ...rest.rows].map(row => row._id);
+      expect(seen).toHaveLength(61);
+      expect(new Set(seen)).toEqual(new Set([...ids.slice(0, 60), ids[129]]));
+      expect(rest.rows.at(-1)!.name).toBe("Match Albany");
+      expect(rest.pages.at(-1)).toMatchObject({ total: 61, totalIsExact: false });
+      await t.run(({ db }) => db.patch(shown, { archivedAt: undefined }));
+    }
+  }, 120_000);
+
+  test("a match archived or renamed while the page is being made leaves the rows and the total agreeing", async () => {
+    const { t } = setup();
+    await build(t);
+    const [only] = await t.run(async ({ db }) => [await db.insert("places", town("Albany")), await db.insert("places", town("York"))]);
+    for (const change of [{ archivedAt: 1 }, { archivedAt: undefined, name: "Renamed", fullName: "Renamed" }]) {
+      const runQuery = async (reference: never, args: never) => {
+        if (getFunctionName(reference) === "placePages:rows") await t.run(({ db }) => db.patch(only, change));
+        return t.query(reference, args);
+      };
+      const page = await readPlacePage({ runQuery: runQuery as never, runMutation: t.mutation as never }, { ...scope, search: "albany", cursor: null });
+      expect(page).toMatchObject({ page: [], nextCursor: null, total: 0, totalIsExact: true });
+      await t.run(({ db }) => db.patch(only, { archivedAt: undefined, name: "Albany", fullName: "Albany" }));
+    }
+  });
+
+  test("a match archived before its page is taken off the total, and the pages still meet", async () => {
+    const { t, user } = setup();
+    await build(t);
+    const ids: Id<"places">[] = [];
+    await inBatches(t, 120, 120, async (db, i) => ids.push(await db.insert("places", town(`Town ${i}`))));
+    const first = await placesPage(user, { sort: "name" }, null);
+    await t.run(async ({ db }) => { for (const i of [3, 60, 61]) await db.patch(ids[i], { archivedAt: 1 }); await db.insert("places", town("Town 0 added")); });
+    const rest = await readAll(cursor => placesPage(user, { sort: "name" }, cursor ?? first.nextCursor));
+    expect([...first.page, ...rest.rows].map(row => row._id)).toEqual(ids.filter((_, i) => i !== 60 && i !== 61));
+    expect(rest.pages.at(-1)).toMatchObject({ total: 118, totalIsExact: true });
+  });
+});
+
+describe("An edit or a finished projection between two pages of People", () => {
+  async function fifty1() {
+    const fixture = setup(), ids: Id<"persons">[] = [];
+    await fixture.t.run(async ({ db }) => { for (let i = 0; i < 51; i++) ids.push(await db.insert("persons", person(`Person ${50 - i}`, 50 - i))); });
+    return { ...fixture, ids };
+  }
+  test("archiving a person already shown does not hide person 51", async () => {
+    const { t, user, ids } = await fifty1();
+    const first = await peoplePage(user, null);
+    expect(first.page.map(row => row._id)).toEqual(ids.slice(0, 50));
+    await t.run(({ db }) => db.patch(ids[0], { archivedAt: 1 }));
+    expect(await peoplePage(user, first.continueCursor)).toMatchObject({ page: [{ _id: ids[50] }], isDone: true });
+  });
+  test("the projection finishing does not repeat the first page", async () => {
+    const { t, user, ids } = await fifty1();
+    const first = await peoplePage(user, null);
+    while (!await t.mutation(internal.peopleExplorer.backfillStep, {})) { /* resume */ }
+    while (!await t.mutation(internal.peopleExplorer.projectionStep, {})) { /* resume */ }
+    const second = await peoplePage(user, first.continueCursor);
+    expect(second).toMatchObject({ page: [{ _id: ids[50] }], isDone: true });
+    // A list opened now uses the projection, and a row-counting cursor from an older release is refused.
+    const fresh = await peoplePage(user, null);
+    expect(fresh.continueCursor).toMatch(/^p:/);
+    expect((await peoplePage(user, fresh.continueCursor)).page.map(row => row._id)).toEqual([ids[50]]);
+    await expect(peoplePage(user, "s:50")).rejects.toThrow(STALE);
+  });
+  test("an older cursor is refused before the projection too, and a changed person is shown as they are now", async () => {
+    const { t, user, ids } = await fifty1();
+    await expect(peoplePage(user, "s:50")).rejects.toThrow(STALE);
+    const first = await peoplePage(user, null, { researchStatus: "basic" });
+    await t.run(({ db }) => db.patch(ids[50], { name: { given: "Renamed", surname: "Finch" } }));
+    expect((await peoplePage(user, first.continueCursor, { researchStatus: "basic" })).page[0].displayName).toBe("Renamed Finch");
+    await t.run(({ db }) => db.patch(ids[50], { researchStatus: "complete" }));
+    expect(await peoplePage(user, first.continueCursor, { researchStatus: "basic" })).toMatchObject({ page: [], isDone: true });
+  });
+});
+
+test("a list keeps one meaning for media counts when the counters finish halfway", async () => {
+  const { t, user } = setup();
+  const ids: Id<"places">[] = [];
+  await t.run(async ({ db }) => {
+    for (let i = 0; i < 51; i++) ids.push(await db.insert("places", town("Ashford")));
+    await db.insert("media", photo("A view of Ashford"));
+  });
+  const first = await placesPage(user, { sort: "media" }, null);
+  await build(t);
+  const second = await placesPage(user, { sort: "media" }, first.nextCursor);
+  expect([first.page.length, second.page.length, second.nextCursor]).toEqual([50, 1, null]);
+  expect([...first.page, ...second.page].map(row => row._id)).toEqual(ids);
+  for (const page of [first, second]) {
+    expect(page).toMatchObject({ mediaMode: "mentions", total: 51, totalIsExact: true });
+    expect(page.page.every(row => row.stats.media === 1)).toBe(true);
+  }
+  const fresh = await placesPage(user, { sort: "media" }, null);
+  expect(fresh.mediaMode).toBe("explicit");
+  expect(fresh.page.every(row => row.stats.media === 0)).toBe(true);
+});
+
+test("a saved order is private to its vault, holds no names, and deletes itself", async () => {
+  const { t, user } = setup();
+  await build(t);
+  await inBatches(t, 1_200, 400, (db, i) => db.insert("places", town(`Private Town ${i}`)));
+  const first = await placesPage(user, { search: "private" }, null);
+  const saved = await t.run(({ db }) => db.query("listOrders").collect());
+  expect(saved.map(row => row.at)).toEqual([0, 500, 1_000]);
+  expect(JSON.stringify(saved)).not.toMatch(/private town/i);
+  const { key } = saved[0];
+  expect(await t.query(internal.listOrders.read, { ...scope, key, at: 700 })).toMatchObject({ at: 500 });
+  expect(await t.query(internal.listOrders.read, { vaultOwnerId: other, key, at: 700 })).toBeNull();
+  await expect(t.withIdentity({ subject: other }).action(api.vaultReads.getPlacesPage, { vaultOwnerId: other, search: "private", cursor: first.nextCursor })).rejects.toThrow(STALE);
+  await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  expect(await t.run(({ db }) => db.query("listOrders").collect())).toEqual([]);
+  await expect(placesPage(user, { search: "private" }, first.nextCursor)).rejects.toThrow(STALE);
+});
+
+test("Nordic names keep the places they always had in the alphabet", async () => {
+  const { t, user } = setup();
+  await build(t);
+  const names = ["Zürich", "Østfold", "Berlin", "Ærø", "Paris", "Århus", "Oslo", "Łódź", "London", "Ward 10", "Ward 9"];
+  await t.run(async ({ db }) => { for (const name of names) await db.insert("places", town(name)); });
+  const { rows } = await readAll(cursor => placesPage(user, { sort: "name" }, cursor));
+  expect(rows.map(row => row.name)).toEqual([...names].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
+  expect(rows.map(row => row.name)).toEqual(["Ærø", "Århus", "Berlin", "Łódź", "London", "Oslo", "Østfold", "Paris", "Ward 9", "Ward 10", "Zürich"]);
 });

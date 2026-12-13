@@ -16,6 +16,9 @@ loads refuse an active-tree change. Versioned cursors restart across migration.
 Until the projection exists, `peopleRecords.ts` builds the same rows from the
 source tables. It reads each table to its end in byte-bounded pages, one
 transaction each, so a vault with large stories or documents still opens.
+Opening the list saves its order ([saved orders](server-lists-scale.md#saved-orders)),
+so later pages read only their own people, and a list already open finishes on that
+order even if the projection completes meanwhile.
 
 ## Projection maintenance without blocking source edits
 

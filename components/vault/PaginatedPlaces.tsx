@@ -13,6 +13,6 @@ export function PaginatedPlaces({initial, query, vaultOwnerId, preferenceKey}: {
   return <>
     <PlaceCollectionView action={<HistoricalPlaceLookup vaultOwnerId={vaultOwnerId}/>} places={result.page} query={query} preferenceKey={preferenceKey} total={result.total} totalIsExact={result.totalIsExact} incomplete={result.incomplete} hasMore={result.nextCursor !== null} collectionTotal={result.collectionTotal} mediaMode={result.mediaMode} busy={busy} onLoadMore={more}/>
     {(busy || loadingMore) && <p role="status" className="px-4 pb-6 sm:px-8">Loading places…</p>}
-    {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not continue. Reload if you changed trees, or <button className="underline" onClick={retry}>Try again</button>.</p>}
+    {error && <p role="alert" className="px-4 pb-6 sm:px-8">Could not continue. Reload if you changed trees or left this page open for hours, or <button className="underline" onClick={retry}>Try again</button>.</p>}
   </>;
 }
