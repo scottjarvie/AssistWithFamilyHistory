@@ -310,10 +310,10 @@ export default function ImportsPage() {
             <GedcomImportCard step={2} />
           </div>
           <IntakeLane step={3} origin="manual" id="intake-manual" title="Start by hand or hand off to your AI"
-            description="Enter a first person yourself, or let your connected AI save what it finds. AI changes that need your judgement (living people, conflicts or unverified claims) stay pencilled in until you review them. Clear, source-backed facts about deceased ancestors can be recorded straight away, with full provenance and Undo.">
+            description="Add a person yourself, or let your connected AI save what it finds. AI changes that need your judgement (living people, conflicts or unverified claims) stay pencilled in until you review them. Clear, source-backed facts about deceased ancestors can be recorded straight away, with full provenance and Undo.">
             <ul className="space-y-1 text-sm">
               <li>
-                <Link href="/app/people/new" className={laneLink}>
+                <Link href="/app/people/new?mode=single" className={laneLink}>
                   <PencilLine className="size-4 shrink-0" aria-hidden="true" />Add a person by hand
                 </Link>
               </li>

@@ -33,3 +33,30 @@ export async function loadPersonStoryPage(personId: Id<"persons">, storyIds: Id<
   const client = await getAuthedConvexClient({ requireAuthentication: true });
   return client.action(api.vaultReads.getPersonStoryPage, { vaultOwnerId, personId, storyIds });
 }
+
+export async function addPersonByHand(expectedOwner: string, form: FormData) {
+  const { vaultOwnerId, mode } = await getVaultAccessContext();
+  if (mode !== "user" || expectedOwner !== vaultOwnerId) {
+    return { error: "Your session changed. Reload People before adding this person." } as const;
+  }
+  const given = form.get("given");
+  const surname = form.get("surname");
+  const status = form.get("status");
+  if (typeof given !== "string" || typeof surname !== "string" || (!given.trim() && !surname.trim())) {
+    return { error: "Enter a given name, a family name, or both." } as const;
+  }
+  if (given.length > 100 || surname.length > 100) {
+    return { error: "Use 100 characters or fewer for each name." } as const;
+  }
+  if (status !== "living" && status !== "deceased" && status !== "unknown") {
+    return { error: "Choose Living, Deceased or Not sure." } as const;
+  }
+
+  const client = await getAuthedConvexClient({ requireAuthentication: true });
+  const { personId } = await client.mutation(api.vaultMutations.createPerson, {
+    vaultOwnerId,
+    name: { given, surname },
+    living: status === "unknown" ? undefined : status === "living",
+  });
+  return { personId } as const;
+}

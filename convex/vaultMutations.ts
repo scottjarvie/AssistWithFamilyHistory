@@ -53,7 +53,7 @@ const firstStartPersonValidator = v.object({
   living: v.boolean(),
 });
 
-function cleanFirstStartName(value: string, label: string): string {
+function cleanManualName(value: string, label: string): string {
   const normalized = value.replace(/\s+/g, " ").trim();
   if (normalized.length > 100) throw new Error(`${label} must be 100 characters or fewer`);
   return normalized;
@@ -295,6 +295,53 @@ function hasConflictingFsId(existingFsId: string | undefined, incomingFsId: stri
   return Boolean(left && right && left !== right);
 }
 
+// Unknown status uses the same privacy guard as tree imports. The marker
+// distinguishes it from a confirmed living person without changing indexes.
+function personLivingFields(living: boolean | undefined, existing?: Doc<"persons"> | null) {
+  if (living !== undefined) return { living, livingStatusUnknown: undefined };
+  if (existing) return { living: existing.living, livingStatusUnknown: existing.livingStatusUnknown };
+  return { living: true, livingStatusUnknown: true as const };
+}
+
+export const createPerson = mutation({
+  args: {
+    vaultOwnerId: v.string(),
+    name: v.object({ given: v.string(), surname: v.string() }),
+    living: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const { owner: vaultOwnerId } = await authorizeTenantMutation(
+      ctx,
+      "vaultMutations.createPerson",
+      args.vaultOwnerId,
+    );
+    const name = {
+      given: cleanManualName(args.name.given, "Given name"),
+      surname: cleanManualName(args.name.surname, "Family name"),
+    };
+    if (!name.given && !name.surname) throw new Error("Enter a given name or surname.");
+
+    // A name is never an identity. Convex allocates a distinct route ID for
+    // each insert, even if another transaction creates a namesake.
+    const now = Date.now();
+    const personId = await ctx.db.insert("persons", {
+      vaultOwnerId,
+      name,
+      sex: "unknown",
+      ...personLivingFields(args.living),
+      researchStatus: "basic",
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (await verifiedWebsiteOwner(ctx, vaultOwnerId)) {
+      await appendPersonHistory(ctx, {
+        vaultOwnerId, personId, at: now, operation: "create", source: "website", fields: [],
+      });
+    }
+    return { personId, created: true };
+  },
+});
+
 export const upsertPerson = mutation({
   args: {
     vaultOwnerId: v.string(),
@@ -397,9 +444,7 @@ export const upsertPerson = mutation({
       name: args.name,
       alternateNames: args.alternateNames ?? existing?.alternateNames,
       sex: args.sex,
-      // A source mention often has no evidence of living status.
-      living: args.living ?? existing?.living ?? true,
-      livingStatusUnknown: args.living === undefined ? existing?.livingStatusUnknown : undefined,
+      ...personLivingFields(args.living, existing),
       birth: args.birth ?? existing?.birth,
       death: args.death ?? existing?.death,
       notes: args.notes ?? existing?.notes,
@@ -505,12 +550,12 @@ export const startPrivateWorkspace = mutation({
       recordedAt: now,
     };
     const startingName = {
-      given: cleanFirstStartName(args.startingPerson.given, "First person's given name"),
-      surname: cleanFirstStartName(args.startingPerson.surname ?? "", "First person's family name"),
+      given: cleanManualName(args.startingPerson.given, "First person's given name"),
+      surname: cleanManualName(args.startingPerson.surname ?? "", "First person's family name"),
     };
     const relatedName = {
-      given: cleanFirstStartName(args.relatedPerson.given, "Related person's given name"),
-      surname: cleanFirstStartName(args.relatedPerson.surname ?? "", "Related person's family name"),
+      given: cleanManualName(args.relatedPerson.given, "Related person's given name"),
+      surname: cleanManualName(args.relatedPerson.surname ?? "", "Related person's family name"),
     };
 
     if ((!startingName.given && !startingName.surname) || (!relatedName.given && !relatedName.surname)) {

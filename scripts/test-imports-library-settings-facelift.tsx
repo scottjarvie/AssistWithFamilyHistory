@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ManualPersonForm } from "../app/app/people/new/ManualPersonForm";
 import { GedcomImportCard } from "../app/app/imports/GedcomImportCard";
 import { CopyPrompt } from "../app/app/library/CopyPrompt";
 import { SETTINGS_ROUTES, SettingsRouteNav } from "../components/settings/SettingsRouteNav";
@@ -106,7 +107,7 @@ test("Imports reads as a 3-way intake strip above the Recent imports ledger", ()
   const manual = source.indexOf('title="Start by hand or hand off to your AI"');
   const ledger = source.indexOf('id="recent-imports-heading"');
   assert.ok(capture > 0 && gedcom > capture && manual > gedcom && ledger > manual, "Lanes must read capture, GEDCOM, manual/AI, then the ledger");
-  for (const href of ['"/app/people/new"', '"/ai"', '"/extension"', '"/app/library#prompts"']) assert.ok(source.includes(href), `Missing intake path ${href}`);
+  for (const href of ['"/app/people/new?mode=single"', '"/ai"', '"/extension"', '"/app/library#prompts"']) assert.ok(source.includes(href), `Missing intake path ${href}`);
   for (const copy of ["Browser capture stays user-mediated.", "Nothing is imported automatically", "No capture packages imported yet.", "Merged cleanly", "Review needed", "Latest import warnings", "Open operations", "Copy validation report", "Merge into vault", "Review package", "Import capture package", "Recent imports"]) {
     assert.ok(source.includes(copy), `Imports lost "${copy}"`);
   }
@@ -336,4 +337,19 @@ test("Settings routes keep their server wiring and honest data copy", () => {
   for (const fragment of ['href="/api/vault/export"', "download", "Download my export", "Their original files are not inside it.", "/delete-account", "/app/settings/ai", '<SettingsRouteNav active="data" />', "inline-flex min-h-11"]) {
     assert.ok(data.includes(fragment), `Your data page lost ${fragment}`);
   }
+});
+
+test("manual intake accepts either name and defaults to Not sure", () => {
+  const markup = html(<ManualPersonForm saveAction={async () => ({ personId: "synthetic" })} />);
+  for (const name of ["given", "surname"]) {
+    const field = tag(markup, "input", `name="${name}"`);
+    assert.doesNotMatch(field, /required/);
+  }
+  for (const status of ["living", "deceased", "unknown"]) {
+    const radio = tag(markup, "input", `value="${status}"`);
+    assertAttrs(radio, 'type="radio"', 'name="status"');
+    assert.equal(radio.includes("checked"), status === "unknown");
+  }
+  assert.match(markup, /Not sure/);
+  assert.match(markup, /Add person/);
 });

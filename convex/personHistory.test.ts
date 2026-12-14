@@ -117,7 +117,7 @@ test("related-person imports preserve known living status and keep new relatives
   expect(await t.run(ctx => ctx.db.get(living.personId))).toMatchObject({ living: true });
   expect(await t.run(ctx => ctx.db.get(deceased.personId))).toMatchObject({ living: false });
   expect(await t.run(ctx => ctx.db.query("persons").withIndex("by_owner_fsId", q =>
-    q.eq("vaultOwnerId", owner).eq("fsId", "SYNTH-UNKNOWN")).unique())).toMatchObject({ living: true });
+    q.eq("vaultOwnerId", owner).eq("fsId", "SYNTH-UNKNOWN")).unique())).toMatchObject({ living: true, livingStatusUnknown: true });
 });
 
 test("re-importing a deceased subject without a death date preserves their saved status", async () => {
