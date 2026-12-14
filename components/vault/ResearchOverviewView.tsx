@@ -24,7 +24,7 @@ export function ResearchOverviewView({tasks,log,query="",status:requestedStatus=
  const matchesQuery=(r:ResearchTaskRow)=>!needle||`${r.title} ${r.description} ${r.person?.name||""}`.toLowerCase().includes(needle);
  const facets=needle?countCollectionFacets(tasks,[{key:"status",label:"Task status",read:r=>r.status,options:["todo","in_progress","blocked","done"].map(value=>({value,label:value.replace(/_/g," ")}))}],{status},matchesQuery):[{key:"status",label:"Task status (all saved tasks)",count:taskTotals.active??0,options:["todo","in_progress","blocked","done"].map(value=>({value,label:value.replace(/_/g," "),count:taskTotals[`status:${value}`]??0}))}];
  const visible=tasks.filter(r=>(!status||r.status===status)&&matchesQuery(r));
- return <CollectionPage title="Research" description="Follow saved research steps and findings, including imports, context gathering and narrative work.">
+ return <CollectionPage title="Research">
   <p className="mb-4 border-y border-border-subtle py-2 text-sm text-muted-foreground"><data value={total(taskTotals.active)} className="figure font-semibold text-foreground">{total(taskTotals.active).toLocaleString("en-US")}</data> saved tasks · <data value={total(logTotals?.active??log.length)} className="figure font-semibold text-foreground">{total(logTotals?.active??log.length).toLocaleString("en-US")}</data> research log entries</p>
   <VisualizationLaunchBar context="research" className="mb-5" />
   {needle&&<p className="mb-3 text-sm text-muted-foreground">Search facet counts describe matching rows loaded so far, within the selected status. Vault totals above remain exact.</p>}

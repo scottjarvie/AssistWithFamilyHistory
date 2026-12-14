@@ -73,7 +73,6 @@ export function PlaceCollectionView({
     <CollectionPage
       title="Places"
       action={action}
-      description="Explore the locations that shaped migration, worship, residence, marriage, and memory."
     >
       <VisualizationLaunchBar context="places" className="mb-4" />
       {collectionTotal !== undefined ? (
