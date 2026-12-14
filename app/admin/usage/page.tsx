@@ -4,7 +4,7 @@ import { loadPersonStorage, previewVaultCleanup, runVaultCleanupStep } from "@/a
 import { loadStorageAccounts } from "./actions";
 import { api } from "@/convex/_generated/api";
 import { AdminUnavailable } from "@/components/admin/AdminUnavailable";
-import { AdminUsageView } from "@/components/admin/commandCenter/AdminCommandCenter";
+import { AdminUsageReport } from "@/components/admin/AdminUsageReport";
 import { adminQuery } from "@/lib/admin/server";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +12,14 @@ export const dynamic = "force-dynamic";
 export default async function AdminUsagePage() {
   const data = await adminQuery(api.adminCommandCenter.usage);
   if (!data) return <AdminUnavailable />;
+  const { measured, ...usage } = data;
   const [storage, owner] = await Promise.all([
     loadStorageAccounts().catch(() => null),
     loadPersonStorage("largest").catch(() => null),
   ]);
   return (
     <>
-      <AdminUsageView data={data} now={data.generatedAt} />
+      <AdminUsageReport data={usage} measured={measured} />
       <AdminPersonStoragePanel initial={storage} owner={owner} loadOwner={loadPersonStorage} loadAccounts={loadStorageAccounts}
         ownerTools={<VaultStorageCleanupCard preview={previewVaultCleanup} runStep={runVaultCleanupStep} />} />
     </>

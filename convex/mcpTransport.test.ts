@@ -1002,6 +1002,54 @@ test("selected-person search and its alias keep coverage independent of hidden r
   });
 });
 
+test("MCP model reports are optional, per call, and visible only as admin display data", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const token = await accessToken();
+  const tool = "family_history_save_person";
+  const save = async (operationId: string, meta?: Record<string, unknown>, header?: string) => {
+    const request = modernRequest("tools/call", token, {
+      name: tool,
+      arguments: { operationId, mode: "create", createKey: operationId, name: { given: "Synthetic", surname: "Fixture" }, sex: "unknown", living: false },
+    }, tool);
+    const body = JSON.parse(request.body as string);
+    Object.assign(body.params._meta, meta);
+    const headers = new Headers(request.headers);
+    if (header) headers.set("x-ai-model", header);
+    const response = await t.fetch("/mcp", { ...request, headers, body: JSON.stringify(body) });
+    const { result } = await response.json();
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    return result.structuredContent;
+  };
+
+  expect(await save("model-report-1", { model: "Claude Opus 5.5" }, "gpt-6.2-sol")).toMatchObject({ deduplicated: false });
+  expect(await save("model-report-1", { model: "Gemini 4 Neon" })).toMatchObject({ deduplicated: true });
+  await save("model-report-2", { model: "Bearer secret" }, "gpt-6.2-sol");
+  await save("model-report-3", { model: "https://identity.example.test" });
+  const rows = await t.run((ctx) => ctx.db.query("agentActivity").collect());
+  expect(rows.map((row) => [row.requestId, row.reportedModel])).toEqual([
+    ["model-report-1", "Claude Opus 5.5"],
+    ["model-report-2", "gpt-6.2-sol"],
+    ["model-report-3", undefined],
+  ]);
+
+  const priorIssuer = process.env.CLERK_JWT_ISSUER_DOMAIN;
+  const priorAllowlist = process.env.TRUST_BOUNDARY_SUPER_ADMIN_IDS;
+  try {
+    vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", ISSUER);
+    vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", SUBJECT);
+    const admin = t.withIdentity({ subject: SUBJECT, issuer: ISSUER });
+    const ai = await admin.query(api.adminCommandCenter.ai, {});
+    expect(ai.reportedModels).toEqual([{ label: "Claude Opus 5.5", reports: 1 }, { label: "gpt-6.2-sol", reports: 1 }]);
+    expect(JSON.stringify(await admin.query(api.adminCommandCenter.overview, {}))).not.toContain("Claude Opus");
+  } finally {
+    vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", priorIssuer);
+    vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", priorAllowlist);
+  }
+  const listResponse = await t.fetch("/mcp", modernRequest("tools/list", token));
+  expect(await listResponse.text()).not.toContain("reportedModel");
+});
+
 test("all 14 hidden compatibility names still run canonical tools and record their use", async () => {
   const t = convexTest(schema, modules);
   await approvedConnection(t);

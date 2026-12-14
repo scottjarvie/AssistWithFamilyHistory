@@ -56,6 +56,8 @@ const PUBLIC_QUERY_ALLOWLIST: Record<string, string> = {
     "Admin gate: runs the Admin Command Center guard (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) and returns only { isAdmin }.",
   "adminCommandCenter.shell":
     "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
+  "adminCommandCenter.rosterAccountIds":
+    "Admin-only configured account IDs for the server-side verified Clerk roster lookup, guarded by requireAdmin.",
   "adminCommandCenter.overview":
     "Read-only Admin Command Center rollup; requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS, not deleted) runs first and refuses ADMIN_FORBIDDEN.",
   "adminCommandCenter.users":

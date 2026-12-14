@@ -5,7 +5,7 @@ exports[`Convex schema validators and indexes by table 1`] = `
   "schemaValidation": true,
   "tables": [
     "adminDaily 32b0f99fe95f9343086ce09d1bee710aafa8bc7739d36fc1c65c440f589e81c3",
-    "agentActivity 45b16abc18a9e60b394e6d9696b3307d03cd5e6f09ff781d28d7171874ca5c61",
+    "agentActivity f12ad85b4450be1e4d0feba1b1ade32c9116903dce3c6d05097781b20359350b",
     "apiKeys cb75c760c0dfd50d1ecd572dd68667fad037c5e7ff3e7da5107a31a5cc419fb9",
     "citationLinks ad6bbab15a3d96d9cf67090228baad6eb547189fb3e19efa2287685849fe9268",
     "citations 30060edfac5bd7e20f43ae08dc82c99c4c014b778c95433ecebf31e49dd77fe7",
@@ -177,6 +177,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 1`]
   "adminCommandCenter:ai public query",
   "adminCommandCenter:health public query",
   "adminCommandCenter:overview public query",
+  "adminCommandCenter:rosterAccountIds public query",
   "adminCommandCenter:shell public query",
   "adminCommandCenter:siteNumbers public query",
   "adminCommandCenter:storageBreakdown public query",

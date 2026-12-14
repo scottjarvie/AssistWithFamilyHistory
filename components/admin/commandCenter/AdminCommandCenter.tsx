@@ -1,4 +1,4 @@
-// assist-admin-command-center-ui v1.0.0 sha256:ce402a781ce465a36ddb9cecdccba3511b8f8681c77686a1ba4d912965ddb128
+// assist-admin-command-center-ui v1.1.0 sha256:752ab4d4063a1f3de0c9e7f291b3effe74008271062503a35ea4c51ccfe5fb56
 // Synced from assistwithlife shared/admin-command-center/AdminCommandCenter.tsx. Do not edit here; change it upstream and re-sync.
 "use client";
 /**
@@ -7,8 +7,8 @@
  * admin-command-center.css, into components/admin/commandCenter/. Never edit a copy.
  * Guide: shared/admin-command-center/README.md.
  *
- * One look on every site: a dark control room with the Health Lights strip, the seven-route rail
- * and the same cards, explorers and drawers. A site supplies only its name, its `--acc-accent`
+ * One look on every site: a theme-aware shell with the Health Lights strip, the seven-route rail
+ * and the same cards, explorers and drawers. A site supplies only its name, its brand
  * colour, an optional logo mark and its data. Plain React 19 with no framework import: pass your
  * router's link as `LinkComponent` (Next's `Link` works as is) or get a plain `<a>`. Styles are
  * the `.acc-*` classes in admin-command-center.css, so nothing collides with the host's CSS.
@@ -17,10 +17,12 @@
  * shows account metadata and counts only, never anything a person wrote or uploaded. Every view
  * takes `now` (or uses its data's `generatedAt`), so server and browser render the same text.
  */
-import { useEffect, useId, useReducer, useRef, type ComponentType, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useReducer, useRef, useState, useTransition, type ComponentType, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   ADMIN_EMPTY_COPY,
   ADMIN_ROUTES,
+  ADMIN_USAGE_PERIODS,
+  ADMIN_USAGE_PERIOD_LABELS,
   ADMIN_USER_PLAN_LABELS,
   ADMIN_USER_SORTS,
   ADMIN_VIEW_MODE_LABELS,
@@ -38,7 +40,7 @@ import {
   formatDurationMs,
   formatMetric,
   formatPercent,
-  formatRelativeTime,
+  formatPastTime,
   formatShortDate,
   initialAdminExplorerState,
   maskKeyPrefix,
@@ -65,11 +67,13 @@ import {
   type AdminSiteStory,
   type AdminSortDirection,
   type AdminUsageData,
+  type AdminUsageOptions,
+  type AdminUsagePeriod,
   type AdminUserRow,
 } from "./contract";
-import { mcpToolChips, normalizeSiteStory, siteStoryVelocity } from "./site-story";
+import { SHIPPED_PREVIEW_COUNT, mcpToolChips, normalizeSiteStory, siteStoryVelocity } from "./site-story";
 
-export const ADMIN_COMMAND_CENTER_UI_VERSION = "1.0.0";
+export const ADMIN_COMMAND_CENTER_UI_VERSION = "1.1.0";
 
 // ---- Links and branding -------------------------------------------------------------
 
@@ -180,7 +184,7 @@ export type AdminShellProps = {
 export function AdminShell({ site, active, lights, extraTabs = [], basePath = "/admin", LinkComponent = DefaultLink, children }: AdminShellProps) {
   const Link = LinkComponent;
   const accent = safeAccent(site.accent);
-  const style = (accent ? { "--acc-accent": accent } : {}) as CSSProperties;
+  const style = (accent ? { "--acc-brand": accent } : {}) as CSSProperties;
   const tabs = [
     ...ADMIN_ROUTES.map((route) => ({ key: route.key as string, href: adminHref(route.key, basePath), label: route.label })),
     ...extraTabs.flatMap((tab) => {
@@ -227,7 +231,7 @@ export function AdminPageHeader({ title, description, generatedAt, now }: { titl
         {description ? <p className="acc-lede">{description}</p> : null}
       </div>
       {typeof generatedAt === "number" && Number.isFinite(generatedAt) ? (
-        <p className="acc-updated">Updated <time dateTime={isoOf(generatedAt)}>{formatRelativeTime(generatedAt, now ?? generatedAt)}</time></p>
+        <p className="acc-updated">Updated <time dateTime={isoOf(generatedAt)}>{formatPastTime(generatedAt, now ?? generatedAt)}</time></p>
       ) : null}
     </div>
   );
@@ -357,7 +361,7 @@ export function AdminDailyBars({ points, label, format = "number" }: { points: r
 
 // ---- Overview -----------------------------------------------------------------------
 
-/** Who holds admin, read-only. Red when more than one person does, amber when nobody does. */
+/** Read-only. Only an empty roster needs attention. */
 export function AdminRosterCard({ roster }: { roster: AdminRosterSummary | null | undefined }) {
   const summary = evaluateAdminRoster(roster?.admins, roster?.expectedCount ?? 1);
   const id = useId();
@@ -365,22 +369,21 @@ export function AdminRosterCard({ roster }: { roster: AdminRosterSummary | null 
     <section className="acc-card acc-roster" data-status={summary.status} aria-labelledby={id}>
       <div className="acc-section-head">
         <h2 id={id} className="acc-h2">Admins on this site</h2>
-        <span className="acc-roster-count" aria-label={`${summary.count} admin${summary.count === 1 ? "" : "s"}`}>{summary.count}</span>
+        {summary.count ? <span className="acc-roster-count">{summary.message}</span> : null}
       </div>
-      {summary.status !== "ok" ? (
-        <p className="acc-flag" data-level={summary.status === "multiple" ? "red" : "amber"} role="status">
-          <AdminLed level={summary.status === "multiple" ? "red" : "amber"} />
-          {summary.status === "multiple" ? "More than one admin" : "No admin set up"}
+      {summary.status === "empty" ? (
+        <p className="acc-flag" data-level="amber" role="status">
+          <AdminLed level="amber" />
+          {summary.message}
         </p>
       ) : null}
-      <p className="acc-roster-message">{summary.message}</p>
       {summary.admins.length ? (
         <ul className="acc-roster-list">
           {summary.admins.map((admin) => (
             <li key={admin.id}>
               <span className="acc-roster-name">{admin.label}</span>
               <span className="acc-roster-meta">
-                {[admin.source, typeof admin.since === "number" ? `since ${formatShortDate(admin.since)}` : null].filter(Boolean).join(" · ") || admin.id}
+                {[admin.role, admin.source, typeof admin.since === "number" ? `since ${formatShortDate(admin.since)}` : null].filter(Boolean).join(" · ") || admin.id}
               </span>
             </li>
           ))}
@@ -407,7 +410,7 @@ export function AdminActivityTimeline({ items, now }: { items: readonly AdminAct
             <span className="acc-activity-title">{item.title}</span>
             {item.detail ? <span className="acc-activity-detail">{item.detail}</span> : null}
           </span>
-          <time className="acc-activity-time" dateTime={isoOf(item.at)}>{formatRelativeTime(item.at, now)}</time>
+          <time className="acc-activity-time" dateTime={isoOf(item.at)}>{formatPastTime(item.at, now)}</time>
         </li>
       ))}
     </ol>
@@ -694,8 +697,8 @@ export function AdminUserDetail({ user, now }: { user: AdminUserRow; now: number
       <p className="acc-detail-lead"><AdminPlanBadge plan={user.plan} /> <span className="acc-mono">{user.id}</span></p>
       <dl className="acc-dl">
         <dt>Email</dt><dd>{user.email ?? "No email on file"}</dd>
-        <dt>Joined</dt><dd>{user.joinedAt === null ? "Unknown" : `${formatShortDate(user.joinedAt)} · ${formatRelativeTime(user.joinedAt, now)}`}</dd>
-        <dt>Last seen</dt><dd>{formatRelativeTime(user.lastSeenAt, now)}</dd>
+        <dt>Joined</dt><dd>{user.joinedAt === null ? "Unknown" : `${formatShortDate(user.joinedAt)} · ${formatPastTime(user.joinedAt, now)}`}</dd>
+        <dt>Last seen</dt><dd>{formatPastTime(user.lastSeenAt, now)}</dd>
         <dt>Records</dt><dd className="acc-num-text">{formatCompactNumber(user.recordCount)}</dd>
         <dt>AI connections</dt><dd className="acc-num-text">{formatCompactNumber(user.aiConnections)}</dd>
       </dl>
@@ -722,7 +725,7 @@ export function AdminUsersView({ users, now, generatedAt, initialState }: { user
     },
     { key: "plan", label: "Plan", render: (u) => <AdminPlanBadge plan={u.plan} /> },
     { key: "joinedAt", label: "Joined", render: (u) => (u.joinedAt === null ? "Unknown" : formatShortDate(u.joinedAt)) },
-    { key: "lastSeenAt", label: "Last seen", render: (u) => formatRelativeTime(u.lastSeenAt, now) },
+    { key: "lastSeenAt", label: "Last seen", render: (u) => formatPastTime(u.lastSeenAt, now) },
     { key: "recordCount", label: "Records", numeric: true, render: (u) => formatCompactNumber(u.recordCount) },
     { key: "storedBytes", label: "Storage", numeric: true, render: (u) => formatBytesCompact(u.storedBytes) },
     { key: "aiConnections", label: "AI", numeric: true, render: (u) => formatCompactNumber(u.aiConnections) },
@@ -751,7 +754,7 @@ export function AdminUsersView({ users, now, generatedAt, initialState }: { user
                 <span className="acc-item-top"><span className="acc-strong">{u.displayName}</span><AdminPlanBadge plan={u.plan} /></span>
                 <span className="acc-muted">{u.email ?? u.id}</span>
                 <span className="acc-item-meta">
-                  {formatCompactNumber(u.recordCount)} records · {formatBytesCompact(u.storedBytes)} · seen {formatRelativeTime(u.lastSeenAt, now)}
+                  {formatCompactNumber(u.recordCount)} records · {formatBytesCompact(u.storedBytes)} · seen {formatPastTime(u.lastSeenAt, now)}
                 </span>
               </span>
             )}
@@ -764,8 +767,70 @@ export function AdminUsersView({ users, now, generatedAt, initialState }: { user
 
 // ---- Usage --------------------------------------------------------------------------
 
-export function AdminUsageView({ data, now }: { data: AdminUsageData; now?: number }) {
+type UsageHeaderProps = Omit<AdminUsageOptions, "dataByPeriod"> & {
+  generatedAt?: number;
+  now?: number;
+  periods?: readonly AdminUsagePeriod[];
+};
+
+/** Also usable by sites that supply their own usage cards. */
+export function AdminUsageHeader({ generatedAt, now, period, periods = ADMIN_USAGE_PERIODS, onPeriodChange, onRefresh }: UsageHeaderProps) {
+  const [clock, setClock] = useState<number>();
+  const [refreshing, startRefresh] = useTransition();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (now !== undefined || generatedAt === undefined) return;
+    const tick = () => setClock(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [now, generatedAt]);
+
+  return (
+    <div className="acc-page-head">
+      <h1 className="acc-h1">Usage</h1>
+      <div className="acc-usage-controls">
+        {period && onPeriodChange && periods.length > 1 ? (
+          <select className="acc-input" aria-label="Usage period" value={period}
+            onChange={(event) => onPeriodChange(event.target.value as AdminUsagePeriod)}>
+            {periods.map((value) => <option key={value} value={value}>{ADMIN_USAGE_PERIOD_LABELS[value]}</option>)}
+          </select>
+        ) : period ? <span className="acc-muted">{ADMIN_USAGE_PERIOD_LABELS[period]}</span> : null}
+        {typeof generatedAt === "number" && Number.isFinite(generatedAt) ? (
+          <p className="acc-updated">Updated <time dateTime={isoOf(generatedAt)}>{formatPastTime(generatedAt, now ?? clock ?? generatedAt)}</time></p>
+        ) : null}
+        {onRefresh ? (
+          <button type="button" className="acc-button" disabled={refreshing} onClick={() => {
+            setFailed(false);
+            startRefresh(async () => {
+              try { await onRefresh(); } catch { setFailed(true); }
+            });
+          }}>{refreshing ? "Refreshing…" : "Refresh"}</button>
+        ) : null}
+        {failed ? <span role="status">Refresh failed. Try again.</span> : null}
+      </div>
+    </div>
+  );
+}
+
+export type AdminUsageViewProps = AdminUsageOptions & { data: AdminUsageData; now?: number };
+
+export function AdminUsageView({ data: fallback, now, dataByPeriod, period, onPeriodChange, onRefresh }: AdminUsageViewProps) {
+  const [selected, setSelected] = useState<AdminUsagePeriod>("30d");
+  const available = ADMIN_USAGE_PERIODS.filter((value) => dataByPeriod?.[value]);
+  const periods = available.length
+    ? ADMIN_USAGE_PERIODS.filter((value) => value === period || available.includes(value))
+    : onPeriodChange ? ADMIN_USAGE_PERIODS : [];
+  const active = period ?? (periods.includes(selected) ? selected : periods[0]);
+  const data = active ? dataByPeriod?.[active] ?? fallback : fallback;
   const at = now ?? data.generatedAt;
+  const changePeriod = (value: AdminUsagePeriod) => {
+    setSelected(value);
+    onPeriodChange?.(value);
+  };
   const convex = Math.max(0, finiteOr(data.storage.convexBytes));
   const b2 = Math.max(0, finiteOr(data.storage.b2Bytes));
   const total = convex + b2;
@@ -774,7 +839,8 @@ export function AdminUsageView({ data, now }: { data: AdminUsageData; now?: numb
   const convexShare = total > 0 ? convex / total : 0;
   return (
     <div className="acc-view" data-view="usage">
-      <AdminPageHeader {...routeHeader("usage")} generatedAt={data.generatedAt} now={at} />
+      <AdminUsageHeader generatedAt={data.generatedAt} now={now} period={active} periods={periods}
+        onPeriodChange={period === undefined || onPeriodChange ? changePeriod : undefined} onRefresh={onRefresh} />
       <div className="acc-split">
         <AdminSection title="Storage">
           <div className="acc-tiles">
@@ -788,7 +854,6 @@ export function AdminUsageView({ data, now }: { data: AdminUsageData; now?: numb
             <span className="acc-stack-b" />
           </div>
           <p className="acc-legend"><span className="acc-key acc-key-a" /> Convex <span className="acc-key acc-key-b" /> B2</p>
-          <h3 className="acc-h3">Against the site quota</h3>
           <AdminQuotaBar used={total} quota={data.storage.quotaBytes} label="Site storage" />
           <p className="acc-footnote">
             {savedShare === null ? "Dedupe savings appear once files are uploaded." : `Dedupe kept ${formatPercent(savedShare)} of uploaded bytes from being stored twice.`}
@@ -851,7 +916,7 @@ export function AdminUsageView({ data, now }: { data: AdminUsageData; now?: numb
                     <span className="acc-strong">{u.accountLabel}</span>
                     <span className="acc-muted">{[u.fileKind, formatBytesCompact(u.bytes), u.state === "failed" ? "failed" : "stuck", u.reason].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <time className="acc-muted" dateTime={isoOf(u.startedAt)}>{formatRelativeTime(u.startedAt, at)}</time>
+                  <time className="acc-muted" dateTime={isoOf(u.startedAt)}>{formatPastTime(u.startedAt, at)}</time>
                 </li>
               ))}
             </ul>
@@ -915,7 +980,7 @@ export function AdminAiView({ data, now }: { data: AdminAiData; now?: number }) 
                   <tr key={c.client}>
                     <td data-label="Client">{c.client}</td>
                     <td data-label="Calls" className="acc-num">{formatCompactNumber(c.calls)}</td>
-                    <td data-label="Last call">{formatRelativeTime(c.lastSeenAt, at)}</td>
+                    <td data-label="Last call">{formatPastTime(c.lastSeenAt, at)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -935,7 +1000,7 @@ export function AdminAiView({ data, now }: { data: AdminAiData; now?: number }) 
                   </span>
                   <span className="acc-cell-stack acc-right">
                     <span className="acc-muted">{key.kind === "oauth_grant" ? "AI grant" : "API key"}</span>
-                    <span className="acc-muted">used {formatRelativeTime(key.lastUsedAt, at)}</span>
+                    <span className="acc-muted">used {formatPastTime(key.lastUsedAt, at)}</span>
                   </span>
                 </li>
               ))}
@@ -952,7 +1017,7 @@ export function AdminAiView({ data, now }: { data: AdminAiData; now?: number }) 
                     <span className="acc-strong">{job.label}</span>
                     <span className="acc-muted">{formatCompactNumber(job.items)} items · {job.state === "running" ? "running" : job.state}</span>
                   </span>
-                  <time className="acc-muted" dateTime={isoOf(job.startedAt)}>{formatRelativeTime(job.startedAt, at)}</time>
+                  <time className="acc-muted" dateTime={isoOf(job.startedAt)}>{formatPastTime(job.startedAt, at)}</time>
                 </li>
               ))}
             </ul>
@@ -983,7 +1048,7 @@ export function AdminHealthView({ data, now }: { data: AdminHealthData; now?: nu
             <dt>Version</dt><dd className="acc-mono">{d.version ?? "Not reported"}</dd>
             <dt>Commit</dt>
             <dd className="acc-mono">{d.commit ? (commitUrl ? <a href={commitUrl} rel="noreferrer">{d.commit.slice(0, 7)}</a> : d.commit.slice(0, 7)) : "Not reported"}</dd>
-            <dt>Deployed</dt><dd>{formatRelativeTime(d.deployedAt, at)}</dd>
+            <dt>Deployed</dt><dd>{formatPastTime(d.deployedAt, at)}</dd>
             {d.convexDeployment ? (<><dt>Convex</dt><dd className="acc-mono">{d.convexDeployment}</dd></>) : null}
           </dl>
         </AdminSection>
@@ -996,7 +1061,7 @@ export function AdminHealthView({ data, now }: { data: AdminHealthData; now?: nu
                   <span className="acc-mono acc-strong">{check.path}</span>
                   <span className="acc-muted">{check.status ?? "No answer"}</span>
                   <span className="acc-num-text">{formatDurationMs(check.latencyMs)}</span>
-                  <span className="acc-muted">{formatRelativeTime(check.checkedAt, at)}</span>
+                  <span className="acc-muted">{formatPastTime(check.checkedAt, at)}</span>
                 </li>
               ))}
             </ul>
@@ -1013,7 +1078,7 @@ export function AdminHealthView({ data, now }: { data: AdminHealthData; now?: nu
                   <td data-label="Function" className="acc-mono">{e.fn}</td>
                   <td data-label="24 h" className="acc-num">{formatCompactNumber(e.count24h)}</td>
                   <td data-label="7 days" className="acc-num">{formatCompactNumber(e.count7d)}</td>
-                  <td data-label="Last">{formatRelativeTime(e.lastAt, at)}</td>
+                  <td data-label="Last">{formatPastTime(e.lastAt, at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -1031,7 +1096,7 @@ export function AdminHealthView({ data, now }: { data: AdminHealthData; now?: nu
                     <span className="acc-strong acc-mono">{job.name}</span>
                     <span className="acc-muted">{job.state}{typeof job.attempts === "number" ? ` · ${job.attempts} attempts` : ""}</span>
                   </span>
-                  <span className="acc-muted">{formatRelativeTime(job.since, at)}</span>
+                  <span className="acc-muted">{formatPastTime(job.since, at)}</span>
                 </li>
               ))}
             </ul>
@@ -1047,7 +1112,7 @@ export function AdminHealthView({ data, now }: { data: AdminHealthData; now?: nu
                     <span className="acc-strong acc-mono">{cron.name}</span>
                     {cron.schedule ? <span className="acc-muted">{cron.schedule}</span> : null}
                   </span>
-                  <span className="acc-muted">{cron.lastRunAt === null ? "Not run yet" : formatRelativeTime(cron.lastRunAt, at)}</span>
+                  <span className="acc-muted">{cron.lastRunAt === null ? "Not run yet" : formatPastTime(cron.lastRunAt, at)}</span>
                 </li>
               ))}
             </ul>
@@ -1093,6 +1158,9 @@ export type AdminSiteStoryViewProps = {
 
 export function AdminSiteStoryView({ story: rawStory, extras = [], toolCalls, now }: AdminSiteStoryViewProps) {
   const story = normalizeSiteStory(rawStory);
+  const [expanded, setExpanded] = useState(false);
+  const shippedId = useId();
+  const visible = expanded ? story.shipped : story.shipped.slice(0, SHIPPED_PREVIEW_COUNT);
   const velocity = siteStoryVelocity(story);
   const chips = mcpToolChips(story.mcpTools, toolCalls);
   const liveKeys = new Set(extras.map((e) => e.key));
@@ -1107,8 +1175,8 @@ export function AdminSiteStoryView({ story: rawStory, extras = [], toolCalls, no
       <div className="acc-tiles acc-tiles-wide acc-story-band">
         <Tile label="First commit" value={first === null ? "Not recorded" : formatShortDate(first)} />
         <Tile label="Total commits" value={formatCompactNumber(story.git.totalCommits)} />
-        <Tile label="Last 30 days" value={`${formatCompactNumber(story.git.commits30d)} · ${velocity.perWeek30d}/wk`} />
-        <Tile label="Last 90 days" value={`${formatCompactNumber(story.git.commits90d)} · ${velocity.perWeek90d}/wk`} />
+        <Tile label="Shipped commits · last 30 days" value={`${formatCompactNumber(story.git.commits30d)} · ${velocity.perWeek30d}/wk`} />
+        <Tile label="Shipped commits · last 90 days" value={`${formatCompactNumber(story.git.commits90d)} · ${velocity.perWeek90d}/wk`} />
         <Tile label="Zero Coming" value={story.zeroComing.clean ? "Clean" : `${story.zeroComing.hits} to fix`} level={story.zeroComing.clean ? "green" : "amber"} />
       </div>
       {!story.zeroComing.clean ? (
@@ -1118,10 +1186,14 @@ export function AdminSiteStoryView({ story: rawStory, extras = [], toolCalls, no
         </p>
       ) : null}
       <div className="acc-story">
-        <AdminSection title="Shipped" className="acc-shipped-card">
+        <AdminSection title="Shipped" className="acc-shipped-card" aside={story.shipped.length > SHIPPED_PREVIEW_COUNT ? (
+          <button type="button" className="acc-button" aria-expanded={expanded} aria-controls={shippedId} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Show less" : `Show all (${story.shipped.length})`}
+          </button>
+        ) : null}>
           {story.shipped.length ? (
-            <ol className="acc-shipped">
-              {story.shipped.map((item, index) => (
+            <ol className="acc-shipped" id={shippedId}>
+              {visible.map((item, index) => (
                 <li key={`${item.date}-${item.ref ?? item.title}-${index}`} data-source={item.source}>
                   <time className="acc-shipped-date" dateTime={item.date}>{shortDay(item.date)}, {item.date.slice(0, 4)}</time>
                   <span className="acc-shipped-title">{item.title}</span>

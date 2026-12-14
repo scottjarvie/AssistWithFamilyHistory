@@ -10,6 +10,7 @@
  */
 import type { Metadata } from "next";
 import "@/components/admin/commandCenter/admin-command-center.css";
+import "./family-history-admin.css";
 import { api } from "@/convex/_generated/api";
 import { AdminChrome } from "@/components/admin/AdminChrome";
 import { evaluateHealthLights } from "@/components/admin/commandCenter/contract";

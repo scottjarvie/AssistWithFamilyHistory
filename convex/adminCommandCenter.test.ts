@@ -44,6 +44,7 @@ const as = (t: T, subject: string) => t.withIdentity({ subject, issuer });
 const ADMIN_QUERIES = [
   ["shell", api.adminCommandCenter.shell],
   ["overview", api.adminCommandCenter.overview],
+  ["rosterAccountIds", api.adminCommandCenter.rosterAccountIds],
   ["users", api.adminCommandCenter.users],
   ["storageBreakdown", api.adminCommandCenter.storageBreakdown],
   ["usage", api.adminCommandCenter.usage],
@@ -158,6 +159,7 @@ describe("the admin sees real numbers, masked keys and no private content", () =
 
     const usage = await a.query(api.adminCommandCenter.usage, {});
     expect(usage.storage.b2Bytes + usage.storage.convexBytes).toBe(10_000_000);
+    expect(usage.measured).toEqual({ storage: true, week: false, month: false });
     expect(usage.recordsByType.find((r) => r.type === "persons")?.total).toBe(250);
     expect(usage.failingUploads).toHaveLength(3);
     expect(usage.failingUploads[0]).toMatchObject({ fileKind: "image/jpeg", bytes: 2048, state: "failed", reason: "checksum_mismatch" });
@@ -186,6 +188,24 @@ describe("the admin sees real numbers, masked keys and no private content", () =
     expect(everything).not.toContain("@");
     expect(everything).not.toContain("hashedSecret");
     expect(everything).not.toContain("0".repeat(64));
+  });
+
+  test("usage preserves measured zeroes and skips missing days, and Users keeps unknown storage distinct", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("adminDaily", { metric: "uploads", day: "2026-12-10", value: 0 });
+      await ctx.db.insert("adminDaily", { metric: "uploads", day: "2026-10-01", value: 2 });
+      await ctx.db.insert("adminDaily", { metric: "account", day: "2026-12-10", subject: member, value: 3 });
+    });
+    const a = as(t, admin);
+    const usage = await a.query(api.adminCommandCenter.usage, {});
+    expect(usage.measured).toEqual({ storage: false, week: false, month: false });
+    expect(usage.daily.find((series) => series.metric === "uploads")?.points).toEqual([
+      { day: "2026-10-01", value: 2 },
+      { day: "2026-12-10", value: 0 },
+    ]);
+    const { users } = await a.query(api.adminCommandCenter.users, {});
+    expect(users[0]).toMatchObject({ recordCount: 3, storedBytes: Number.NaN, lastSeenAt: null });
   });
 
   test("fleet storage returns only anonymous labels and established numeric metrics", async () => {
@@ -238,11 +258,13 @@ describe("the admin sees real numbers, masked keys and no private content", () =
     }
   });
 
-  test("two configured admins show red, none shows amber (read-only roster)", async () => {
-    vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", `${admin},user_synthetic_second_0003`);
+  test("two configured admins with matching masked suffixes remain distinct", async () => {
+    vi.stubEnv("TRUST_BOUNDARY_SUPER_ADMIN_IDS", `${admin},user_synthetic_second_0001`);
     const t = setup();
     const overview = await as(t, admin).query(api.adminCommandCenter.overview, {});
-    expect(overview.roster).toMatchObject({ count: 2, status: "multiple" });
+    expect(overview.roster).toMatchObject({ count: 2, status: "multiple", message: "2 admins" });
+    expect(new Set(overview.roster.admins.map(({ id }) => id)).size).toBe(2);
+    expect(JSON.stringify(overview.roster)).not.toContain("synthetic");
   });
 });
 

@@ -46,6 +46,8 @@ const PUBLIC_UNSCOPED_ALLOWLIST: Record<string, string> = {
     "Returns only { isAdmin } for the caller; no owner data.",
   "adminCommandCenter.ts:shell":
     "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
+  "adminCommandCenter.ts:rosterAccountIds":
+    "Admin-only configured account IDs for the server-side verified Clerk roster lookup, guarded by requireAdmin.",
   "adminCommandCenter.ts:overview":
     "Admin Command Center read; always fail-closed behind requireAdmin (TRUST_BOUNDARY_SUPER_ADMIN_IDS).",
   "adminCommandCenter.ts:users":

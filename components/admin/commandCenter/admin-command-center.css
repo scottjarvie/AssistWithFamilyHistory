@@ -1,32 +1,31 @@
-/* assist-admin-command-center-css v1.0.0 sha256:f36ebccfd8f0981b486e1ed40f92757ab9e1cc3e875d0dedeae013ee8f05f479 */
+/* assist-admin-command-center-css v1.1.0 sha256:6cbdb1e20dd028801eea1e3458caa6776029813bc8b7b0d5704532844eb3a4d3 */
 /* Synced from assistwithlife shared/admin-command-center/admin-command-center.css. Do not edit here; change it upstream and re-sync. */
 /*
  * Assist family Admin Command Center — styles. Canonical copy lives in assistwithlife;
  * scripts/sync-admin-command-center.mjs copies it beside AdminCommandCenter.tsx. Never edit a copy.
- * ADMIN_COMMAND_CENTER_CSS_VERSION = "1.0.0"
+ * ADMIN_COMMAND_CENTER_CSS_VERSION = "1.1.0"
  *
  * Import it once in the admin layout. Every rule is scoped under .acc-root (or the plain
- * .acc-not-available page), so nothing reaches the host's own pages. A site sets only
- * --acc-accent (through AdminShell's `site.accent`); every other token is shared.
+ * .acc-not-available page), so nothing reaches the host's own pages. The shell inherits the host scheme and
+ * uses family surface and ink tokens when available.
  */
 
 .acc-root {
-  --acc-accent: #3ddc97;
-  --acc-bg: #0a0c10;
-  --acc-panel: #11141b;
-  --acc-panel-2: #161a23;
-  --acc-panel-3: #1c212c;
-  --acc-line: #222836;
-  --acc-line-strong: #2f3748;
-  --acc-text: #eef1f6;
-  --acc-muted: #9aa3b5;
-  /* 4.7:1 or better on every panel (WCAG AA for small text). */
-  --acc-faint: #828b9e;
-  /* The second series in a two-part bar and its legend key. */
+  --acc-brand: #3ddc97;
+  --acc-accent: var(--site-accent-ink, var(--color-rust, light-dark(color-mix(in srgb, var(--acc-brand) 48%, #101820), var(--acc-brand))));
+  --acc-bg: var(--paper, var(--color-cream, light-dark(#f6f8fa, #0a0c10)));
+  --acc-panel: var(--surface, var(--color-surface-card, light-dark(#ffffff, #11141b)));
+  --acc-panel-2: var(--color-cream-warm, light-dark(#f0f3f7, #161a23));
+  --acc-panel-3: var(--color-parchment-soft, light-dark(#e7ecf2, #1c212c));
+  --acc-line: var(--line, var(--color-border, light-dark(#dce2e9, #222836)));
+  --acc-line-strong: var(--line-strong, light-dark(#a7b2c0, #2f3748));
+  --acc-text: var(--ink, var(--color-ink, light-dark(#182230, #eef1f6)));
+  --acc-muted: var(--ink-2, var(--color-muted, light-dark(#495769, #9aa3b5)));
+  --acc-faint: var(--ink-3, var(--color-muted, light-dark(#566376, #828b9e)));
   --acc-b2: #5b6b8c;
-  --acc-green: #34d399;
-  --acc-amber: #fbbf24;
-  --acc-red: #f87171;
+  --acc-green: light-dark(#096344, #34d399);
+  --acc-amber: light-dark(#804500, #fbbf24);
+  --acc-red: light-dark(#a31b29, #f87171);
   --acc-green-bg: rgba(52, 211, 153, 0.12);
   --acc-amber-bg: rgba(251, 191, 36, 0.12);
   --acc-red-bg: rgba(248, 113, 113, 0.14);
@@ -34,7 +33,7 @@
   --acc-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --acc-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
-  color-scheme: dark;
+  color-scheme: inherit;
   min-height: 100vh;
   background: var(--acc-bg);
   color: var(--acc-text);
@@ -44,6 +43,15 @@
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+}
+
+/* Hosts that toggle a class or attribute without setting color-scheme. */
+.acc-root:where(.dark *, [data-theme="dark"] *, [data-theme="low-light"] *) {
+  color-scheme: dark;
+}
+
+.acc-root:where(.light *, [data-theme="light"] *) {
+  color-scheme: light;
 }
 
 .acc-root *,
@@ -327,6 +335,24 @@
 .acc-updated {
   color: var(--acc-muted);
   font-size: 14px;
+}
+
+.acc-usage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.acc-usage-controls :is(.acc-input, .acc-button) {
+  min-height: 34px;
+  padding-inline: 10px;
+  font-size: 14px;
+}
+
+.acc-usage-controls .acc-button:disabled {
+  color: var(--acc-muted);
+  cursor: wait;
 }
 
 .acc-card {
@@ -625,7 +651,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
+  margin-block: 8px 14px;
   color: var(--acc-muted);
   font-size: 12px;
 }
@@ -785,28 +811,14 @@
 /* ---- Roster ------------------------------------------------------------------------- */
 
 .acc-roster-count {
-  font-size: 32px;
-  font-weight: 650;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.acc-roster[data-status="multiple"] {
-  border-color: var(--acc-red);
-  background: linear-gradient(var(--acc-red-bg), var(--acc-red-bg)), var(--acc-panel);
-}
-
-.acc-roster[data-status="multiple"] .acc-roster-count {
-  color: var(--acc-red);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .acc-roster[data-status="empty"] {
   border-color: var(--acc-amber);
   background: linear-gradient(var(--acc-amber-bg), var(--acc-amber-bg)), var(--acc-panel);
-}
-
-.acc-roster[data-status="empty"] .acc-roster-count {
-  color: var(--acc-amber);
 }
 
 .acc-flag {
@@ -837,11 +849,6 @@
   border-radius: var(--acc-radius);
   background: var(--acc-amber-bg);
   overflow-wrap: anywhere;
-}
-
-.acc-roster-message {
-  color: var(--acc-muted);
-  font-size: 14px;
 }
 
 .acc-roster-list {

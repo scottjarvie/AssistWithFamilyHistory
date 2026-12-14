@@ -178,6 +178,7 @@ export const accountSnapshot = internalQuery({
       counts,
       records,
       storedBytes: usage?.storedBytes ?? 0,
+      storageReady: usage?.ready === true,
       quotaBytes: limits?.limits.storedBytesPerUser ?? null,
       plan: limits?.plan ?? null,
       aiConnections: grants.length + keys.filter((key) => key.status === "active").length,
@@ -534,10 +535,10 @@ export const run = internalAction({
         records += snap.records;
         for (const [table, n] of Object.entries(snap.counts)) byType[table] = (byType[table] ?? 0) + n;
         const detail: Record<string, number> = {
-          storedBytes: snap.storedBytes,
           aiConnections: snap.aiConnections,
           pro: snap.plan === "pro" ? 1 : 0,
         };
+        if (snap.storageReady) detail.storedBytes = snap.storedBytes;
         if (snap.quotaBytes !== null) detail.quotaBytes = snap.quotaBytes;
         if (snap.joinedAt !== null) detail.joinedAt = snap.joinedAt;
         if (snap.lastSeenAt !== null) detail.lastSeenAt = snap.lastSeenAt;
