@@ -141,7 +141,7 @@ async function start(t: Test, user: Vault, bytes: Uint8Array, contentType: strin
       if ("parts" in upload) {
         for (const part of upload.parts) {
           const relayToken = new URL(part.url).pathname.split("/").at(-2)!;
-          await t.action(internal.mediaEvidenceStorage.prepareMcpEvidenceRelay, { uploadRef, relayToken, partNumber: part.partNumber });
+          await t.mutation(internal.mediaEvidenceControl.relayAuthorization, { uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)), partNumber: part.partNumber });
           await t.mutation(internal.mediaEvidenceControl.recordMcpEvidencePart, {
             uploadRef, partNumber: part.partNumber, sizeBytes: part.sizeBytes, etag: `"fixture-${part.partNumber}"`,
             relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
@@ -150,7 +150,7 @@ async function start(t: Test, user: Vault, bytes: Uint8Array, contentType: strin
         }
       } else {
         const relayToken = new URL(upload.url).pathname.split("/").at(-1)!;
-        await t.action(internal.mediaEvidenceStorage.prepareMcpEvidenceRelay, { uploadRef, relayToken });
+        await t.mutation(internal.mediaEvidenceControl.relayAuthorization, { uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)) });
         await t.mutation(internal.mediaEvidenceControl.settleEvidencePut, {
           uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)), succeeded: true, uncertain: false,
         });
@@ -376,18 +376,22 @@ test.each(["image", "pdf"] as const)("verified %s pooling stays silent and prote
 
   const second = await start(t, b, bytes, contentType);
   expect(Object.keys(second.result).sort()).toEqual(Object.keys(first.result).sort());
-  await expect(second.finish()).rejects.toThrow(/Missing synthetic object version/);
+  await expect(second.finish()).rejects.toThrow("UPLOAD_INCOMPLETE");
   expect(await pools(t)).toEqual([]);
   const secondVersion = await second.transfer(provider);
   provider.read.mockClear();
   provider.digest.mockClear();
   const secondResponse = await second.finish();
   const bId = mediaIdOf(secondResponse);
-  const responseShape = (result: typeof firstResponse) => {
-    if (!("mediaId" in result)) throw new Error("Unexpected refusal.");
-    return { ...result, mediaId: "fixture", uploadRef: "fixture" };
+  const responseShape = (result: typeof firstResponse, user: Vault) => {
+    if (!("mediaId" in result) || !result.readBack.verified) throw new Error("Missing verified receipt.");
+    expect(result.readBack).toMatchObject({ mediaId: result.mediaId, personIds: [user.personId], sourceId: user.sourceId });
+    return {
+      ...result, mediaId: "fixture", uploadRef: "fixture",
+      readBack: { ...result.readBack, mediaId: "fixture", personIds: ["fixture"], sourceId: "fixture" },
+    };
   };
-  expect(responseShape(secondResponse)).toEqual(responseShape(firstResponse));
+  expect(responseShape(secondResponse, b)).toEqual(responseShape(firstResponse, a));
   expect(JSON.stringify(secondResponse)).not.toMatch(/pooled|shared-pool|savedBytes|A private/);
   expect([...provider.read.mock.calls, ...provider.digest.mock.calls].map(([key]) => key))
     .toEqual(expect.arrayContaining([second.objectKey]));

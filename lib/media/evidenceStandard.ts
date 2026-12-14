@@ -1,4 +1,4 @@
-import { AUDIO_TYPES, sniffAudioType } from "../../convex/lib/media/audio";
+import { AUDIO_TYPES, normalizeAudioMime, sniffAudioType } from "../../convex/lib/media/audio";
 import {formatBytes} from "../../convex/lib/usageLimits/core";
 import { siteDefaults } from "./siteDefaults";
 /**
@@ -498,4 +498,20 @@ export function privateEvidenceObjectKey(
   const opaqueRef = uploadRef.replace(/[^a-zA-Z0-9_-]/g, "");
   if (!opaqueRef) throw new Error("Evidence upload reference is invalid.");
   return `private/v1/${environment}/family-evidence/${opaqueRef}/${slot}`;
+}
+
+export function evidenceBytesMatchType(bytes: Uint8Array, declared: string): boolean {
+  const head = bytes.subarray(0, 256 * 1024);
+  const audio = normalizeAudioMime(declared);
+  if (audio && !declared.startsWith("video/")) return sniffAudioType(bytes) === audio;
+  const sniffed = sniffEvidenceImage(head)?.contentType ?? sniffWebsiteExtraFile(head) ??
+    sniffEvidenceFile(head, head.length < bytes.length);
+  return sniffed === declared ||
+    (sniffed === "text/plain" && declared === "text/markdown") ||
+    ((sniffed === "image/heif" || sniffed === "image/heic") && (declared === "image/heif" || declared === "image/heic"));
+}
+
+export function evidenceRelayContentType(value: string | null) {
+  const header = value?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  return ["", "application/octet-stream", "application/x-www-form-urlencoded"].includes(header) ? null : header;
 }

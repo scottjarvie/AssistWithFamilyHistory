@@ -532,6 +532,17 @@ export async function assertFileSize(ctx: Ctx, ownerId:string, kind:string, byte
   const refusal=checkFileSize(kind,bytes,effectiveFileCap(kind,siteDefaults,await siteSettings(ctx),await overrideFor(ctx,ownerId)));
   if(refusal) throw new ConvexError(refusal);
 }
+/** Check the replacement against every meter before freeing a never-written slot. */
+export async function canReplaceUploadReservation(ctx: MutationCtx, owner: string, operationId: string, bytes: number) {
+  const reservation = await ctx.db.query("uploadReservations").withIndex("by_owner_operation", q =>
+    q.eq("ownerId", owner).eq("operationId", operationId)).unique();
+  if (reservation?.status !== "reserved" || reservation.source !== "mcp") return false;
+  const now = Date.now();
+  const { counters } = await loadCounters(ctx, owner, now);
+  const { limits } = await limitsFor(ctx, owner);
+  return !checkUpload(applyRelease(counters, reservation.bytes, reservation.day === counters.dayKey), limits, bytes, now);
+}
+
 export async function reserveOperation(ctx:MutationCtx,ownerId:string,operationId:string,bytes:number,source:UploadSource,kind:string) {
   await assertFileSize(ctx,ownerId,kind,bytes);
   const prior=await ctx.db.query("uploadReservations").withIndex("by_owner_operation",q=>q.eq("ownerId",ownerId).eq("operationId",operationId)).unique();

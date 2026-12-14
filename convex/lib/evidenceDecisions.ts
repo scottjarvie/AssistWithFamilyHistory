@@ -504,3 +504,16 @@ export async function canReadAutoAcceptedCopy(ctx: QueryCtx, row: Doc<"media"> |
   const evidence = await mediaAcceptanceEvidence(ctx, grant.vaultOwnerId, row);
   return !evidence.livingOrUnknown && !evidence.privacyRisk && evidence.evidenceIds.length > 0;
 }
+
+/** An MCP thumbnail must be a distinct cleaned derivative and deceased-only. */
+export async function evidenceThumbnail(ctx: QueryCtx, row: Doc<"media">) {
+  const owner = row.vaultOwnerId;
+  const tiny = row.b2Renditions?.tiny;
+  const original = row.b2Original ?? row.externalOriginal;
+  if (!owner || row.archivedAt !== undefined || row.mediaState !== "ready" || row.rightsStatus === "restricted" ||
+    !tiny || !tiny.metadataClean || tiny.bucketClass !== "private" || tiny.contentType !== "image/webp" ||
+    !original || tiny.sourceSha256 !== original.sha256 || tiny.sha256 === original.sha256 ||
+    tiny.objectKey === row.b2Original?.objectKey || !row.personIds.length) return null;
+  const people = await Promise.all(row.personIds.map(id => ctx.db.get(id)));
+  return people.every(person => isKnownDeceased(person, owner)) ? tiny : null;
+}

@@ -1086,10 +1086,10 @@ test("genuine WebM containers distinguish audio-only from video in browser MIME 
     contentType: "video/webm", sizeBytes: audioWebm.byteLength, sha256: sha256Hex(audioWebm), personIds: [String(personId)],
   });
   if (audioAsVideoBegin.mode !== "b2_relay" || audioAsVideoBegin.upload.mode !== "single") throw new Error("Expected single");
-  expect((await relayBrowserPut(t, provider, audioAsVideoBegin.upload.url, audioWebm, "video/webm")).status).toBe(204);
+  expect((await relayBrowserPut(t, provider, audioAsVideoBegin.upload.url, audioWebm, "video/webm")).status).toBe(415);
   await expect(client.action(api.browserMediaUpload.finish, {
     vaultOwnerId: owner, operationId: "webm-audio-as-video", uploadRef: audioAsVideoBegin.uploadRef,
-  })).rejects.toThrow(/do not match the declared file type/i);
+  })).rejects.toThrow(/UPLOAD_INCOMPLETE/i);
 
   // 4) Server accepts real video WebM as video/webm and stores type="video"
   const videoOkBegin = await client.action(api.browserMediaUpload.begin, {
@@ -1180,10 +1180,10 @@ test("genuine WebM containers distinguish audio-only from video in browser MIME 
     contentType: "video/webm", sizeBytes: streamedAudio.byteLength, sha256: sha256Hex(streamedAudio), personIds: [String(personId)],
   });
   if (sAudioBadBegin.mode !== "b2_relay" || sAudioBadBegin.upload.mode !== "single") throw new Error("Expected single");
-  expect((await relayBrowserPut(t, provider, sAudioBadBegin.upload.url, streamedAudio, "video/webm")).status).toBe(204);
+  expect((await relayBrowserPut(t, provider, sAudioBadBegin.upload.url, streamedAudio, "video/webm")).status).toBe(415);
   await expect(client.action(api.browserMediaUpload.finish, {
     vaultOwnerId: owner, operationId: "streamed-audio-as-video", uploadRef: sAudioBadBegin.uploadRef,
-  })).rejects.toThrow(/do not match the declared file type/i);
+  })).rejects.toThrow(/UPLOAD_INCOMPLETE/i);
 
   // Streamed video-only and mixed-track succeed as video/webm, refused as audio/webm
   for (const [label, payload] of [["video-only", streamedVideoOnly], ["mixed", streamedMixed]] as const) {

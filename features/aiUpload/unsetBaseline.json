@@ -358,7 +358,7 @@
     }
   ],
   "lifecycle": {
-    "cleanupMcpEvidenceUpload": "a60052e925aa10eb4c61dbecfb5e11a7c8b6ff2b492bc2a0c95d471977d56d4f",
+    "cleanupMcpEvidenceUpload": "57487bda902f8bd6b85cafc33bb713c320762a30ca1664b7d8555b738715e4f9",
     "markUploadFailed": "d5eccd0a121e9e9ee7a0f4247c640f006b1f30e21c15df2fdeb37284811f4162",
     "releaseUploadForRetry": "39ae6ba9d0b35af520d3aef008c61a74684706088632498237f88d0433251c8c",
     "sessionForCleanup": "73cf75cc4561d22dc996ebb9b86eaf765f5df2db70597de90a9401c0d696da19",
@@ -370,7 +370,7 @@
     "expireReservations": "d65c52f4e63998d24f0fe4af46301a39fea034cc7137b56be2bcf4a154bbe810",
     "convex/media.ts": "30a6ef5a276a988f4ba1527901dd4a5a38c2fdc60ba93a3de4a0469a45b0f134",
     "convex/vaultMutations.ts": "49d975f59baf68f67c6c701e482adcab6e5ed81f0dda681f3df0cdbc3c35df91",
-    "convex/vaultReads.ts": "61efcb5efc9be4b8518ac6a99ecd52fa74df161396603e2fcc5f8c2a5ae0ff97",
+    "convex/vaultReads.ts": "d55cb2f0406b5729ff9dad950ef65a4e7b3ff64d945e20d0e22010b3dc11c681",
     "lib/media/evidenceB2.ts": "01bb1b8f71051484c4ccf82692874cfcdc9d27bb2086abede9c69135441b216c",
     "convex/crons.ts": "1c9e3e7d1c56bc18bf3e6e00536d234de6d72b5b0e90b9192d3c8c67cc5aec43"
   }

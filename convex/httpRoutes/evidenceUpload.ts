@@ -1,11 +1,8 @@
-import { mcpUploadRefusal } from "../../lib/media/uploadRefusal";
-import {formatBytes} from "../lib/usageLimits/core";
-import { anyApi, type HttpRouter } from "convex/server";
+import { type HttpRouter } from "convex/server";
 import { httpAction } from "../_generated/server";
-import { EVIDENCE_RELAY_BODY_BYTES, WEBSITE_B2_UPLOAD_TYPES } from "../../lib/media/evidenceStandard";
+import { internal } from "../_generated/api";
+import { EVIDENCE_RELAY_BODY_BYTES, evidenceBytesMatchType, evidenceRelayContentType } from "../../lib/media/evidenceStandard";
 
-// Generated references; internal ones are reachable only from this server.
-const publicApi = anyApi;
 export const EVIDENCE_UPLOAD_PATH_PREFIX = "/evidence-upload/";
 
 const PRODUCTION_CORS_ORIGINS = new Set([
@@ -132,85 +129,99 @@ export const evidenceUploadRelay = httpAction(async (ctx, request) => {
     }
   }
 
-  const declaredLength = Number(request.headers.get("content-length"));
-  if (!Number.isSafeInteger(declaredLength) || declaredLength < 1 || declaredLength > EVIDENCE_RELAY_BODY_BYTES) {
-    return reply(413, `Upload must declare a valid Content-Length of at most ${formatBytes(EVIDENCE_RELAY_BODY_BYTES)}.`, request);
+  const unavailable = () => reply(404, "Upload authorization not found.", request);
+  const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", ...cors };
+  const diagnostic = (status: number, code: string, message: string, details = {}) =>
+    Response.json({ ok: false, code, message, ...details }, { status, headers });
+  const serviceUnavailable = () => diagnostic(503, "upload_unavailable", "The upload service is temporarily unavailable. Check upload status before retrying.", { retryable: true });
+  const relayTokenHash = await sha256Hex(new TextEncoder().encode(token).buffer as ArrayBuffer);
+  const claim = { uploadRef, relayTokenHash, ...(partNumber !== undefined ? { partNumber } : {}) };
+  const authorization = await ctx.runMutation(internal.mediaEvidenceControl.relayAuthorization, claim).catch(() => undefined);
+  if (authorization === undefined) return serviceUnavailable();
+  if (!authorization) return unavailable();
+  if (authorization.ended) {
+    return diagnostic(410, authorization.ended, "This upload session has ended. Check upload status.");
   }
-  const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (!(WEBSITE_B2_UPLOAD_TYPES as readonly string[]).includes(contentType)) {
-    return reply(415, `This relay accepts ${WEBSITE_B2_UPLOAD_TYPES.join(", ")}.`, request);
+  if ("busy" in authorization) {
+    return diagnostic(409, "upload_in_progress", "Check upload status before retrying.");
   }
 
-  let claimed = false;
-  let uncertain = false;
-  const relayTokenHash = await sha256Hex(new TextEncoder().encode(token).buffer as ArrayBuffer);
-  const settle = (succeeded: boolean) => ctx.runMutation(publicApi.mediaEvidenceControl.settleEvidencePut, {
-    uploadRef, relayTokenHash, ...(partNumber !== undefined ? { partNumber } : {}), succeeded, uncertain,
-  });
+  let bytesReceived = 0;
+  let accepted = false;
+  let uncertain = authorization.putUncertain ?? false;
+  const expected = authorization.transferBytes!;
+  const endedAfterClaim = async () => {
+    const ended = await ctx.runQuery(internal.mediaEvidenceControl.evidenceRelayEnd, { uploadRef, relayTokenHash }).catch(() => null);
+    return ended ? diagnostic(410, ended, "This upload session has ended. Check upload status.") : null;
+  };
+  const wrongType = () => diagnostic(415, "wrong_type", "Send the declared file as raw bytes.", { expectedType: authorization.contentType });
+  const wrongSize = () => diagnostic(400, "size_mismatch", "The byte length differs from the upload declaration.", { expectedBytes: expected });
+
   try {
-    const authorization = await ctx.runAction(publicApi.mediaEvidenceStorage.prepareMcpEvidenceRelay, {
-      uploadRef,
-      relayToken: token,
-      ...(partNumber !== undefined ? { partNumber } : {}),
-    }) as { method: "PUT"; url: string; contentType: string; sizeBytes: number; sha256: string | null; alreadyStored?: boolean };
-    claimed = true;
-    if (authorization.sizeBytes !== declaredLength || authorization.contentType.toLowerCase() !== contentType) throw new Error("Upload authorization not found.");
-    // Allocate once, and stop a streaming sender at its declared boundary.
-    const bytes = new Uint8Array(declaredLength);
+    if (expected > EVIDENCE_RELAY_BODY_BYTES) return wrongSize();
+    const contentLength = request.headers.get("content-length");
+    if (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) !== expected)) return wrongSize();
+    const contentType = evidenceRelayContentType(request.headers.get("content-type"));
+    if (contentType !== null && contentType !== authorization.contentType.toLowerCase()) return wrongType();
+    const bytes = new Uint8Array(expected);
     const reader = request.body?.getReader();
-    if (!reader) throw new Error("Missing upload bytes.");
+    if (!reader) return wrongSize();
     let offset = 0;
     try {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value.byteLength > bytes.length - offset) throw new Error("Upload byte length changed in transit.");
-        bytes.set(value, offset); offset += value.byteLength;
+        bytesReceived = Math.min(expected, offset + value.byteLength);
+        if (value.byteLength > bytes.length - offset) return wrongSize();
+        bytes.set(value, offset);
+        offset += value.byteLength;
       }
-    } finally { await reader.cancel(); }
-    if (offset !== bytes.length) throw new Error("Upload byte length changed in transit.");
-    const digest = await sha256Hex(bytes.buffer);
-    if (
-      authorization.method !== "PUT"
-      || authorization.contentType.toLowerCase() !== contentType
-      || authorization.sizeBytes !== bytes.byteLength
-      // A part has no hash of its own; the whole file's hash is checked at finish.
-      || (partNumber === undefined && authorization.sha256 !== digest)
-    ) throw new Error("Upload authorization not found.");
-
-    uncertain = true;
-    const stored = authorization.alreadyStored ? new Response(null, { status: 204 }) : await fetch(authorization.url, {
-      method: "PUT",
-      headers: partNumber === undefined
-        ? { "Content-Type": authorization.contentType, "Content-Length": String(authorization.sizeBytes) }
-        : { "Content-Length": String(authorization.sizeBytes) },
-      body: bytes,
-      redirect: "error",
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!stored.ok) { uncertain = false; throw new Error("The private evidence store did not accept the upload."); }
-    if (partNumber !== undefined) {
-      const etag = stored.headers.get("etag");
-      if (!etag) throw new Error("The private evidence store did not accept the upload.");
-      await ctx.runMutation(publicApi.mediaEvidenceControl.recordMcpEvidencePart, {
-        uploadRef,
-        relayTokenHash,
-        partNumber,
-        etag,
-        sizeBytes: bytes.byteLength,
-        sha256: digest,
-      });
-    } else {
-      await settle(true);
+    } catch {
+      return wrongSize();
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
     }
-    return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", ...cors } });
+    if (offset !== expected) return wrongSize();
+    const digest = await sha256Hex(bytes.buffer);
+    // Multipart signatures and whole-file hashes are verified on the assembled original.
+    if (partNumber === undefined) {
+      if (!evidenceBytesMatchType(bytes, authorization.contentType)) return wrongType();
+      if (authorization.sha256 !== digest) return diagnostic(422, "bad_hash", "Use the exact original bytes matching the declared SHA-256.");
+    }
+
+    const prepared = await ctx.runAction(internal.mediaEvidenceStorage.signClaimedEvidenceRelay, claim);
+    if (!prepared) return await endedAfterClaim() ?? serviceUnavailable();
+    if (!prepared.alreadyStored) {
+      if (!await ctx.runMutation(internal.mediaEvidenceControl.startEvidenceProviderWrite, claim)) return await endedAfterClaim() ?? unavailable();
+      uncertain = true;
+      const stored = await fetch(prepared.url, {
+        method: "PUT",
+        headers: partNumber === undefined
+          ? { "Content-Type": authorization.contentType, "Content-Length": String(expected) }
+          : { "Content-Length": String(expected) },
+        body: bytes,
+        redirect: "error",
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!stored.ok) return serviceUnavailable();
+      if (partNumber !== undefined) {
+        const etag = stored.headers.get("etag");
+        if (!etag) return serviceUnavailable();
+        await ctx.runMutation(internal.mediaEvidenceControl.recordMcpEvidencePart, {
+          ...claim, partNumber, etag, sizeBytes: expected, sha256: digest,
+        });
+      }
+    }
+    if (partNumber === undefined) {
+      await ctx.runMutation(internal.mediaEvidenceControl.settleEvidencePut, { ...claim, succeeded: true, uncertain: false });
+    }
+    accepted = true;
+    return new Response(null, { status: 204, headers });
   } catch {
-    if (claimed) await settle(false).catch(() => { /* Revoked connections leave the ordinary session to cleanup. */ });
-    const refusal = await ctx.runQuery(publicApi.mediaEvidenceControl.recoveryRefusal, { uploadRef, relayTokenHash }).catch(() => null);
-    if (refusal) return Response.json(mcpUploadRefusal(refusal), { status: 409, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", ...cors } });
-    // Invalid, expired, revoked, reused and cross-owner capabilities are
-    // intentionally indistinguishable at this public bearer endpoint.
-    return reply(404, "Upload authorization not found.", request);
+    return await endedAfterClaim() ?? serviceUnavailable();
+  } finally {
+    if (!accepted) await ctx.runMutation(internal.mediaEvidenceControl.settleEvidencePut, { ...claim, succeeded: false, uncertain, bytesReceived }).catch(() => undefined);
   }
 });
 

@@ -6,7 +6,7 @@ import {
   FAMILY_HISTORY_TOOLS,
 } from "@/lib/mcp/catalog";
 import { AI_SETUP_PATH, MCP_CONNECTION_URL, MCP_FEEDBACK_GUIDANCE } from "@/lib/mcp/setupCopy";
-import { HARVEST_STORAGE_GUIDANCE, PLACE_REFERENCE_GUIDANCE, SITE_BRIEF } from "@/lib/mcp/siteBrief";
+import { EVIDENCE_UPLOAD_GUIDANCE, HARVEST_STORAGE_GUIDANCE, PLACE_REFERENCE_GUIDANCE, SITE_BRIEF } from "@/lib/mcp/siteBrief";
 import { SUPPORT_EMAIL } from "@/lib/site/support";
 
 export function GET() {
@@ -25,16 +25,17 @@ export function GET() {
     CONNECTION_IDENTITY_GUIDANCE,
     "",
     "## Work with records",
-    "1. Use family_history_get_gap_radar for an overview or a personId.",
-    "2. Search before creating and follow nextCursor. Use family_history_lookup_records for IDs by ARK, URL, or key, and family_history_get_contexts for current updatedAt. Reuse createKey for the same record and operationId for a retry.",
-    "3. Keep originals and interpretations separate. Record conflicts and use confidenceScore (1–10) with a short confidenceBasis. Automatic acceptance can be undone in the Queue.",
-    "4. Use family_history_save_records for per-item results or atomic: true. Use _batch tools for Queue updates, archives, uploads, and source text.",
-    "5. Uploaded media can deliver real bytes. References may return BYTES_NOT_AVAILABLE. Eligible originals use short-lived links.",
-    "6. Queue work requested by the person uses ai_on_request. Your suggestions use ai_suggestion and a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
-    "7. Check the brief’s uploadFileCaps.image and uploadFileCaps.original.",
-    "8. When given the person’s Watch my queue prompt, poll queue_pulse only through this connection. Replies are at most 93 bytes. Stop on stopped, expired, unauthorized or lane_unavailable.",
-    "Images use tiny and medium WebP copies. Auto keeps personal files and plain citations in the vault by default. Linked external-only sources and scans over 250 KiB with an archive image URL or an explicit external URL use external_original. Use vault_original for exact bytes. For deduplicated or registered_external, use mediaId without transfer.",
+    "Search first and follow nextCursor. Use family_history_lookup_records for ARKs, URLs, or keys, and family_history_get_contexts for updatedAt. Reuse createKey for the same record and operationId for retries.",
+    "Separate originals and interpretations. Record conflicts and confidenceScore (1–10) with confidenceBasis. Undo automatic acceptance in the Queue.",
+    "Use family_history_save_records for per-item results or atomic: true. Queue requested work as ai_on_request and suggestions as ai_suggestion with a reason. Only the person accepts or dismisses them. Queue work never grants record authority.",
+    "For Watch my queue, poll queue_pulse. Stop on stopped, expired, unauthorized or lane_unavailable.",
     PLACE_REFERENCE_GUIDANCE,
+    "",
+    "## Evidence uploads",
+    EVIDENCE_UPLOAD_GUIDANCE,
+    "For raw PUT, check uploadFileCaps.image and uploadFileCaps.original in the brief. Use the declared exact bytes, SHA-256 and operationId. Finish verified transfers. Use family_history_evidence_upload_control to check status, close admission or cancel. Skip transfer on deduplicated or registered_external.",
+    "Use vault_original to keep exact bytes. Page media with family_history_list_evidence and nextCursor. Uploaded media can deliver real bytes through family_history_get_evidence. References may report BYTES_NOT_AVAILABLE.",
+    "Auto keeps personal files and plain citations in the vault.",
     HARVEST_STORAGE_GUIDANCE,
     "",
     "## Publishing",

@@ -367,6 +367,11 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       pushId(found.personIds, args.personId);
       break;
     }
+    case "family_history_list_evidence":
+      pushId(found.personIds, args.personId);
+      if (!args.personId) found.unattributable = true;
+      break;
+    case "family_history_attach_evidence":
     case "family_history_begin_evidence_upload": {
       pushId(found.personIds, args.personId);
       for (const extra of Array.isArray(args.additionalPersonIds) ? args.additionalPersonIds : []) {
