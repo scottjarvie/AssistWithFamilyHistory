@@ -1,56 +1,61 @@
 import type { Metadata } from "next";
-import { UsersRound } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { PrivateFamilyStart, PrivateFirstStartIntro } from "@/components/vault/PrivateFamilyStart";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { Button } from "@/components/ui/button";
+import { addPersonByHand } from "../actions";
+import { ManualPersonForm } from "./ManualPersonForm";
 import { createPageMetadata } from "@/lib/seo";
 import { getAuthedConvexClient, getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
 export const metadata: Metadata = createPageMetadata({
-  title: "Start your private family workspace",
-  description: "Begin privately with two people and one known relationship.",
+  title: "Add people to your private workspace",
+  description: "Add a person or start with two people and one known relationship.",
   path: "/app/people/new",
 });
 
 export const dynamic = "force-dynamic";
 
-export default async function NewPeoplePage() {
+export default async function NewPeoplePage({ searchParams }: {
+  searchParams: Promise<{ mode?: string | string[] }>;
+}) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("this guide");
+    const issue = getConvexUnavailableState("adding people");
     return <div className="p-6 sm:p-8"><VaultStateCard title={issue.title} description={issue.description} /></div>;
   }
 
   const { vaultOwnerId } = await getVaultAccessContext();
-  const client = await getAuthedConvexClient();
   let firstStartEligible = false;
-  try {
-    const eligibility = await client.action(api.vaultReads.getFirstStartEligibility, { vaultOwnerId });
-    firstStartEligible = eligibility.firstStartEligible;
-  } catch (error) {
-    const issue = getConvexRuntimeIssue(error);
-    return <div className="p-6 sm:p-8"><VaultStateCard title={issue.title} description={issue.description} /></div>;
+  if ((await searchParams).mode !== "single") {
+    try {
+      const client = await getAuthedConvexClient();
+      const eligibility = await client.action(api.vaultReads.getFirstStartEligibility, { vaultOwnerId });
+      firstStartEligible = eligibility.firstStartEligible;
+    } catch (error) {
+      const issue = getConvexRuntimeIssue(error);
+      return <div className="p-6 sm:p-8"><VaultStateCard title={issue.title} description={issue.description} /></div>;
+    }
   }
 
-  if (!firstStartEligible) {
+  if (firstStartEligible) {
     return (
-      <div className="mx-auto max-w-3xl p-4 sm:p-8">
-        <section className="border border-border bg-card p-6 shadow-sm sm:p-8">
-          <UsersRound className="h-10 w-10 text-primary" />
-          <h1 className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground">Your workspace has already begun.</h1>
-          <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">This two-person guide is only for a genuinely empty private workspace. Continue from People so existing records, evidence, and relationships stay together.</p>
-          <Button asChild className="mt-6 min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90"><SafeLink href="/app/people">Open People</SafeLink></Button>
-        </section>
+      <div className="mx-auto max-w-6xl p-4 pb-12 sm:p-8">
+        <PrivateFirstStartIntro />
+        <PrivateFamilyStart />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-4 pb-12 sm:p-8">
-      <PrivateFirstStartIntro />
-      <PrivateFamilyStart />
+    <div className="mx-auto max-w-3xl p-4 pb-12 sm:p-8">
+      <SafeLink href="/app/people" className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-pencil hover:text-ink">
+        <ArrowLeft className="size-4" aria-hidden="true" /> Back to People
+      </SafeLink>
+      <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Add a person by hand</h1>
+      <p className="mt-2 text-pencil">Enter a given name, a family name, or both. This creates a separate record even if someone else has the same name.</p>
+      <ManualPersonForm key={vaultOwnerId} saveAction={addPersonByHand.bind(null, vaultOwnerId)} />
     </div>
   );
 }

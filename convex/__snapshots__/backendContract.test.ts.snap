@@ -644,6 +644,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 1`]
   "vaultMutations:backfillStoryPublicSlugs public mutation",
   "vaultMutations:bulkRefreshResearchChecks public mutation",
   "vaultMutations:cancelMediaUpload public mutation",
+  "vaultMutations:createPerson public mutation",
   "vaultMutations:createResearchTask public mutation",
   "vaultMutations:ensureResearchTask public mutation",
   "vaultMutations:mergeProvisionalRelative public mutation",

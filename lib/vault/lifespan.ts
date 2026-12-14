@@ -48,7 +48,7 @@ export function lifespanLabel(birth?: string | null, death?: string | null, livi
   const year = qualifiedYear(birth);
   if (living === false && !livingStatusUnknown && !death?.trim()) return deceasedDateUnknownLabel(year);
   const start = year ?? "?";
-  const end = living ? "living" : qualifiedYear(death) ?? "?";
+  const end = living && !livingStatusUnknown ? "living" : qualifiedYear(death) ?? "?";
   const exact = (part: string) => /^(?:\d{3,4}|\?|living)$/.test(part);
   return exact(start) && exact(end) ? `${start}–${end}` : `${start} – ${end}`;
 }

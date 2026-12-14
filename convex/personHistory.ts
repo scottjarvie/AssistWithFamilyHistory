@@ -10,7 +10,12 @@ const PAGE_SIZE = 8;
 const fieldKeys = Object.keys(personHistoryFields) as PersonHistoryField[];
 
 export function changedPersonFields(before: Doc<"persons">, patch: Partial<Doc<"persons">>) {
-  return fieldKeys.filter(key => Object.prototype.hasOwnProperty.call(patch, key) && compareValues(before[key], patch[key]) !== 0);
+  return fieldKeys.filter(key => {
+    // Confirming an unknown person as living changes only the marker.
+    if (key === "living" && "livingStatusUnknown" in patch &&
+        before.livingStatusUnknown !== patch.livingStatusUnknown) return true;
+    return Object.prototype.hasOwnProperty.call(patch, key) && compareValues(before[key], patch[key]) !== 0;
+  });
 }
 
 export async function appendPersonHistory(

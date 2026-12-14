@@ -50,6 +50,8 @@ test("the lifespan line never presents an estimate as an exact year", () => {
   assert.equal(lifespanLabel(undefined, undefined, false), "Deceased, date unknown");
   assert.equal(lifespanLabel(undefined, undefined, false, true), "?–?");
   assert.equal(lifespanLabel(undefined, "1921"), "?–1921");
+  assert.equal(lifespanLabel(undefined, undefined, true, true), "?–?");
+  assert.equal(lifespanLabel("1950", undefined, true, true), "1950–?");
   assert.equal(lifespanLabel("1950", undefined, true), "1950–living");
   assert.equal(lifespanLabel("ABT 1888", "1921"), "about 1888 – 1921");
   assert.equal(lifespanLabel("ABT 1888", "BEF 1950"), "about 1888 – before 1950");
