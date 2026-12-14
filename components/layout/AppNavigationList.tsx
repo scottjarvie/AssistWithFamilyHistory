@@ -65,7 +65,7 @@ export function AppNavigationList({
                       active
                         ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
                         : "text-rail-muted hover:text-rail-foreground hover:bg-rail-raised",
-                      collapsed && "justify-center px-2"
+                      collapsed && "min-h-11 justify-center px-2"
                     )
               }
             >

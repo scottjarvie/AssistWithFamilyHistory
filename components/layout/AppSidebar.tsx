@@ -168,24 +168,22 @@ export function AppMobileNav({ accountMode, vaultOwnerId, clerkEnabled, activePa
   return (
     <header className="sticky top-0 z-30 border-b border-rail-border bg-rail text-rail-foreground md:hidden">
       <div className="flex h-12 items-center justify-between gap-2 pl-2 pr-1">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="relative min-w-0 flex-1">
           <SafeLink
             href="/"
             aria-label={scrolledTitle ? "Family History home" : undefined}
-            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md px-2 text-rail-foreground hover:bg-rail-raised"
+            className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-1 text-rail-foreground hover:bg-rail-raised"
           >
             <SiteMark className="w-7 h-7 rounded-lg flex-shrink-0" />
-            {!scrolledTitle ? (
-              <span className="truncate text-sm font-semibold leading-5">
-                Family History
-              </span>
-            ) : null}
+            <span className={cn("whitespace-nowrap text-sm font-semibold leading-5 max-[360px]:text-xs", scrolledTitle && "mb-4")}>
+              Family History
+            </span>
           </SafeLink>
           {scrolledTitle ? (
             <span
               aria-hidden="true"
               data-scrolled-page-title=""
-              className="min-w-0 flex-1 truncate text-sm font-semibold leading-5 text-rail-foreground"
+              className="pointer-events-none absolute bottom-1 left-[38px] right-0 truncate text-xs leading-4 text-rail-muted"
             >
               {scrolledTitle}
             </span>
@@ -277,17 +275,17 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
       )}
     >
       {/* Logo */}
-      <div className="p-4 border-b border-rail-border">
+      <div className={cn("border-b border-rail-border", collapsed ? "py-2" : "p-4")}>
         <SafeLink
           href="/"
           aria-label={collapsed ? "Assist With Family History home" : undefined}
           title={collapsed ? "Assist With Family History home" : undefined}
-          className="flex items-center gap-3"
+          className={cn("flex min-h-11 items-center", collapsed ? "flex-col gap-1" : "gap-3")}
         >
           <SiteMark className="w-8 h-8 rounded-lg flex-shrink-0" />
-          {!collapsed && (
-            <span className="font-semibold text-sm">Family History</span>
-          )}
+          <span className={cn("font-semibold", collapsed ? "text-center text-xs leading-tight" : "text-sm")}>
+            Family History
+          </span>
         </SafeLink>
       </div>
 
@@ -312,7 +310,7 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
             isNavItemActive(pathname, "/app/settings")
               ? "bg-rail-raised font-medium text-rail-foreground shadow-[inset_3px_0_0_var(--accent-gold)]"
               : "text-rail-muted hover:text-rail-foreground hover:bg-rail-raised",
-            collapsed && "justify-center px-2"
+            collapsed && "min-h-11 justify-center px-2"
           )}
         >
           <Settings className="w-5 h-5 flex-shrink-0" />
@@ -335,7 +333,7 @@ export function AppSidebar({ accountMode, vaultOwnerId, clerkEnabled, activePath
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         aria-expanded={!collapsed}
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="absolute -right-3 top-20 w-6 h-6 bg-rail-raised border border-rail-border rounded-full flex items-center justify-center text-rail-muted hover:text-rail-foreground transition-colors"
+        className="absolute -right-3 top-20 w-6 h-6 before:absolute before:size-11 before:content-[''] bg-rail-raised border border-rail-border rounded-full flex items-center justify-center text-rail-muted hover:text-rail-foreground transition-colors"
       >
         {collapsed ? (
           <ChevronRight className="w-4 h-4" />

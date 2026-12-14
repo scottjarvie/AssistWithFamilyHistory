@@ -11,7 +11,7 @@ const formProps = {
 
 export function FamilyHistoryFeedbackForm({ source }: { source: "feedback" | "support" }) {
   return (
-    <div className="family-history-feedback min-w-0 rounded-xl border border-border bg-card p-4 sm:p-6">
+    <div className={`family-history-feedback ${source === "feedback" ? "fh-feedback-page" : ""} min-w-0 rounded-xl border border-border bg-card p-4 sm:p-6`}>
       <FeedbackForm {...formProps} sourceRouteKey={source} initialKind={source === "support" ? "support" : "general"} />
     </div>
   );

@@ -46,7 +46,9 @@ assert.match(marketingNavMarkup, /href="\/sign-up"[^>]*>Get started</);
 assert.match(extensionPage, /<MarketingPage>/);
 assert.match(extensionPage, /<main id="main-content"/);
 assert.match(marketingPage, /<MarketingNav\b[^>]*\/>/);
-assert.match(marketingPage, /<Footer\s*\/>/);
+assert.match(marketingPage, /showFeedback = true/);
+assert.match(marketingPage, /<Footer showFeedback=\{showFeedback\} \/>/);
+assert.match(readFileSync("app/feedback/page.tsx", "utf8"), /<MarketingPage showFeedback=\{false\}>/);
 assert.match(extensionPage, /<ResearchSpine activeStage="capture"\s*\/>/);
 assert.match(
   extensionPage,

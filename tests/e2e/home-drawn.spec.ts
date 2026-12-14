@@ -6,7 +6,7 @@ test("home sample fan, parts and ideas preserve keyboard focus", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Assist your AI to assist you with your family history.",
+    "Every family story starts with a clue.",
   );
 
   // Sample Fan Chart: keyboard arrow navigation updates both focus and inline ancestor card.
