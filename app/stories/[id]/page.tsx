@@ -1,10 +1,8 @@
-import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { cache } from "react";
-import { BookOpen, FileText, MapPinned, Milestone, ShieldCheck, Users } from "lucide-react";
+import { cache, type ReactNode } from "react";
+import { BookOpen, ChevronDown, FileText, MapPinned, Milestone, ShieldCheck, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { Button } from "@/components/ui/button";
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { Prose } from "@/components/prose/Prose";
 import {
@@ -94,10 +92,7 @@ export default async function PublicStoryPage({
   params: Promise<{ id: string }>;
 }) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Published Stories",
-      "Published story pages need the canonical vault backend."
-    );
+    const issue = getConvexUnavailableState("this story");
     return (
       <MarketingPage footer={false}>
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl px-4 pt-28 sm:px-6">
@@ -151,173 +146,52 @@ export default async function PublicStoryPage({
   return (
     <MarketingPage>
       <main id="main-content" tabIndex={-1} className="pt-24">
-        <section className="border-b border-border bg-muted px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-5xl">
-            <h1 className="max-w-4xl font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.95] text-foreground sm:text-6xl lg:text-7xl">
-              {story.title}
-            </h1>
-            <p className="mt-5 max-w-3xl text-lg leading-8 text-muted-foreground">
-              {person ? `${person.displayName}${person.lifespan ? `, ${person.lifespan}` : ""}` : "A family story from the research vault"}
-            </p>
-          </div>
-        </section>
+        <article className="mx-auto max-w-3xl px-4 pb-10 pt-6 sm:px-6">
+          <h1 className="font-display text-4xl font-semibold leading-[1.02] text-foreground [overflow-wrap:anywhere] sm:text-6xl">{story.title}</h1>
+          {person ? <p className="mb-8 mt-3 text-lg text-muted-foreground">{person.displayName}{person.lifespan ? `, ${person.lifespan}` : ""}</p> : <div className="mb-8" />}
+          <Prose markdown={story.content} variant="story" />
+        </article>
 
-        <section className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:px-8">
-          <article className="bg-card px-6 py-8 shadow-sm sm:px-8">
-            <div className="mb-6 flex items-center gap-2 text-sm font-medium text-muted-foreground">
-              <BookOpen className="h-4 w-4" />
-              Story
-            </div>
-            <Prose markdown={story.content} variant="story" />
-          </article>
-
-          <aside className="space-y-5">
-            <section className="border border-border bg-card px-5 py-5 shadow-sm">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-evidence" />
-                <h2 className="font-semibold text-foreground">Why This Story Is Grounded</h2>
-              </div>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                This beta page connects the story back to the person&apos;s vault data: source groups, events, relationships, places, memories, and context reports.
-              </p>
-              <div className="mt-4 space-y-3">
-                {evidence.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No source groups are public on this page yet.</p>
-                ) : (
-                  evidence.slice(0, 5).map((entry) => (
-                    <div key={String(entry.source._id)} className="border-l-2 border-[#c57d39] pl-3">
-                      <p className="text-sm font-medium text-foreground">{entry.source.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {entry.citations.length} citation{entry.citations.length === 1 ? "" : "s"}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-
-            <section className="border border-border bg-card px-5 py-5 shadow-sm">
-              <h2 className="font-semibold text-foreground">Beta Note</h2>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                Published story pages are evolving. The current version shows the narrative first, then the evidence and context that made the story possible.
-              </p>
-            </section>
-          </aside>
-        </section>
-
-        <section className="border-y border-border bg-card px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mx-auto grid max-w-6xl gap-5 md:grid-cols-4">
-            <div>
-              <div className="mb-4 flex items-center gap-2">
-                <Users className="h-5 w-5 text-annotation" />
-                <h2 className="font-semibold">Relationships</h2>
-              </div>
-              <div className="space-y-2">
-                {linkedRelationships.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No relationships are linked yet.</p>
-                ) : (
-                  linkedRelationships.slice(0, 6).map((relationship) => (
-                    <p key={String(relationship._id)} className="border border-border px-3 py-2 text-sm">
-                      {relationship.relatedName}
-                    </p>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-4 flex items-center gap-2">
-                <Milestone className="h-5 w-5 text-annotation" />
-                <h2 className="font-semibold">Related Events</h2>
-              </div>
-              <div className="space-y-3">
-                {events.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No events are linked yet.</p>
-                ) : (
-                  events.slice(0, 6).map((event) => (
-                    <div key={String(event._id)} className="border-l border-border pl-3">
-                      <p className="text-sm font-medium">{event.type}</p>
-                      <p className="text-xs text-muted-foreground">{formatEventDate(event)}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-4 flex items-center gap-2">
-                <MapPinned className="h-5 w-5 text-annotation" />
-                <h2 className="font-semibold">Related Places</h2>
-              </div>
-              <div className="space-y-2">
-                {places.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No places are linked yet.</p>
-                ) : (
-                  places.slice(0, 7).map((place) => (
-                    <p key={String(place._id)} className="border border-border px-3 py-2 text-sm">
-                      {place.fullName || place.name}
-                    </p>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-4 flex items-center gap-2">
-                <FileText className="h-5 w-5 text-annotation" />
-                <h2 className="font-semibold">Memories And Media</h2>
-              </div>
-              <div className="space-y-2">
-                {media.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No memories are linked yet.</p>
-                ) : (
-                  media.slice(0, 6).map((item) => (
-                    <p key={String(item._id)} className="border border-border px-3 py-2 text-sm">
-                      {item.title}
-                    </p>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-muted px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-6xl">
-            <div className="mb-6">
-              <h2 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground">
-                Historical And Local Context
-              </h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                These reports help connect the ancestor to towns, churches, work, migration, eras, buildings, and local history.
-              </p>
-            </div>
-            {historicalContext.length === 0 ? (
-              <div className="border border-border bg-card px-5 py-6 text-sm text-muted-foreground">
-                No contextual research reports are linked to this public story yet.
-              </div>
-            ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {historicalContext.slice(0, 6).map((entry) => (
-                  <article key={String(entry._id)} className="border border-border bg-card px-5 py-5">
-                    <p className="text-xs text-muted-foreground">
-                      {entry.topic.replace(/_/g, " ")} · {entry.timePeriod.startYear}-{entry.timePeriod.endYear}
-                    </p>
-                    <h3 className="mt-2 font-semibold text-foreground">{entry.title}</h3>
-                    <p className="mt-3 line-clamp-5 text-sm leading-6 text-muted-foreground">{entry.content}</p>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="px-4 py-10 text-center sm:px-6 lg:px-8">
-          <Button asChild variant="outline" className="border-[#9f5a2d66] text-annotation hover:bg-muted">
-            <Link href="/">Learn about Assist With Family History</Link>
-          </Button>
-        </section>
+        {/* What stands behind the story. A part with nothing in it is left out. */}
+        <div className="mx-auto mb-12 max-w-3xl border-b border-border px-4 sm:px-6">
+          <StoryPart icon={<ShieldCheck className="size-5 text-evidence" />} title="Sources" shown={5} rows={evidence.map(entry => ({
+            key: String(entry.source._id), text: entry.source.title, note: `${entry.citations.length} citation${entry.citations.length === 1 ? "" : "s"}`,
+          }))} />
+          <StoryPart icon={<Users className="size-5 text-annotation" />} title="Family" shown={6} rows={linkedRelationships.map(relationship => ({ key: String(relationship._id), text: relationship.relatedName }))} />
+          <StoryPart icon={<Milestone className="size-5 text-annotation" />} title="Events" shown={6} rows={events.map(event => ({ key: String(event._id), text: event.type, note: formatEventDate(event) }))} />
+          <StoryPart icon={<MapPinned className="size-5 text-annotation" />} title="Places" shown={7} rows={places.map(place => ({ key: String(place._id), text: place.fullName || place.name }))} />
+          <StoryPart icon={<FileText className="size-5 text-annotation" />} title="Photos and documents" shown={6} rows={media.map(item => ({ key: String(item._id), text: item.title }))} />
+          <StoryPart icon={<BookOpen className="size-5 text-annotation" />} title="Life and times" shown={6} rows={historicalContext.map(entry => ({
+            key: String(entry._id), text: entry.title, note: `${entry.topic.replace(/_/g, " ")} · ${entry.timePeriod.startYear}–${entry.timePeriod.endYear}`, body: entry.content,
+          }))} />
+        </div>
       </main>
     </MarketingPage>
+  );
+}
+
+type StoryRow = { key: string; text: ReactNode; note?: string; body?: string };
+
+/** One closed line with its count; opens to the first `shown` records behind the story (Taste Law 49). */
+function StoryPart({ icon, title, rows, shown }: { icon: ReactNode; title: string; rows: StoryRow[]; shown: number }) {
+  if (!rows.length) return null;
+  return (
+    <details className="group border-t border-border">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true">{icon}</span>
+        <h2 className="font-sans text-base font-semibold text-foreground">{title}</h2>
+        <span className="figure text-sm text-muted-foreground">{rows.length}</span>
+        <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <ul className="divide-y divide-border pb-4 text-sm">
+        {rows.slice(0, shown).map(row => (
+          <li key={row.key} className="py-2">
+            <div className="flex flex-wrap justify-between gap-x-4"><span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{row.text}</span>{row.note ? <span className="text-muted-foreground">{row.note}</span> : null}</div>
+            {row.body ? <p className="mt-1 line-clamp-5 leading-6 text-muted-foreground">{row.body}</p> : null}
+          </li>
+        ))}
+        {rows.length > shown ? <li className="py-2 text-muted-foreground">and {rows.length - shown} more</li> : null}
+      </ul>
+    </details>
   );
 }

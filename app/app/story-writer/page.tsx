@@ -17,10 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function StoryWriterPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Story Writer",
-      "Story Writer needs the canonical vault backend and person context packs."
-    );
+    const issue = getConvexUnavailableState("Story Writer");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

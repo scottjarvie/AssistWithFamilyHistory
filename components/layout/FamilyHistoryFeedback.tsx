@@ -1,4 +1,4 @@
-import { FeedbackForm, FeedbackModal } from "@/components/feedbackKit/FeedbackModal";
+import { FeedbackForm, FeedbackUserMenuButton } from "@/components/feedbackKit/FeedbackModal";
 import { FEEDBACK_PRODUCT_ID } from "@/lib/site/feedback";
 import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 import "./family-history-feedback.css";
@@ -17,16 +17,16 @@ export function FamilyHistoryFeedbackForm({ source }: { source: "feedback" | "su
   );
 }
 
-export function AccountFeedback({ collapsed = false }: { collapsed?: boolean }) {
+/** The menu's feedback row. The form opens over the menu, so nobody loses their place. */
+export function AccountFeedback() {
   return (
     <div className="family-history-feedback">
-      <FeedbackModal
+      <FeedbackUserMenuButton
         {...formProps}
         sourceRouteKey="account-menu"
-        triggerLabel={collapsed ? "Feedback" : "Give us feedback"}
-        triggerClassName={collapsed
-          ? "account-feedback-trigger account-feedback-trigger-compact"
-          : "account-feedback-trigger account-feedback-trigger-expanded"}
+        triggerLabel="Give us feedback"
+        triggerClassName="account-feedback-row"
+        subline={false}
       />
     </div>
   );

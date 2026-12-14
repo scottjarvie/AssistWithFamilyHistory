@@ -73,7 +73,7 @@ function ProPassAdminLink() {
 
 export default async function AdminApiPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Admin API", "Key oversight needs the canonical vault backend.");
+    const issue = getConvexUnavailableState("API oversight");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

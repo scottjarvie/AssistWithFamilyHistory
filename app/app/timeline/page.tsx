@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function TimelinePage({ searchParams }: { searchParams: Promise<{ person?: string | string[]; proposed?: string | string[] }> }) {
   const params = await searchParams;
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Timeline", "The timeline draws from your vault's people, events and sources.");
+    const issue = getConvexUnavailableState("the timeline");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

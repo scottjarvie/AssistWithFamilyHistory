@@ -128,9 +128,6 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
       <SettingsRouteNav active="provider"/>
       <header className="mb-2 max-w-3xl">
         <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Settings</h1>
-        <p className="mt-2 text-pencil">
-          Browser preferences, legacy provider controls, and the ways your data leaves the vault
-        </p>
         <nav aria-label="Preference sections" className="mt-3 flex flex-wrap gap-x-1 text-sm">{[...(storage?[["#storage","Storage"]]:[]),["#provider-key","Provider key"],["#ai-model","AI model"],["#privacy","Privacy"],["#admin-mode","Admin Mode"],["#your-data","Your data"]].map(([href,label])=><a key={href} href={href} className="inline-flex min-h-11 items-center px-2 text-primary underline decoration-primary/40 underline-offset-4 first:pl-0 hover:decoration-primary">{label}</a>)}</nav>
       </header>
 
@@ -206,7 +203,7 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
 
       {/* Model Selection */}
       <PreferenceSection id="ai-model" icon={<Brain className="size-5 text-primary" />} title="AI Model"
-        description="Choose which model to use for AI processing">
+        description="Used only with your own OpenRouter key.">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {AVAILABLE_MODELS.map((model) => {
             const selected = settings.selectedModel === model.id;
@@ -294,7 +291,7 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
         </div>
       </PreferenceSection>
 
-      <div className="mt-2"><DataWaysOut/></div>
+      <DataWaysOut/>
 
       {/* Admin Mode Confirmation Dialog */}
       <Dialog open={showAdminDialog} onOpenChange={setShowAdminDialog}>
@@ -334,16 +331,16 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
 function PreferenceSection({ id, icon, title, description, badge, children }: { id: string; icon: ReactNode; title: string; description: ReactNode; badge?: ReactNode; children: ReactNode }) {
   const headingId = `${id}-heading`;
   return (
-    <section id={id} aria-labelledby={headingId} className="grid scroll-mt-24 gap-3 border-t border-border-subtle py-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
+    <section id={id} aria-labelledby={headingId} className="scroll-mt-24 border-t border-border-subtle py-2">
+      <details>
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center gap-2">
           {icon}
           <h2 id={headingId} className="font-display text-xl font-semibold text-ink">{title}</h2>
           {badge}
-        </div>
-        <p className="mt-1 text-sm leading-6 text-pencil">{description}</p>
-      </div>
-      <div className="min-w-0">{children}</div>
+        </summary>
+        <p className="mb-3 mt-1 max-w-3xl text-sm leading-6 text-pencil">{description}</p>
+        <div className="min-w-0 pb-4">{children}</div>
+      </details>
     </section>
   );
 }

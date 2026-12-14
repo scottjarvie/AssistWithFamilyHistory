@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewPeoplePage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Private first start", "Saving people and relationships needs the canonical private vault.");
+    const issue = getConvexUnavailableState("this guide");
     return <div className="p-6 sm:p-8"><VaultStateCard title={issue.title} description={issue.description} /></div>;
   }
 

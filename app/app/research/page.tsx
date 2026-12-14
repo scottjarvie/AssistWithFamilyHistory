@@ -21,10 +21,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ResearchPage({searchParams}:{searchParams:Promise<{q?:string;status?:string}>}) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Research",
-      "The research overview needs the canonical vault backend."
-    );
+    const issue = getConvexUnavailableState("your research");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

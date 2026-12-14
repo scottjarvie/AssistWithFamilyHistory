@@ -167,6 +167,29 @@ export const appNavigationSections = [
   },
 ] as const satisfies readonly AppNavigationSection[];
 
+/** Pages people visit now and then. They sit under "More pages" in the top-right menu, not in the rail. */
+const OCCASIONAL_PAGES: ReadonlySet<string> = new Set([
+  "/app/audit",
+  "/app/story-writer",
+  "/ai",
+  "/app/settings/ai",
+  "/app/api",
+  "/app/me",
+  "/app/settings/data",
+  "/app/experiments",
+]);
+
+function pickSections(keep: (item: AppNavigationItem) => boolean): readonly AppNavigationSection[] {
+  return (appNavigationSections as readonly AppNavigationSection[])
+    .map(section => ({ ...section, items: section.items.filter(keep) }))
+    .filter(section => section.items.length > 0);
+}
+
+/** The everyday pages: the desktop rail and the top of the menu. */
+export const primaryNavigationSections = pickSections(item => !OCCASIONAL_PAGES.has(item.href));
+/** Every other page. Together the two lists are exactly `appNavigationSections`. */
+export const moreNavigationSections = pickSections(item => OCCASIONAL_PAGES.has(item.href));
+
 /**
  * Match the pathname behavior used by both app-shell navigation variants.
  *

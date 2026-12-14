@@ -23,7 +23,7 @@ const statuses = [
   { value: "published", label: "Published" },
 ];
 const statusLabel = (status: string) => statuses.find(option => option.value === status)?.label ?? status;
-const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+const touchHeight = "min-h-11";
 const actionSize = `h-auto ${touchHeight} min-w-0 max-w-full whitespace-normal py-2 text-center [overflow-wrap:anywhere]`;
 
 const columns: CollectionColumn<StoryCollectionRow>[] = [

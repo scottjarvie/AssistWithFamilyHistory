@@ -24,7 +24,7 @@
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {FamilyIcons} from "@/components/ui/FamilySymbol";
-const {AlertTriangle,CheckCircle2,ClipboardCopy,Clock,Eye,Loader2,Lock,PlugZap,RefreshCw,ShieldOff,Trash2}=FamilyIcons;
+const {AlertTriangle,CheckCircle2,ClipboardCopy,Clock,Eye,Loader2,Lock,PlugZap,ShieldOff,Trash2}=FamilyIcons;
 import {OnlyYouTable} from "./OnlyYouTable";
 import {ConnectionMatrix} from "./ConnectionMatrix";
 import {Button as MatrixButton} from "@/components/ui/button";
@@ -684,6 +684,7 @@ export function AiConnectionCenter({
   const [supersededConnections, setSupersededConnections] = useState(initialSupersededConnections);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [allActivity, setAllActivity] = useState(false);
   const inFlight = useRef(new Set<string>());
   const [revokeRequest,setRevokeRequest]=useState<{connection:ConnectionRow;reason:string}|null>(null);
   const revokeOrigin=useRef<HTMLElement|null>(null);
@@ -695,7 +696,6 @@ export function AiConnectionCenter({
     const control=editor.querySelector<HTMLElement>(focus==="expiry"?'[aria-label="Connection end date"]':focus==="decline"?'input[placeholder*="Why"]':focus==="permissions"?'input[id^="narrow-"]':"input,select,button");control?.focus({preventScroll:true});
   }
 
-  const pending = connections.filter((row) => row.status === "pending");
   const active = connections.filter((row) => row.status === "active");
 
   async function send(grantId: string, body: Record<string, unknown>, success: string) {
@@ -936,24 +936,20 @@ export function AiConnectionCenter({
   }
 
   return (
-    <div className="settings-connection-center space-y-8">
+    <div className="settings-connection-center space-y-4">
       {preparing && <p role="status">Preparing earlier connection limits automatically. Access stays paused until this finishes. <button type="button" className="min-h-11 underline" onClick={() => window.location.reload()}>Refresh connections</button></p>}
       {supersededConnections.length > 0 && <details><summary className="disclosure min-h-11 cursor-pointer">Superseded connection history</summary><ul className="space-y-2">{supersededConnections.map(row => <li key={row.id} className="text-sm text-muted-foreground">{row.label} · last used {formatDateTime(row.lastUsedAt)} · superseded; an earlier approval for this client</li>)}</ul></details>}
       <nav aria-label="AI settings sections" className="sticky top-14 z-20 -mx-1 flex gap-1 overflow-x-auto border-b border-border bg-background px-1">{[["connection-matrix","Connections"],["ceiling-heading","Permissions"],["activity-heading","History"],["manual-heading","Manual brief"]].map(([id,label])=><a key={id} href={`#${id}`} className="inline-flex min-h-11 shrink-0 items-center px-3 text-sm text-primary hover:bg-muted">{label}</a>)}</nav>
       <div id="connection-matrix" className="scroll-mt-28"><ConnectionMatrix connections={connections} busyId={busyId} onEdit={editConnection} onRevoke={connection=>requestRevoke(connection)} onRemove={connection=>{void send(connection.id,{action:"remove"},"Forgotten. This connection no longer contributes to new connections’ limits.");}} renderEditor={renderConnectionEditor}/></div>
       <p className="text-sm leading-6 text-muted-foreground">You or your AI can limit a connection. Only you can restore access, resume it or extend its end date. Turning it off takes effect on its very next request, not whenever its sign-in happens to run out.</p>
       <Dialog open={revokeRequest!==null} onOpenChange={open=>{if(!open)setRevokeRequest(null);}}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();if(revokeOrigin.current?.isConnected)revokeOrigin.current.focus();else revokeRow.current?.focus();}}><DialogHeader><DialogTitle>Revoke {revokeRequest?.connection.label}?</DialogTitle><DialogDescription>This takes effect on its very next request. Its past research stays in your vault. Review and approve again here if you want to reconnect it later.</DialogDescription></DialogHeader><label className="text-sm">Reason for your own record (optional)<Input className="mt-2 min-h-11" maxLength={300} value={revokeRequest?.reason||""} onChange={event=>setRevokeRequest(current=>current?{...current,reason:event.target.value}:null)}/></label><DialogFooter><MatrixButton variant="outline" disabled={busyId===revokeRequest?.connection.id} onClick={()=>setRevokeRequest(null)}>Cancel</MatrixButton><MatrixButton variant="destructive" disabled={busyId===revokeRequest?.connection.id} onClick={async()=>{if(revokeRequest&&await send(revokeRequest.connection.id,{action:"revoke",reason:revokeRequest.reason.trim()||undefined},"Turned off. Its very next request is refused."))setRevokeRequest(null);}}>Revoke connection</MatrixButton></DialogFooter></DialogContent></Dialog>
-      {pending.length===0&&<p className="text-sm text-muted-foreground">Nothing is waiting. An AI you sign in is approved for ordinary research work straight away and shows above; connections from before that change may still wait here.</p>}
       {active.length===0&&<p className="text-sm text-muted-foreground">No active AI is connected to this workspace.</p>}
       <OnlyYouTable/>
       {/* ------------------------------------------- the whole ceiling */}
-      <section aria-labelledby="ceiling-heading">
-        <h2
-          id="ceiling-heading"
-          className="font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground"
-        >
-          Everything an AI can ever be given here
-        </h2>
+      <section aria-labelledby="ceiling-heading" className="border-t border-border">
+        <details>
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center"><h2 id="ceiling-heading" className="scroll-mt-28 font-display text-xl font-semibold text-foreground">Everything an AI can ever be given here</h2></summary>
+        <div className="pb-5">
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Full access includes every current permission below and future tools. You can choose fewer
           permissions or an end date. Review, privacy, and publishing safeguards still apply.
@@ -966,16 +962,15 @@ export function AiConnectionCenter({
         <div className="mt-4">
           <NeverLists />
         </div>
+        </div>
+        </details>
       </section>
 
       {/* ------------------------------------------------------- activity */}
-      <section aria-labelledby="activity-heading">
-        <h2
-          id="activity-heading"
-          className="font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground"
-        >
-          Recent activity
-        </h2>
+      <section aria-labelledby="activity-heading" className="border-t border-border">
+        <details>
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center"><h2 id="activity-heading" className="scroll-mt-28 font-display text-xl font-semibold text-foreground">Recent activity</h2></summary>
+        <div className="pb-5">
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Which tool ran and how it ended. Nothing your family records actually say is ever kept
           here — this is a log of activity, not of content.
@@ -999,7 +994,7 @@ export function AiConnectionCenter({
                 </tr>
               </thead>
               <tbody>
-                {initialActivity.map((row) => (
+                {(allActivity ? initialActivity : initialActivity.slice(0, 5)).map((row) => (
                   <tr key={row.id} className="border-b border-border">
                     <td className="py-2 pr-4 whitespace-nowrap text-muted-foreground">
                       {formatDateTime(row.at)}
@@ -1031,18 +1026,18 @@ export function AiConnectionCenter({
                 ))}
               </tbody>
             </table>
+            {!allActivity && initialActivity.length > 5 && <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAllActivity(true)}>Show all {initialActivity.length}</Button>}
           </div>
         )}
+        </div>
+        </details>
       </section>
 
       {/* -------------------------------------------- stale-tool recovery */}
-      <section aria-labelledby="stale-heading" className="rounded-xl border border-border bg-muted/40 p-5 sm:p-6">
-        <h2
-          id="stale-heading"
-          className="flex items-center gap-2 font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground"
-        >
-          <RefreshCw className="h-5 w-5 text-muted-foreground" aria-hidden="true" /> If the tools look wrong
-        </h2>
+      <section aria-labelledby="stale-heading" className="border-t border-border">
+        <details>
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center"><h2 id="stale-heading" className="scroll-mt-28 font-display text-xl font-semibold text-foreground">If the tools look wrong</h2></summary>
+        <div className="pb-5">
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           After we release a change, an assistant can hold on to the old list of tools and keep
           calling names that no longer mean anything. Nothing is broken and nothing is lost — it just
@@ -1067,16 +1062,15 @@ export function AiConnectionCenter({
           turned off is refused on purpose. Signing in again reveals it here so you can review and approve a new
           request instead.
         </p>
+        </div>
+        </details>
       </section>
 
       {/* ---------------------------------------------- manual fallback */}
-      <section aria-labelledby="manual-heading">
-        <h2
-          id="manual-heading"
-          className="font-[family-name:var(--font-cormorant-garamond)] text-2xl font-semibold text-foreground"
-        >
-          When an assistant cannot connect at all
-        </h2>
+      <section aria-labelledby="manual-heading" className="border-t border-border">
+        <details>
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center"><h2 id="manual-heading" className="scroll-mt-28 font-display text-xl font-semibold text-foreground">When an assistant cannot connect at all</h2></summary>
+        <div className="pb-5">
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Plenty of assistants cannot connect to anything. You can still use one: copy this brief,
           fill it in from your own workspace, and paste it into any chat. It carries context and no
@@ -1101,6 +1095,8 @@ export function AiConnectionCenter({
             <code>{MANUAL_QUEUE_BRIEF}</code>
           </pre>
         </div>
+        </div>
+        </details>
       </section>
     </div>
   );

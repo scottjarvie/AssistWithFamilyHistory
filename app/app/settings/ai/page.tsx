@@ -41,10 +41,7 @@ export const metadata: Metadata = createPageMetadata({
 
 export default async function AiConnectionsPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "AI Connections",
-      "Connection approvals live in the canonical vault backend.",
-    );
+    const issue = getConvexUnavailableState("your AI connections");
     return (
       <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
         <SettingsRouteNav active="ai" />

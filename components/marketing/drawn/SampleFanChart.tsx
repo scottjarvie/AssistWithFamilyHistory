@@ -63,13 +63,21 @@ export function lifespan(person: SampleAncestor) {
   return `${person.born}–${person.died}`;
 }
 
+/** Starts with the words drawn in the wedge, so a person can speak what they see. */
 function accessibleName(person: SampleAncestor) {
   const trust = person.status === "sourced"
     ? "sourced"
     : person.status === "unsourced"
       ? "not sourced yet"
       : `competing birth years ${person.born} and ${person.competing}`;
-  return `${person.name}, ${person.relation.toLowerCase()}, ${lifespan(person)}, ${trust}`;
+  const shown = `${person.label} ${person.born}`;
+  const fullName = person.label === person.name ? "" : `, ${person.name}`;
+  return `${shown}${fullName}, ${person.relation.toLowerCase()}, ${lifespan(person)}, ${trust}`;
+}
+
+/** Parts drawn on separate lines still read as separate words; it takes up no room. */
+function WordGap() {
+  return <tspan style={{ fontSize: 0 }}>{" "}</tspan>;
 }
 
 function WedgeLabel({ person }: { person: SampleAncestor }) {
@@ -78,6 +86,7 @@ function WedgeLabel({ person }: { person: SampleAncestor }) {
     return (
       <text x={CX} y={CY - 24} textAnchor="middle" className="fh-fan-text">
         <tspan x={CX} className="fh-fan-name">{person.label}</tspan>
+        <WordGap />
         <tspan x={CX} dy="13" className="fh-fan-years">{person.born}</tspan>
       </text>
     );
@@ -90,7 +99,9 @@ function WedgeLabel({ person }: { person: SampleAncestor }) {
     return (
       <text x={at.x} y={at.y - 5} textAnchor="middle" className="fh-fan-text">
         <tspan x={at.x} className="fh-fan-name">{given}</tspan>
+        <WordGap />
         <tspan x={at.x} dy="12" className="fh-fan-name">{rest.join(" ")}</tspan>
+        <WordGap />
         <tspan x={at.x} dy="12" className="fh-fan-years">{person.born}</tspan>
       </text>
     );
@@ -100,6 +111,7 @@ function WedgeLabel({ person }: { person: SampleAncestor }) {
   return (
     <text transform={`translate(${at.x} ${at.y}) rotate(${round(rotate)})`} textAnchor="middle" className="fh-fan-text">
       <tspan x="0" y="-2" className={person.label.length > 7 ? "fh-fan-name fh-fan-name-long" : "fh-fan-name"}>{person.label}</tspan>
+      <WordGap />
       <tspan x="0" dy="11" className="fh-fan-years">{person.born}</tspan>
     </text>
   );

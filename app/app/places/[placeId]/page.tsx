@@ -20,10 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PlaceWorkspacePage({ params }: PageProps) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Place workspace",
-      "The place workspace needs the canonical vault graph."
-    );
+    const issue = getConvexUnavailableState("this place");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

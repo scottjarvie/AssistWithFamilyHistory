@@ -23,10 +23,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Dashboard",
-      "The dashboard needs the canonical people, places, imports, and context-pack graph."
-    );
+    const issue = getConvexUnavailableState("your dashboard");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { ArrowUpCircle, CheckCircle2, ChevronDown, PlusCircle, Wrench } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import {
   releaseItemsForCategory,
   type ReleaseCategory,
@@ -42,41 +41,39 @@ export function ReleaseLog({ entries }: { entries: ReleaseEntry[] }) {
         <button type="button" aria-pressed={learn} onClick={() => changeDepth(true)} className={`min-h-11 rounded-full border px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${learn ? "border-primary bg-primary text-primary-foreground" : "border-edge bg-card text-foreground"}`}>Learn the changes</button>
       </div>
 
-      <div className="space-y-6">
+      <div className="divide-y divide-border border-y border-border">
         {entries.map((entry) => {
           const open = openRows[entry.version] ?? learn;
           return (
-            <article key={`${entry.version}-${entry.releasedAt}`} id={`v${entry.version}`} className="border border-border bg-card shadow-sm scroll-mt-24">
-              <header className="px-5 pt-5 sm:px-7">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Badge className="border-border bg-annotation-surface text-annotation">v{entry.version}</Badge>
-                  <Badge className="border-border bg-evidence-surface text-evidence">{entry.status}</Badge>
-                  <time dateTime={entry.releasedAt} className="text-sm font-medium text-muted-foreground">{formatReleaseDateTime(entry, open)}</time>
+            <article key={`${entry.version}-${entry.releasedAt}`} id={`v${entry.version}`} className="scroll-mt-24">
+              <header className="relative flex items-center gap-3 py-2 hover:bg-muted/40">
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-sans text-base font-semibold leading-snug text-foreground">{entry.title}</h2>
+                  <p className="figure text-xs text-muted-foreground"><time dateTime={entry.releasedAt}>{formatReleaseDateTime(entry, open)}</time> · v{entry.version}</p>
                 </div>
-                <h2 className="mt-4 text-2xl font-semibold text-foreground">{entry.title}</h2>
-                <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">{entry.summary}</p>
+                {/* The button's hit area covers the whole row. */}
                 <button
                   type="button"
                   aria-expanded={open}
                   aria-controls={`changes-${entry.version}`}
                   aria-label={`${open ? "Show less" : "Read more"} about version ${entry.version}`}
                   onClick={() => setOpenRows(current => ({ ...current, [entry.version]: !open }))}
-                  className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary"
+                  className="inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground after:absolute after:inset-0 after:content-['']"
                 >
-                  {open ? "Show less" : "Read more"}
                   <ChevronDown aria-hidden="true" className={open ? "size-4 rotate-180" : "size-4"} />
                 </button>
               </header>
 
-              <div id={`changes-${entry.version}`} hidden={!open}>
-                <div className="grid border-t border-border md:grid-cols-3">
+              <div id={`changes-${entry.version}`} hidden={!open} className="pb-5">
+                <p className="pb-4 text-sm leading-6 text-muted-foreground">{entry.summary}</p>
+                <div className="grid gap-5 md:grid-cols-3">
                   {sections.map((section) => {
                     const Icon = section.icon;
                     const items = releaseItemsForCategory(entry, section.key);
                     const stateKey = `${entry.version}:${section.key}`;
                     const showAll = Boolean(expanded[stateKey]);
                     return (
-                      <section key={section.key} className="border-t border-border px-5 py-5 first:border-t-0 md:border-l md:border-t-0 md:first:border-l-0 sm:px-7">
+                      <section key={section.key} className="min-w-0">
                         <div className={`flex items-center gap-2 border-l-2 pl-3 ${section.accent}`}>
                           <Icon className="h-4 w-4" aria-hidden="true" />
                           <h3 className="text-sm font-semibold">{section.label}</h3>
@@ -98,7 +95,7 @@ export function ReleaseLog({ entries }: { entries: ReleaseEntry[] }) {
                   })}
                 </div>
 
-                {entry.whatToCheck?.length ? <details className="group border-t border-border bg-muted px-5 sm:px-7"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden"><h3 className="text-sm font-semibold text-annotation">What to check <span className="font-normal normal-case tracking-normal text-muted-foreground">({entry.whatToCheck.length})</span></h3><ChevronDown className="h-4 w-4 shrink-0 text-annotation transition-transform group-open:rotate-180" aria-hidden="true" /></summary><ul className="list-disc space-y-2 pb-5 pl-5 text-sm leading-6 text-muted-foreground">{entry.whatToCheck.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
+                {entry.whatToCheck?.length ? <details className="group mt-4 border-t border-border"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden"><h3 className="text-sm font-semibold text-annotation">What to check <span className="font-normal normal-case tracking-normal text-muted-foreground">({entry.whatToCheck.length})</span></h3><ChevronDown className="h-4 w-4 shrink-0 text-annotation transition-transform group-open:rotate-180" aria-hidden="true" /></summary><ul className="list-disc space-y-2 pb-5 pl-5 text-sm leading-6 text-muted-foreground">{entry.whatToCheck.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
               </div>
             </article>
           );

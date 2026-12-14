@@ -15,7 +15,13 @@ import type { PeopleCollectionRow } from "@/lib/vault/peopleCollection";
 export type PeopleExplorerRow = PeopleCollectionRow;
 const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "name", label: "Name", sortOnly: true, render: (p) => p.displayName, sortValue: (p) => p.displayName },
-  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", render: p => {
+  { key: "lifespan", introducedVersion: 2, label: "Born–died", compactLabel: "", compactRender: p => {
+    const birth = p.birth?.date?.year;
+    const death = p.death?.date?.year;
+    if (birth && death) return `${birth}–${death}`;
+    if (p.living === false && !p.livingStatusUnknown && !death) return p.death?.date?.recorded ? birth ? `born ${birth}` : null : deceasedDateUnknownLabel(birth);
+    return birth ? `born ${birth}` : death ? `died ${death}` : null;
+  }, render: p => {
     const birth = p.birth?.date?.year;
     const death = p.death?.date?.year;
     if (p.living === false && !p.livingStatusUnknown && !death && !p.death?.date?.recorded) return deceasedDateUnknownLabel(birth);
@@ -24,7 +30,7 @@ const columns: CollectionColumn<PeopleExplorerRow>[] = [
   { key: "state", introducedVersion: 2, label: "Research state", compactLabel: "research", render: p => researchStates.find(([value]) => value === p.researchStatus)?.[1] ?? p.researchStatus.replace(/_/g," "), sortValue: p => ["not_started","basic","in_progress","thorough","complete"].indexOf(p.researchStatus) },
   { key: "sources", numeric: true, compactLabel: p => p.stats.sources === 1 ? "source" : "sources", label: "Sources", render: (p) => p.stats.sources, sortValue: (p) => p.stats.sources },
   { key: "imports", numeric: true, compactLabel: p => p.stats.imports === 1 ? "import" : "imports", label: "Imports", render: (p) => p.stats.imports, sortValue: (p) => p.stats.imports },
-  { key: "memories", numeric: true, compactLabel: p => p.stats.memories === 1 ? "memory" : "memories", label: "Memories", render: (p) => p.stats.memories, sortValue: (p) => p.stats.memories },
+  { key: "memories", numeric: true, width: 104, compactLabel: p => p.stats.memories === 1 ? "memory" : "memories", label: "Memories", render: (p) => p.stats.memories, sortValue: (p) => p.stats.memories },
   { key: "documents", numeric: true, compactLabel: p => p.stats.documents === 1 ? "doc" : "docs", label: "Documents", headerLabel: "Docs", render: (p) => p.stats.documents, sortValue: (p) => p.stats.documents },
   { key: "stories", numeric: true, compactLabel: p => p.stats.stories === 1 ? "story" : "stories", label: "Story outputs", headerLabel: "Stories", render: (p) => p.stats.stories, sortValue: (p) => p.stats.stories },
   { key: "lastImport", fact: p => p.latestImport ? "prefix" : "bare", compactLabel: "Imported", label: "Last import (UTC)", render: (p) => p.latestImport ? <UtcDate value={p.latestImport.importedAt}/> : "Never imported", sortValue: (p) => p.latestImport?.importedAt || 0 },
@@ -54,7 +60,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         title: "People",
         description: "Open a person’s research for their sources, places, memories, documents, and AI context packs.",
         action,
-        after: !firstStartEligible && <VisualizationLaunchBar context="people" className="mb-5" />,
+        after: !firstStartEligible && <VisualizationLaunchBar context="people" className="mb-1" />,
       }}
       countScope={{ singular: "person", total, totalIsExact, incomplete, more: hasMore, matching: filtered, busy }} sortedByServer
       rows={people} columns={columns} preferenceKey={preferenceKey} query={query} status={status} noun="people" identityLabel="Person" defaultGroup="" columnVersion={2} primaryColumn="sources" loadMoreHref={loadMoreHref} onLoadMore={onLoadMore}
@@ -63,7 +69,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         { key: "state", label: "Research state", value: (p) => p.researchStatus.replace(/_/g, " ") },
       ]}
       rowKey={(p) => String(p._id)} rowTitle={(p) => p.displayName} rowHref={(p) => `/app/people/${p.routeId}`}
-      renderIdentity={(p) => <><span className="block font-display text-lg font-bold leading-tight [overflow-wrap:anywhere]">{p.displayName}</span><span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span></>}
+      renderIdentity={(p) => <><span className="block font-display text-lg font-bold leading-tight [overflow-wrap:anywhere]">{p.displayName}</span>{(p.living || p.livingStatusUnknown) && <span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span>}</>}
       renderDetail={p => p.creationProvenance?.evidenceStatus === "unsourced" ? (
         <p className="mt-1 flex items-start gap-1 text-xs leading-5 text-muted-foreground">
           <TrustMark status="unsourced" tip={false} className="mt-0.5 shrink-0" />
@@ -74,7 +80,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
       emptyState={busy ? null : filtered ? (
         <div className="flex flex-wrap items-center gap-x-4 rounded-lg border border-dashed border-border bg-card px-4 py-2">
           <p className="text-sm text-muted-foreground">No people match this view.</p>
-          <Button asChild variant="link" className="min-h-11 px-0 md:pointer-fine:min-h-9"><Link href="/app/people">Reset filters</Link></Button>
+          <Button asChild variant="link" className="min-h-11 px-0"><Link href="/app/people">Reset filters</Link></Button>
         </div>
       ) : firstStartEligible ? (
         <section className="rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">

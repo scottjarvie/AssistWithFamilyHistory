@@ -11,13 +11,13 @@ test("home sample fan, parts and ideas preserve keyboard focus", async ({
 
   // Sample Fan Chart: keyboard arrow navigation updates both focus and inline ancestor card.
   const fan = page.getByRole("group", { name: /Example fan chart/ });
-  const father = fan.getByRole("button", { name: /^Thomas Aldridge,/ });
+  const father = fan.getByRole("button", { name: /^Thomas Aldridge 1874,/ });
   await expect(father).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#fh-fan-card-name")).toHaveText("Thomas Aldridge");
   await father.focus();
   await page.keyboard.press("ArrowUp");
   await expect(
-    fan.getByRole("button", { name: /^William Aldridge,/ }),
+    fan.getByRole("button", { name: /^William Aldridge 1845,/ }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#fh-fan-card-name")).toHaveText(
     "William Aldridge",
@@ -106,6 +106,9 @@ for (const theme of ["light", "dark"] as const) {
       .evaluate((element) => getComputedStyle(element).backgroundColor);
 
     const nextTheme = theme === "light" ? "dark" : "light";
+    // Appearance lives in the one top-right menu.
+    const menu = page.getByRole("button", { name: "Open menu" });
+    await menu.click();
     await page
       .getByRole("radiogroup", { name: "Appearance" })
       .getByRole("radio", { name: nextTheme === "dark" ? "Dark" : "Light" })
@@ -122,6 +125,8 @@ for (const theme of ["light", "dark"] as const) {
       .locator(".fh-home")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(switchedBg).not.toBe(initialBg);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
 
     await page.getByRole("button", { name: "All 6 ideas →" }).click();
     const dialog = page.getByRole("dialog");
@@ -217,8 +222,8 @@ test("stand-alone home links and fan wedges keep 44px targets on phones", async 
     .evaluate((svg) => svg.getBoundingClientRect().width);
   expect(fanWidth).toBeGreaterThanOrEqual(520);
   const fan = page.getByRole("group", { name: /Example fan chart/ });
-  await fan.getByRole("button", { name: /^Hugh Muir,/ }).click();
+  await fan.getByRole("button", { name: /^Hugh 1824, Hugh Muir,/ }).click();
   await expect(page.locator("#fh-fan-card-name")).toHaveText("Hugh Muir");
-  await fan.getByRole("button", { name: /^Hannah Firth,/ }).click();
+  await fan.getByRole("button", { name: /^Hannah\? abt\. 1823, Hannah Firth,/ }).click();
   await expect(page.locator("#fh-fan-card-name")).toHaveText("Hannah Firth");
 });

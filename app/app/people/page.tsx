@@ -27,10 +27,7 @@ export default async function PeoplePage({searchParams}: {searchParams: Promise<
   const initialTarget = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= Math.floor(Number.MAX_SAFE_INTEGER / 50) ? requestedPage * 50 : 50;
   const status = params.status === "not_started" || params.status === "basic" || params.status === "in_progress" || params.status === "thorough" || params.status === "complete" ? params.status : undefined;
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "People Explorer",
-      "The people explorer needs the canonical research graph."
-    );
+    const issue = getConvexUnavailableState("People");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

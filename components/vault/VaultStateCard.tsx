@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { TryAgainButton } from "@/components/vault/TryAgainButton";
 import { WorkspaceStateCard } from "@/components/vault/WorkspaceStateCard";
 
 interface VaultStateCardProps {
@@ -14,6 +15,8 @@ interface VaultStateCardProps {
  * sentence-case wording is applied here, where a person reads it.
  */
 const DISPLAY_TITLES: Record<string, string> = {
+  "Vault backend unavailable": "We can’t reach your workspace right now",
+  "Vault backend request failed": "Something went wrong on our side",
   "Convex Deployment Needs Update": "Vault deployment needs an update",
 };
 
@@ -21,7 +24,7 @@ export function VaultStateCard({
   title,
   description,
   badge,
-  actions,
+  actions = <TryAgainButton />,
 }: VaultStateCardProps) {
   return (
     <WorkspaceStateCard

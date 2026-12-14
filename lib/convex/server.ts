@@ -110,32 +110,25 @@ export async function getAuthedConvexClient(options?: {
   return getCachedAuthedConvexClient(options?.requireAuthentication === true);
 }
 
+// Every description here is read by visitors, and by API callers as `details`.
+// Keep them free of commands and provider names; the cause goes to the server log.
+const COME_BACK_SOON = "This is on our side, not yours. Please try again in a few minutes.";
+
 export function getConvexReadyStatus(): ConvexRuntimeIssue {
   return {
     state: "ready",
-    title: "Vault backend connected",
-    description:
-      "The canonical Research Vault is available. Imports will merge into Convex and appear across People, Places, Research, and context packs.",
+    title: "Ready to import",
+    description: "What you import appears in People, Places and Research.",
     statusCode: 200,
   };
 }
 
-export function getConvexUnavailableState(scope: string, capability: string): ConvexRuntimeIssue {
-  const url = getConvexUrl();
-
-  if (!url) {
-    return {
-      state: "missing",
-      title: `${scope} requires the vault backend`,
-      description: `${capability} Configure \`NEXT_PUBLIC_CONVEX_URL\` and run \`npx convex dev\` or deploy the latest Convex functions to enable the canonical Research Vault.`,
-      statusCode: 503,
-    };
-  }
-
+/** The workspace has no backend to read from. `place` finishes "We can't open …". */
+export function getConvexUnavailableState(place: string): ConvexRuntimeIssue {
   return {
-    state: "stale",
-    title: `${scope} requires a current vault deployment`,
-    description: `${capability} Run \`npx convex dev\` or deploy the latest Convex functions, then refresh.`,
+    state: getConvexUrl() ? "stale" : "missing",
+    title: `We can’t open ${place} right now`,
+    description: COME_BACK_SOON,
     statusCode: 503,
   };
 }
@@ -145,8 +138,7 @@ export function getConvexRuntimeIssue(error?: unknown): ConvexRuntimeIssue {
     return {
       state: "missing",
       title: "Vault backend unavailable",
-      description:
-        "Configure `NEXT_PUBLIC_CONVEX_URL` and run `npx convex dev` or deploy the latest Convex functions to enable the canonical Research Vault.",
+      description: COME_BACK_SOON,
       statusCode: 503,
     };
   }
@@ -165,8 +157,7 @@ export function getConvexRuntimeIssue(error?: unknown): ConvexRuntimeIssue {
     return {
       state: "stale",
       title: "Convex Deployment Needs Update",
-      description:
-        "This page depends on the new Research Vault Convex functions, but the current deployment does not have them yet. Run `npx convex dev` or deploy the latest Convex functions, then refresh.",
+      description: "We’re partway through an update, so this page isn’t ready yet. Please try again in a few minutes.",
       statusCode: 503,
     };
   }
@@ -174,8 +165,7 @@ export function getConvexRuntimeIssue(error?: unknown): ConvexRuntimeIssue {
   return {
     state: "error",
     title: "Vault backend request failed",
-    description:
-      "The vault backend could not complete the request. Refresh and try again, or check local Convex logs if you are developing.",
+    description: "We couldn’t finish loading this. Please try again. If it keeps happening, tell us from Give us feedback.",
     statusCode: 503,
   };
 }

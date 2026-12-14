@@ -412,8 +412,8 @@
 .collection-search:has(form:only-child) {grid-template-columns:minmax(0,1fr)}
 input::placeholder,textarea::placeholder {color:var(--muted-foreground);opacity:1}
 @media (min-width: 768px) and (pointer: fine) {
- .collection-workspace button, .collection-workspace select, .collection-workspace summary { min-height:36px; }
- .collection-workspace input:not([type=checkbox]):not([type=radio]), .collection-workspace select { height:36px; }
+ .collection-workspace button, .collection-workspace select, .collection-workspace summary { min-height:44px; }
+ .collection-workspace input:not([type=checkbox]):not([type=radio]), .collection-workspace select { height:44px; }
 }
 
 /* Research comparison keeps full cells; List/Grid disclose their detailed work. */
@@ -503,15 +503,6 @@ h1 em, h2 em {color:var(--primary);font-family:var(--font-newsreader),Georgia,se
 .story-leaf>p:first-of-type::first-letter {float:left;margin:.07em .1em 0 0;font-size:3.6em;line-height:.83;color:var(--accent-gold-ink)}
 .story-leaf a {text-decoration-color:var(--accent-gold-ink);text-underline-offset:.18em}
 .story-leaf sup,.story-leaf .footnotes {font: .92rem/1.6 var(--font-instrument-sans),sans-serif}
-
-@media(max-width:767px) {
-  .collection-toolbar [aria-label="Collection presentation"] {gap:.2rem}
-  .collection-toolbar .compact-select {position:relative;justify-content:center;width:44px;height:44px;border:1px solid var(--edge);border-radius:.375rem;background:var(--card)}
-  .collection-toolbar .compact-select select {position:absolute;inset:0;opacity:0;cursor:pointer}
-  .collection-toolbar .compact-select:focus-within {outline:2px solid var(--ring)}
-  .collection-toolbar [role=radio] {justify-content:center;width:44px}
-  .collection-toolbar [role=radio]>span:last-child {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-}
 
 /* Taste Kit roles (AW-TOKENS) mapped onto this site's palette, re-resolved on every
    element that redefines the palette so kit controls follow light, dark and the home folio. */

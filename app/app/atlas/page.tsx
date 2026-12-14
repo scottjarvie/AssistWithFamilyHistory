@@ -29,7 +29,7 @@ export default async function AtlasPage({
 }) {
   const params = await searchParams;
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Visual Atlas", "The Atlas draws from your vault's people, relationships and sources.");
+    const issue = getConvexUnavailableState("the Atlas");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

@@ -1,12 +1,13 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
 import { SafeLink } from "@/components/layout/SafeLink";
 import type { CollectionColumn } from "./types";
 import type { CollectionView } from "./useCollectionPreferences";
 
-const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+const touchHeight = "min-h-11";
 
 function RecordLink({ href, children }: { href: string | null; children: ReactNode }) {
   return href ? (
@@ -17,11 +18,12 @@ function RecordLink({ href, children }: { href: string | null; children: ReactNo
 }
 
 /** Same chosen fields in three recognisable presentations. Auto uses List on phones. */
-export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
+export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
   grouped: [string, Row[]][];
   columns: CollectionColumn<Row>[];
   view: CollectionView;
   rowKey: (row: Row) => string;
+  rowTitle: (row: Row) => string;
   rowHref: (row: Row) => string | null;
   renderIdentity: (row: Row) => ReactNode;
   renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
@@ -48,7 +50,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
       content: column.compactRender ? column.compactRender(row) : column.render(row),
     })).filter(({ content }) => content !== null && content !== undefined);
     if (!presented.length) return null;
-    return <div className="text-[13px] leading-6 text-muted-foreground [overflow-wrap:anywhere]">
+    return <div className="text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
       {presented.map(({ column, content }, index) => {
         const mode = (typeof column.fact === "function" ? column.fact(row) : column.fact) || (column.numeric ? "suffix" : "bare");
         const label = labelFor(column, row);
@@ -65,9 +67,11 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
     const detail=renderDetail?.(row,visibleColumnKeys);
     return <>
     {facts(row,fields.slice(0,2))}
-    {(fields.length>2 || detail) && <details className="pointer-events-none">
-      <summary className="pointer-events-auto w-fit cursor-pointer py-2 text-sm font-medium text-primary">Quick look</summary>
-      <div className="pointer-events-auto pb-2">{facts(row,fields.slice(2))}{detail}</div>
+    {(fields.length>2 || detail) && <details className="group/look pointer-events-none">
+      <summary aria-label={`Quick look at ${rowTitle(row)}`} className="pointer-events-auto absolute right-0 top-0.5 z-10 flex size-11 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open/look:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="pointer-events-auto pb-1 pt-1">{facts(row,fields.slice(2))}{detail}</div>
     </details>}
     {renderActions?.(row)}
     </>;
@@ -97,8 +101,8 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
             {columns.map(column => <th key={column.key} title={column.label} scope="col" className={column.numeric ? "text-right" : ""}
               aria-sort={sortKey === column.key ? descending ? "descending" : "ascending" : undefined}>
               {column.sortValue ? <button type="button" className={`${touchHeight} w-full text-inherit [text-align:inherit]`}
-                onClick={() => onSort(column.key)} aria-label={column.label}>
-                {column.headerLabel || column.label}{sortKey === column.key ? descending ? " ↓" : " ↑" : ""}
+                onClick={() => onSort(column.key)} aria-label={column.headerLabel && column.headerLabel !== column.label ? `${column.headerLabel} (${column.label})` : column.label}>
+                {column.headerLabel || column.label}{sortKey === column.key && <span aria-hidden="true">{descending ? " ↓" : " ↑"}</span>}
               </button> : column.headerLabel || column.label}
             </th>)}
           </tr>
@@ -131,11 +135,11 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowHref
     </div>}
     {view !== "table" && grouped.map(([name, rows]) => <section key={name} aria-label={name || "Loaded records"} className={view === "auto" ? "sm:hidden" : ""}>
       {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="figure text-xs font-normal text-muted-foreground">{rows.length}</span></h2>}
-      {view !== "grid" ? <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-        {rows.map(row => <li data-row={rowKey(row)} key={rowKey(row)} className="flex items-start gap-1 px-2 py-2">
+      {view !== "grid" ? <ul className="divide-y divide-border border-y border-border">
+        {rows.map(row => <li data-row={rowKey(row)} key={rowKey(row)} className="relative flex items-start gap-1 px-1 py-1.5">
           {select(row)}
           <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-2">
+            <div className="flex items-start gap-2 pr-10">
               <div className="min-w-0 flex-1">
                 <RecordLink href={rowHref(row)}>
                   <div className="flex items-start gap-2">

@@ -27,7 +27,7 @@ export const metadata: Metadata = createPageMetadata({
 
 export default async function AdminProPassesPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Pro passes", "Pro passes need the canonical vault backend.");
+    const issue = getConvexUnavailableState("Pro passes");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

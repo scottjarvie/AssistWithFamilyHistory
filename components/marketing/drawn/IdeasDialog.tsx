@@ -69,7 +69,7 @@ export default function IdeasDialog({
             </details>
           ))}
         </div>
-        <SafeLink href="/ideas-and-usage">All ideas on one page →</SafeLink>
+        <SafeLink href="/ideas-and-usage">More prompts to copy →</SafeLink>
       </DialogContent>
     </Dialog>
   );

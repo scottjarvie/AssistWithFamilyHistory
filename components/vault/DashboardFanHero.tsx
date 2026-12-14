@@ -121,11 +121,16 @@ export function DashboardFanHero({ snapshot }: { snapshot: AtlasSnapshot | null 
           const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
           const fontSize = arc.generation <= 1 ? 11 : arc.generation === 2 ? 9.5 : 8;
           const name = personName(person);
+          // The words drawn in the wedge come first when they are shortened, so the name matches what is seen.
+          const drawn = arc.generation === 0
+            ? [clip(person.given || person.surname || "Unnamed", 13), person.given && clip(person.surname, 13)].filter(Boolean).join(" ")
+            : wedgeLabel(arc);
+          const spoken = name.includes(drawn) ? name : `${drawn}, ${name}`;
           return (
             <Link
               key={arc.ahnentafel}
               href={personHref(person.id)}
-              aria-label={`${name}, ${lifespanLabel(person)}${arc.edgeProposed ? ", proposed relationship" : ""}${sourced ? "" : ", unsourced"}`}
+              aria-label={`${spoken}, ${lifespanLabel(person)}${arc.edgeProposed ? ", proposed relationship" : ""}${sourced ? "" : ", unsourced"}`}
               className="group outline-none"
               data-fan-wedge={arc.generation}
             >
@@ -143,6 +148,7 @@ export function DashboardFanHero({ snapshot }: { snapshot: AtlasSnapshot | null 
               {arc.generation === 0 ? (
                 <text x={cx} y={cy - 30} textAnchor="middle" fill="var(--foreground)" className="pointer-events-none font-sans" fontSize={11.5} fontWeight={600}>
                   <tspan x={cx}>{clip(person.given || person.surname || "Unnamed", 13)}</tspan>
+                  <tspan style={{ fontSize: 0 }}>{" "}</tspan>
                   <tspan x={cx} dy={13}>{person.given && clip(person.surname, 13)}</tspan>
                 </text>
               ) : arc.generation === 1 ? (

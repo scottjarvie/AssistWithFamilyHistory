@@ -27,10 +27,7 @@ export default async function PlacesPage({
   const params = await searchParams;
 
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Places",
-      "The place explorer needs the canonical place graph."
-    );
+    const issue = getConvexUnavailableState("Places");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

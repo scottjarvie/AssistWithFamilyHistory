@@ -17,26 +17,18 @@
   overflow-wrap: anywhere;
 }
 
-.family-history-feedback .account-feedback-trigger {
-  justify-content: center;
-  border: 1px solid var(--rail-border);
+.family-history-feedback .account-feedback-row {
+  width: 100%;
+  padding: .5rem .75rem;
   border-radius: .5rem;
-  font-weight: 600;
+  color: var(--rail-muted);
+  text-align: start;
   text-decoration: none;
 }
 
-.family-history-feedback .account-feedback-trigger:hover {
+.family-history-feedback .account-feedback-row:is(:hover, :focus-visible) {
   background: var(--rail-raised);
-}
-
-.family-history-feedback .account-feedback-trigger-expanded {
-  padding-inline: .75rem;
-  font-size: .875rem;
-}
-
-.family-history-feedback .account-feedback-trigger-compact {
-  min-width: 44px;
-  font-size: .625rem;
+  color: var(--rail-foreground);
 }
 
 /* The kit renders the email option after the form. Share its final row,

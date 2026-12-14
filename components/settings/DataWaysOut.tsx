@@ -15,11 +15,10 @@ const controlLink="inline-flex min-h-11 items-center font-medium text-primary un
 /** Ways material can leave the vault: an archival ledger on hairlines, a table on wide screens and stacked entries on phones. */
 export function DataWaysOut() {
   return (
-    <section id="your-data" aria-labelledby="data-ways-heading" className="scroll-mt-24 border-t border-border-subtle pt-6">
-      <header className="max-w-3xl">
-        <h2 id="data-ways-heading" className="font-display text-2xl font-semibold text-ink">Where your data can go</h2>
-        <p className="mt-2 text-sm leading-6 text-pencil">These are the existing ways to read or take material outside the vault. This page creates no share or export permission.</p>
-      </header>
+    <section id="your-data" aria-labelledby="data-ways-heading" className="scroll-mt-24 border-t border-border-subtle py-2">
+      <details>
+      <summary className="disclosure flex items-center"><h2 id="data-ways-heading" className="font-display text-xl font-semibold text-ink">Where your data can go</h2></summary>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-pencil">Every way material can leave your workspace. This page creates no share or export permission.</p>
       <div className="mt-4 hidden lg:block">
         <table className="w-full table-fixed text-left text-sm">
           <thead className="border-b border-border text-xs text-pencil">
@@ -40,8 +39,8 @@ export function DataWaysOut() {
       </div>
       <div className="mt-2 divide-y divide-border-subtle lg:hidden">
         {DATA_WAYS_OUT.map(row=>(
-          <article key={row.way} className="py-4">
-            <h3 className="font-semibold text-ink">{row.way}</h3>
+          <details key={row.way}>
+            <summary className="disclosure flex items-center text-sm font-semibold text-ink">{row.way}</summary>
             <dl className="mt-2 grid gap-2 text-sm leading-6 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4">
               {([["Carries",row.carries],["Who reads it",row.reader],["How long",row.duration]] as const).map(([title,value])=>(
                 <div key={title} className="contents">
@@ -51,9 +50,10 @@ export function DataWaysOut() {
               ))}
             </dl>
             <SafeLink href={row.href} className={`mt-1 text-sm ${controlLink}`}>{row.control}</SafeLink>
-          </article>
+          </details>
         ))}
       </div>
+      </details>
     </section>
   );
 }
