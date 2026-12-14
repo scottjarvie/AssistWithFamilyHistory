@@ -38,3 +38,35 @@
   min-width: 44px;
   font-size: .625rem;
 }
+
+/* The kit renders the email option after the form. Share its final row,
+   reserving the right column for both Send and its busy label. */
+.fh-feedback-page .feedback-kit:has(.feedback-form) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+}
+.fh-feedback-page .feedback-form {
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  flex-direction: column-reverse;
+}
+.fh-feedback-page .feedback-send {
+  justify-self: end;
+  justify-content: center;
+  width: 5.5rem;
+  padding-inline: .25rem;
+  margin-top: 2rem;
+}
+.fh-feedback-page .feedback-form + .feedback-fallback {
+  grid-area: 1 / 1;
+  align-self: end;
+  z-index: 1;
+  margin: 0;
+  font-size: clamp(.78rem, 3.6vw, .9rem);
+}
+.fh-feedback-page .feedback-fallback a {
+  max-width: 100%;
+}
+@media (min-width: 540px) {
+  .fh-feedback-page .feedback-send { margin-top: .65rem; }
+}

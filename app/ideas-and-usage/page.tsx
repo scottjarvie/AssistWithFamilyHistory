@@ -26,7 +26,7 @@ export default function IdeasAndUsagePage() {
             <h1 className="text-4xl font-bold text-foreground">What could your AI do with <em>a memory of your family?</em></h1>
             <p className="text-lg text-muted-foreground">{IDEAS_INTRO}</p>
           </header>
-          <HeritagePrompts/>
+          <HeritagePrompts filterable />
           <h2 className="text-3xl">More ways to use your workspace</h2>
           <ol className="space-y-4">
             {IDEAS.map((idea) => (
@@ -54,7 +54,7 @@ export default function IdeasAndUsagePage() {
           </ol>
           <p className="text-sm text-muted-foreground">
             These are examples of the help that becomes possible, not a description of any particular AI
-            app. How to connect yours is on <Link className="underline" href="/ai">Your AI</Link>.
+            app. How to connect yours is on <Link className="inline-flex min-h-11 min-w-11 items-center underline" href="/ai">Your AI</Link>.
           </p>
         </div>
       </main>

@@ -482,6 +482,16 @@ input::placeholder,textarea::placeholder {color:var(--muted-foreground);opacity:
 
 h1 em, h2 em {color:var(--primary);font-family:var(--font-newsreader),Georgia,serif;font-weight:500}
 .heritage-prompts {padding-block:1.75rem;margin-block:1.5rem;border-block:1px solid var(--border-strong)}
+.heritage-prompts .awk-ladder-key { color: var(--muted-foreground); }
+.heritage-prompts .awk-pips { color: var(--primary); gap: 2px; }
+.heritage-prompts .awk-pips > span { width: 6px; height: 6px; border-radius: 50%; border-width: 1px; }
+.heritage-prompts .heritage-copy {
+  color: var(--muted-foreground);
+  border: 5px solid transparent;
+  border-radius: 50%;
+  background: var(--muted) padding-box;
+}
+.heritage-prompts .heritage-copy:hover { color: var(--primary); background: var(--evidence-surface) padding-box; }
 .heritage-prompts h2 {font:600 clamp(1.75rem,3vw,2.5rem)/1.12 var(--font-newsreader),Georgia,serif;text-wrap:balance}
 .fh-faq summary {display:flex;align-items:center;justify-content:space-between;gap:1rem;list-style:none}
 .fh-faq summary::-webkit-details-marker {display:none}

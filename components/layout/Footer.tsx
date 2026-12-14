@@ -31,7 +31,7 @@ const groups = [
  * with the support address as its quiet second line, the brand mark and
  * grouped links, then the Assist With family rail at the very bottom.
  */
-export function Footer() {
+export function Footer({ showFeedback = true }: { showFeedback?: boolean }) {
   return (
     <div className="fh-site-footer">
       <footer className="border-t border-[#2c4f5d] bg-[#132b35] text-[#d9cdb5]">
@@ -44,16 +44,17 @@ export function Footer() {
                 Family History
               </p>
             </div>
-            <div className="max-w-sm rounded-xl border border-[#f2d7af55] bg-[#183743] p-4">
-              <SafeLink href="/feedback" className="inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full bg-[#e2cda9] px-5 font-semibold text-[#132b35] hover:bg-[#f0dcbb] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2cda9]">
-                <TasteIcon name="feedback" size={18} />
-                Give us feedback
-              </SafeLink>
-              <p className="mt-2 text-sm text-[#c9bb98]">
-                Ideas and bugs make the site better. Account help:{" "}
-                <a href={SUPPORT_EMAIL_HREF} className="inline-flex min-h-11 min-w-11 items-center break-all underline underline-offset-4 hover:text-[#fff6e5]">{SUPPORT_EMAIL}</a>
-              </p>
-            </div>
+            {showFeedback && (
+              <div className="grid max-w-sm rounded-xl border border-[#f2d7af55] bg-[#183743] text-center">
+                <SafeLink href="/feedback" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-t-xl bg-[#e2cda9] px-3 font-semibold text-[#132b35] hover:bg-[#f0dcbb]">
+                  <TasteIcon name="feedback" size={18} />
+                  Give us feedback
+                </SafeLink>
+                <a href={SUPPORT_EMAIL_HREF} className="flex min-h-11 flex-wrap items-center justify-center gap-x-1 px-2 py-1 text-sm text-[#e9dfcb] hover:text-[#fff6e5]">
+                  Need help? Email <span className="underline underline-offset-4">{SUPPORT_EMAIL}</span>
+                </a>
+              </div>
+            )}
           </div>
           <nav aria-label="Footer" className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3">
             {groups.map(group => (

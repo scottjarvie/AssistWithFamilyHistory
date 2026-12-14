@@ -67,7 +67,7 @@ export default function AiSetupPage() {
               <h3 className="font-display text-2xl font-semibold">Claude</h3>
               <ol className="mt-4 list-decimal space-y-3 pl-6 text-muted-foreground">
                 <li>
-                  Open <SafeAnchor className="inline-flex min-h-6 items-center text-primary underline" href="https://claude.ai/plugins">Plugins</SafeAnchor> in
+                  Open <SafeAnchor className="inline-flex min-h-11 items-center text-primary underline" href="https://claude.ai/plugins">Plugins</SafeAnchor> in
                   the sidebar and look for connectors. If your sidebar still says Customize, use Customize → Connectors.
                 </li>
                 <li>Choose Add custom connector or the custom Web option. Paste the address above, including <code>/mcp</code>.</li>

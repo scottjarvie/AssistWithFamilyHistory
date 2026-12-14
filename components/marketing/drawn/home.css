@@ -429,12 +429,7 @@
   justify-content: center;
   text-decoration: underline;
 }
-@media (min-width: 768px) and (pointer: fine) {
-  .fh-ai-note a {
-    min-height: 24px;
-    min-width: 0;
-  }
-}
+
 .fh-dialog {
   max-height: 90dvh !important;
   display: flex !important;
@@ -688,7 +683,7 @@
 .fh-faq .fh-more-faq { border: 0; background: transparent; }
 .fh-more-faq > summary { text-decoration: underline; color: var(--evidence); }
 .fh-ideas-page :is(header p, header h1, li, dt, dd, main > p) { color: inherit; }
-.fh-ideas-page ol > li { background: var(--card); border-color: var(--border); scroll-margin-top: 90px; }
+.fh-ideas-page > div > ol > li { background: var(--card); border-color: var(--border); scroll-margin-top: 90px; }
 .fh-ideas-page header p, .fh-ideas-page dd { color: var(--muted-foreground); }
 @media(min-width:600px) {
   .fh-record-map ul { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -1315,8 +1310,4 @@
 .fh-other-ways.fh-disclosure { border: 0; border-block: 1px solid var(--border); border-radius: 0; background: transparent; }
 .fh-freedom-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 10px; }
 
-/* R4 · Prompt ladder on the home, /ai and Ideas (Law 30). */
-.heritage-prompts .heritage-ladder { margin-top: 14px; }
-.heritage-prompts .awk-ladder-text { font-family: var(--font-newsreader), Georgia, serif; font-size: 18px; line-height: 1.4; color: var(--foreground); }
-.heritage-prompts .awk-ladder-art .folio-icon { width: 28px; height: 28px; }
 .heritage-prompts + .fh-connect { margin-top: 8px; }

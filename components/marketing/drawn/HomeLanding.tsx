@@ -83,7 +83,8 @@ export function HomeLanding() {
       <DrawingDefs />
       <section className="fh-hero fh-width" aria-labelledby="fh-hero-heading">
         <div className="fh-hero-copy">
-          <h1 id="fh-hero-heading">Assist your AI to assist you with <em>your family history.</em></h1>
+          <span className="mb-3 block text-balance font-semibold text-primary">Assisting your AI to assist you with family history.</span>
+          <h1 id="fh-hero-heading">Every family story <em>starts with a clue.</em></h1>
           <p>
             A private vault your AI can read and add to, with every ancestor tied
             to the record behind them.

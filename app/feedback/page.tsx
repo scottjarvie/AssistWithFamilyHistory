@@ -10,7 +10,7 @@ export const metadata = createPageMetadata({
 
 export default function FeedbackPage() {
   return (
-    <MarketingPage>
+    <MarketingPage showFeedback={false}>
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl space-y-6 px-4 pt-28 pb-16 sm:px-6">
         <h1 className="text-5xl font-bold sm:text-6xl">Feedback</h1>
         <p className="text-lg text-muted-foreground">

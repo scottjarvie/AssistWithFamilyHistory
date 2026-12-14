@@ -1,4 +1,4 @@
-// assist-taste-kit-ui v0.2.1 sha256:6a366b35c815dcf8e0d5139fe083c15cc25b8e394149fccf11a317f173086101
+// assist-taste-kit-ui v0.2.2 sha256:e3af66bbf9c8bddc53e91bd9f99db7cf4e49aa01bd1a60b8f07428bdc22925cd
 // Synced from assistwithlife shared/taste-kit/TasteKit.tsx. Do not edit here; change it upstream and re-sync.
 "use client";
 
@@ -22,10 +22,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   APPEARANCE_CHOICES,
+  bindFamilyRailEdge,
   TASTE_PRESS_HOLD_MS,
   TASTE_TOUCH_TIP_LINGER_MS,
   createPressHold,
@@ -33,10 +35,9 @@ import {
   isOutsidePress,
   menuKeyAction,
   overflowLabel,
-  pageCount,
   pageHref,
   pageItems,
-  pageRangeLabel,
+  paginationState,
   placeAnchoredMenu,
   promptLevelLabel,
   PROMPT_LADDER_SCALE,
@@ -55,7 +56,7 @@ import { TasteIcon, UniversalProDiamond, type TasteIconName } from "./icons";
  * React only, no Radix, no icon library. Styles live in taste-kit.css under the `awk-` prefix and
  * read AW-TOKENS v1 roles with fallbacks, so every site keeps its own palette and personality.
  */
-export const TASTE_UI_VERSION = "0.2.1";
+export const TASTE_UI_VERSION = "0.2.2";
 
 export { UniversalProDiamond, TasteIcon };
 export type { TasteIconName };
@@ -284,6 +285,12 @@ export type IconActionButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>
   /** A small dot that says "this has a value" (an active search, unread). */
   badge?: ReactNode;
   side?: TipSide;
+  /**
+   * Classes for the outer `.awk-tipwrap`, which holds the button and its tooltip. Position the
+   * component here (`--awk-iconbtn-position`, or `absolute top-2 right-2`), never on the button:
+   * an absolute button inside its wrapper leaves the wrapper and the tooltip behind (0.2.2).
+   */
+  wrapperClassName?: string;
 };
 
 /**
@@ -301,6 +308,7 @@ export function IconActionButton({
   badge,
   side,
   className,
+  wrapperClassName,
   type,
   ...rest
 }: IconActionButtonProps) {
@@ -319,7 +327,7 @@ export function IconActionButton({
     if (typeof own === "function") handlers[key] = chain(own as (event: unknown) => void, (triggerProps as Record<string, unknown>)[key] as (event: unknown) => void);
   }
   return (
-    <span className="awk-tipwrap" data-show-label={showLabel}>
+    <span className={cx("awk-tipwrap", wrapperClassName)} data-show-label={showLabel}>
       {href ? (
         <a
           {...(rest as Record<string, unknown>)}
@@ -1390,6 +1398,18 @@ export function PromptLadder({
 }
 
 // =============================================================================================
+// Family rail edge (Taste Law 34, kit 0.2.2)
+// =============================================================================================
+
+/**
+ * Keeps a phone family rail's fade on the gap after the last whole label, never on a word. Pass the
+ * ref of the `.awk-familyrail-track` element. Re-binds when `deps` change (for example the items).
+ */
+export function useFamilyRailEdge(track: RefObject<HTMLElement | null>, deps: readonly unknown[] = []) {
+  useEffect(() => (track.current ? bindFamilyRailEdge(track.current) : undefined), [track, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+// =============================================================================================
 // Pagination (Taste Law 33)
 // =============================================================================================
 
@@ -1404,6 +1424,13 @@ export type PaginationProps = {
   /** Without a total: how many items this page shows, and whether another page follows. */
   shown?: number;
   hasNext?: boolean;
+  /**
+   * The rows this page really renders. Pass it whenever you can: 0 rows on a page after the first
+   * shows "Page 2 is past the end of this list." with links back, never a false range.
+   */
+  rowsShown?: number;
+  /** The list stopped loading (a read budget, "Keep looking"): says "No more loaded yet." with links. */
+  paused?: boolean;
   /** The current address. Filters, sort and view in `search` are kept on every page link. */
   pathname: string;
   search?: string;
@@ -1418,6 +1445,8 @@ export type PaginationProps = {
 /**
  * Real pages with real addresses, instead of "Load more": "1–60 of 913", previous, next and page
  * numbers when the total is known. Phones show the first, current and last page on one line.
+ * Past the end, on a page with no rows, or while paused it prints no range: one honest line and
+ * 44px links to page 1 and the last real page (kit 0.2.2).
  */
 export function Pagination({
   page,
@@ -1425,6 +1454,8 @@ export function Pagination({
   total,
   shown,
   hasNext = false,
+  rowsShown,
+  paused = false,
   pathname,
   search = "",
   pageParam = "page",
@@ -1432,12 +1463,24 @@ export function Pagination({
   label = "Pages",
   className,
 }: PaginationProps) {
-  const last = total === undefined ? null : pageCount(total, pageSize);
-  const current = Math.max(1, last === null ? Math.floor(page) || 1 : Math.min(Math.floor(page) || 1, last));
-  const range = pageRangeLabel({ page: current, pageSize, total, shown });
-  const next = last === null ? hasNext : current < last;
+  const state = paginationState({ page, pageSize, total, shown, rowsShown, hasNext, paused });
   const href = (target: number) => pageHref(pathname, search, target, pageParam);
   const link = ({ children, ...props }: PageLinkProps) => (renderLink ? renderLink({ ...props, children }) : <a {...props}>{children}</a>);
+  if (state.kind === "notice") {
+    return (
+      <nav className={cx("awk-pagination", "awk-pagination--notice", className)} aria-label={label} data-state={state.reason}>
+        <p className="awk-page-notice">{state.message}</p>
+        {state.links.length ? (
+          <ul className="awk-page-list awk-page-escapes">
+            {state.links.map((escape) => (
+              <li key={escape.page}>{link({ href: href(escape.page), className: "awk-page awk-page--escape", children: escape.label })}</li>
+            ))}
+          </ul>
+        ) : null}
+      </nav>
+    );
+  }
+  const { page: current, last, range, hasNext: next } = state;
   const step = (direction: "prev" | "next", enabled: boolean) => {
     const name = direction === "prev" ? "Previous page" : "Next page";
     const content = (
