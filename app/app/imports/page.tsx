@@ -333,10 +333,7 @@ export default function ImportsPage() {
       </section>
 
       <section aria-labelledby="recent-imports-heading" className="mt-10">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="recent-imports-heading" className="font-display text-2xl font-semibold text-ink">Recent imports</h2>
-          <p className="text-sm text-pencil">The latest captures already merged into the research vault.</p>
-        </div>
+        <h2 id="recent-imports-heading" className="font-display text-2xl font-semibold text-ink">Recent imports</h2>
         {recentImports.length === 0 ? (
           <p className="mt-3 border-y border-dashed border-border py-8 text-center text-sm text-pencil">
             No capture packages imported yet.

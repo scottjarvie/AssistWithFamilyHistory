@@ -61,9 +61,6 @@ export default function AboutPage() {
             <h1 className="font-display text-4xl font-semibold leading-[1.04] text-foreground sm:text-5xl">
               About Assist With Family History
             </h1>
-            <p className="mt-4 text-xl text-muted-foreground">
-              A different approach to family history tools
-            </p>
           </header>
 
           <section className="py-10" aria-labelledby="about-mission">
