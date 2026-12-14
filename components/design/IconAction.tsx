@@ -21,7 +21,7 @@ export type IconActionProps =
   | (Common & { href?: undefined } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "className" | "aria-label">);
 
 const BASE =
-  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 md:min-h-9 md:min-w-9 md:px-2.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 md:px-2.5";
 const TONES = {
   quiet: "text-foreground hover:bg-muted",
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",

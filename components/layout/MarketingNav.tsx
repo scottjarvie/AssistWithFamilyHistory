@@ -96,7 +96,7 @@ export function MarketingNav() {
             <SafeLink prefetch={false} href="/" aria-label="Assist With Family History home" className="flex min-h-11 items-center gap-2">
               <SiteMark className="h-8 w-8 shrink-0 rounded-lg border sm:h-10 sm:w-10" />
               <span className="whitespace-nowrap font-semibold leading-none" data-display="true">
-                <span className="hidden min-[400px]:block text-[10px] font-semibold tracking-wide text-muted-foreground">Assist With</span>
+                <span className="hidden min-[400px]:block text-[10px] font-semibold tracking-wide text-muted-foreground">Assist With</span>{" "}
                 <span className="text-lg sm:text-xl">Family History</span>
               </span>
             </SafeLink>

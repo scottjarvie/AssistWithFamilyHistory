@@ -412,8 +412,8 @@
 .collection-search:has(form:only-child) {grid-template-columns:minmax(0,1fr)}
 input::placeholder,textarea::placeholder {color:var(--muted-foreground);opacity:1}
 @media (min-width: 768px) and (pointer: fine) {
- .collection-workspace button, .collection-workspace select, .collection-workspace summary { min-height:36px; }
- .collection-workspace input:not([type=checkbox]):not([type=radio]), .collection-workspace select { height:36px; }
+ .collection-workspace button, .collection-workspace select, .collection-workspace summary { min-height:44px; }
+ .collection-workspace input:not([type=checkbox]):not([type=radio]), .collection-workspace select { height:44px; }
 }
 
 /* Research comparison keeps full cells; List/Grid disclose their detailed work. */

@@ -12,9 +12,17 @@ export function menuRowIndex(key: string, current: number, count: number): numbe
 
 const ROWS = 'a[href], button:not([disabled]):not([tabindex="-1"]), summary';
 
+/** Inside a closed fold. Browsers still give such a row a box, but it cannot take focus. */
+export function isFolded(row: Element): boolean {
+  for (let fold = row.closest("details:not([open])"); fold; fold = fold.parentElement?.closest("details:not([open])") ?? null) {
+    if (row.tagName !== "SUMMARY" || row.parentElement !== fold) return true;
+  }
+  return false;
+}
+
 /** Rows on screen. The sheet's own close button is a direct child of the menu and is not a row. */
 function visibleRows(menu: HTMLElement): HTMLElement[] {
-  return [...menu.querySelectorAll<HTMLElement>(ROWS)].filter(row => row.parentElement !== menu && row.getClientRects().length > 0);
+  return [...menu.querySelectorAll<HTMLElement>(ROWS)].filter(row => row.parentElement !== menu && !isFolded(row) && row.getClientRects().length > 0);
 }
 
 /** Scroll only the menu's own scroller, so the page behind it never moves. */

@@ -713,6 +713,8 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
 
   const filtered=Object.entries(filters).some(([key,value])=>key!=="item"&&value);
   const empty=!loading&&!filtered&&items.length===0&&listDone;
+  // Null while counts are unavailable: the way in stays, without a number.
+  const waitingSuggestions=serverCounts?serverCounts.suggestions:null;
   const loadMoreItems=()=>void loadItems(true,listCursor);
   const countLabel=(n=0)=>`${n.toLocaleString("en-US")}${totals?.exact?"":"+"}`;
 
@@ -765,7 +767,7 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
     {showNew&&<div className="mb-5"><NewDirectiveForm onCreated={handleCreated} onClose={()=>setShowNew(false)}/></div>}
     {preview&&<p className="mb-4 text-xs text-annotation">Synthetic preview: all writes are disabled; no backend connected.</p>}
     {loading&&!hasLoaded?<QueueLoading/>:problem?<QueueProblemCard problem={problem} onRetry={()=>void loadItems()}/>:<>
-      {empty&&!showNew?<section className="border-y border-border-subtle py-8 text-center"><Archive className="mx-auto size-10 text-primary"/><h2 className="mt-3 font-display text-2xl font-semibold">Nothing waiting</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Write down a question for your AI, such as “Find where Grandma Ruth was baptized” or “Compare the two birth dates for Thomas”.</p><Button onClick={()=>setShowNew(true)} className="mt-4 min-h-11"><Plus/>Add to Queue</Button><p className="mt-2 text-sm"><SafeLink href="/app/queue?archived=true" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">Show archived</SafeLink></p></section>:null}
+      {empty&&!showNew?<section className="border-y border-border-subtle py-8 text-center"><Archive className="mx-auto size-10 text-primary"/><h2 className="mt-3 font-display text-2xl font-semibold">{waitingSuggestions?"No requests yet":"Nothing waiting"}</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Write down a question for your AI, such as “Find where Grandma Ruth was baptized” or “Compare the two birth dates for Thomas”.</p><div className="mt-4 flex flex-wrap justify-center gap-2">{waitingSuggestions!==0&&<Button variant="outline" className="min-h-11" onClick={()=>applyFilters({suggestions:"true"})}>AI suggestions{waitingSuggestions!==null&&<>{" "}<span className="figure">{waitingSuggestions.toLocaleString("en-US")}</span></>}</Button>}<Button onClick={()=>setShowNew(true)} className="min-h-11"><Plus/>Add to Queue</Button></div><p className="mt-2 text-sm"><SafeLink href="/app/queue?archived=true" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">Show archived</SafeLink></p></section>:null}
       {!empty&&<div ref={collection} tabIndex={-1} aria-label="Queue items" className="min-w-0 scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><QueueCollection items={visibleItems} totals={totals} busy={loading} sortedByServer={!preview} counts={serverCounts} filters={filters} selectedId={selectedId} preferenceKey={preferenceKey} onFilters={applyFilters} onSelect={selectItem} onChanged={itemChanged} onReload={reloadRow} onOrderChange={acceptOrder} onLoadMore={listDone||loadingMore||loading?undefined:loadMoreItems}/>{loading&&<p role="status" className="text-sm text-muted-foreground">Loading…</p>}{loadingMore&&<p role="status" className="mt-2 text-sm text-muted-foreground">Loading more…</p>}</div>}
 
     </>}

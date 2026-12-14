@@ -20,8 +20,8 @@ import { pageOfRows } from "@/lib/collections/pageRows";
 import { COLLECTION_PAGE_SIZE, useCollectionPage } from "./useCollectionPage";
 import { SINGLE_DENSITY, useCollectionPreferences, type CollectionView } from "./useCollectionPreferences";
 
-const viewSwitchTargets = "[&_button]:min-h-11 md:pointer-fine:[&_button]:min-h-9";
-const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+const viewSwitchTargets = "[&_button]:min-h-11";
+const touchHeight = "min-h-11";
 
 type CollectionHeading = {
   title: string;
@@ -188,7 +188,7 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
       {edited && <><Button variant="outline" className="min-h-11" onClick={() => active && applyView(active)}>Discard changes</Button><Button variant="outline" className="min-h-11" onClick={event => { modalOrigin.current=event.currentTarget; setNewName(""); setSaveOpen(true); }}>Save as a view</Button></>}
     </div>}
     <div className={`collection-toolbar ${compactPanel ? "" : "mb-2 flex items-start gap-2"}`}><div className="min-w-0 flex-1">{searchControls}</div>
-      <details ref={options} onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative shrink-0"}><summary className={`${control} inline-flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden`}><SlidersHorizontal className="size-4" aria-hidden/><span className={compactPanel?"":"max-sm:sr-only"}>Options</span>{arranged > 0 && <span className="figure text-xs text-muted-foreground">{arranged}<span className="sr-only"> in use</span></span>}</summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72"}>
+      <details ref={options} onKeyDown={(e) => { if(e.key === "Escape") { e.currentTarget.removeAttribute("open"); e.currentTarget.querySelector("summary")?.focus(); } }} name={`${id}-menu`} className={compactPanel?"w-full":"relative shrink-0"}><summary className={`${control} inline-flex min-w-11 cursor-pointer list-none items-center justify-center gap-2 [&::-webkit-details-marker]:hidden`}><SlidersHorizontal className="size-4" aria-hidden/><span className={compactPanel?"":"max-sm:sr-only"}>Options</span>{arranged > 0 && <span className="figure text-xs text-muted-foreground">{arranged}<span className="sr-only"> in use</span></span>}</summary><div className={compactPanel?"mt-2 w-full min-w-0 rounded-lg border border-border bg-card p-4":"fixed inset-x-4 bottom-4 z-30 max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover p-4 shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72"}>
         <Button className={compactPanel?"ml-auto flex min-h-11":"sticky top-0 z-10 ml-auto flex min-h-11 bg-popover"} variant="ghost" onClick={closeOptions}>Close options</Button>
         <ViewSwitch options={LIST_GRID_TABLE} value={shownView} onChange={view => update({ view })} className={viewSwitchTargets} />
         {groups.length > 0 && <label className="mt-2 block text-sm">Group <select aria-label="Group records" className={`${control} mt-1 w-full`} value={group?.key || ""} onChange={e=>update({group:e.target.value})}><option value="">None</option>{groups.map(option=><option key={option.key} value={option.key}>{option.label}</option>)}</select></label>}

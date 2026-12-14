@@ -16,7 +16,7 @@ export type CollectionFacet = {
 };
 
 const rail = "min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
-const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+const touchHeight = "min-h-11";
 const pill = `inline-flex ${touchHeight} max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
 const idle = "border-edge bg-card text-muted-foreground hover:text-foreground";
 const selected = "border-primary bg-secondary font-medium text-foreground";
@@ -62,14 +62,14 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
       <IconAction type="submit" icon={<Search/>} label={searchLabel} tone="primary"/>
       {pickers.length > 0 && <IconTip label="Filters" className="md:hidden"><Button
         type="button" aria-label="Filters" variant="outline" data-narrowed={pickers.some(f=>f.kind!=="order" && !!values[f.key])} aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
-        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 shrink-0 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
+        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 min-w-11 shrink-0 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
       ><SlidersHorizontal aria-hidden="true" className="size-4" /><span className="sr-only">Filters</span></Button></IconTip>}
     </form>
 
     {(pickers.length > 0 || active.length > 0 || anyActive) && <div className={`min-w-0 items-center gap-2 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
       <div className={`flex flex-1 ${rail}`}>
-        {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Remove search filter: ${query}`} title={query}>
-          <span className="shrink-0 text-muted-foreground">Search</span><span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
+        {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Search ${query}. Remove search filter`} title={query}>
+          <span className="shrink-0 text-muted-foreground">Search</span>{" "}<span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
         {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} ${selected}`} aria-label={`Remove ${facet.label} filter`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
@@ -93,7 +93,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
             </span>;
           })}
         </div>}
-        {!mobileExpanded && pickers.filter(facet => values[facet.key]).map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} ${selected} md:hidden`}>
+        {!mobileExpanded && pickers.filter(facet => values[facet.key]).map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`${facet.label}: ${valueLabel(facet)}. Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} ${selected} md:hidden`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>)}
       </div>

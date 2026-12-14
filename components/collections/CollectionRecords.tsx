@@ -7,7 +7,7 @@ import { SafeLink } from "@/components/layout/SafeLink";
 import type { CollectionColumn } from "./types";
 import type { CollectionView } from "./useCollectionPreferences";
 
-const touchHeight = "min-h-11 md:pointer-fine:min-h-9";
+const touchHeight = "min-h-11";
 
 function RecordLink({ href, children }: { href: string | null; children: ReactNode }) {
   return href ? (
@@ -101,8 +101,8 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
             {columns.map(column => <th key={column.key} title={column.label} scope="col" className={column.numeric ? "text-right" : ""}
               aria-sort={sortKey === column.key ? descending ? "descending" : "ascending" : undefined}>
               {column.sortValue ? <button type="button" className={`${touchHeight} w-full text-inherit [text-align:inherit]`}
-                onClick={() => onSort(column.key)} aria-label={column.label}>
-                {column.headerLabel || column.label}{sortKey === column.key ? descending ? " ↓" : " ↑" : ""}
+                onClick={() => onSort(column.key)} aria-label={column.headerLabel && column.headerLabel !== column.label ? `${column.headerLabel} (${column.label})` : column.label}>
+                {column.headerLabel || column.label}{sortKey === column.key && <span aria-hidden="true">{descending ? " ↓" : " ↑"}</span>}
               </button> : column.headerLabel || column.label}
             </th>)}
           </tr>

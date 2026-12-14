@@ -52,7 +52,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
     // A count is only shown when the server proved it for the whole tree.
     count: stateCounts && totalIsExact ? stateCounts[value] ?? 0 : undefined,
   }));
-  const action = <IconAction tone="primary" icon={<Plus/>} href="/app/people/new" label={firstStartEligible ? "Add someone you know" : "Add a person"}/>;
+  const action = <IconAction tone="primary" icon={<Plus/>} href={firstStartEligible ? "/app/people/new" : "/app/imports"} label={firstStartEligible ? "Add someone you know" : "Import a FamilySearch capture"}/>;
 
   return <div className="min-w-0 p-4 sm:p-8">
     <CollectionWorkspace
@@ -80,7 +80,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
       emptyState={busy ? null : filtered ? (
         <div className="flex flex-wrap items-center gap-x-4 rounded-lg border border-dashed border-border bg-card px-4 py-2">
           <p className="text-sm text-muted-foreground">No people match this view.</p>
-          <Button asChild variant="link" className="min-h-11 px-0 md:pointer-fine:min-h-9"><Link href="/app/people">Reset filters</Link></Button>
+          <Button asChild variant="link" className="min-h-11 px-0"><Link href="/app/people">Reset filters</Link></Button>
         </div>
       ) : firstStartEligible ? (
         <section className="rounded-lg border border-dashed border-border bg-card px-4 py-8 text-center">
