@@ -1,4 +1,4 @@
-// assist-admin-command-center-contract v1.0.0 sha256:f10a72fe71d7e08142b1cda071507988f74765e7faf4d7f8506ee505a99f640a
+// assist-admin-command-center-contract v1.1.0 sha256:bee72ea0d685f2fd0f92120081c27c506f01104c85ed362ac740b291bd33bc3a
 // Synced from assistwithlife shared/admin-command-center/contract.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family Admin Command Center — the framework-free contract. Canonical copy lives in
@@ -13,7 +13,7 @@
  * "NaN" or crashes a page.
  */
 
-export const ADMIN_COMMAND_CENTER_CONTRACT_VERSION = "1.0.0";
+export const ADMIN_COMMAND_CENTER_CONTRACT_VERSION = "1.1.0";
 
 // Object.hasOwn, captured once and typed here so sites whose Convex tsconfig uses lib ES2021 still
 // compile, and so a replaced Object.prototype.hasOwnProperty never changes how own keys are read.
@@ -118,6 +118,9 @@ export type AdminHeroMetric = {
 export type AdminRosterEntry = {
   id: string;
   label: string;
+  /** Optional identity for matching accounts across sources. Omitted from the display summary. */
+  email?: string | null;
+  role?: string;
   /** Where the admin role comes from, e.g. "ADMIN_USER_IDS" or "Clerk role". */
   source?: string;
   since?: number | null;
@@ -128,7 +131,7 @@ export type AdminRosterStatus = "ok" | "empty" | "multiple";
 export type AdminRosterSummary = {
   admins: readonly AdminRosterEntry[];
   count: number;
-  /** Every Assist site expects exactly one admin. */
+  /** Legacy grouping threshold. Multiple admins are allowed. */
   expectedCount: number;
   status: AdminRosterStatus;
   message: string;
@@ -193,6 +196,19 @@ export type AdminUsageData = {
   daily: readonly AdminDailySeries[];
   topAccounts: readonly AdminTopAccount[];
   failingUploads: readonly AdminFailingUpload[];
+};
+
+export const ADMIN_USAGE_PERIODS = ["7d", "30d", "year", "lifetime"] as const;
+export type AdminUsagePeriod = typeof ADMIN_USAGE_PERIODS[number];
+export const ADMIN_USAGE_PERIOD_LABELS: Record<AdminUsagePeriod, string> = {
+  "7d": "7 days", "30d": "30 days", year: "Year", lifetime: "Lifetime",
+};
+export type AdminUsageOptions = {
+  /** Controlled period. Omit to switch locally between supplied snapshots. */
+  period?: AdminUsagePeriod;
+  onPeriodChange?: (period: AdminUsagePeriod) => void;
+  dataByPeriod?: Partial<Record<AdminUsagePeriod, AdminUsageData>>;
+  onRefresh?: () => void | Promise<void>;
 };
 
 export type AdminAiToolUsage = { tool: string; calls: number; errors: number; p95Ms?: number | null };
@@ -295,40 +311,58 @@ export const ADMIN_SITE_MIN_EXTRAS = 6;
 
 // ---- Admin roster -------------------------------------------------------------------
 
-/**
- * Judge who holds admin. Every Assist site expects exactly one: none means the admin pages stay
- * closed (amber), more than one is a red flag to review. Read-only: this only describes.
- * Duplicate ids count once; entries without a usable id are ignored.
- */
+/** Combine display rows by id or email, never by a shared name. No access decisions use this. */
 export function evaluateAdminRoster(admins: unknown, expectedCount = 1): AdminRosterSummary {
   const expected = isFiniteNumber(expectedCount) && expectedCount >= 1 ? Math.floor(expectedCount) : 1;
-  const seen = new Set<string>();
-  const clean: AdminRosterEntry[] = [];
+  const field = (entry: unknown, key: string) => {
+    const value = own<unknown>(entry, key);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  // A later row can connect an earlier key-only row to an email-only identity.
+  const groups = new Map<string, Set<string>>();
+  const rows: AdminRosterEntry[] = [];
   for (const entry of Array.isArray(admins) ? admins : []) {
-    const id = own<unknown>(entry, "id");
-    if (typeof id !== "string" || !id.trim() || seen.has(id)) continue;
-    seen.add(id);
-    const label = own<unknown>(entry, "label");
-    const source = own<unknown>(entry, "source");
+    const id = field(entry, "id");
+    if (!id) continue;
+    const label = field(entry, "label") || id;
+    const email = field(entry, "email") || (/^[^@\s]+@[^@\s]+$/.test(label) ? label : "");
+    const key = id.toLowerCase();
+    const alias = email.toLowerCase();
+    const byEmail = groups.get(alias);
+    const group = groups.get(key) ?? byEmail ?? new Set<string>();
+    if (byEmail && byEmail !== group) {
+      for (const other of byEmail) {
+        group.add(other);
+        groups.set(other, group);
+      }
+    }
+    group.add(key);
+    groups.set(key, group);
+    if (alias) {
+      group.add(alias);
+      groups.set(alias, group);
+    }
     const since = own<unknown>(entry, "since");
-    clean.push({
-      id,
-      label: typeof label === "string" && label.trim() ? label : id,
-      ...(typeof source === "string" && source ? { source } : {}),
-      ...(isFiniteNumber(since) ? { since } : {}),
-    });
+    rows.push({ id, label, source: field(entry, "source"), role: field(entry, "role"), since: isFiniteNumber(since) ? since : null });
   }
-  const count = clean.length;
+
+  const people = new Map<Set<string>, AdminRosterEntry>();
+  for (const row of rows) {
+    const group = groups.get(row.id.toLowerCase())!;
+    const person = people.get(group) ?? { id: row.id, label: row.label };
+    for (const key of ["source", "role"] as const) {
+      const value = row[key];
+      if (value && !person[key]?.split(" · ").includes(value)) {
+        person[key] = person[key] ? `${person[key]} · ${value}` : value;
+      }
+    }
+    if (row.since != null && (person.since == null || row.since < person.since)) person.since = row.since;
+    people.set(group, person);
+  }
+  const count = people.size;
   const status: AdminRosterStatus = count === 0 ? "empty" : count > expected ? "multiple" : "ok";
-  const message =
-    status === "empty"
-      ? "No admin is set up on this site, so the admin pages stay closed to everyone."
-      : status === "multiple"
-        ? `${count} people hold admin here. Assist sites expect exactly ${expected}; check who should.`
-        : expected === 1
-          ? "One admin, as expected."
-          : `${count} of ${expected} expected admins.`;
-  return { admins: Object.freeze(clean), count, expectedCount: expected, status, message };
+  const message = count ? `${count} admin${count === 1 ? "" : "s"}` : "No admin set up";
+  return { admins: Object.freeze([...people.values()]), count, expectedCount: expected, status, message };
 }
 
 // ---- Health lights ------------------------------------------------------------------
@@ -400,11 +434,8 @@ export function evaluateHealthLights(signals: unknown, thresholds: Partial<Admin
     const accounts = own<unknown>(s, "accounts");
     const admins = own<unknown>(s, "admins");
     if (!isFiniteNumber(accounts) || !isFiniteNumber(admins)) return light("users", "amber", NOT_REPORTED);
-    const expected = own<unknown>(s, "expectedAdmins");
-    const want = isFiniteNumber(expected) && expected >= 1 ? Math.floor(expected) : 1;
     const people = `${formatCompactNumber(accounts)} account${accounts === 1 ? "" : "s"}`;
     if (admins < 1) return light("users", "amber", `${people} · no admin set up`);
-    if (admins > want) return light("users", "red", `${people} · ${formatCompactNumber(admins)} admins`);
     return light("users", "green", `${people} · ${admins === 1 ? "1 admin" : `${formatCompactNumber(admins)} admins`}`);
   })();
 
@@ -632,6 +663,11 @@ export function formatRelativeTime(ms: unknown, now: unknown): string {
   if (abs >= 30 * 86_400_000) return formatShortDate(ms);
   const text = abs < 3_600_000 ? `${Math.round(abs / 60_000)} min` : abs < 86_400_000 ? `${Math.round(abs / 3_600_000)} h` : `${Math.round(abs / 86_400_000)} d`;
   return diff >= 0 ? `${text} ago` : `in ${text}`;
+}
+
+/** Activity cannot be in the future. Keep formatRelativeTime bidirectional for deadlines. */
+export function formatPastTime(ms: unknown, now: unknown): string {
+  return isFiniteNumber(ms) && isFiniteNumber(now) && ms > now ? "Just now" : formatRelativeTime(ms, now);
 }
 
 /** 0–1 share of a quota, clamped; null when there is no usable quota. */

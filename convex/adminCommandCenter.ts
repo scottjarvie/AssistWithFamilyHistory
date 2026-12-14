@@ -1,3 +1,4 @@
+import { modelLabel } from "../lib/mcp/reportedModel";
 import { v } from "convex/values";
 import {
   STORAGE_ACCOUNT_METRIC, STORAGE_BREAKDOWN_METRIC, STORAGE_PERSON_METRIC,
@@ -20,7 +21,7 @@ import {
 import { query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/adminGuard";
-import { ADMIN_DAY_MS, mergeDailyRollupRows, utcDayKey, utcDayRange } from "./lib/adminCommandCenter/convexGuard";
+import { ADMIN_DAY_MS, ADMIN_DAILY_RETENTION_DAYS, mergeDailyRollupRows, utcDayKey, utcDayRange } from "./lib/adminCommandCenter/convexGuard";
 import {
   evaluateAdminRoster,
   type AdminActivityItem,
@@ -50,6 +51,7 @@ export { maskAccountId };
 
 const HOUR_MS = 3_600_000;
 const ROLLUP_SOURCE = "TRUST_BOUNDARY_SUPER_ADMIN_IDS";
+const MODEL_ACTIVITY_LIMIT = 500;
 
 /** Friendly names for the counted record types. */
 export const RECORD_TYPE_LABELS: Readonly<Record<string, string>> = {
@@ -67,7 +69,7 @@ function rosterIds(): string[] {
 }
 
 function rosterEntries(): AdminRosterEntry[] {
-  return rosterIds().map((id) => ({ id: maskAccountId(id), label: `Account ${maskAccountId(id)}`, source: ROLLUP_SOURCE, since: null }));
+  return rosterIds().map((id) => ({ id, label: `Account ${maskAccountId(id)}`, source: ROLLUP_SOURCE, since: null }));
 }
 
 // ---- adminDaily readers --------------------------------------------------------------
@@ -199,6 +201,15 @@ export const shell = query({
   },
 });
 
+/** Configured identities for the server-side Clerk roster lookup. No email or auth token is returned. */
+export const rosterAccountIds = query({
+  args: {},
+  handler: async (ctx): Promise<string[]> => {
+    await requireAdmin(ctx);
+    return rosterIds();
+  },
+});
+
 export const overview = query({
   args: {},
   handler: async (ctx): Promise<AdminOverviewData> => {
@@ -243,7 +254,11 @@ export const overview = query({
       ...trees.map((r) => ({ id: r._id, at: r._creationTime, kind: "other" as const, title: "Tree import", detail: `${r.nextBatchIndex} batches` })),
     ].sort((a, b) => b.at - a.at).slice(0, 15);
 
-    return { generatedAt: now, heroes, roster: evaluateAdminRoster(rosterEntries()), activity: items };
+    const roster = evaluateAdminRoster(rosterEntries());
+    return {
+      generatedAt: now, heroes, activity: items,
+      roster: { ...roster, admins: roster.admins.map((entry, index) => ({ ...entry, id: `${maskAccountId(entry.id)}-${index}` })) },
+    };
   },
 });
 
@@ -268,7 +283,7 @@ export const users = query({
         lastSeenAt: d.lastSeenAt ?? null,
         recordCount: r.value,
         recordCounts,
-        storedBytes: d.storedBytes ?? 0,
+        storedBytes: d.storedBytes ?? Number.NaN,
         quotaBytes: d.quotaBytes ?? null,
         aiConnections: d.aiConnections ?? 0,
       };
@@ -279,46 +294,55 @@ export const users = query({
 
 export const usage = query({
   args: {},
-  handler: async (ctx): Promise<AdminUsageData> => {
+  handler: async (ctx): Promise<AdminUsageData & {
+    measured: { storage: boolean; week: boolean; month: boolean };
+  }> => {
     await requireAdmin(ctx);
     const now = Date.now();
-    const [total, convex, dedupe, records, accounts, uploads, signups, recordsTotal, storageSeries, sessions] = await Promise.all([
-      snapshotSeries(ctx, "storage.bytes", 1, now),
-      snapshotSeries(ctx, "storage.convexBytes", 1, now),
-      snapshotSeries(ctx, "storage.dedupeSavedBytes", 1, now),
+    const [records, accounts, daily, sessions] = await Promise.all([
       latestDayRows(ctx, "records"),
       latestDayRows(ctx, "account"),
-      series(ctx, "uploads", 30, now),
-      series(ctx, "signups", 30, now),
-      snapshotSeries(ctx, "records.total", 30, now),
-      snapshotSeries(ctx, "storage.bytes", 30, now),
+      Promise.all([
+        { metric: "uploads", label: "Uploads" },
+        { metric: "signups", label: "New accounts" },
+        { metric: "records.total", label: "Records saved" },
+        { metric: "storage.bytes", label: "Stored files", format: "bytes" as const },
+      ].map(async (metric): Promise<AdminDailySeries> => ({
+        ...metric,
+        // A zero row is a measured zero. A missing day is unknown.
+        points: (await windowRows(ctx, metric.metric, ADMIN_DAILY_RETENTION_DAYS, now))
+          .filter((row) => !row.subject).map(({ day, value }) => ({ day, value })),
+      }))),
       ctx.db.query("mediaUploadSessions").order("desc").take(300),
     ]);
     const shift = (day: string, days: number) => utcDayKey(Date.parse(`${day}T00:00:00Z`) - days * ADMIN_DAY_MS);
-    const [week, month] = records.day
-      ? await Promise.all([rowsOnDay(ctx, "records", shift(records.day, 7)), rowsOnDay(ctx, "records", shift(records.day, 30))])
-      : [[], []];
+    const totalStorage = daily.find((metric) => metric.metric === "storage.bytes")?.points.at(-1);
+    const [week, month, convex, dedupe] = await Promise.all([
+      records.day ? rowsOnDay(ctx, "records", shift(records.day, 7)) : [],
+      records.day ? rowsOnDay(ctx, "records", shift(records.day, 30)) : [],
+      totalStorage ? rowsOnDay(ctx, "storage.convexBytes", totalStorage.day) : [],
+      totalStorage ? rowsOnDay(ctx, "storage.dedupeSavedBytes", totalStorage.day) : [],
+    ]);
     const before = (rows: Row[]) => new Map(rows.map((r) => [r.subject ?? "", r.value]));
     const w = before(week);
     const m = before(month);
+    const addedSince = (total: number, earlier: number | undefined) =>
+      earlier === undefined ? Number.NaN : Math.max(0, total - earlier);
     const recordsByType: AdminRecordTypeUsage[] = records.rows
       .filter((r) => r.subject && (COUNT_TABLES as readonly string[]).includes(r.subject) && r.value > 0)
       .map((r) => ({
         type: r.subject as string,
         label: RECORD_TYPE_LABELS[r.subject as string] ?? (r.subject as string),
         total: r.value,
-        added7d: w.has(r.subject as string) ? Math.max(0, r.value - (w.get(r.subject as string) ?? 0)) : 0,
-        added30d: m.has(r.subject as string) ? Math.max(0, r.value - (m.get(r.subject as string) ?? 0)) : 0,
+        added7d: addedSince(r.value, w.get(r.subject as string)),
+        added30d: addedSince(r.value, m.get(r.subject as string)),
       }))
       .sort((a, b) => b.total - a.total);
-    const daily: AdminDailySeries[] = [
-      { metric: "uploads", label: "Uploads", points: uploads },
-      { metric: "signups", label: "New accounts", points: signups },
-      { metric: "records.total", label: "Records saved", points: recordsTotal },
-      { metric: "storage.bytes", label: "Stored files", format: "bytes", points: storageSeries },
-    ];
-    const topAccounts = accounts.rows.filter((r) => r.subject)
-      .map((r) => ({ id: r.subject as string, label: `Account ${maskAccountId(r.subject as string)}`, storedBytes: r.detail?.storedBytes ?? 0, quotaBytes: r.detail?.quotaBytes ?? null, recordCount: r.value }))
+    const topAccounts = accounts.rows.flatMap((r) => {
+      const storedBytes = r.detail?.storedBytes;
+      if (!r.subject || storedBytes === undefined) return [];
+      return [{ id: r.subject, label: `Account ${maskAccountId(r.subject)}`, storedBytes, quotaBytes: r.detail?.quotaBytes ?? null, recordCount: r.value }];
+    })
       .sort((a, b) => b.storedBytes - a.storedBytes || b.recordCount - a.recordCount)
       .slice(0, 10);
     const failingUploads: AdminFailingUpload[] = [];
@@ -335,11 +359,14 @@ export const usage = query({
         ...(s.failureCode ? { reason: s.failureCode.slice(0, 80) } : {}),
       });
     }
-    const totalBytes = lastValue(total);
-    const convexBytes = Math.min(totalBytes, lastValue(convex));
+    const totalBytes = totalStorage?.value ?? 0;
+    const convexReading = convex.find((row) => !row.subject);
+    const dedupeReading = dedupe.find((row) => !row.subject);
+    const convexBytes = Math.min(totalBytes, convexReading?.value ?? 0);
     return {
       generatedAt: now,
-      storage: { convexBytes, b2Bytes: Math.max(0, totalBytes - convexBytes), quotaBytes: null, dedupeSavedBytes: lastValue(dedupe) },
+      storage: { convexBytes, b2Bytes: Math.max(0, totalBytes - convexBytes), quotaBytes: null, dedupeSavedBytes: dedupeReading?.value ?? 0 },
+      measured: { storage: Boolean(totalStorage && convexReading && dedupeReading), week: week.length > 0, month: month.length > 0 },
       recordsByType,
       daily,
       topAccounts,
@@ -350,10 +377,13 @@ export const usage = query({
 
 export const ai = query({
   args: {},
-  handler: async (ctx): Promise<AdminAiData> => {
+  handler: async (ctx): Promise<AdminAiData & {
+    reportedModels: { label: string; reports: number }[];
+    modelActivityLimit: number;
+  }> => {
     await requireAdmin(ctx);
     const now = Date.now();
-    const [calls24h, calls, errors, refusals, tools, toolErrors, clients, grants, keys, runs, trees, gedcoms] = await Promise.all([
+    const [calls24h, calls, errors, refusals, tools, toolErrors, clients, grants, keys, runs, trees, gedcoms, recentActivity] = await Promise.all([
       last24h(ctx, "ai.calls.hour", now),
       series(ctx, "ai.calls", 30, now),
       series(ctx, "ai.errors", 7, now),
@@ -366,8 +396,21 @@ export const ai = query({
       ctx.db.query("importRuns").order("desc").take(10),
       ctx.db.query("treeImports").order("desc").take(10),
       ctx.db.query("gedcomImports").order("desc").take(10),
+      ctx.db.query("agentActivity").withIndex("by_creation_time", (q) => q.gte("_creationTime", now - 7 * ADMIN_DAY_MS))
+        .order("desc").take(MODEL_ACTIVITY_LIMIT),
     ]);
     const calls7d = sum(calls.slice(-7));
+    const modelCounts = new Map<string, { label: string; reports: number }>();
+    for (const row of recentActivity) {
+      const label = row.principalKind === "mcp" ? modelLabel(row.reportedModel) : undefined;
+      if (!label) continue;
+      const key = label.toLowerCase();
+      const entry = modelCounts.get(key) ?? { label, reports: 0 };
+      entry.reports += 1;
+      modelCounts.set(key, entry);
+    }
+    const reportedModels = [...modelCounts.values()]
+      .sort((a, b) => b.reports - a.reports || a.label.localeCompare(b.label)).slice(0, 20);
     const toolErr = groupBySubject(toolErrors);
     const byTool = [...groupBySubject(tools)].map(([tool, n]) => ({ tool, calls: n, errors: toolErr.get(tool) ?? 0, p95Ms: null }))
       .sort((a, b) => b.calls - a.calls).slice(0, 40);
@@ -406,6 +449,8 @@ export const ai = query({
       },
       byTool,
       byClient,
+      reportedModels,
+      modelActivityLimit: MODEL_ACTIVITY_LIMIT,
       daily: calls,
       keys: keyRows,
       imports,

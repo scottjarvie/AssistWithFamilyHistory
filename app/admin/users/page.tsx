@@ -1,6 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { AdminUnavailable } from "@/components/admin/AdminUnavailable";
-import { AdminUsersView } from "@/components/admin/commandCenter/AdminCommandCenter";
+import { AdminUsersReport } from "@/components/admin/AdminUsersReport";
 import { adminQuery } from "@/lib/admin/server";
 
 export const dynamic = "force-dynamic";
@@ -9,5 +9,5 @@ export const dynamic = "force-dynamic";
 export default async function AdminUsersPage() {
   const data = await adminQuery(api.adminCommandCenter.users);
   if (!data) return <AdminUnavailable />;
-  return <AdminUsersView users={data.users} now={data.generatedAt} generatedAt={data.generatedAt} />;
+  return <AdminUsersReport users={data.users} generatedAt={data.generatedAt} />;
 }

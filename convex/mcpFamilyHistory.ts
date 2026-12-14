@@ -1,3 +1,4 @@
+import { modelLabel } from "../lib/mcp/reportedModel";
 import { EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES, EXTERNAL_ORIGINAL_RESERVATION_BYTES, PERSONAL_MEDIA_SOURCE_TYPES } from "../lib/media/evidenceStandard";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { isKnownDeceased } from "./lib/evidenceDecisions";
@@ -49,6 +50,14 @@ const principalValidator = v.object({
   clientId: v.string(),
   scopes: v.array(v.string()),
 });
+
+const operationArgs = {
+  principal: principalValidator,
+  grantId: v.optional(v.string()),
+  operationId: v.string(),
+  requestHash: v.string(),
+  reportedModel: v.optional(v.string()),
+};
 
 type McpPrincipal = {
   issuer: string;
@@ -618,6 +627,7 @@ async function finishOperation(
     operationId: string;
     toolName: string;
     requestHash: string;
+    reportedModel?: string;
     result: Record<string, unknown>;
     detail: string;
   },
@@ -653,6 +663,7 @@ async function finishOperation(
     statusCode: 200,
     createdAt: now,
     detail: cleanText(args.detail, "activity detail", 300),
+    reportedModel: modelLabel(args.reportedModel),
     grantId: normalizedGrantId,
     clientId: args.principal.clientId,
   });
@@ -834,6 +845,7 @@ async function operation(
     operationId: string;
     toolName: string;
     requestHash: string;
+    reportedModel?: string;
     input: any;
   },
   work: (owner: string, provenance: McpProvenance, personSaveGrantId?: Id<"mcpGrants">, grant?: Doc<"mcpGrants"> | null) => Promise<{ result: Record<string, unknown>; detail: string }>,
@@ -2728,39 +2740,39 @@ export const getRecordContext = internalQuery({
 });
 
 export const savePerson = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_person" }, async (owner, provenance, grantId) => ({ result: { person: await savePersonRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance, grantId) }, detail: "Saved a person record through MCP." })),
 });
 
 export const saveRelationship = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_relationship" }, async (owner, provenance, _personGrantId, grant) => ({ result: { relationship: await saveRelationshipRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance, grant?.boundary) }, detail: "Saved a relationship record through MCP." })),
 });
 
 export const saveEvent = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_event" }, async (owner, _provenance, _personGrantId, grant) => ({ result: { event: await saveEventRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), grant?.boundary) }, detail: "Saved an event and additive person roles through MCP." })),
 });
 
 export const saveSourceEvidence = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_source_evidence" }, async (owner, provenance, _personGrantId, grant) => ({ result: { evidence: await saveSourceEvidenceRecord(ctx, owner, await resolvePlaceKeys(ctx, owner, new Map(), args.input), provenance, grant?.boundary) }, detail: "Saved source, citation, evidence links, and source facts through MCP." })),
 });
 
 export const saveResearchWork = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_research_work" }, async (owner, provenance, _personGrantId, grant) => ({ result: { research: await saveResearchRecord(ctx, owner, args.input, provenance, grant?.boundary) }, detail: "Saved research task or finding through MCP." })),
 });
 
 export const saveStoryWork = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_story_work" }, async (owner, provenance, _personGrantId, grant) => ({ result: { story: await saveStoryRecord(ctx, owner, args.input, provenance, grant?.boundary) }, detail: "Saved story work and publication choices through MCP." })),
 });
 
 /** Fixed-shape reduction of exposure. Grant activity, record boundary, and ownership are checked
  * in this same mutation; no caller-supplied content or target status is accepted. */
 export const unpublishStory = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.object({ storyId: v.id("stories"), expectedUpdatedAt: v.number() }) },
+  args: { ...operationArgs, input: v.object({ storyId: v.id("stories"), expectedUpdatedAt: v.number() }) },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "family_history_unpublish_story" }, async (owner, _provenance, _personGrantId, grant) => {
     const row = await owned(ctx, "stories", args.input.storyId, owner, "Story");
     if (grant && grant.boundary.kind !== "whole_workspace") {
@@ -2778,7 +2790,7 @@ export const unpublishStory = internalMutation({
 });
 
 export const saveCompleteResult = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "save_complete_result" }, async (owner, provenance, grantId, grant) => {
     const cap = FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind;
     for (const [kind, rows] of Object.entries({ events: args.input.events ?? [], relationships: args.input.relationships ?? [], evidence: args.input.evidence ?? [], stories: args.input.stories ?? [] })) {
@@ -3099,7 +3111,7 @@ export const saveBatchItem = internalMutation({
  * Use save_complete_result when the caller genuinely wants all-or-nothing.
  */
 export const saveRecords = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "family_history_save_records" }, async (owner, provenance, personSaveGrantId) => {
     const input = args.input ?? {};
     const caps: Array<[string, number]> = [
@@ -3221,7 +3233,7 @@ export const saveRecords = internalMutation({
  * source that already exists. Append-only: nothing here edits earlier content.
  */
 export const addSourceContent = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: (ctx, args) => operation(ctx, { ...args, toolName: "family_history_add_source_content" }, async (owner, provenance) => {
     const source = await owned(ctx, "sources", args.input?.sourceId, owner, "Source");
     const contents = args.input?.contents;
@@ -3453,7 +3465,7 @@ export const getPersonOriginals = internalQuery({
 
 /** Reversible archive; records and their files are never deleted or purged. */
 export const archiveRecord = internalMutation({
-  args: { principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(), requestHash: v.string(), input: v.any() },
+  args: { ...operationArgs, input: v.any() },
   handler: async (ctx, args) => operation(ctx, { ...args, toolName: "family_history_archive_record" }, async (owner, _provenance, _personGrantId, grant) => {
     const tables = { person: "persons", relationship: "relationships", event: "events", source: "sources", place: "places", topic: "topics", story: "stories", research_task: "researchTasks", research_finding: "researchLog" } as const;
     const table = tables[args.input.kind as keyof typeof tables];

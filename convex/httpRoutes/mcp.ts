@@ -1,3 +1,4 @@
+import { REPORTED_MODEL_HEADERS, reportedModelFromCall, reportedModelFromHeaders, reportedModelFromMeta } from "../../lib/mcp/reportedModel";
 import { lookupRecordsSchema } from "../../lib/mcp/lookupRecords";
 import { storageWarningFor } from "../../lib/mcp/storageWarning";
 import { madeBySchema } from "../../lib/mcp/madeBy";
@@ -27,7 +28,7 @@ import { SUPPORT_EMAIL } from "../../lib/site/support";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated Convex references and SDK callbacks cross a runtime-validated MCP boundary. */
 import type { FunctionArgs, FunctionReturnType, HttpRouter } from "convex/server";
 import { EVIDENCE_STORAGE_MODES, EVIDENCE_UPLOAD_TYPES, EXTERNAL_LOCATION_KINDS } from "../../lib/media/evidenceStandard";
-import { McpServer, createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
+import { McpServer, createMcpHandler, type AuthInfo, type ServerContext } from "@modelcontextprotocol/server";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from "jose";
 import { z } from "zod";
 import { internal } from "../_generated/api";
@@ -925,6 +926,7 @@ export function createFamilyHistoryServer(
   resolution: GrantResolution,
   includeSiteBrief = false,
   oauthToken?: string,
+  modelForCall?: (context: ServerContext) => string | undefined,
 ) {
   const permitted = permittedTools(resolution, Date.now());
   const permittedNames = new Set(permitted.map((tool) => tool.name));
@@ -974,7 +976,7 @@ export function createFamilyHistoryServer(
       outline?: boolean;
       publishedSchema?: Readonly<Record<string, unknown>>;
     },
-    handler: (input: any) => Promise<any>,
+    handler: (input: any, reportedModel?: string) => Promise<any>,
   ) => {
     const tool = findTool(canonicalName);
     if (!tool || !permittedNames.has(tool.name)) return;
@@ -992,7 +994,7 @@ export function createFamilyHistoryServer(
         ? outlineInputSchema(config.inputSchema, OUTLINE_NOTE)
         : compactInputSchema(config.inputSchema, config.publishedSchema),
       annotations: config.annotations,
-    }, handler as any);
+    }, ((input: any, context: ServerContext) => handler(input, modelForCall?.(context))) as any);
   };
 
   // Real calls only; listing tools is not use. Last-used is bookkeeping, not
@@ -1026,12 +1028,13 @@ export function createFamilyHistoryServer(
     }
   };
 
-  const write = async (toolName: string, fn: any, input: Record<string, unknown>) => {
+  const write = async (toolName: string, fn: any, input: Record<string, unknown>, reportedModel?: string) => {
     try {
       const { operationId: op, ...semanticInput } = input;
       const result = toolResult(await actionCtx.runMutation(fn, {
         principal,
         grantId,
+        reportedModel,
         operationId: op,
         requestHash: await hashMcpInput({ toolName, ...semanticInput }),
         input: semanticInput,
@@ -1208,7 +1211,7 @@ export function createFamilyHistoryServer(
   registerTool("family_history_archive_record", {
     inputSchema: z.object({ operationId, acknowledgeContactDetails: contactAcknowledgement.optional(), restoreAsPrivate: z.boolean().optional(), kind: z.enum(["person", "relationship", "event", "source", "place", "topic", "story", "research_task", "research_finding"]), id, expectedUpdatedAt: z.number(), action: z.enum(["archive", "restore"]) }).strict(),
     annotations: writeSafe,
-  }, (input) => write("family_history_archive_record", mcp.archiveRecord, input));
+  }, (input, reportedModel) => write("family_history_archive_record", mcp.archiveRecord, input, reportedModel));
 
   registerTool("family_history_archive_records_batch", {
     inputSchema: z.object({
@@ -1217,7 +1220,7 @@ export function createFamilyHistoryServer(
       items: z.array(z.object({ restoreAsPrivate: z.boolean().optional(), kind: z.enum(["person", "relationship", "event", "source", "place", "topic", "story", "research_task", "research_finding"]), id, expectedUpdatedAt: z.number(), action: z.enum(["archive", "restore"]) }).strict()).min(1).max(FAMILY_HISTORY_MCP_LIMITS.archiveBatchItems),
     }).strict(),
     annotations: writeSafe,
-  }, async (input: any) => {
+  }, async (input: any, reportedModel) => {
     const now = Date.now();
     const results: Array<Record<string, unknown>> = [];
     // In order: a later item may restore what an earlier one archived.
@@ -1229,7 +1232,7 @@ export function createFamilyHistoryServer(
       const { operationId: op, ...semanticInput } = single;
       try {
         const result = await actionCtx.runMutation(mcp.archiveRecord, {
-          principal, grantId, operationId: op,
+          principal, grantId, operationId: op, reportedModel,
           requestHash: await hashMcpInput({ toolName: "family_history_archive_record", ...semanticInput }),
           input: semanticInput,
         });
@@ -1537,37 +1540,37 @@ export function createFamilyHistoryServer(
   registerTool("family_history_save_person", {
     inputSchema: withOperation(personSave),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_save_person", mcp.savePerson, input));
+  }, (input: any, reportedModel) => write("family_history_save_person", mcp.savePerson, input, reportedModel));
 
   registerTool("family_history_save_relationship", {
     inputSchema: withOperation(relationshipSave),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_save_relationship", mcp.saveRelationship, input));
+  }, (input: any, reportedModel) => write("family_history_save_relationship", mcp.saveRelationship, input, reportedModel));
 
   registerTool("family_history_save_event", {
     inputSchema: withOperation(eventSave),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_save_event", mcp.saveEvent, input));
+  }, (input: any, reportedModel) => write("family_history_save_event", mcp.saveEvent, input, reportedModel));
 
   registerTool("family_history_save_source_evidence", {
     inputSchema: withOperation(evidenceSave),
     annotations: writeSafe, outline: true,
-  }, (input: any) => write("family_history_save_source_evidence", mcp.saveSourceEvidence, input));
+  }, (input: any, reportedModel) => write("family_history_save_source_evidence", mcp.saveSourceEvidence, input, reportedModel));
 
   registerTool("family_history_save_research_work", {
     inputSchema: withOperation(researchSave),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_save_research_work", mcp.saveResearchWork, input));
+  }, (input: any, reportedModel) => write("family_history_save_research_work", mcp.saveResearchWork, input, reportedModel));
 
   registerTool("family_history_save_story_work", {
     inputSchema: withOperation(storySave),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_save_story_work", mcp.saveStoryWork, input));
+  }, (input: any, reportedModel) => write("family_history_save_story_work", mcp.saveStoryWork, input, reportedModel));
 
   registerTool("family_history_unpublish_story", {
     inputSchema: z.object({ operationId, storyId: id, expectedUpdatedAt: z.number() }).strict(),
     annotations: writeSafe,
-  }, (input: any) => write("family_history_unpublish_story", mcp.unpublishStory, input));
+  }, (input: any, reportedModel) => write("family_history_unpublish_story", mcp.unpublishStory, input, reportedModel));
 
   registerTool("family_history_save_records", {
     inputSchema: z.object({
@@ -1585,13 +1588,13 @@ export function createFamilyHistoryServer(
       atomic: z.boolean().describe("true: one all-or-nothing transaction; any failed row saves nothing.").optional(),
     }).strict(),
     annotations: writeSafe, outline: true,
-  }, (input: any) => write("family_history_save_records", mcp.saveRecords, input));
+  }, (input: any, reportedModel) => write("family_history_save_records", mcp.saveRecords, input, reportedModel));
 
   registerTool("family_history_import_tree_batch", {
     inputSchema: treeImportBatchSchema,
     annotations: writeSafe, outline: true,
-  }, (input) => read("family_history_import_tree_batch", () =>
-    actionCtx.runAction(internal.treeImport.importBatch, { principal, grantId, input }),
+  }, (input, reportedModel) => read("family_history_import_tree_batch", () =>
+    actionCtx.runAction(internal.treeImport.importBatch, { principal, grantId, input, reportedModel }),
   { touchGrant: !input.dryRun, retry: "Retry with the same import key, batch index and payload." }));
 
   registerTool("family_history_get_tree_import", {
@@ -1603,14 +1606,14 @@ export function createFamilyHistoryServer(
   registerTool("family_history_import_gedcom", {
     inputSchema: gedcomImportInputSchema,
     annotations: writeSafe,
-  }, (input) => read("family_history_import_gedcom", () =>
-    actionCtx.runAction(internal.treeImport.importGedcom, { principal, grantId, input }),
+  }, (input, reportedModel) => read("family_history_import_gedcom", () =>
+    actionCtx.runAction(internal.treeImport.importGedcom, { principal, grantId, input, reportedModel }),
   { touchGrant: true, retry: "Retry with the same importKey, partIndex, totalParts and text." }));
 
   registerTool("family_history_add_source_content", {
     inputSchema: sourceContentItem.extend({ operationId }),
     annotations: writeSafe, outline: true,
-  }, (input: any) => write("family_history_add_source_content", mcp.addSourceContent, input));
+  }, (input: any, reportedModel) => write("family_history_add_source_content", mcp.addSourceContent, input, reportedModel));
 
   registerTool("family_history_add_source_contents_batch", {
     inputSchema: z.object({
@@ -1618,8 +1621,8 @@ export function createFamilyHistoryServer(
       items: z.array(sourceContentItem).min(1).max(FAMILY_HISTORY_MCP_LIMITS.sourceContentBatchItems),
     }).strict(),
     annotations: writeSafe, outline: true,
-  }, input => runHarvestBatch("family_history_add_source_contents_batch", "family_history_add_source_content", input,
-    args => actionCtx.runMutation(mcp.addSourceContent, args)));
+  }, (input, reportedModel) => runHarvestBatch("family_history_add_source_contents_batch", "family_history_add_source_content", input,
+    args => actionCtx.runMutation(mcp.addSourceContent, { ...args, reportedModel })));
 
   registerTool("family_history_save_complete_result", {
     inputSchema: z.object({
@@ -1636,7 +1639,7 @@ export function createFamilyHistoryServer(
       stories: z.array(storySave).max(FAMILY_HISTORY_MCP_LIMITS.completeResultRowsPerKind).optional(),
     }).strict(),
     annotations: writeSafe, outline: true,
-  }, (input: any) => write("family_history_save_complete_result", mcp.saveCompleteResult, input));
+  }, (input: any, reportedModel) => write("family_history_save_complete_result", mcp.saveCompleteResult, input, reportedModel));
 
   // Queue scopes now derive from the grant. A queue:read-only connection gets a
   // read-only Queue principal; the claim/update/complete set arrives only with
@@ -1921,7 +1924,7 @@ function grantRefusalResponse(body: unknown, resolution: GrantResolution): Respo
  */
 const MCP_CORS_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name",
+  "Access-Control-Allow-Headers": ["authorization", "content-type", "mcp-protocol-version", "mcp-method", "mcp-name", ...REPORTED_MODEL_HEADERS].join(","),
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Expose-Headers": "www-authenticate,mcp-protocol-version,content-type",
 });
@@ -2004,6 +2007,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
     ? await actionCtx.runMutation(grants.resolveForRequest, resolveArgs)
     : fast.resolution;
 
+  const reportedModel = reportedModelFromCall(parsedBody, request.headers);
   const refusal = grantRefusalResponse(parsedBody, resolution);
   if (refusal) {
     const method = (parsedBody as { method?: unknown })?.method;
@@ -2017,6 +2021,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
         clientId: auth.clientId,
         toolName: typeof name === "string" ? name : "unknown_tool",
         outcome: "denied",
+        reportedModel,
         statusCode: 200,
         detail: `Refused: ${resolution.state === "active" ? "outside the approved permission" : `connection ${resolution.state}`}.`,
       });
@@ -2034,15 +2039,19 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
   };
   const call = parsedBody as { method?: unknown; params?: { name?: unknown } } | null;
   const includeSiteBrief = call?.method === "server/discover" || call?.method === "initialize";
-  const handler = createMcpHandler(
-    () => createFamilyHistoryServer(actionCtx, principal, resolution, includeSiteBrief, auth.token),
-    { legacy: "stateless", responseMode: "json", maxRequestBodySize: FAMILY_HISTORY_MCP_LIMITS.requestBytes, onerror: () => console.error("[MCP] Family History protocol error") },
-  );
   // Old names are callable with the exact same schema, authorization, and
   // idempotency envelope, but only canonical registrations enter tools/list.
   const requested = call?.method === "tools/call" && typeof call.params?.name === "string" ? call.params.name : undefined;
   const canonical = requested && findTool(requested);
-  if (!canonical || canonical.name === requested) return await normalizeToolResponse(await handler.fetch(request, { authInfo: auth }));
+  const usesAlias = canonical && canonical.name !== requested;
+  const batchHeaderModel = Array.isArray(parsedBody) ? reportedModelFromHeaders(request.headers) : undefined;
+  const handler = createMcpHandler(
+    () => createFamilyHistoryServer(actionCtx, principal, resolution, includeSiteBrief, auth.token,
+      // The existing compatibility row owns the label for an alias call.
+      usesAlias ? undefined : ({ mcpReq }) => reportedModel ?? reportedModelFromMeta(mcpReq._meta, mcpReq.envelope) ?? batchHeaderModel),
+    { legacy: "stateless", responseMode: "json", maxRequestBodySize: FAMILY_HISTORY_MCP_LIMITS.requestBytes, onerror: () => console.error("[MCP] Family History protocol error") },
+  );
+  if (!usesAlias) return await normalizeToolResponse(await handler.fetch(request, { authInfo: auth }));
 
   const headers = new Headers(request.headers);
   headers.delete("content-length");
@@ -2059,7 +2068,7 @@ async function handleMcpRequest(actionCtx: ActionCtx, request: Request) {
       vaultOwnerId: subject, requestId: `legacy-tool:${crypto.randomUUID()}`,
       grantId: resolution.state === "active" ? (resolution.grant.grantId as Id<"mcpGrants">) : undefined,
       clientId: auth.clientId, toolName: requested, outcome,
-      statusCode: response.status, detail: "Compatibility alias called.",
+      statusCode: response.status, reportedModel, detail: "Compatibility alias called.",
     };
     // A successful read alias stays as write-free as its canonical read: the
     // usage row is scheduled, never a mutation held open on the request path.

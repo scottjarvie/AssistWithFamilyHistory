@@ -1,3 +1,4 @@
+import { modelLabel } from "../lib/mcp/reportedModel";
 import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
 import { hasPersonName, mergeDuplicateCandidatePids } from "../lib/mcp/personNames";
 import { assessRelationship, linkRelationshipEvidence, recordEvidenceDecision, activeCitation } from "./lib/evidenceDecisions";
@@ -51,6 +52,7 @@ const args = {
   grantId: v.optional(v.string()),
 };
 const batchArgs = { ...args, input: v.any() };
+const reportedModelArg = { reportedModel: v.optional(v.string()) };
 type Principal = { subject: string; issuer: string; clientId: string };
 type BatchReceipt = Doc<"treeImportBatches">;
 type Outcome = BatchReceipt["outcomes"][number];
@@ -635,8 +637,8 @@ export const previewBatch = internalQuery({
 });
 
 export const applyBatchChunk = internalMutation({
-  args: { ...batchArgs, requestHash: v.string(), assessmentOffset: v.optional(v.number()) },
-  handler: async (ctx, { principal, grantId, input, requestHash, assessmentOffset }) => {
+  args: { ...batchArgs, ...reportedModelArg, requestHash: v.string(), assessmentOffset: v.optional(v.number()) },
+  handler: async (ctx, { principal, grantId, input, requestHash, assessmentOffset, reportedModel }) => {
     const owner = principal.subject;
     const grant = await importGrant(ctx, principal, grantId, IMPORT_TREE_BATCH_TOOL);
     const parsed = treeImportBatchSchema.parse(input);
@@ -706,15 +708,15 @@ export const applyBatchChunk = internalMutation({
       vaultOwnerId: owner, requestId: operationId, principalKind: "mcp", route: "/mcp", method: "tools/call",
       scope: IMPORT_TREE_BATCH_TOOL, outcome: "ok", statusCode: 200, createdAt: now,
       detail: `Imported batch ${batchIndex}: ${outcomes.length} rows, ${outcomes.filter(row => row.status === "failed").length} failed.`,
-      grantId: grant._id, clientId: principal.clientId,
+      grantId: grant._id, clientId: principal.clientId, reportedModel: modelLabel(reportedModel),
     });
     return { progress: { nextBatchIndex, cursor: cursor ?? null }, outcomes, done: true as const, replayed: false };
   },
 });
 
 export const importBatch = internalAction({
-  args: batchArgs,
-  handler: async (ctx, { principal, grantId, input }): Promise<BatchResponse> => {
+  args: { ...batchArgs, ...reportedModelArg },
+  handler: async (ctx, { principal, grantId, input, reportedModel }): Promise<BatchResponse> => {
     const parsed = treeImportBatchSchema.parse(input);
     if (new TextEncoder().encode(JSON.stringify(parsed)).byteLength > FAMILY_HISTORY_MCP_LIMITS.requestBytes) {
       fail("VALIDATION_ERROR", "This tree batch exceeds the request byte limit.", "Split it into smaller batches.");
@@ -755,7 +757,7 @@ export const importBatch = internalAction({
     const maxChunks = TREE_IMPORT_LIMIT + Math.ceil(TREE_IMPORT_LIMIT / RELATIONSHIP_ASSESSMENT_CHUNK_SIZE);
     for (let i = 0; i < maxChunks; i++) {
       const result = await ctx.runMutation(internal.treeImport.applyBatchChunk, {
-        principal, grantId, input: payload, requestHash, assessmentOffset,
+        principal, grantId, input: payload, requestHash, assessmentOffset, reportedModel,
       });
       if (result.done) {
         let outcomes = result.outcomes;
@@ -1053,8 +1055,9 @@ export const completeGedcomImport = internalMutation({
     importKey: v.string(),
     fileKey: v.string(),
     result: gedcomResultValidator,
+    ...reportedModelArg,
   },
-  handler: async (ctx, { principal, grantId, sessionId, importKey, fileKey, result }) => {
+  handler: async (ctx, { principal, grantId, sessionId, importKey, fileKey, result, reportedModel }) => {
     const grant = await importGrant(ctx, principal, grantId, IMPORT_GEDCOM_TOOL);
     const owner = principal.subject;
     const now = Date.now();
@@ -1089,6 +1092,7 @@ export const completeGedcomImport = internalMutation({
       detail: `Imported GEDCOM ${result.version} (${importKey}): ${addedCount} created, ${result.existing} existing, ${result.skipped} skipped.`,
       grantId: grant._id,
       clientId: principal.clientId,
+      reportedModel: modelLabel(reportedModel),
     });
   },
 });
@@ -1141,8 +1145,8 @@ type McpGedcomImportResponse =
   | ({ status: "imported"; replayed: boolean; importKey: string; nextRecommendedTool: string } & GedcomImportResult);
 
 export const importGedcom = internalAction({
-  args: batchArgs,
-  handler: async (ctx, { principal, grantId, input }): Promise<McpGedcomImportResponse> => {
+  args: { ...batchArgs, ...reportedModelArg },
+  handler: async (ctx, { principal, grantId, input, reportedModel }): Promise<McpGedcomImportResponse> => {
     const parsed = gedcomImportInputSchema.parse(input);
     const partBytes = new TextEncoder().encode(parsed.text).byteLength;
     if (partBytes > GEDCOM_MCP_MAX_PART_BYTES) {
@@ -1227,7 +1231,7 @@ export const importGedcom = internalAction({
         }
       }
       await ctx.runMutation(internal.treeImport.completeGedcomImport, {
-        principal, grantId, sessionId: claimed.sessionId, importKey: parsed.importKey, fileKey, result,
+        principal, grantId, sessionId: claimed.sessionId, importKey: parsed.importKey, fileKey, result, reportedModel,
       });
       return {
         status: "imported",

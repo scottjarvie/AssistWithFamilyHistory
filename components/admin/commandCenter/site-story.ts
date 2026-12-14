@@ -1,4 +1,4 @@
-// assist-admin-command-center-site-story v1.0.0 sha256:ec9c9d6137726690d43afac30f9d4bc5657c61bb337751868beb5c2dd4561bc8
+// assist-admin-command-center-site-story v1.1.0 sha256:6e9ad7ed4b370d6f6fe5964ffdef984092f5e01100c6812ad93b629bf3430a68
 // Synced from assistwithlife shared/admin-command-center/site-story.ts. Do not edit here; change it upstream and re-sync.
 /**
  * Assist family Admin Command Center — the Site Story reader. Canonical copy lives in
@@ -12,10 +12,13 @@
  */
 import { ADMIN_SITE_MIN_EXTRAS, type AdminImportExport, type AdminMcpTool, type AdminMetricFormat, type AdminProGate, type AdminShippedItem, type AdminSiteExtraStat, type AdminSiteStory } from "./contract";
 
-export const SITE_STORY_VERSION = "1.0.0";
+export const SITE_STORY_VERSION = "1.1.0";
 
 const hasOwn: (o: object, key: PropertyKey) => boolean =
   (Object as unknown as { hasOwn: (o: object, key: PropertyKey) => boolean }).hasOwn;
+
+/** The full normalized history stays available behind the Shipped disclosure. */
+export const SHIPPED_PREVIEW_COUNT = 15;
 
 export const SITE_STORY_LIMITS = Object.freeze({
   shipped: 60,
@@ -141,7 +144,7 @@ export function normalizeSiteStory(input: unknown): AdminSiteStory {
       commits30d: count(get(git, "commits30d")),
       commits90d: count(get(git, "commits90d")),
     },
-    shipped,
+    shipped: shipped.sort((a, b) => b.date.localeCompare(a.date)),
     pages,
     mcpTools,
     proGates,

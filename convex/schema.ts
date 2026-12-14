@@ -2396,6 +2396,7 @@ export default defineSchema({
     statusCode: v.number(),
     createdAt: v.number(),
     detail: v.optional(v.string()),
+    reportedModel: v.optional(v.string()),
     // Which approved connection did this, so the connection centre can show a
     // person "what this AI has been doing" without a second activity table.
     grantId: v.optional(v.id("mcpGrants")),

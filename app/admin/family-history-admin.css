@@ -1,0 +1,29 @@
+/* Use the Family History palette in the Command Center's inherited scheme. */
+.acc-root {
+  --acc-bg: light-dark(#f7f3e8, #1d1a17);
+  --acc-panel: light-dark(#fdf9f0, #26221d);
+  --acc-panel-2: light-dark(#f1ecdf, #332e27);
+  --acc-panel-3: light-dark(#e7ddc7, #42392d);
+  --acc-line: light-dark(#d7cfbf, #ffffff1c);
+  --acc-line-strong: light-dark(#857b68, #948d81);
+  --acc-text: light-dark(#281f19, #f5f0e6);
+  --acc-muted: light-dark(#555348, #d6cdbd);
+  --acc-faint: var(--acc-muted);
+  --acc-accent: light-dark(#23503d, #a9d5b7);
+}
+
+[data-theme="low-light"] .acc-root {
+  --acc-bg: #161410;
+  --acc-panel: #201d17;
+  --acc-panel-2: #29241b;
+  --acc-panel-3: #332c21;
+  --acc-text: #eee5d2;
+  --acc-muted: #c4b69e;
+}
+
+/* The kit expects numeric readings. Hide comparisons and meters that have no snapshot. */
+.family-history-admin-usage[data-storage="false"] .acc-section:has(.acc-stack-bar),
+.family-history-admin-usage[data-week="false"] .acc-table:has(td[data-label="7 days"]) tr > :nth-child(3),
+.family-history-admin-usage[data-month="false"] .acc-table:has(td[data-label="30 days"]) tr > :nth-child(4) {
+  display: none;
+}

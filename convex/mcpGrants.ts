@@ -1,3 +1,4 @@
+import { modelLabel } from "../lib/mcp/reportedModel";
 /**
  * Family History MCP product grants.
  *
@@ -409,6 +410,7 @@ export const recordGrantActivity = internalMutation({
     ),
     statusCode: v.number(),
     detail: v.optional(v.string()),
+    reportedModel: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await ctx.db.insert("agentActivity", {
@@ -423,6 +425,7 @@ export const recordGrantActivity = internalMutation({
       createdAt: Date.now(),
       // Short and masked, never raw vault content.
       detail: trimmed(args.detail, 300),
+      reportedModel: modelLabel(args.reportedModel),
       grantId: args.grantId,
       clientId: args.clientId.slice(0, 160),
     });

@@ -1,377 +1,377 @@
 {
   "storyVersion": 1,
-  "generatedAt": "2026-12-10T11:20:20.000Z",
+  "generatedAt": "2026-12-14T16:00:47.000Z",
   "site": {
     "name": "Assist With Family History",
     "repo": "scottjarvie/AssistWithFamilyHistory"
   },
   "git": {
     "firstCommitAt": "2026-01-09T01:59:49.000Z",
-    "lastCommitAt": "2026-12-10T11:20:20.000Z",
-    "totalCommits": 465,
-    "commits30d": 127,
-    "commits90d": 257
+    "lastCommitAt": "2026-12-14T16:00:47.000Z",
+    "totalCommits": 511,
+    "commits30d": 148,
+    "commits90d": 303
   },
   "shipped": [
     {
+      "date": "2026-12-14",
+      "title": "Removed repeated help text from five pages",
+      "source": "commit",
+      "ref": "#267"
+    },
+    {
+      "date": "2026-12-14",
+      "title": "Save people with matching names and leave living status unknown",
+      "source": "commit",
+      "ref": "#266"
+    },
+    {
+      "date": "2026-12-14",
+      "title": "Find account actions in one menu and use the workspace on smaller screens",
+      "source": "commit",
+      "ref": "#265"
+    },
+    {
+      "date": "2026-12-14",
+      "title": "Improved navigation, AI prompts, feedback and release notes",
+      "source": "commit",
+      "ref": "#264"
+    },
+    {
+      "date": "2026-12-13",
+      "title": "Added more sites to the Assist With family menu",
+      "source": "commit",
+      "ref": "#263"
+    },
+    {
+      "date": "2026-12-13",
+      "title": "Improved layouts for navigation and workspace pages",
+      "source": "commit",
+      "ref": "#262"
+    },
+    {
+      "date": "2026-12-13",
+      "title": "Search, filter and count results across People, Queue and Stories",
+      "source": "commit",
+      "ref": "#261"
+    },
+    {
+      "date": "2026-12-13",
+      "title": "Search and sort the full Places list and open larger family trees",
+      "source": "commit",
+      "ref": "#260"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Keep workspace preferences separate when switching accounts",
+      "source": "commit",
+      "ref": "#259"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Load story pages faster and keep each account’s story data separate",
+      "source": "commit",
+      "ref": "#258"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Read, capture and organize evidence in the Living Heritage Vault",
+      "source": "commit",
+      "ref": "#257"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Strengthened AI permissions and protected API keys on shared browsers",
+      "source": "commit",
+      "ref": "#256"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Store new browser uploads in private evidence storage",
+      "source": "commit",
+      "ref": "#255"
+    },
+    {
+      "date": "2026-12-12",
+      "title": "Updated site icons and added subtle motion to the workspace",
+      "source": "commit",
+      "ref": "#254"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Reuse identical evidence files in storage and improve cleanup",
+      "source": "commit",
+      "ref": "#252"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Preserved upload deduplication during releases",
+      "source": "commit",
+      "ref": "#253"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Review and clean up your storage and avoid uploading duplicate evidence",
+      "source": "commit",
+      "ref": "#251"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Load public pages before account services",
+      "source": "commit",
+      "ref": "#250"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "See evidence storage by person",
+      "source": "commit",
+      "ref": "#249"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Let your AI capture, organize and verify more evidence",
+      "source": "commit",
+      "ref": "#248"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Explore the Atlas by year and print heirloom posters",
+      "source": "commit",
+      "ref": "#243"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Improved sign-in handling for the queue activity check",
+      "source": "commit",
+      "ref": "#247"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Capture ideas quickly and watch the Queue for decisions",
+      "source": "commit",
+      "ref": "#246"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Clarified help, evidence and publishing checks",
+      "source": "commit",
+      "ref": "#245"
+    },
+    {
+      "date": "2026-12-11",
+      "title": "Send feedback from the site or through your AI",
+      "source": "commit",
+      "ref": "#244"
+    },
+    {
       "date": "2026-12-10",
-      "title": "Add owner identity to the Family History MCP connection check",
+      "title": "Act on Queue decisions, promote sourced links and track research work",
+      "source": "commit",
+      "ref": "#239"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Bring in research three ways and navigate the Library and Settings more easily",
+      "source": "commit",
+      "ref": "#240"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "See people’s roles, source details and the origins of family links",
+      "source": "commit",
+      "ref": "#242"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Try an example fan chart and preview the Visual Atlas",
+      "source": "commit",
+      "ref": "#237"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Keep icon help visible near screen edges",
+      "source": "commit",
+      "ref": "#241"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Improved how you browse People and Story Studio",
+      "source": "commit",
+      "ref": "#238"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Find Places on a map and write in a redesigned Story Studio",
+      "source": "commit",
+      "ref": "#236"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Improved the research dashboard and first steps for new users",
+      "source": "commit",
+      "ref": "#232"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Explore pedigree, fan and descendant charts in the Atlas",
+      "source": "commit",
+      "ref": "#231"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Compare events across family members and explore a standalone timeline",
+      "source": "commit",
+      "ref": "#235"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "See and print a visual family card",
+      "source": "commit",
+      "ref": "#234"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Explore migration and geographic heat maps in the Atlas",
+      "source": "commit",
+      "ref": "#233"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "See origins and research coverage in charts",
+      "source": "commit",
+      "ref": "#230"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Fixed issues uncovered in the design review",
+      "source": "commit",
+      "ref": "#227"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Find your focus, export charts and navigate the Atlas on touchscreens",
+      "source": "commit",
+      "ref": "#229"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Load Atlas data faster and review multiple sourced relationships together",
+      "source": "commit",
+      "ref": "#225"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Updated typography, colors and relationship roles across the workspace",
+      "source": "commit",
+      "ref": "#226"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Use a smaller mobile header and simpler navigation",
+      "source": "commit",
+      "ref": "#228"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Improved the people workspace and the design of inner pages",
+      "source": "commit",
+      "ref": "#223"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Restored direct access to Admin Command Center pages",
+      "source": "commit",
+      "ref": "#224"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Added a read-only Admin Command Center",
+      "source": "commit",
+      "ref": "#222"
+    },
+    {
+      "date": "2026-12-10",
+      "title": "Check which website account an AI connection uses",
       "source": "commit",
       "ref": "#221"
     },
     {
       "date": "2026-12-10",
-      "title": "Gen 4 milestone fixes: capture completeness badge, external-only originals, burial sourceFacts, and WikiTree rate-limit queue",
+      "title": "See what a FamilySearch capture included and recover from slowed WikiTree requests",
       "source": "commit",
       "ref": "#220"
     },
     {
       "date": "2026-12-10",
-      "title": "Add one-tap Visual Atlas launchpad & Pedigree/Fan Chart SVG export",
+      "title": "Open the Visual Atlas in one step and export printable tree charts",
       "source": "commit",
       "ref": "#218"
     },
     {
       "date": "2026-12-10",
-      "title": "Add on-demand historical place reference lookup",
+      "title": "Look up historical place references when you need them",
       "source": "commit",
       "ref": "#217"
     },
     {
       "date": "2026-12-10",
-      "title": "Add Origins, Surnames & Research Coverage views to Visual Atlas",
+      "title": "See origins, surnames and research coverage in the Visual Atlas",
       "source": "commit",
       "ref": "#219"
     },
     {
       "date": "2026-12-10",
-      "title": "Gen 3 milestone fixes: Gap Radar headstone burial detection, indexed_text source content, Utah SHPO Burials archive, partial-visibility playbook guidance",
+      "title": "Find burial evidence and see when research has limited coverage",
       "source": "commit",
       "ref": "#216"
     },
     {
       "date": "2026-12-10",
-      "title": "Interactive Geographic Map & Event Heat Maps for Visual Atlas",
+      "title": "Explore family events on interactive maps and heat maps",
       "source": "commit",
       "ref": "#215"
     },
     {
       "date": "2026-12-10",
-      "title": "Add confidence-guided evidence decisions and AI acceptance history",
+      "title": "Review confidence in evidence and see what AI accepted",
       "source": "commit",
       "ref": "#213"
     },
     {
       "date": "2026-12-10",
-      "title": "Harden MCP harvest uploads, sources, and search",
+      "title": "Improved AI-assisted evidence uploads, sources and search",
       "source": "commit",
       "ref": "#214"
     },
     {
       "date": "2026-12-10",
-      "title": "Sync 50 GB usage limits and Pro Pass Kit v1.2.0",
+      "title": "Updated storage limits and the friend and tester Pro pass",
       "source": "commit",
       "ref": "#212"
     },
     {
       "date": "2026-12-10",
-      "title": "MCP Round 2 ergonomics: Gap Radar awaitingReview, tree batch personId/placeId/uppercase PID regex, archive directory flags, upload storageNote",
+      "title": "Improved AI-guided research gaps, tree imports and evidence uploads",
       "source": "commit",
       "ref": "#210"
     },
     {
       "date": "2026-12-10",
-      "title": "MCP onboarding: Home Person PID, empty-vault guidance, truthful FamilySearch access, object queue schemas, and Gap Radar hints",
+      "title": "Help connected AIs find a starting person and work with a new vault",
       "source": "commit",
       "ref": "#209"
     },
     {
       "date": "2026-12-10",
-      "title": "Add the Give 1-Year Friend & Tester Pro Pass admin card",
+      "title": "Offer a one-year friend and tester Pro pass in Admin",
       "source": "commit",
       "ref": "#204"
     },
     {
       "date": "2026-12-10",
-      "title": "Add zero-click MCP tools (GEDCOM, playbooks, multi-person uploads) and V8 vaultReads speedup",
+      "title": "Let AI import GEDCOM files and upload evidence for several people",
       "source": "commit",
       "ref": "#207"
-    },
-    {
-      "date": "2026-12-10",
-      "title": "Docs: align Site Guide to Core Philosophy v1.26.0 and post-#201 live status",
-      "source": "commit",
-      "ref": "#206"
-    },
-    {
-      "date": "2026-12-09",
-      "title": "Remove every \"Coming soon\" placeholder from the roadmap and navigation",
-      "source": "commit",
-      "ref": "#205"
-    },
-    {
-      "date": "2026-12-09",
-      "title": "Sync canonical Friend and Tester Pro Pass kit",
-      "source": "commit",
-      "ref": "#200"
-    },
-    {
-      "date": "2026-12-09",
-      "title": "Add the Visual Atlas and a live comparative Timeline",
-      "source": "commit",
-      "ref": "#203"
-    },
-    {
-      "date": "2026-12-09",
-      "title": "Add FamilySearch harvest, GEDCOM import, and research gap radar",
-      "source": "commit",
-      "ref": "#202"
-    },
-    {
-      "date": "2026-12-09",
-      "title": "Rewrite Site Guide North Star & draft OpenHeritage Vault (OHV-1) standard",
-      "source": "commit",
-      "ref": "#201"
-    },
-    {
-      "date": "2026-12-08",
-      "title": "Sync Pro Caps and media contract and publish MCP site brief",
-      "source": "commit",
-      "ref": "#199"
-    },
-    {
-      "date": "2026-12-08",
-      "title": "Polish Family History UI: inline filters, icon views, sentence-case labels",
-      "source": "commit",
-      "ref": "#197"
-    },
-    {
-      "date": "2026-12-08",
-      "title": "Reduce repeated vault browse and facet scans",
-      "source": "commit",
-      "ref": "#198"
-    },
-    {
-      "date": "2026-12-08",
-      "title": "Make Family History MCP reads write-free, summary-first and paged",
-      "source": "commit",
-      "ref": "#196"
-    },
-    {
-      "date": "2026-12-08",
-      "title": "Retire frozen archives and batch Family History contract checks",
-      "source": "commit",
-      "ref": "#195"
-    },
-    {
-      "date": "2026-12-07",
-      "title": "Keep first-save confirmation on handoff failure, fix dark contrast, expose MCP challenge to browsers",
-      "source": "commit",
-      "ref": "#194"
-    },
-    {
-      "date": "2026-12-07",
-      "title": "Import FamilySearch trees in resumable MCP batches",
-      "source": "commit",
-      "ref": "#193"
-    },
-    {
-      "date": "2026-12-05",
-      "title": "Default Family History tenant authorization to enforce",
-      "source": "commit",
-      "ref": "#192"
-    },
-    {
-      "date": "2026-12-05",
-      "title": "Make Family History AI setup clear and easier to start",
-      "source": "commit",
-      "ref": "#191"
-    },
-    {
-      "date": "2026-12-05",
-      "title": "Improve public Family History entry, help, and discovery",
-      "source": "commit",
-      "ref": "#190"
-    },
-    {
-      "date": "2026-12-05",
-      "title": "Fix stale story approvals and FamilySearch import collisions",
-      "source": "commit",
-      "ref": "#189"
-    },
-    {
-      "date": "2026-12-04",
-      "title": "Extract vault snapshot loaders",
-      "source": "commit",
-      "ref": "#188"
-    },
-    {
-      "date": "2026-12-03",
-      "title": "Compact Family History MCP tool discovery schemas",
-      "source": "commit",
-      "ref": "#187"
-    },
-    {
-      "date": "2026-12-01",
-      "title": "Advertise standard OIDC scopes_supported in MCP OAuth metadata",
-      "source": "commit",
-      "ref": "#186"
-    },
-    {
-      "date": "2026-11-30",
-      "title": "Type Family History MCP Convex references",
-      "source": "commit",
-      "ref": "#185"
-    },
-    {
-      "date": "2026-11-29",
-      "title": "Harden Family History structure checks",
-      "source": "commit",
-      "ref": "#184"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Route fork pull request CI to GitHub-hosted runners",
-      "source": "commit",
-      "ref": "#183"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Archive Family History closing audits and production sweeps",
-      "source": "commit",
-      "ref": "#182"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Extract vault evidence write bodies",
-      "source": "commit",
-      "ref": "#181"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Pin vault evidence and research write behavior",
-      "source": "commit",
-      "ref": "#180"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Omit stored person IDs from Overview media",
-      "source": "commit",
-      "ref": "#179"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Defer Person story bodies until Stories opens",
-      "source": "commit",
-      "ref": "#178"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Restrict the MCP brief to whole-workspace grants",
-      "source": "commit",
-      "ref": "#171"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Isolate frozen design preview components",
-      "source": "commit",
-      "ref": "#177"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Move person source document pages under people",
-      "source": "commit",
-      "ref": "#176"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Share genealogy validators and harden structure-map checks",
-      "source": "commit",
-      "ref": "#175"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Report bounded MCP search coverage",
-      "source": "commit",
-      "ref": "#174"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Deliver bounded cleaned photo copies through MCP evidence reads",
-      "source": "commit",
-      "ref": "#173"
-    },
-    {
-      "date": "2026-11-25",
-      "title": "Harden source guards and restore the structure map companion",
-      "source": "commit",
-      "ref": "#172"
-    },
-    {
-      "date": "2026-11-24",
-      "title": "Audit fixes, second pass 2026-11-24",
-      "source": "commit",
-      "ref": "#170"
-    },
-    {
-      "date": "2026-11-24",
-      "title": "Audit fixes 2026-11-24",
-      "source": "commit",
-      "ref": "#168"
-    },
-    {
-      "date": "2026-11-20",
-      "title": "Show private Person History",
-      "source": "commit",
-      "ref": "#164"
-    },
-    {
-      "date": "2026-11-19",
-      "title": "Clarify People empty states",
-      "source": "commit",
-      "ref": "#163"
-    },
-    {
-      "date": "2026-11-18",
-      "title": "Refresh the Family History homepage, FAQ and examples",
-      "source": "commit",
-      "ref": "#162"
-    },
-    {
-      "date": "2026-11-18",
-      "title": "Reuse the Family History person snapshot's documents",
-      "source": "commit",
-      "ref": "#161"
-    },
-    {
-      "date": "2026-11-18",
-      "title": "Use the approved Family History mark on the website",
-      "source": "commit",
-      "ref": "#160"
-    },
-    {
-      "date": "2026-11-18",
-      "title": "Cover Family History Audit upgrades from the v6 data shape",
-      "source": "commit",
-      "ref": "#159"
-    },
-    {
-      "date": "2026-11-18",
-      "title": "Use approved artwork for install icons",
-      "source": "commit",
-      "ref": "#158"
-    },
-    {
-      "date": "2026-11-17",
-      "title": "Add a web app manifest with 192, 512 and maskable icons",
-      "source": "commit",
-      "ref": "#157"
-    },
-    {
-      "date": "2026-11-17",
-      "title": "Home: draw the Family History research trail",
-      "source": "commit",
-      "ref": "#156"
     }
   ],
   "pages": [
@@ -394,6 +394,7 @@
     "/app/atlas",
     "/app/audit",
     "/app/experiments",
+    "/app/families/[familyId]",
     "/app/imports",
     "/app/library",
     "/app/me",
@@ -453,6 +454,9 @@
       "name": "family_history_add_source_content"
     },
     {
+      "name": "family_history_add_source_contents_batch"
+    },
+    {
       "name": "family_history_archive_record"
     },
     {
@@ -462,6 +466,9 @@
       "name": "family_history_begin_evidence_upload"
     },
     {
+      "name": "family_history_begin_evidence_uploads_batch"
+    },
+    {
       "name": "family_history_connection"
     },
     {
@@ -469,6 +476,9 @@
     },
     {
       "name": "family_history_finish_evidence_upload"
+    },
+    {
+      "name": "family_history_finish_evidence_uploads_batch"
     },
     {
       "name": "family_history_get_brief"
@@ -505,6 +515,9 @@
     },
     {
       "name": "family_history_list_tools"
+    },
+    {
+      "name": "family_history_lookup_records"
     },
     {
       "name": "family_history_save_complete_result"
