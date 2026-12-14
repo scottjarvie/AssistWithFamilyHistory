@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
-import { UsersRound } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import { SafeLink } from "@/components/layout/SafeLink";
+import { AddPersonForm } from "@/components/vault/AddPersonForm";
 import { PrivateFamilyStart, PrivateFirstStartIntro } from "@/components/vault/PrivateFamilyStart";
 import { VaultStateCard } from "@/components/vault/VaultStateCard";
-import { Button } from "@/components/ui/button";
 import { createPageMetadata } from "@/lib/seo";
 import { getAuthedConvexClient, getConvexRuntimeIssue, getConvexUnavailableState, isConvexConfigured } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
 export const metadata: Metadata = createPageMetadata({
-  title: "Start your private family workspace",
-  description: "Begin privately with two people and one known relationship.",
+  title: "Add a person",
+  description: "Add someone to your private family tree by hand.",
   path: "/app/people/new",
 });
 
@@ -19,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewPeoplePage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Private first start", "Saving people and relationships needs the canonical private vault.");
+    const issue = getConvexUnavailableState("this form");
     return <div className="p-6 sm:p-8"><VaultStateCard title={issue.title} description={issue.description} /></div>;
   }
 
@@ -36,13 +34,10 @@ export default async function NewPeoplePage() {
 
   if (!firstStartEligible) {
     return (
-      <div className="mx-auto max-w-3xl p-4 sm:p-8">
-        <section className="border border-border bg-card p-6 shadow-sm sm:p-8">
-          <UsersRound className="h-10 w-10 text-primary" />
-          <h1 className="mt-5 font-[family-name:var(--font-cormorant-garamond)] text-4xl font-semibold text-foreground">Your workspace has already begun.</h1>
-          <p className="mt-3 max-w-2xl leading-7 text-muted-foreground">This two-person guide is only for a genuinely empty private workspace. Continue from People so existing records, evidence, and relationships stay together.</p>
-          <Button asChild className="mt-6 min-h-11 bg-primary text-primary-foreground dark:bg-primary dark:text-primary-foreground hover:bg-primary/90"><SafeLink href="/app/people">Open People</SafeLink></Button>
-        </section>
+      <div className="mx-auto max-w-3xl p-4 pb-12 sm:p-8">
+        <h1 className="font-display text-4xl font-semibold text-foreground">Add a person</h1>
+        <p className="mb-6 mt-1 text-sm text-muted-foreground">A name is enough. Everything else can come later.</p>
+        <AddPersonForm vaultOwnerId={vaultOwnerId} />
       </div>
     );
   }

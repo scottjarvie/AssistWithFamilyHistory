@@ -30,10 +30,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: S
   const params = {...rawParams,...normalizeOperationFilters(rawParams),page:Array.isArray(rawParams.page)?rawParams.page[0]:rawParams.page};
 
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Operations",
-      "The operations console needs the canonical per-user vault backend."
-    );
+    const issue = getConvexUnavailableState("the Research Queue");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

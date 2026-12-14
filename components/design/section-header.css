@@ -72,10 +72,8 @@
   .fh-sh-sub { margin-left: 34px; }
 }
 
-/* Appearance switch placements (Law 36). The bar shows icons only; the label stays for screen readers. */
-.fh-theme-switch-bar { padding: 0; }
-.fh-theme-switch-bar .awk-appearance-label, .fh-theme-switch-rail .awk-appearance-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.fh-theme-switch-menu { padding-left: 8px; padding-top: 12px; }
+/* Appearance switch placements (Law 36). Both menus show the word and three icons. */
+.fh-theme-switch-menu { padding: 0 4px 0 12px; }
 
 /* R4 · Designed disclosures (Law 23): a leading icon and a circled chevron, no browser triangle. */
 details.fh-disclosure > summary,
@@ -105,8 +103,7 @@ details.fh-disclosure[open] > summary::after { transform: rotate(180deg); }
 }
 .fh-disclosure-icon { flex: none; color: var(--accent-gold-ink); }
 .fh-theme-switch-rail {
-  justify-content: flex-start;
-  padding-left: 8px;
+  padding: 0 4px 0 12px;
   color: var(--rail-foreground);
   --awk-ink: var(--rail-foreground);
   --awk-ink-2: var(--rail-foreground);

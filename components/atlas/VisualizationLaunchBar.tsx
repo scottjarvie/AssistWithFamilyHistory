@@ -414,46 +414,38 @@ export function VisualizationLaunchBar({
   }
 
   return (
-    <nav
-      aria-label={title}
-      className={`rounded-lg border border-border bg-card px-3.5 py-3 sm:px-4 ${className}`}
-    >
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <p className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-            <Compass className="size-3.5 text-primary" aria-hidden={true} />
-            <span>{title}</span>
-          </p>
-          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
-        </div>
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+    <nav aria-label={title} className={className}>
+      <details className="min-w-0">
+        <summary className="disclosure inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 text-sm font-medium text-primary">
+          <Compass className="size-4 shrink-0" aria-hidden={true} />
+          <span>{title}</span>
+        </summary>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <ul className="flex flex-wrap gap-x-5 pb-2">
           {items.map((item) => {
             const Icon = ICONS[item.icon];
             return (
-              <SafeLink
-                key={item.id}
-                href={item.href}
-                aria-label={`${item.label}: ${item.tooltip}`}
-                className="group/launch relative inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-edge bg-background/80 px-3 text-sm font-medium text-foreground transition-colors hover:border-primary/50 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <Icon className="size-4 shrink-0 text-primary" aria-hidden={true} />
-                <span>{item.label}</span>
-                {item.lab && (
-                  <span className="rounded-sm border border-border px-1 text-[11px] font-normal text-muted-foreground">
-                    Lab
-                  </span>
-                )}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-max max-w-56 -translate-x-1/2 rounded-md border border-border bg-popover px-2.5 py-1.5 text-center text-xs font-normal whitespace-normal text-popover-foreground shadow-md sm:group-hover/launch:block sm:group-focus-visible/launch:block"
+              <li key={item.id}>
+                <SafeLink
+                  href={item.href}
+                  aria-label={`${item.label}${item.lab ? " Lab" : ""}: ${item.tooltip}`}
+                  className="group/launch relative inline-flex min-h-11 items-center gap-2 text-sm text-foreground underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                 >
-                  {item.tooltip}
-                </span>
-              </SafeLink>
+                  <Icon className="size-4 shrink-0 text-primary" aria-hidden={true} />
+                  <span>{item.label}</span>
+                  {item.lab && <span className="text-xs text-muted-foreground">Lab</span>}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-max max-w-56 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs whitespace-normal text-popover-foreground shadow-md sm:group-hover/launch:block sm:group-focus-visible/launch:block"
+                  >
+                    {item.tooltip}
+                  </span>
+                </SafeLink>
+              </li>
             );
           })}
-        </div>
-      </div>
+        </ul>
+      </details>
     </nav>
   );
 }

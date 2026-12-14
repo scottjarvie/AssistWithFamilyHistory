@@ -1,10 +1,10 @@
 "use client";
 
 import { useClerk, useUser } from "@clerk/nextjs";
+import { LogOut, Menu, UserRound } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { clearCollectionPreferences } from "@/components/collections/collectionPreferencesStore";
-import { ThemeSwitch } from "@/components/marketing/drawn/HomeTheme";
-import { FeedbackMenuItem, MenuGroup, MenuItem, TopRightProfileMenu } from "@/components/tasteKit/TasteKit";
+import { SheetClose } from "@/components/ui/sheet";
 import { clearProviderSettingsOnSignOut } from "@/lib/ai/providerSettingsStorage";
 import { stopQueueWatchBeforeSignOut } from "@/lib/queue/watchClient";
 
@@ -19,61 +19,57 @@ function useAccountSignOut() {
   };
 }
 
-/**
- * The shell's top-right account menu (Taste Laws 28 and 36): name and email
- * with no "Signed in as" label, Give us feedback up front, appearance as one
- * sun / moon / auto row, then account actions. Signing out first stops any
- * active Queue watch, so a connected AI cannot keep reading the pulse after
- * the person leaves, and clears this browser's per-account preferences.
- */
-export function ShellUserButton({ className }: { className?: string }) {
+function useAccountAvatar() {
   const { user } = useUser();
-  const { openUserProfile } = useClerk();
-  const signOutNow = useAccountSignOut();
-  // The avatar is client-only; the server and first paint show the person glyph.
+  // The photo is client-only; the server and first paint show the menu glyph.
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  return hydrated && user?.hasImage && user.imageUrl ? user.imageUrl : null;
+}
+
+function SignedInGlyph() {
+  const avatar = useAccountAvatar();
+  return avatar
+    // eslint-disable-next-line @next/next/no-img-element -- Clerk-hosted avatar, already sized.
+    ? <img src={avatar} alt="" width={28} height={28} className="h-7 w-7 rounded-full object-cover" />
+    : <Menu className="h-5 w-5" aria-hidden="true" />;
+}
+
+/**
+ * What the one menu button shows: the person's photo, or a plain menu mark.
+ * Never initials, so the button's accessible name always matches what is seen.
+ */
+export function AccountGlyph({ signedIn }: { signedIn: boolean }) {
+  return signedIn ? <SignedInGlyph /> : <Menu className="h-5 w-5" aria-hidden="true" />;
+}
+
+/** The top of the menu: the name and email alone, with no "Signed in as" label (Taste Law 36). */
+export function AccountIdentity() {
+  const { user, isLoaded } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
   const name = user?.fullName || user?.username || email || "Your account";
-  const avatar = hydrated && user?.hasImage && user.imageUrl
-    // eslint-disable-next-line @next/next/no-img-element -- Clerk-hosted avatar, already sized.
-    ? <img src={user.imageUrl} alt="" width={28} height={28} className="h-7 w-7 rounded-full object-cover" />
-    : undefined;
   return (
-    <TopRightProfileMenu
-      label="Account"
-      trigger={avatar}
-      className={className}
-      identity={{ name, detail: email && email !== name ? email : undefined }}
-    >
-      <MenuGroup>
-        <FeedbackMenuItem href="/feedback" />
-        <ThemeSwitch />
-      </MenuGroup>
-      <MenuGroup>
-        <MenuItem href="/app/settings" icon="settings">Settings</MenuItem>
-        <MenuItem icon="person" onSelect={() => openUserProfile()}>Manage account</MenuItem>
-        <MenuItem icon="back" onSelect={signOutNow}>Sign out</MenuItem>
-      </MenuGroup>
-    </TopRightProfileMenu>
+    <div className="flex min-h-11 min-w-0 flex-col justify-center">
+      <p className="truncate text-sm font-semibold text-rail-foreground">{isLoaded ? name : "Loading account…"}</p>
+      {email && email !== name ? <p className="truncate text-xs text-rail-muted">{email}</p> : null}
+    </div>
   );
 }
 
 /**
- * The same account actions laid out inline, for the phone navigation drawer:
- * the drawer opens from the left and its account card sits at the bottom, so
- * a drop-down there would have no room (Taste Law 21).
+ * Account and sign-out rows of the menu. Signing out first stops
+ * any active Queue watch, so a connected AI cannot keep reading the pulse
+ * after the person leaves, and clears this browser's per-account preferences.
  */
 export function AccountActionsInline() {
   const { openUserProfile } = useClerk();
   const signOutNow = useAccountSignOut();
-  const button = "inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-rail-foreground hover:bg-rail-raised focus-visible:outline-2 focus-visible:outline-ring";
+  const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-rail-muted hover:bg-rail-raised hover:text-rail-foreground focus-visible:outline-2 focus-visible:outline-ring";
   return (
-    <div className="mt-2 flex flex-col gap-1 border-t border-rail-border pt-2">
-      <ThemeSwitch className="fh-theme-switch-rail" />
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className={button} onClick={() => openUserProfile()}>Manage account</button>
-        <button type="button" className={button} onClick={signOutNow}>Sign out</button>
-      </div>
-    </div>
+    <>
+      <SheetClose asChild>
+        <button type="button" className={row} onClick={() => openUserProfile()}><UserRound className="h-5 w-5 shrink-0" aria-hidden="true" />Manage account</button>
+      </SheetClose>
+      <button type="button" className={row} onClick={signOutNow}><LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />Sign out</button>
+    </>
   );
 }

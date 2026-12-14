@@ -106,6 +106,9 @@ for (const theme of ["light", "dark"] as const) {
       .evaluate((element) => getComputedStyle(element).backgroundColor);
 
     const nextTheme = theme === "light" ? "dark" : "light";
+    // Appearance lives in the one top-right menu.
+    const menu = page.getByRole("button", { name: "Open menu" });
+    await menu.click();
     await page
       .getByRole("radiogroup", { name: "Appearance" })
       .getByRole("radio", { name: nextTheme === "dark" ? "Dark" : "Light" })
@@ -122,6 +125,8 @@ for (const theme of ["light", "dark"] as const) {
       .locator(".fh-home")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(switchedBg).not.toBe(initialBg);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
 
     await page.getByRole("button", { name: "All 6 ideas →" }).click();
     const dialog = page.getByRole("dialog");

@@ -2,9 +2,6 @@
  * Ideas and Usage content (Core §6). Each idea names only what exists today:
  * every situation here maps to a live Family History tool or page.
  */
-export const IDEAS_INTRO =
-  "Your AI can already read records, reason about evidence and write. What it cannot do on its own is remember your family from one conversation to the next. Family History is that memory: private, sourced, and yours.";
-
 export type Idea = { id: string; situation: string; ai: string; site: string; prompt: string; context: string; next: string };
 
 export const IDEAS: readonly Idea[] = [

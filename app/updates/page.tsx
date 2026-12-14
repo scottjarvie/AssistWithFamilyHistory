@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { ShieldCheck } from "lucide-react";
 import { MarketingPage } from "@/components/layout/MarketingPage";
 import { ReleaseLog } from "@/components/updates/ReleaseLog";
 import { releaseNotes } from "@/lib/releaseNotes";
@@ -12,22 +11,11 @@ export const metadata: Metadata = createPageMetadata({
 });
 
 export default function UpdatesPage() {
-  const latest = releaseNotes[0];
   return (
     <MarketingPage>
       <main id="main-content" tabIndex={-1} className="pt-[4.5rem]">
-        <section className="border-b border-border bg-[#1f2f35] px-4 py-12 text-white sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-5xl">
-            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-5xl font-semibold leading-[0.95] sm:text-6xl">What&apos;s New</h1>
-            <p className="mt-5 text-sm font-medium text-[#d9cdb5]">Latest record · v{latest.version} · {latest.status}</p>
-            <p className="mt-5 max-w-3xl text-lg leading-8 text-[#d9cdb5]">A public, privacy-safe explanation of what changed, why it matters, and where to find it.</p>
-          </div>
-        </section>
-        <section className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-          <div className="mb-6 flex items-start gap-3 border border-border bg-card px-5 py-4 text-sm leading-6 text-muted-foreground">
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-evidence" aria-hidden="true" />
-            <p>This page is public and static. It never reads vault data, imported records, memories, notes, or private research artifacts.</p>
-          </div>
+        <section className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+          <h1 className="mb-5 font-display text-4xl font-semibold text-foreground sm:text-5xl">What&apos;s New</h1>
           <ReleaseLog entries={releaseNotes} />
         </section>
       </main>

@@ -28,7 +28,7 @@ export function FirstAiSetupCard() {
           </SafeLink>
         </div>
         <div className="min-w-0 space-y-4">
-          <CopyConnectionText label="MCP connection address" value={MCP_CONNECTION_URL} />
+          <CopyConnectionText label="Paste this address into your AI" value={MCP_CONNECTION_URL} />
           <div className="border-t border-border pt-3">
             <h3 className="text-sm font-semibold">First prompt</h3>
             <p className="mt-1 text-sm text-muted-foreground">“{AI_FIRST_PROMPT}”</p>

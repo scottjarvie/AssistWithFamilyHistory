@@ -1,13 +1,11 @@
 "use client";
 
 import { SafeLink as Link } from "@/components/layout/SafeLink";
-import { useUser } from "@clerk/nextjs";
 import { AccountActionsInline } from "@/components/layout/ShellUserButton";
-import { HardDriveDownload, LogIn, ShieldCheck, ShieldHalf, UserRound, UserRoundPlus } from "lucide-react";
+import { LogIn, ShieldCheck, ShieldHalf, UserRoundPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AccountFeedback } from "@/components/layout/FamilyHistoryFeedback";
 
 type VaultMode = "user" | "local" | "anonymous";
 
@@ -15,7 +13,6 @@ interface VaultAccountPanelProps {
   clerkEnabled: boolean;
   mode: VaultMode;
   vaultOwnerId: string;
-  collapsed?: boolean;
   /** True only when the server's Convex admin check said so; the Admin link is absent otherwise. */
   isAdmin?: boolean;
 }
@@ -45,44 +42,13 @@ export function AdminMenuLink({
   );
 }
 
-function SignedInAccountBody({ collapsed = false, isAdmin = false }: { collapsed?: boolean; isAdmin?: boolean }) {
-  const { user, isLoaded } = useUser();
-  const displayName =
-    user?.fullName ||
-    user?.primaryEmailAddress?.emailAddress ||
-    user?.username ||
-    "Signed in account";
-
-  if (collapsed) {
-    return (
-      <div className="flex flex-col items-center gap-1">
-        <AccountFeedback collapsed />
-      </div>
-    );
-  }
-
-  // GEN-82: removed the raw `vaultOwnerId` card (font-mono `user_…`) from the
-  // signed-in branch — it was a debugging artifact leaked into production UX.
-  // The top-right account menu in AppTopBar is the primary sign-out affordance;
-  // this sidebar card is the secondary one (the redundancy is intentional
-  // because sidebar collapses on small screens, but the top bar stays).
+/** The signed-in rows at the foot of the menu. The name and email sit at its top. */
+function SignedInAccountBody({ isAdmin = false }: { isAdmin?: boolean }) {
   return (
-    <div className="rounded-lg border border-rail-border bg-rail-raised/60 text-rail-foreground p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="line-clamp-2 break-words text-sm font-medium text-rail-foreground">
-            {isLoaded ? displayName : "Loading account..."}
-          </p>
-          <p className="mt-1 text-xs text-rail-muted">Private vault</p>
-        </div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <AccountFeedback />
-        {isAdmin ? <AdminMenuLink surface="rail" /> : null}
-      </div>
-      {/* Desktop keeps these in the top-right account menu; the phone drawer shows them inline. */}
-      <div className="md:hidden"><AccountActionsInline /></div>
-    </div>
+    <>
+      {isAdmin ? <AdminMenuLink surface="rail" className="w-full gap-3 rounded-lg font-normal text-rail-muted hover:text-rail-foreground [&_svg]:size-5" /> : null}
+      <AccountActionsInline />
+    </>
   );
 }
 
@@ -90,23 +56,18 @@ export function VaultAccountPanel({
   clerkEnabled,
   mode,
   vaultOwnerId,
-  collapsed = false,
   isAdmin = false,
 }: VaultAccountPanelProps) {
   if (!clerkEnabled) {
-    return collapsed ? (
-      <div className="flex justify-center text-rail-muted">
-        <HardDriveDownload className="h-5 w-5" />
-      </div>
-    ) : (
-      <div className="rounded-lg border border-rail-border bg-rail-raised/60 text-rail-foreground p-3">
+    return (
+      <div className="mt-3 rounded-lg border border-rail-border bg-rail-raised/60 text-rail-foreground p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge className="border-rail-border bg-transparent text-rail-foreground hover:bg-transparent">Local mode</Badge>
           <span className="text-xs text-rail-muted">No auth</span>
         </div>
         <p className="mt-3 text-sm font-medium text-rail-foreground">Local development vault</p>
         <p className="mt-1 text-sm text-rail-muted">
-          Clerk is not configured, so the app is using one local workspace on this machine.
+          Sign-in is turned off here, so everything stays in one workspace on this computer.
         </p>
         <div className="mt-3 rounded-md border border-rail-border bg-rail px-3 py-2">
           <p className="text-xs text-rail-muted">Vault owner</p>
@@ -117,19 +78,11 @@ export function VaultAccountPanel({
   }
 
   if (mode === "user") {
-    return <SignedInAccountBody collapsed={collapsed} isAdmin={isAdmin} />;
-  }
-
-  if (collapsed) {
-    return (
-      <div className="flex justify-center text-gold">
-        <UserRound className="h-5 w-5" />
-      </div>
-    );
+    return <SignedInAccountBody isAdmin={isAdmin} />;
   }
 
   return (
-    <div className="rounded-lg border border-rail-border bg-rail-raised/60 p-3 text-rail-foreground">
+    <div className="mt-3 rounded-lg border border-rail-border bg-rail-raised/60 p-3 text-rail-foreground">
       <div className="flex flex-wrap items-center gap-2">
         <Badge className="border-rail-border bg-transparent text-rail-foreground hover:bg-transparent">Guest vault</Badge>
         <span className="text-xs text-rail-muted">Signed out</span>
@@ -142,7 +95,7 @@ export function VaultAccountPanel({
         <p className="text-xs text-rail-muted">Guest vault id</p>
         <p className="mt-1 truncate font-mono text-xs text-rail-muted">{vaultOwnerId}</p>
       </div>
-      <div className={cn("mt-3 flex flex-wrap gap-2", collapsed && "hidden")}>
+      <div className="mt-3 flex flex-wrap gap-2">
         <Button asChild size="sm" className="min-h-11">
           <Link href="/sign-in">
             <LogIn className="h-4 w-4" />

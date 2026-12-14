@@ -1,17 +1,16 @@
 // @vitest-environment node
-import { useEffect, type ReactElement, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { jsx } from "react/jsx-runtime";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { clearCollectionPreferences, useCollectionPreferences } from "@/components/collections/useCollectionPreferences";
-import { ShellUserButton } from "@/components/layout/ShellUserButton";
+import { AccountActionsInline } from "@/components/layout/ShellUserButton";
 import { VaultOwnerProvider } from "@/components/layout/VaultOwnerContext";
 import { PROVIDER_KEY_PREFIX, PROVIDER_PREFS_KEY_PREFIX } from "@/lib/ai/providerSettingsStorage";
 
-const { effects, signOut, signOutAction, stopQueueWatch } = vi.hoisted(() => ({
+const { effects, signOut, stopQueueWatch } = vi.hoisted(() => ({
   effects: [] as (() => void)[],
   signOut: vi.fn(),
-  signOutAction: vi.fn<(callback: () => void) => void>(),
   stopQueueWatch: vi.fn(async () => {}),
 }));
 
@@ -28,17 +27,7 @@ vi.mock("@clerk/nextjs", () => ({
   useUser: () => ({ user: null }),
 }));
 
-// The account menu is the Taste Kit profile menu; capture its Sign out row.
-vi.mock("@/components/tasteKit/TasteKit", () => ({
-  TopRightProfileMenu: ({ children }: { children: ReactNode }) => children,
-  MenuGroup: ({ children }: { children: ReactNode }) => children,
-  FeedbackMenuItem: () => null,
-  AppearanceSegmented: () => null,
-  MenuItem: ({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) => {
-    if (children === "Sign out" && onSelect) signOutAction(onSelect);
-    return null;
-  },
-}));
+vi.mock("@/components/ui/sheet", () => ({ SheetClose: ({ children }: { children: ReactNode }) => children }));
 
 vi.mock("@/lib/queue/watchClient", () => ({ stopQueueWatchBeforeSignOut: stopQueueWatch }));
 
@@ -108,6 +97,13 @@ function collectionPreferences(key: string) {
   return snapshot;
 }
 
+/** The menu's Sign out row, found by its visible words. */
+function signOutRow() {
+  const rows = (AccountActionsInline() as ReactElement<{ children: ReactNode }>).props.children;
+  return Children.toArray(rows).find((row): row is ReactElement<{ onClick: () => void; children: ReactNode }> =>
+    isValidElement<{ children: ReactNode }>(row) && Children.toArray(row.props.children).includes("Sign out"));
+}
+
 function mountVault(owner: string) {
   renderClient(jsx(VaultOwnerProvider, { vaultOwnerId: owner, children: null }));
 }
@@ -132,14 +128,13 @@ function expectDeviceThemes() {
   expect(local.getItem("theme")).toBe("light");
 }
 
-test("ShellUserButton clears browser preferences before Clerk signs out", async () => {
+test("the menu's Sign out clears browser preferences before Clerk signs out", async () => {
   seedAccount(accountA);
   seedAccount(accountB);
   local.setItem(providerKey(accountA), "stale-local-api-key");
   local.setItem(`awf.collection.stories.${accountA}`, storedView);
 
-  renderClient(jsx(ShellUserButton, {}));
-  const click = signOutAction.mock.lastCall?.[0];
+  const click = signOutRow()?.props.onClick;
   expect(click).toBeTypeOf("function");
   click!();
 

@@ -23,10 +23,7 @@ export default async function StoriesIndexPage({
   searchParams: Promise<{ q?: string; status?: string; workflow?: string }>;
 }) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Story Studio",
-      "Story Studio needs the canonical vault backend."
-    );
+    const issue = getConvexUnavailableState("Story Studio");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

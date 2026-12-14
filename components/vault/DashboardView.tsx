@@ -20,10 +20,10 @@ import { OnThisDayCard } from "./OnThisDayCard";
 export type DashboardSummary = FunctionReturnType<typeof api.vaultReads.getDashboardSummary>;
 
 const workflowStations = [
-  { title: "Intake", description: "Bring in FamilySearch captures and preserve the raw material before it gets interpreted.", href: "/app/imports" },
-  { title: "Vault", description: "Organize people, places, events, sources, memories, and documents into one research graph.", href: "/app/people" },
-  { title: "Research", description: "Work gaps and readiness checks so a story is built from evidence, not wishful thinking.", href: "/app/operations" },
-  { title: "Stories", description: "Review drafts, publish intentionally, and keep the narrative tied to its supporting data.", href: "/app/stories" },
+  { title: "Intake", href: "/app/imports" },
+  { title: "Vault", href: "/app/people" },
+  { title: "Research", href: "/app/operations" },
+  { title: "Stories", href: "/app/stories" },
 ];
 
 export type LedgerFigure = { key: string; label: string; glyph: SectionGlyphKind; value: string; detail: string; href: string };
@@ -155,8 +155,7 @@ export function DashboardView({
 
       <VisualizationLaunchBar
         context="dashboard"
-        description="Jump straight into your pedigree, fan chart, geographic heat maps, or timeline."
-        className="mt-5"
+        className="mt-3"
       />
 
       <div className="mt-8">
@@ -177,9 +176,8 @@ export function DashboardView({
           </ul> : <p className="text-sm text-muted-foreground">No people yet. <Link href="/app/people/new" className="text-primary underline">Add a person</Link> or bring in a capture from Imports.</p>}
         </StudioSection>
 
-        <StudioSection id="research-tray-title" title="Research priorities" glyph="research" count={summary.counts.openTasks} countLabel="open tasks" summary={summary.priorityScope} href="/app/operations" linkLabel="Research Queue">
+        <StudioSection id="research-tray-title" title="Research priorities" glyph="research" count={summary.counts.openTasks || undefined} countLabel="open tasks" href="/app/operations" linkLabel="Research Queue">
           {priorities.length ? <ul className="divide-y divide-border">{priorities.map(person => <li key={String(person._id)}><Link href={`/app/people/${person.routeId}`} className="block py-2.5 hover:bg-muted/50"><span className="block break-words font-medium text-foreground">{person.displayName}</span><span className="text-sm text-muted-foreground">Assigned priority <span className="tabular-nums">{person.researchPriority}</span></span></Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No assigned person priorities yet.</p>}
-          <p className="mt-3 text-xs text-muted-foreground">Up to five most recently updated open tasks.</p>
           <ul className="divide-y divide-border">{summary.waitingTasks.map(task=><li key={String(task._id)} className="py-2.5 text-sm"><Link className="text-primary underline-offset-4 hover:underline" href={task.person?`/app/people/${task.person.routeId}`:"/app/research"}>{task.title}</Link><span className="ml-2 text-muted-foreground">{statusLabel(task.status)}</span></li>)}</ul>
           <Link href="/app/research" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Open tasks and research log</Link>
           {summary.counts.provisionalRelatives > 0 && <p className="mt-2 border-l border-pencil-stroke pl-3 text-sm leading-6 text-muted-foreground"><span className="font-medium tabular-nums text-foreground">{summary.counts.provisionalRelatives}</span> provisional relatives await review in Research Queue. Connections remain provisional until reviewed.</p>}
@@ -195,21 +193,20 @@ export function DashboardView({
         </StudioSection>
 
         <StudioSection id="ai-tray-title" title="With your AI" glyph="queue" href="/app/queue" linkLabel="Open your Queue">
-          <p className="text-sm leading-6 text-muted-foreground"><strong className="text-foreground">AI context packs.</strong> Every person page can export a Markdown or JSON context pack built from sources, memories, places, relationships, and open research gaps, ready for story-writing or research agents. The staged AI analysis flow stays available inside each person.</p>
-          <p className="mt-3 text-sm text-muted-foreground">Your Queue keeps the handoff visible. <Link href="/app/settings/ai" className="text-primary underline underline-offset-4">Inspect AI connections and permissions</Link>.</p>
-          <p className="mt-3 text-sm text-muted-foreground">
-            <span className="font-medium tabular-nums text-foreground">{figure(summary.counts.documents)}</span> documents live with their people. <Link href="/app/people" className="text-primary underline underline-offset-4">Browse document counts by person</Link> · <Link href="/app/story-writer" className="text-primary underline underline-offset-4">Choose a person for Story Writer</Link>
-          </p>
+          <ul className="divide-y divide-border text-sm">
+            <li><Link href="/app/settings/ai" className="flex min-h-11 items-center text-primary underline-offset-4 hover:underline">AI connections and permissions</Link></li>
+            <li><Link href="/app/story-writer" className="flex min-h-11 items-center text-primary underline-offset-4 hover:underline">Choose a person for Story Writer</Link></li>
+            <li><Link href="/app/people" className="flex min-h-11 items-center justify-between gap-3 text-primary underline-offset-4 hover:underline">Documents, by person<span className="figure text-muted-foreground">{figure(summary.counts.documents)}</span></Link></li>
+          </ul>
         </StudioSection>
       </div>
     </>}
 
-    <section aria-labelledby="workspace-map-title" className="mt-10 border-t border-border pt-5">
-      <h2 id="workspace-map-title" className="font-display text-xl font-semibold">Everything in your workspace</h2>
-      <dl className="mt-3 divide-y divide-border">{workflowStations.map((item) => <div key={item.title} className="grid gap-1 py-3 sm:grid-cols-[7rem_1fr] sm:gap-4">
-        <dt><Link href={item.href} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">{item.title}<span aria-hidden="true">→</span></Link></dt>
-        <dd className="self-center text-sm leading-6 text-muted-foreground">{item.description}</dd>
-      </div>)}</dl>
-    </section>
+    <details className="mt-8 border-t border-border">
+      <summary className="disclosure flex min-h-11 cursor-pointer items-center text-sm font-medium">Everything in your workspace</summary>
+      <ul className="flex flex-wrap gap-x-6 pb-2">{workflowStations.map((item) => <li key={item.title}>
+        <Link href={item.href} className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline">{item.title}</Link>
+      </li>)}</ul>
+    </details>
   </div>;
 }

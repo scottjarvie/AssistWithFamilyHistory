@@ -16,6 +16,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import { CopyPrompt } from "./CopyPrompt";
+import { ShelfPanel, ShelfTab } from "./ShelfTabs";
 import { SectionHeader } from "@/components/design/SectionHeader";
 import { InstructionsEditor } from "./InstructionsEditor";
 import { ARCHIVE_DIRECTORY as directory } from "@/lib/library/archiveDirectory";
@@ -42,7 +43,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 export default async function LibraryPage({searchParams}:{searchParams:Promise<{q?:string}>}) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Library", "The Library reads your research findings and resources.");
+    const issue = getConvexUnavailableState("your Library");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />
@@ -81,32 +82,32 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
     { href: "#archives", label: "Archive directory", count: ARCHIVE_ENTRY_COUNT },
     { href: "#resources", label: "Resources", count: shelves.resources.length },
   ];
+  const shelfIds = shelfTabs.map(tab => tab.href.slice(1));
+  // A search opens the first shelf that has a match.
+  const firstShelf = (needle && shelfTabs.find(tab => tab.count)?.href.slice(1)) || "research";
+  const panel = { shelves: shelfIds, fallback: firstShelf };
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8">
-      <header className="max-w-3xl">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4">
         <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Library</h1>
-        <p className="mt-2 text-pencil">
-          Keep your AI instructions alongside research, playbooks, skills, and archives.
-        </p>
-        <Link href="/app/archive" className={`inline-flex min-h-11 items-center text-sm ${textLink}`}>Open the archive to restore records</Link>
+        <Link href="/app/archive" className={`inline-flex min-h-11 items-center text-sm ${textLink}`}>Archived records</Link>
       </header>
 
-      <CollectionFilters path="/app/library" noun="library shelves" query={q} queryLabel="Search library shelves" placeholder="Search loaded research, playbooks, skills and archives"/>
+      <CollectionFilters path="/app/library" noun="library shelves" query={q} queryLabel="Search library shelves" placeholder="Search your Library"/>
       <nav aria-label="Shelves" className="mt-4 flex min-w-0 gap-1 overflow-x-auto border-b border-border-subtle [scrollbar-width:none]">
         {shelfTabs.map(tab => (
-          <SafeAnchor key={tab.href} href={tab.href} className="-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm text-pencil transition-colors duration-150 hover:border-pencil-stroke hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+          <ShelfTab key={tab.href} href={tab.href} shelves={shelfIds} fallback={firstShelf} className="-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
             {tab.label}
             {typeof tab.count === "number" ? <span className="figure text-xs text-pencil">{tab.count}</span> : null}
-          </SafeAnchor>
+          </ShelfTab>
         ))}
       </nav>
 
-      <div className="mt-6 space-y-10">
-        <MediaShelf />
-        <InstructionsEditor saved={shelves.instructions} />
+      <div className="mt-2">
+        <ShelfPanel id="instructions" {...panel}><InstructionsEditor saved={shelves.instructions} /></ShelfPanel>
 
-        <Shelf id="research" glyph="research" title="Research"
+        <ShelfPanel id="research" {...panel}><Shelf id="research" glyph="research" title="Research"
           note={shelves.researchMore ? "This shelf may show only part of your research." : undefined}>
           {!shelves.research.length && needle ? <p>No matching research on this shelf.</p> : shelves.research.length === 0 ? (
             <p className="text-pencil">
@@ -126,13 +127,13 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
               ))}
             </ul>
           )}
-        </Shelf>
+        </Shelf></ShelfPanel>
 
-        <Shelf id="prompts" glyph="draft" title="AI playbooks"
+        <ShelfPanel id="prompts" {...panel}><Shelf id="prompts" glyph="draft" title="AI playbooks"
           help={<HelpToggle label="How playbooks work" title="Playbooks">
             <p>Open a playbook, copy it, and paste it into your AI chat. Nothing runs until you send it.</p>
           </HelpToggle>}>
-          <p className="text-pencil">Copy one into your AI. Each one works with the tools on <Link className={textLink} href="/ai">Your AI</Link>.</p>
+          <p className="text-pencil">Copy one into <Link className={textLink} href="/ai">your AI</Link>.</p>
           <ul className="mt-3 divide-y divide-border-subtle border-y border-border-subtle">
             {prompts.map((prompt) => (
               <li key={prompt.id}>
@@ -149,9 +150,9 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
               </li>
             ))}
           </ul>
-        </Shelf>
+        </Shelf></ShelfPanel>
 
-        <Shelf id="skills" glyph="review" title="Genealogical research skills">
+        <ShelfPanel id="skills" {...panel}><Shelf id="skills" glyph="review" title="Genealogical research skills">
           <ul className="grid gap-x-8 border-t border-border-subtle md:grid-cols-2">
             {GENEALOGY_SKILLS.map(skill => (
               <li key={skill.id} className="min-w-0 border-b border-border-subtle">
@@ -173,13 +174,13 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
               </li>
             ))}
           </ul>
-        </Shelf>
+        </Shelf></ShelfPanel>
 
-        <Shelf id="archives" glyph="sources" title="Archive directory"
+        <ShelfPanel id="archives" {...panel}><Shelf id="archives" glyph="sources" title="Archive directory"
           help={<HelpToggle label="How to read the archive directory" title="Reading an entry">
-            <p>Login required or No login: whether the archive asks you to sign in.</p>
-            <p>Browser JS pages need a full browser to open; Plain HTTP pages load as simple web pages.</p>
+            <p>Sign-in: the archive asks you to make or use an account.</p>
             <p>Free images: record images can be viewed at no cost.</p>
+            <p>Open a row to see its years and what it is good for.</p>
           </HelpToggle>}>
           <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
             {ARCHIVE_DIRECTORY.map(group => (
@@ -187,23 +188,27 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
                 <h3 className="border-b border-border pb-1 font-display text-lg font-semibold text-ink">{group.region}</h3>
                 <ul className="divide-y divide-border-subtle text-sm">
                   {group.entries.map(entry => (
-                    <li key={entry.href} className="space-y-1 py-3">
-                      <SafeAnchor href={entry.href} className={`inline-flex min-h-11 items-center font-semibold ${textLink}`}>{entry.name}</SafeAnchor>
-                      <p className="text-xs text-pencil">
-                        {entry.era} · {entry.needsLogin ? "Login required" : "No login"}
-                        {entry.needsBrowserJS ? " · Browser JS" : " · Plain HTTP"}
-                        {entry.freeImages ? " · Free images" : ""}
-                      </p>
-                      <p className="text-ink">{entry.focus}</p>
+                    <li key={entry.href} className="relative pr-12">
+                      <div className="flex flex-wrap items-center gap-x-3">
+                        <SafeAnchor href={entry.href} className={`inline-flex min-h-11 items-center font-semibold ${textLink}`}>{entry.name}</SafeAnchor>
+                        <span className="text-xs text-pencil">{entry.freeImages ? "Free images" : "Index or paid images"}{entry.needsLogin ? " · Sign-in" : ""}</span>
+                      </div>
+                      <details className="group">
+                        <summary aria-label={`About ${entry.name}`} className="absolute right-0 top-0 flex size-11 cursor-pointer list-none items-center justify-center text-pencil hover:text-primary focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                          <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                        </summary>
+                        <p className="text-xs text-pencil">{entry.era} · {entry.needsBrowserJS ? "Opens in a full browser" : "Opens as a simple page"}</p>
+                        <p className="pb-3 pt-1 leading-6 text-ink">{entry.focus}</p>
+                      </details>
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
           </div>
-        </Shelf>
+        </Shelf></ShelfPanel>
 
-        <Shelf id="resources" glyph="places" title="Resources"
+        <ShelfPanel id="resources" {...panel}><Shelf id="resources" glyph="places" title="Resources"
           note={shelves.resourcesMore ? "This shelf may show only part of your resources." : undefined}>
           {!shelves.resources.length && needle ? <p>No matching resources on this shelf.</p> : shelves.resources.length === 0 ? (
             <p className="text-pencil">
@@ -223,8 +228,9 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
               ))}
             </ul>
           )}
-        </Shelf>
+        </Shelf></ShelfPanel>
       </div>
+      <MediaShelf />
     </div>
   );
 }

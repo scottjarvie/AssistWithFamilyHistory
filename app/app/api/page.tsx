@@ -29,7 +29,7 @@ export const metadata: Metadata = createPageMetadata({
 
 export default async function ApiCenterPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("API Center", "API keys need the canonical vault backend.");
+    const issue = getConvexUnavailableState("the API Center");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

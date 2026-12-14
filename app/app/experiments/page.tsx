@@ -1,28 +1,8 @@
 import type { Metadata } from "next";
 import { SafeLink } from "@/components/layout/SafeLink";
-import {
-  ArrowRight,
-  Beaker,
-  CheckCircle2,
-  EyeOff,
-  Flag,
-  LockKeyhole,
-  ShieldAlert,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  experimentDefinitions,
-  getVisibleExperiments,
-  isExperimentLaunchAvailable,
-  type ExperimentDefinition,
-  type ExperimentPrivacyRisk,
-} from "@/lib/experiments/registry";
+import { getVisibleExperiments, isExperimentLaunchAvailable, type ExperimentPrivacyRisk } from "@/lib/experiments/registry";
 import { createPageMetadata } from "@/lib/seo";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Experimental Tools",
@@ -30,178 +10,40 @@ export const metadata: Metadata = createPageMetadata({
   path: "/app/experiments",
 });
 
-const privacyTone: Record<
-  ExperimentPrivacyRisk,
-  {
-    label: string;
-    className: string;
-    Icon: LucideIcon;
-  }
-> = {
-  low: {
-    label: "Low privacy risk",
-    className: "border-evidence/30 bg-evidence-surface text-evidence",
-    Icon: CheckCircle2,
-  },
-  medium: {
-    label: "Privacy review",
-    className: "border-annotation/30 bg-annotation-surface text-annotation",
-    Icon: ShieldAlert,
-  },
-  high: {
-    label: "High privacy risk",
-    className: "border-destructive/40 bg-destructive-surface text-destructive",
-    Icon: LockKeyhole,
-  },
+const privacyLabels: Record<ExperimentPrivacyRisk, string> = {
+  low: "Low privacy risk",
+  medium: "Privacy review",
+  high: "High privacy risk",
 };
 
-function ExperimentCard({ experiment }: { experiment: ExperimentDefinition }) {
-  const launchAvailable = isExperimentLaunchAvailable(experiment);
-  const PrivacyIcon = privacyTone[experiment.privacyRisk].Icon;
-
-  return (
-    <Card className="border-border bg-card shadow-sm">
-      <CardHeader className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={experiment.visibility === "public" ? "default" : "secondary"}>
-              {experiment.visibility}
-            </Badge>
-            <Badge variant="outline">{experiment.maturity}</Badge>
-          </div>
-          <Badge
-            variant="outline"
-            className={cn("gap-1.5 border", privacyTone[experiment.privacyRisk].className)}
-          >
-            <PrivacyIcon className="h-3.5 w-3.5" />
-            {privacyTone[experiment.privacyRisk].label}
-          </Badge>
-        </div>
-        <div>
-          <CardTitle className="text-xl text-foreground">{experiment.title}</CardTitle>
-          <CardDescription className="mt-2 text-sm leading-6">{experiment.summary}</CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <p className="text-sm leading-6 text-muted-foreground">{experiment.purpose}</p>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="border border-border bg-muted px-4 py-4">
-            <p className="text-xs font-semibold text-muted-foreground">Required data</p>
-            <ul className="mt-3 space-y-2 text-sm text-foreground">
-              {experiment.requiredData.map((item) => (
-                <li key={item} className="flex gap-2">
-                  <span className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-border-strong" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="border border-border bg-card px-4 py-4">
-            <p className="text-xs font-semibold text-muted-foreground">Review signals</p>
-            <ul className="mt-3 space-y-2 text-sm text-foreground">
-              {experiment.reviewSignals.map((item) => (
-                <li key={item} className="flex gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none text-evidence" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        <div className="border border-border bg-secondary px-4 py-4 text-foreground">
-          <div className="flex items-center gap-2">
-            <LockKeyhole className="h-4 w-4 text-annotation" />
-            <p className="text-xs font-semibold text-muted-foreground">Privacy boundary</p>
-          </div>
-          <ul className="mt-3 space-y-2 text-sm leading-6 text-foreground">
-            {experiment.privacyNotes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <div className="flex flex-wrap gap-2">
-            {experiment.relatedIssues.map((issue) => (
-              <Badge key={issue} variant="outline">
-                {issue}
-              </Badge>
-            ))}
-          </div>
-          {launchAvailable && experiment.launch.href ? (
-            <Button asChild>
-              <SafeLink href={experiment.launch.href}>
-                Open
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </SafeLink>
-            </Button>
-          ) : (
-            <Badge variant="secondary" className="gap-1.5">
-              {experiment.launch.state === "flagged" ? (
-                <Flag className="h-3.5 w-3.5" />
-              ) : (
-                <EyeOff className="h-3.5 w-3.5" />
-              )}
-              {experiment.launch.state}
-            </Badge>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
+/** One plain row for each experiment. Its privacy notes and what it needs open in place. */
 export default function ExperimentalToolsPage() {
-  const visibleExperiments = getVisibleExperiments();
-  const hiddenCount = experimentDefinitions.length - visibleExperiments.length;
-  const activeCount = visibleExperiments.filter((experiment) => isExperimentLaunchAvailable(experiment)).length;
-  const privacyReviewCount = visibleExperiments.filter((experiment) => experiment.privacyRisk !== "low").length;
-
   return (
-    <div className="p-4 sm:p-8">
-      <section className="border border-border bg-card px-6 py-7 shadow-sm">
-        <div className="grid gap-6 lg:grid-cols-[1fr_340px] lg:items-end">
-          <div>
-            <h1 className="font-[family-name:var(--font-cormorant-garamond)] text-4xl font-bold leading-tight text-foreground sm:text-5xl">
-              Try prototypes without turning them into promises.
-            </h1>
-            <p className="mt-3 max-w-3xl text-muted-foreground">
-              Beta and planned genealogy tools live here with maturity, data, privacy, and launch-state labels before they graduate into the core workflow.
-            </p>
-            <Badge variant="secondary" className="mt-4 gap-1.5">
-              <Beaker className="h-3.5 w-3.5" />
-              Experimental tools lab
-            </Badge>
-          </div>
-          <div className="grid grid-cols-3 border border-border">
-            {[
-              ["Visible", visibleExperiments.length],
-              ["Open", activeCount],
-              ["Review", privacyReviewCount],
-            ].map(([label, value]) => (
-              <div key={label} className="border-r border-border px-4 py-4 last:border-r-0">
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="figure mt-2 text-2xl font-semibold text-foreground">{value}</p>
+    <div className="max-w-3xl p-4 sm:p-8">
+      <h1 className="font-display text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Experiments</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Experimental tools lab. These can change or go away.</p>
+      <ul className="mt-4 divide-y divide-border border-y border-border">
+        {getVisibleExperiments().map((experiment) => (
+          <li key={experiment.id} className="py-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="min-w-0 font-display text-lg font-semibold text-foreground">{experiment.title}</h2>
+              {isExperimentLaunchAvailable(experiment) && experiment.launch.href
+                ? <Button asChild variant="outline" className="min-h-11 shrink-0"><SafeLink href={experiment.launch.href} aria-label={`Open ${experiment.title}`}>Open</SafeLink></Button>
+                : <span className="shrink-0 text-sm text-muted-foreground">Not open yet</span>}
+            </div>
+            <p className="text-sm leading-6 text-muted-foreground">{experiment.summary}</p>
+            <details>
+              <summary className="disclosure inline-flex min-h-11 cursor-pointer items-center text-sm text-primary">{privacyLabels[experiment.privacyRisk]} · what it needs</summary>
+              <div className="space-y-2 pb-2 text-sm leading-6 text-foreground">
+                <p>{experiment.purpose}</p>
+                <p><strong className="font-medium">Stage:</strong> {experiment.visibility}, {experiment.maturity}</p>
+                <p><strong className="font-medium">Needs:</strong> {experiment.requiredData.join("; ")}</p>
+                <ul className="list-disc pl-5">{experiment.privacyNotes.map((note) => <li key={note}>{note}</li>)}</ul>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-6 grid gap-5 xl:grid-cols-2">
-        {visibleExperiments.map((experiment) => (
-          <ExperimentCard key={experiment.id} experiment={experiment} />
+            </details>
+          </li>
         ))}
-      </section>
-
-      <section className="mt-6 border border-dashed border-border bg-muted px-5 py-4 text-sm text-muted-foreground">
-        <div className="flex flex-wrap items-center gap-2">
-          <Sparkles className="h-4 w-4 text-annotation" />
-          <span>{hiddenCount} hidden experiments require an explicit feature flag before they appear here.</span>
-        </div>
-      </section>
+      </ul>
     </div>
   );
 }

@@ -37,7 +37,7 @@ function aiSpendGateUnavailable() {
     {
       error: "AI request authorization unavailable",
       details:
-        "The authenticated AI spend gate is unavailable. Sign in and try again after the vault backend recovers.",
+        "The authenticated AI spend gate is unavailable. Sign in and try again after the workspace is back.",
     },
     { status: 503 },
   );

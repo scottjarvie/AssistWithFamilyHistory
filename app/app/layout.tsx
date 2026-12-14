@@ -54,12 +54,7 @@ export default async function AppLayout({
     <VaultOwnerProvider key={accessContext.vaultOwnerId} vaultOwnerId={accessContext.mode === "user" ? accessContext.vaultOwnerId : null}>
     <QueueNavCountsProvider key={accessContext.vaultOwnerId}>
     <div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">
-      <AppSidebar
-        accountMode={accessContext.mode}
-        vaultOwnerId={accessContext.vaultOwnerId}
-        clerkEnabled={isClerkEnabled()}
-        isAdmin={isAdmin}
-      />
+      <AppSidebar vaultOwnerId={accessContext.vaultOwnerId} />
       <AppMobileNav
         accountMode={accessContext.mode}
         vaultOwnerId={accessContext.vaultOwnerId}
@@ -74,7 +69,7 @@ export default async function AppLayout({
       {/* Binds a friend or tester Pro pass given by email to this account. */}
       {accessContext.mode === "user" && <ProPassClaimGate accountId={accessContext.vaultOwnerId} />}
       <main className="min-h-screen min-w-0 overflow-x-clip flex flex-col md:ml-64">
-        <AppTopBar clerkEnabled={isClerkEnabled()} isAdmin={isAdmin} quickCapture={accessContext.mode === "user"} showAccount={accessContext.mode === "user"} />
+        <AppTopBar accountMode={accessContext.mode} vaultOwnerId={accessContext.vaultOwnerId} clerkEnabled={isClerkEnabled()} isAdmin={isAdmin} />
         <div className="min-w-0 flex-1">{children}</div>
         <div className="pb-[env(safe-area-inset-bottom)]"><footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground md:px-8">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-0 md:gap-y-2">

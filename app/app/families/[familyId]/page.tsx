@@ -23,10 +23,7 @@ export default async function FamilyGroupSheetPage({
   searchParams: Promise<{ proposed?: string | string[] }>;
 }) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Family Group Sheet",
-      "The Family Group Sheet draws from your vault's people, relationships and sources.",
-    );
+    const issue = getConvexUnavailableState("this family sheet");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

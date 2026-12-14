@@ -28,10 +28,7 @@ export default async function StoryReviewPage({
   params: Promise<{ storyId: string }>;
 }) {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState(
-      "Story Review",
-      "Story review needs the canonical vault backend."
-    );
+    const issue = getConvexUnavailableState("this story");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />

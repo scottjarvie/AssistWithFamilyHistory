@@ -34,12 +34,12 @@ export default function AiSetupPage() {
     <MarketingPage>
       <main id="main-content" tabIndex={-1} className="pt-[4.5rem]">
         <section className="border-b border-border-subtle">
-          <div className="mx-auto grid max-w-5xl items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:py-20">
+          <div className="mx-auto grid max-w-5xl items-center gap-6 px-5 py-8 sm:px-8 sm:py-12 lg:grid-cols-[1.15fr_0.85fr]">
             <div>
               <h1 className="max-w-4xl font-display text-4xl font-semibold leading-[1.02] text-foreground sm:text-5xl lg:text-6xl">
                 Connect your AI to your family history.
               </h1>
-              <p className="mt-6 max-w-xl text-lg leading-8 text-muted-foreground">
+              <p className="mt-4 max-w-xl text-lg leading-7 text-muted-foreground">
                 Give the AI you choose a place to pick up your research, find the evidence,
                 and save what you decide to keep.
               </p>
@@ -53,14 +53,12 @@ export default function AiSetupPage() {
               </div>
             </div>
             <aside className="min-w-0 rounded-lg border border-border bg-card p-5 text-foreground sm:p-6" aria-label="Connection address">
-              <CopyConnectionText label="MCP connection address" value={MCP_CONNECTION_URL} />
-              <p className="mt-4 text-sm text-muted-foreground">Remote MCP over Streamable HTTP, with OAuth sign-in.</p>
+              <CopyConnectionText label="Paste this address into your AI" value={MCP_CONNECTION_URL} />
             </aside>
           </div>
         </section>
 
-        <div className="mx-auto max-w-5xl space-y-12 px-5 py-12 sm:px-8">
-          <HeritagePrompts/>
+        <div className="mx-auto max-w-5xl space-y-10 px-5 py-8 sm:px-8 sm:py-12">
           <section id="setup" className="scroll-mt-24 space-y-4" aria-labelledby="setup-title">
             <h2 id="setup-title" className="font-display text-3xl font-semibold sm:text-4xl">Set up a connection</h2>
             <div className="border-t border-border pt-5">
@@ -74,7 +72,9 @@ export default function AiSetupPage() {
                 <li>Choose OAuth. If asked how the client should register, choose automatic registration (DCR).</li>
                 <li>Add the connector, sign in to Family History, and enable the connector in your chat.</li>
               </ol>
-              <p className="mt-4 text-sm text-muted-foreground">
+              <details className="fh-disclosure mt-4 border-t border-border">
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold"><DisclosureIcon kind="more" />If something looks different</summary>
+              <p className="text-sm text-muted-foreground">
                 A managed Claude workspace may require an owner to add the connector. These steps follow the provider’s setup documentation.
                 A full Family History lifecycle in Claude has not been verified.
               </p>
@@ -82,6 +82,7 @@ export default function AiSetupPage() {
                 <SafeAnchor href={CLAUDE_PLUGINS_HELP} className="inline-flex min-h-11 items-center text-primary underline">Plugins rollout</SafeAnchor>
                 <SafeAnchor href={CLAUDE_REMOTE_HELP} className="inline-flex min-h-11 items-center text-primary underline">Custom connector instructions</SafeAnchor>
               </p>
+              </details>
             </div>
             <details className="fh-disclosure border-y border-border">
               <summary className="min-h-11 cursor-pointer py-3 font-semibold"><DisclosureIcon kind="more" />Other AI apps</summary>
@@ -99,7 +100,6 @@ export default function AiSetupPage() {
           <section aria-labelledby="permissions-title" className="space-y-4">
             <h2 id="permissions-title" className="font-display text-3xl font-semibold">What the connection can do</h2>
             <p className="text-muted-foreground">{AI_SIGN_IN_SUMMARY}</p>
-            <p id="site-brief" className="text-muted-foreground">{SITE_BRIEF}</p>
             <SafeAnchor href={AI_SETTINGS_URL} className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
               Manage AI connections
             </SafeAnchor>
@@ -122,7 +122,12 @@ export default function AiSetupPage() {
               </ul>
               <SafeLink href="/ai.txt" className="inline-flex min-h-11 items-center text-sm text-primary underline">Read the complete tool index</SafeLink>
             </details>
+            <details className="fh-disclosure border-b border-border">
+              <summary className="min-h-11 cursor-pointer py-3 font-semibold"><DisclosureIcon kind="more" />AI reading this page? Start here</summary>
+              <p id="site-brief" className="pb-4 text-sm text-muted-foreground">{SITE_BRIEF}</p>
+            </details>
           </section>
+          <HeritagePrompts/>
         </div>
       </main>
     </MarketingPage>

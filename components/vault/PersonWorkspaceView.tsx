@@ -16,6 +16,7 @@ import { PersonHeader, RoleLabel, describeRelatives, type RelationshipRow, type 
 import { PromoteRelationshipsBanner, type PromoteRelationshipActions } from "@/components/vault/PromoteRelationshipsBanner";
 import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/PersonStoryCards";
 
+import { FindList } from "@/components/records/FindList";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
@@ -86,21 +87,96 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
     ...workspace.researchLog.map(entry => ({id:`log-${entry._id}`,kind:entry.activityType,date:entry.updatedAt,dateLabel:"Updated",authorKind:entry.creationProvenance?.actorKind||null,method:entry.creationProvenance?.method||null,modelHint:entry.model||null,content:<><p className="text-sm font-medium">{entry.summary}</p>{entry.details && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p>}</>})),
   ];
   const importNotice = !hasStoredRuns ? <div className="border-t border-border pt-3"><h3 className="text-lg">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
-  const priorities = <WorkspaceSection title="Priority gaps" description="The checks blocking stronger AI context packs and story outputs." tone={workspace.operations.nextActions.length ? "attention" : undefined}>
+  const priorityRow = (action: string) => <li key={action} className="py-2 text-sm leading-6 text-foreground">{action}</li>;
+  const priorities = <WorkspaceSection title="What to do next" tone={workspace.operations.nextActions.length ? "attention" : undefined}>
               {workspace.operations.nextActions.length === 0 ? (
                 <p className="text-sm leading-6 text-muted-foreground">
-                  <span className="font-medium text-foreground">No missing or review-needed checks are queued.</span> Work in progress can still remain. Review the research checks below before choosing the next step.
+                  Nothing is missing or waiting for review.
                 </p>
               ) : (
-                <ol className="divide-y divide-border border-y border-border">
-                  {workspace.operations.nextActions.map((action: string) => (
-                    <li key={action} className="py-3 text-sm leading-6 text-foreground">
-                      {action}
-                    </li>
-                  ))}
-                </ol>
+                <>
+                  <ol className="divide-y divide-border border-y border-border">{workspace.operations.nextActions.slice(0, 3).map(priorityRow)}</ol>
+                  {workspace.operations.nextActions.length > 3 ? (
+                    <details className="group">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-primary [&::-webkit-details-marker]:hidden">
+                        {workspace.operations.nextActions.length - 3} more
+                        <ChevronRight aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+                      </summary>
+                      <ol start={4} className="divide-y divide-border border-y border-border">{workspace.operations.nextActions.slice(3).map(priorityRow)}</ol>
+                    </details>
+                  ) : null}
+                </>
               )}
   </WorkspaceSection>;
+  const storyReadiness = (
+          <WorkspaceSection title="Story readiness">
+                <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button asChild className="min-h-11">
+                    <SafeLink href={`/app/people/${routeId}/story-writer`}>Draft from context pack</SafeLink>
+                  </Button>
+                  <Button asChild variant="outline" className="min-h-11">
+                    <SafeLink href="/app/stories">Open story studio</SafeLink>
+                  </Button>
+                  {latestStoryId ? (
+                    <Button asChild variant="outline" className="min-h-11">
+                      <SafeLink href={`/app/stories/${latestStoryId}`}>Review latest saved story</SafeLink>
+                    </Button>
+                  ) : null}
+                </div>
+          </WorkspaceSection>
+  );
+  const contextResearch = (
+          <WorkspaceSection className="mt-10" id="record-context" title="Contextual research">
+                <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.count}</dd><dt className="text-muted-foreground">{workspace.contextCoverage.count === 1 ? "context report" : "context reports"}</dt></div>
+                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.placeCountWithContext}/{workspace.contextCoverage.relatedPlaceCount}</dd><dt className="text-muted-foreground">places covered</dt></div>
+                  {workspace.contextCoverage.count > 0 ? (
+                    <div className="flex items-baseline gap-2 text-xs text-muted-foreground"><dt className="sr-only">Review</dt><dd className="figure">{workspace.contextCoverage.aiEligibleCount} reviewed for AI · {workspace.contextCoverage.publishableCount} publish-ready</dd></div>
+                  ) : null}
+                </dl>
+                  {workspace.contextCoverage.entries.length === 0 ? (
+                    <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                      No reports about this person’s places and times yet. Add them from a place’s page.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-border border-y border-border">{workspace.contextCoverage.entries.map((entry) => {
+                      const reviewStatus = entry.reviewStatus ?? "unreviewed";
+                      const privacyLevel = entry.privacyLevel ?? "private";
+                      const aiAllowed = entry.aiUseAllowed === true;
+                      const reviewTone =
+                        reviewStatus === "reviewed" || reviewStatus === "redacted"
+                          ? "border-evidence/30 bg-evidence-surface text-evidence"
+                          : reviewStatus === "disputed" || reviewStatus === "rejected"
+                            ? "border-destructive/50 bg-destructive-surface text-destructive"
+                            : "border-annotation/30 bg-annotation-surface text-annotation";
+                      const privacyTone =
+                        privacyLevel === "public_source" || privacyLevel === "publish_candidate"
+                          ? "border-evidence/30 bg-evidence-surface text-evidence"
+                          : privacyLevel === "private"
+                            ? "border-border bg-muted text-foreground"
+                            : "border-border bg-muted text-foreground";
+                      return (
+                        <li key={String(entry._id)} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-foreground">{entry.title}</p>
+                            <p className="figure mt-1 text-sm text-muted-foreground">
+                              {statusLabel(entry.topic)} · {entry.timePeriod.startYear}–{entry.timePeriod.endYear}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Badge variant="outline" className={reviewTone}>{statusLabel(reviewStatus)}</Badge>
+                            <Badge variant="outline" className={privacyTone}>{statusLabel(privacyLevel)}</Badge>
+                            <Badge variant="outline" className={aiAllowed ? "border-evidence/30 bg-evidence-surface text-evidence" : "border-border bg-muted text-muted-foreground"}>
+                              AI {aiAllowed ? "allowed" : "blocked"}
+                            </Badge>
+                          </div>
+                        </li>
+                      );
+                    })}</ul>
+                  )}
+          </WorkspaceSection>
+  );
   const firstConflict = sourceFacts.findIndex(fact => fact.status === "conflict");
   const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="min-w-0">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -123,43 +199,45 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 actionLabel="Import a capture package"
               />
             ) : (
-              (workspace.sources as Array<{
+              <FindList noun="source" rows={(workspace.sources as Array<{
                 source: { _id: string; title: string; type: string; url?: string };
                 citations: Array<{ page?: string; extractedText?: string; editedText?: string }>;
-              }>).map((entry) => (
-                <article key={String(entry.source._id)} className="min-w-0 border-t border-border pt-4">
-                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                      <div className="min-w-0">
-                        <h2 className="text-xl leading-snug">{entry.source.title}</h2>
-                        <p className="mt-0.5 text-sm text-muted-foreground">{statusLabel(entry.source.type)} · <span className="figure">{entry.citations.length}</span> {entry.citations.length === 1 ? "citation" : "citations"}</p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-primary hover:bg-muted">
-                          <ScanSearch aria-hidden="true" className="size-4" />Evidence X-Ray
-                        </SafeLink>
-                        {entry.source.url ? (
-                          <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-primary hover:bg-muted">
-                            Open source
-                            <ArrowRight className="h-4 w-4" />
-                          </SafeAnchor>
-                        ) : null}
-                      </div>
+              }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)}`, content: (
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
+                    <span className="min-w-0 flex-1 font-medium leading-snug">{entry.source.title}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground"><span className="figure">{entry.citations.length}</span> {entry.citations.length === 1 ? "citation" : "citations"}</span>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+                  </summary>
+                  <div className="pb-4">
+                    <div className="flex flex-wrap items-center gap-1 text-sm">
+                      <span className="mr-2 text-muted-foreground">{statusLabel(entry.source.type)}</span>
+                      <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
+                        <ScanSearch aria-hidden="true" className="size-4" />Evidence X-Ray
+                      </SafeLink>
+                      {entry.source.url ? (
+                        <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
+                          Open source
+                          <ArrowRight className="h-4 w-4" />
+                        </SafeAnchor>
+                      ) : null}
                     </div>
-                  <div className="mt-3 space-y-3 text-sm text-muted-foreground">
-                    {(entry.citations as Array<{ page?: string; extractedText?: string; editedText?: string }>).map((citation, index) => (
-                      <blockquote key={`${String(entry.source._id)}-${index}`} className="border-l-2 border-border-strong pl-4">
-                        <p className="figure font-medium text-foreground">{citation.page || "Imported citation"}</p>
-                        <p className="mt-1 whitespace-pre-wrap leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
-                      </blockquote>
-                    ))}
+                    <div className="mt-2 space-y-3 text-sm text-muted-foreground">
+                      {entry.citations.map((citation, index) => (
+                        <blockquote key={`${String(entry.source._id)}-${index}`} className="border-l-2 border-border-strong pl-4">
+                          <p className="figure font-medium text-foreground">{citation.page || "Imported citation"}</p>
+                          <p className="mt-1 whitespace-pre-wrap leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
+                        </blockquote>
+                      ))}
+                    </div>
                   </div>
-                </article>
-              ))
+                </details>
+              ) }))} />
             )}
           </div>
         </div>},
 {id:"claims",label:"Claims",count:sourceFacts.length,detail:firstConflict>=0?`${sourceFacts.filter(fact=>fact.status==="conflict").length} in conflict`:undefined,updatedAt:latestUpdate(sourceFacts),content:<div className="">
-          <WorkspaceSection title="Source-backed claims" description="Indexed fields captured as citation-backed candidates. Conflicts need review before canonical facts change.">
+          <WorkspaceSection title="Claims from sources">
             {sourceFacts.length === 0 ? (
               <EmptyWorkspaceState
                 title="No source-backed claims yet"
@@ -199,7 +277,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </WorkspaceSection>
         </div>},
 {id:"timeline",label:"Timeline",count:workspace.timeline.length,updatedAt:latestUpdate(workspace.timeline),content:<div className="">
-          <WorkspaceSection title="Timeline" description="Ordered life events and evidence-backed moments.">
+          <WorkspaceSection title="Timeline">
               {(workspace.timeline as TimelineEvent[]).length === 0 ? (
                 <EmptyWorkspaceState
                   title="No timeline events yet"
@@ -211,7 +289,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </WorkspaceSection>
         </div>},
 {id:"relationships",label:"Relationships",count:workspace.relationships.length + spellingVariantPeople.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
-          <WorkspaceSection title="Family" description="Each relative with their role from this person's point of view. Links waiting for review stay pencilled in.">
+          <WorkspaceSection title="Family">
             {relationshipActions && !readonlyPreview ? <div className="mb-4"><PromoteRelationshipsBanner personId={routeId} pendingCount={pendingRelatives} actions={relationshipActions}/></div> : null}
             {validRels.length === 0 ? (
               <EmptyWorkspaceState
@@ -219,17 +297,14 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 description="Related people are inferred from indexed fields in imported sources. Marriage, census, and church records usually populate this area first."
               />
             ) : (
-              <ul className="divide-y divide-border border-y border-border">
-                {relatives.map((relative) => (
-                  <li key={relative.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-                    <div className="min-w-0">
-                      <SafeLink href={relative.href} className="inline-flex min-h-11 items-center text-lg text-primary hover:underline [overflow-wrap:anywhere]" data-display="true">{relative.name}</SafeLink>
-                      <p className="figure text-xs text-muted-foreground">{relative.fsId || "No FamilySearch ID yet"}</p>
-                    </div>
-                    <RoleLabel relative={relative}/>
-                  </li>
-                ))}
-              </ul>
+              <FindList noun="relative" rows={relatives.map((relative) => ({ key: relative.id, text: `${relative.name} ${relative.fsId ?? ""}`, content: (
+                <div className="flex items-center justify-between gap-x-4">
+                  <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-primary hover:underline [overflow-wrap:anywhere]">
+                    {relative.name}{relative.fsId ? <span className="figure text-xs text-muted-foreground">{relative.fsId}</span> : null}
+                  </SafeLink>
+                  <RoleLabel relative={relative}/>
+                </div>
+              ) }))} />
             )}
           </WorkspaceSection>
           {spellingVariantPeople.length > 0 ? (
@@ -244,17 +319,15 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             </WorkspaceSection>
           ) : null}
           {workspace.provisionalRelatives.length > 0 ? (
-            <WorkspaceSection className="mt-8" title="Provisional relatives" description="Named relatives discovered in sources that still need promotion or merge review.">
-              <ul className="divide-y divide-border border-y border-border">
-                {workspace.provisionalRelatives.map((relative: { _id: string; displayName: string; relationshipHint?: string; evidenceCount: number }) => (
-                  <li key={relative._id} className="py-3">
-                    <p className="font-medium text-foreground">{relative.displayName}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {relative.relationshipHint || "Relationship not labeled"} · <span className="figure">{relative.evidenceCount}</span> supporting {relative.evidenceCount === 1 ? "record" : "records"}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+            <WorkspaceSection className="mt-8" title="Names still to confirm">
+              <FindList noun="name" rows={workspace.provisionalRelatives.map((relative: { _id: string; displayName: string; relationshipHint?: string; evidenceCount: number }) => ({ key: relative._id, text: `${relative.displayName} ${relative.relationshipHint ?? ""}`, content: (
+                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 py-2">
+                  <p className="min-w-0 font-medium text-foreground">{relative.displayName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {relative.relationshipHint || "Relationship not labeled"} · <span className="figure">{relative.evidenceCount}</span> {relative.evidenceCount === 1 ? "record" : "records"}
+                  </p>
+                </div>
+              ) }))} />
             </WorkspaceSection>
           ) : null}
         </div>},
@@ -265,16 +338,13 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 description="Place mentions from sources and memories become the context graph for migration, churches, residence, and historical research."
               />
             ) : (
-              <ul className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 border-t border-border md:grid-cols-2 xl:grid-cols-3">
-              {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => (
-                <li key={place._id} className="border-b border-border">
-                  <SafeLink href={`/app/places/${place._id}`} className="group flex min-h-11 items-center gap-3 py-3">
-                    <span className="min-w-0 flex-1"><h2 className="text-lg leading-snug text-foreground group-hover:underline">{place.fullName || place.name || "Unknown place"}</h2><span className="block text-sm text-muted-foreground">{statusLabel(place.type || "place")}</span></span>
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                  </SafeLink>
-                </li>
-              ))}
-              </ul>
+              <FindList noun="place" rows={(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => ({ key: place._id, text: `${place.fullName ?? ""} ${place.name ?? ""}`, content: (
+                <SafeLink href={`/app/places/${place._id}`} className="group flex min-h-11 items-center gap-3 py-2">
+                  <span className="min-w-0 flex-1 font-medium text-foreground group-hover:underline">{place.fullName || place.name || "Unknown place"}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{statusLabel(place.type || "place")}</span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                </SafeLink>
+              ) }))} />
             )}
         </div>},
 {id:"memories",label:"Memories",count:media.length,updatedAt:latestUpdate(media),content:<div className="space-y-4">
@@ -292,7 +362,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           ) : null}
         </div>},
 {id:"documents",label:"Documents",count:documentsError?null:documentTab.count,updatedAt:documentTab.updatedAt,content:<div className="">
-          <WorkspaceSection title={<span className="flex items-center gap-2"><Files className="h-5 w-5 text-muted-foreground" />Derived documents and outputs</span>} description="Raw transcripts, dossiers, and future story drafts derived from the vault graph for this person.">
+          <WorkspaceSection title={<span className="flex items-center gap-2"><Files className="h-5 w-5 text-muted-foreground" />Documents</span>}>
             <div className="space-y-4">
               <div className="flex flex-wrap gap-3">
                 <Button asChild variant="outline" className="min-h-11">
@@ -310,7 +380,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
         </div>},
 {id:"stories",label:"Stories",count:storyTab.ids.length,updatedAt:storyTab.updatedAt,content:<div className="">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-            <WorkspaceSection title="Story writer" description="Generate narrative drafts from this person&apos;s context pack, then save them back into the vault." action={<Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/story-writer`}>Open story writer</SafeLink></Button>}>
+            <WorkspaceSection title="Story writer" action={<Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/story-writer`}>Open story writer</SafeLink></Button>}>
               <span className="sr-only">Stories for this person</span>
             </WorkspaceSection>
             {storyTab.ids.length === 0 ? (
@@ -320,11 +390,12 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             ) : documentsOwner ? (
               <DeferredPersonStoryCards key={`${storyTab.updatedAt}:${storyTab.ids.join(",")}`} personId={workspace.person._id} storyIds={storyTab.ids} owner={documentsOwner} />
             ) : <PersonStoryCards stories={previewStories.map(({ _id, title, type, status, content, publicSlug }) => ({ _id, title, type, status, content, publicSlug }))} />}
+            {storyReadiness}
           </div>
         </div>},
 {id:"research",label:"Research",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <WorkspaceSection title="Research tasks" description="AI-suggested and human follow-up tasks anchored to this person.">
+            <WorkspaceSection title="Research tasks">
                 {workspace.researchTasks.length === 0 ? (
                   <EmptyWorkspaceState
                     title="No research tasks yet"
@@ -343,21 +414,23 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 )}
             </WorkspaceSection>
 
-            <div className="self-start border-t border-border pt-3"><h2 className="text-2xl">Research log</h2><p className="mt-2 text-sm text-muted-foreground">What the vault has already gathered or generated now lives in the single dated evidence stream.</p><SafeAnchor href="#record-stream-research" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open research log and import stream</SafeAnchor></div>
+            <div className="self-start border-t border-border pt-3"><h2 className="text-2xl">Research log</h2><SafeAnchor href="#record-stream-research" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open research log and import stream</SafeAnchor></div>
           </div>
 
-          <WorkspaceSection className="mt-10" title="Research checks" description="Override or confirm the inferred operational checklist for this person.">
+          <WorkspaceSection className="mt-10" title="Research checks">
               <fieldset className="min-w-0" disabled={readonlyPreview}>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: research mutations are disabled.</p>}<ResearchChecksPanel
                 personIdentifier={workspace.person.routeId}
                 checks={workspace.researchChecks}
               /></fieldset>
           </WorkspaceSection>
 
+          {contextResearch}
+
           <div className="mt-10">
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel media={media} person={personName} personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"overview"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"research"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
     {candidates.length > 0 ? (
       <WorkspaceSection title="Duplicate candidates">
         <ul aria-label="Candidate FamilySearch IDs" className="flex flex-wrap gap-2">
@@ -365,132 +438,25 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
         </ul>
       </WorkspaceSection>
     ) : null}
-    {priorities}{importNotice}<EvidenceStream entries={stream}/>
-          {/* What's next leads; readiness and actions follow; the detailed numbers come last. */}
-          <WorkspaceSection title="Story readiness" description="Research coverage helps plan a draft. Review, privacy, and publication checks happen on the saved story.">
-                <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <Button asChild className="min-h-11">
-                    <SafeLink href={`/app/people/${routeId}/story-writer`}>Draft from context pack</SafeLink>
-                  </Button>
-                  <Button asChild variant="outline" className="min-h-11">
-                    <SafeLink href="/app/stories">Open story studio</SafeLink>
-                  </Button>
-                  {latestStoryId ? (
-                    <Button asChild variant="outline" className="min-h-11">
-                      <SafeLink href={`/app/stories/${latestStoryId}`}>Review latest saved story</SafeLink>
-                    </Button>
-                  ) : null}
-                </div>
-          </WorkspaceSection>
-
-          <WorkspaceSection id="record-context" title="Contextual research" description="The non-genealogy research that helps turn names, dates, and places into a story: churches, buildings, local history, eras, migration, news, and daily life.">
-                <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
-                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.count}</dd><dt className="text-muted-foreground">{workspace.contextCoverage.count === 1 ? "context report" : "context reports"}</dt></div>
-                  <div className="flex items-baseline gap-2"><dd className="figure text-2xl font-semibold text-foreground">{workspace.contextCoverage.placeCountWithContext}/{workspace.contextCoverage.relatedPlaceCount}</dd><dt className="text-muted-foreground">places covered</dt></div>
-                  {workspace.contextCoverage.count > 0 ? (
-                    <div className="flex items-baseline gap-2 text-xs text-muted-foreground"><dt className="sr-only">Review</dt><dd className="figure">{workspace.contextCoverage.aiEligibleCount} reviewed for AI · {workspace.contextCoverage.publishableCount} publish-ready</dd></div>
-                  ) : null}
-                </dl>
-                  {workspace.contextCoverage.entries.length === 0 ? (
-                    <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                      This person has genealogy data, but no linked contextual research reports yet. Add place and era context from the relevant place workspaces before treating the story as ready.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-border border-y border-border">{workspace.contextCoverage.entries.map((entry) => {
-                      const reviewStatus = entry.reviewStatus ?? "unreviewed";
-                      const privacyLevel = entry.privacyLevel ?? "private";
-                      const aiAllowed = entry.aiUseAllowed === true;
-                      const reviewTone =
-                        reviewStatus === "reviewed" || reviewStatus === "redacted"
-                          ? "border-evidence/30 bg-evidence-surface text-evidence"
-                          : reviewStatus === "disputed" || reviewStatus === "rejected"
-                            ? "border-destructive/50 bg-destructive-surface text-destructive"
-                            : "border-annotation/30 bg-annotation-surface text-annotation";
-                      const privacyTone =
-                        privacyLevel === "public_source" || privacyLevel === "publish_candidate"
-                          ? "border-evidence/30 bg-evidence-surface text-evidence"
-                          : privacyLevel === "private"
-                            ? "border-border bg-muted text-foreground"
-                            : "border-border bg-muted text-foreground";
-                      return (
-                        <li key={String(entry._id)} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
-                          <div className="min-w-0">
-                            <p className="font-medium text-foreground">{entry.title}</p>
-                            <p className="figure mt-1 text-sm text-muted-foreground">
-                              {statusLabel(entry.topic)} · {entry.timePeriod.startYear}–{entry.timePeriod.endYear}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <Badge variant="outline" className={reviewTone}>{statusLabel(reviewStatus)}</Badge>
-                            <Badge variant="outline" className={privacyTone}>{statusLabel(privacyLevel)}</Badge>
-                            <Badge variant="outline" className={aiAllowed ? "border-evidence/30 bg-evidence-surface text-evidence" : "border-border bg-muted text-muted-foreground"}>
-                              AI {aiAllowed ? "allowed" : "blocked"}
-                            </Badge>
-                          </div>
-                        </li>
-                      );
-                    })}</ul>
-                  )}
-          </WorkspaceSection>
-
-          <WorkspaceSection title="Next actions" description="Move from imported evidence to agent-ready research outputs.">
-            <ul className="divide-y divide-border border-y border-border">
+    {priorities}{importNotice}<EvidenceStream entries={stream} preview={3} description={null}/>
+          <details className="group border-y border-border">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              More tools
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+            </summary>
+            <ul className="pb-2">
               {[
-                {
-                  href: `/app/people/${routeId}/raw`,
-                  label: "Generate raw evidence",
-                  description: hasStoredRuns
-                    ? "Create the deterministic source transcript from a stored capture run."
-                    : "Requires a stored FamilySearch capture run before the legacy raw document flow is available.",
-                  available: hasStoredRuns,
-                },
-                {
-                  href: `/app/people/${routeId}/contextualized`,
-                  label: "Open dossier",
-                  description: hasStoredRuns
-                    ? "Review or save contextualized research notes from a stored run."
-                    : "Requires a stored FamilySearch capture run before the legacy dossier flow is available.",
-                  available: hasStoredRuns,
-                },
-                {
-                  href: `/app/people/${routeId}/ai`,
-                  label: "Run AI analysis",
-                  description: hasStoredRuns
-                    ? "Use the staged normalization and synthesis flow on a stored evidence pack."
-                    : "Requires a stored FamilySearch capture run before staged AI analysis can start.",
-                  available: hasStoredRuns,
-                },
-                {
-                  href: `/app/people/${routeId}/story-writer`,
-                  label: "Open story writer",
-                  description: "Draft short or long narrative outputs from the context pack.",
-                  available: true,
-                },
-                {
-                  href: `/api/people/${routeId}/context-pack?format=markdown`,
-                  label: "Export context pack",
-                  description: "Hand a clean Markdown package to an AI agent.",
-                  available: true,
-                },
-              ].map((action) =>
-                <li key={action.label}>{action.available ? (
-                  <SafeAnchor
-                    href={action.href}
-                    className="group flex min-h-11 items-center gap-3 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <span className="min-w-0 flex-1"><span className="block font-medium text-foreground">{action.label}</span><span className="block text-sm leading-6 text-muted-foreground">{action.description}</span></span>
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-                  </SafeAnchor>
-                ) : (
-                  <div className="py-3 opacity-80">
-                    <p className="font-medium text-muted-foreground">{action.label}</p>
-                    <p className="text-sm leading-6 text-muted-foreground">{action.description}</p>
-                  </div>
-                )}</li>
-              )}
+                ...(hasStoredRuns ? [
+                  { href: `/app/people/${routeId}/raw`, label: "Generate raw evidence" },
+                  { href: `/app/people/${routeId}/contextualized`, label: "Open dossier" },
+                  { href: `/app/people/${routeId}/ai`, label: "Run AI analysis" },
+                ] : []),
+                { href: `/app/people/${routeId}/story-writer`, label: "Open story writer" },
+                { href: `/api/people/${routeId}/context-pack?format=markdown`, label: "Export context pack" },
+              ].map((action) => <li key={action.label}><SafeAnchor href={action.href} className="flex min-h-11 items-center text-sm text-primary hover:underline">{action.label}</SafeAnchor></li>)}
             </ul>
-          </WorkspaceSection>
+            {!hasStoredRuns ? <p className="pb-3 text-sm text-muted-foreground">Raw evidence, the dossier and AI analysis open up after a FamilySearch import.</p> : null}
+          </details>
         </div>}/></div>;
 }
 

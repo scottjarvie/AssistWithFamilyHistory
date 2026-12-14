@@ -1,3 +1,5 @@
+import { cn } from "@/lib/utils";
+import { FindList } from "@/components/records/FindList";
 import { PersonHistory } from "@/components/vault/PersonHistory";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
@@ -199,16 +201,22 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
         </div>
       </details>
 
-      <dl className="grid grid-cols-2 gap-x-4">{numbers.map(([label,count,section])=><div key={label} className="border-b border-border"><dt className="sr-only">{label}</dt><dd><SafeAnchor href={`#${section}`} aria-label={`${label}: ${count}`} className="flex min-h-11 items-center justify-between gap-2 text-xs text-primary hover:underline"><span>{label}</span><span className="figure text-foreground">{count}</span></SafeAnchor></dd></div>)}</dl>
+      {/* Phones already list these counts under Contents, so only open conflicts repeat there. */}
+      <dl className="grid grid-cols-2 gap-x-4">{numbers.map(([label,count,section])=><div key={label} className={cn("border-b border-border",!(label==="Conflicts"&&count>0)&&"max-lg:hidden")}><dt className="sr-only">{label}</dt><dd><SafeAnchor href={`#${section}`} aria-label={`${label}: ${count}`} className="flex min-h-11 items-center justify-between gap-2 text-xs text-primary hover:underline"><span>{label}</span><span className="figure text-foreground">{count}</span></SafeAnchor></dd></div>)}</dl>
 
-      {relatives.length>0&&<section aria-labelledby="person-dossier-family" className="mt-5">
-        <h2 id="person-dossier-family" className="text-lg">Family</h2>
-        <ul className="mt-1 divide-y divide-border border-y border-border">{relatives.map(relative=><li key={relative.id} className="flex min-w-0 items-center justify-between gap-2">
-          <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 items-center text-sm text-primary hover:underline [overflow-wrap:anywhere]">{relative.name}</SafeLink>
-          <RoleLabel relative={relative}/>
-        </li>)}</ul>
-        {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline decoration-dashed underline-offset-4 hover:text-foreground">{plural(pending,"link","links")} pending review</SafeAnchor>}
-      </section>}
+      {relatives.length>0&&<details className="group border-b border-border">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
+          <span><span className="font-semibold">Family</span><span className="text-muted-foreground"> · </span><span className="figure">{relatives.length}</span>{pending>0&&<span className="text-annotation"> · {pending} to review</span>}</span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
+        </summary>
+        <div className="pb-3">
+          <FindList noun="relative" rows={relatives.map(relative=>({key:relative.id,text:relative.name,content:<div className="flex min-w-0 items-center justify-between gap-2">
+            <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 items-center text-sm text-primary hover:underline [overflow-wrap:anywhere]">{relative.name}</SafeLink>
+            <RoleLabel relative={relative}/>
+          </div>}))}/>
+          {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline decoration-dashed underline-offset-4 hover:text-foreground">{plural(pending,"link","links")} pending review</SafeAnchor>}
+        </div>
+      </details>}
 
       <div className="mt-4"><VisualizationLaunchBar
         context="person"

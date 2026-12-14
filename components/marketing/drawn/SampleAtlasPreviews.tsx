@@ -264,17 +264,21 @@ function SampleLoupe() {
   );
 }
 
+const PREVIEWS = [["map", "Map"], ["sources", "Sources"], ["timeline", "Timeline"]] as const;
+
+/** Three readings of one family. Phones show one at a time; wider screens show all three. */
 export function SampleAtlasPreviews({ map }: { map: SampleMapLayer }) {
+  const [open, setOpen] = useState<(typeof PREVIEWS)[number][0]>("map");
   return (
     <section className="fh-previews" aria-labelledby="fh-previews-heading">
       <h2 id="fh-previews-heading">One family, read three ways</h2>
-      <p className="fh-previews-lede">
-        The same example family in the map, the timeline and the Source Loupe you get in your own vault.
-      </p>
+      <div className="fh-previews-switch" role="group" aria-label="Choose a reading">
+        {PREVIEWS.map(([value, label]) => <button key={value} type="button" aria-pressed={open === value} onClick={() => setOpen(value)}>{label}</button>)}
+      </div>
       <div className="fh-previews-grid">
-        <SampleMap map={map} />
-        <SampleLoupe />
-        <SampleTimeline />
+        <div data-open={open === "map"}><SampleMap map={map} /></div>
+        <div data-open={open === "sources"}><SampleLoupe /></div>
+        <div className="fh-previews-wide" data-open={open === "timeline"}><SampleTimeline /></div>
       </div>
     </section>
   );

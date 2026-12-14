@@ -37,7 +37,7 @@ function formatCount(count: number|null, more: boolean) {
 
 export default async function YourStatsPage() {
   if (!isConvexConfigured()) {
-    const issue = getConvexUnavailableState("Your stats", "Your stats are counted from your private workspace.");
+    const issue = getConvexUnavailableState("your stats");
     return (
       <div className="p-6 sm:p-8">
         <VaultStateCard title={issue.title} description={issue.description} />
@@ -84,17 +84,13 @@ export default async function YourStatsPage() {
     { label: "Media records", value: storage?.mediaCount?.toLocaleString("en-US") ?? "Counting…" },
     { label: "Stored files", value: storage?.storedBytes == null ? "Counting…" : formatBytes(storage.storedBytes) },
     { label: "Storage cap", value: cap },
-    { label: "Estimated B2 storage / month", value: monthlyCost },
+    { label: "Estimated cost a month", value: monthlyCost },
   ];
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 p-4 sm:p-8">
-      <header className="space-y-2">
-
+      <header>
         <h1 className="text-4xl font-semibold leading-tight text-foreground sm:text-5xl">Your family history, <em>counted</em></h1>
-        <p className="max-w-2xl text-muted-foreground">
-          Everything here is private to you. A plus sign means there may be more than the count shown.
-        </p>
       </header>
 
       {log ? <HeritageActivity entries={log.page.map(projectResearchLog)} more={!log.isDone} now={new Date().getTime()}/> : <p>Research activity unavailable.</p>}
@@ -116,10 +112,36 @@ export default async function YourStatsPage() {
         </ul>
       </section>
 
+      <section aria-labelledby="ai-heading" className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle id="ai-heading">Your AI</CardTitle>
+            <CardDescription>What connected AIs have done for you.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-foreground">
+            <p>
+              <strong>{formatCount(stats.ai.activeConnections, stats.ai.connectionsCapped)}</strong> active connection{stats.ai.activeConnections === 1 ? "" : "s"}.{" "}
+              <Link className="underline" href="/app/settings/ai">Manage connections</Link>
+            </p>
+            <p>
+              <strong>{formatCount(stats.ai.savesLast30Days, stats.ai.savesCapped)}</strong> saves in the last 30 days.
+            </p>
+            <p>
+              <strong>{formatCount(stats.people.byYourAi, stats.people.more)}</strong> people were added by your AI.{" "}
+              {formatCount(stats.people.fromImports, stats.people.more)} people came through an import.
+            </p>
+          </CardContent>
+        </Card>
+        <QueueOverview queue={stats.queue}/>
+      </section>
+
+      <details className="border-y border-border">
+        <summary className="disclosure flex min-h-11 cursor-pointer items-center py-2 text-lg font-semibold text-foreground">Storage<span className="figure ml-2 text-sm font-normal text-muted-foreground">{storage?.storedBytes == null ? "Counting…" : formatBytes(storage.storedBytes)}</span></summary>
+        <div className="space-y-6 py-4">
       <Card className="border-border bg-card">
         <CardHeader>
           <CardTitle>Vault footprint</CardTitle>
-          <CardDescription>Stored file bytes include originals and any saved renditions. The B2 estimate uses $0.006 per GB per month.</CardDescription>
+          <CardDescription>Originals and saved viewing copies. The monthly cost uses $0.006 per GB.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
@@ -147,29 +169,8 @@ export default async function YourStatsPage() {
       <PersonStorageTable key={JSON.stringify(personStorage?.summary)} initial={personStorage} load={loadPersonStorage} />
       <ManageOriginalsPanel initial={media} load={listOwnerStorageMedia} updateFile={manageOwnerMedia} />
       <VaultStorageCleanupCard preview={previewVaultCleanup} runStep={runVaultCleanupStep} />
-
-      <section aria-labelledby="ai-heading" className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle id="ai-heading">Your AI</CardTitle>
-            <CardDescription>What connected AIs have done for you.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm text-foreground">
-            <p>
-              <strong>{formatCount(stats.ai.activeConnections, stats.ai.connectionsCapped)}</strong> active connection{stats.ai.activeConnections === 1 ? "" : "s"}.{" "}
-              <Link className="underline" href="/app/settings/ai">Manage connections</Link>
-            </p>
-            <p>
-              <strong>{formatCount(stats.ai.savesLast30Days, stats.ai.savesCapped)}</strong> saves in the last 30 days.
-            </p>
-            <p>
-              <strong>{formatCount(stats.people.byYourAi, stats.people.more)}</strong> people were added by your AI.{" "}
-              {formatCount(stats.people.fromImports, stats.people.more)} people came through an import.
-            </p>
-          </CardContent>
-        </Card>
-        <QueueOverview queue={stats.queue}/>
-      </section>
+        </div>
+      </details>
 
       <p className="text-sm text-muted-foreground">
         Want a copy of everything? <Link className="underline" href="/app/settings/data">Your data</Link> has the export.

@@ -35,7 +35,7 @@ export function Footer({ showFeedback = true }: { showFeedback?: boolean }) {
   return (
     <div className="fh-site-footer">
       <footer className="border-t border-[#2c4f5d] bg-[#132b35] text-[#d9cdb5]">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:py-12 lg:px-8">
+        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 sm:py-10 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:py-12 lg:px-8">
           <div className="flex min-w-0 flex-col gap-6">
             <div className="flex items-center gap-3">
               <SiteMark className="h-10 w-10 flex-shrink-0 rounded-lg border border-[#f2d7af77]" />
@@ -56,9 +56,9 @@ export function Footer({ showFeedback = true }: { showFeedback?: boolean }) {
               </div>
             )}
           </div>
-          <nav aria-label="Footer" className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3">
+          <nav aria-label="Footer" className="grid min-w-0 grid-cols-2 grid-rows-[auto_1fr] gap-x-6 gap-y-3 sm:grid-cols-3 sm:grid-rows-1">
             {groups.map(group => (
-              <div key={group.title} className="min-w-0">
+              <div key={group.title} className={`min-w-0 ${group.title === "Product" ? "row-span-2 sm:row-span-1" : ""}`}>
                 <p id={`footer-${group.title.replace(/\s+/g, "-").toLowerCase()}`} className="text-xs font-semibold text-[#c9bb98]">{group.title}</p>
                 <ul className="mt-1" aria-labelledby={`footer-${group.title.replace(/\s+/g, "-").toLowerCase()}`}>
                   {group.links.map(link => (

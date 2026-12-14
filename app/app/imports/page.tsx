@@ -96,20 +96,19 @@ export default function ImportsPage() {
         setBackendStatus({
           tone: payload.backendState === "ready" ? "ready" : "degraded",
           state: payload.backendState || "ready",
-          title: payload.backendTitle || "Vault backend connected",
+          title: payload.backendTitle || "Ready to import",
           description:
             payload.backendDescription ||
-            "Capture packages will merge into the canonical Convex research graph and appear in People, Places, and Research.",
+            "What you import appears in People, Places and Research.",
         });
       } else {
         setRecentImports([]);
         setBackendStatus({
           tone: "degraded",
           state: payload?.backendState || "error",
-          title: payload?.error || "Vault backend unavailable",
+          title: "We can’t reach your workspace right now",
           description:
-            payload?.details ||
-            "Imports can still save local artifacts, but the canonical people, places, and import history views will not update until Convex is configured and current.",
+            payload?.details || "Please try again in a few minutes. Wait until this clears before importing.",
         });
       }
     } catch {
@@ -117,9 +116,9 @@ export default function ImportsPage() {
       setBackendStatus({
         tone: "degraded",
         state: "error",
-        title: "Vault backend unavailable",
+        title: "We can’t reach your workspace right now",
         description:
-          "Imports can still save local artifacts, but the canonical people, places, and import history views will not update until Convex is configured and current.",
+          "Check your connection and try again in a few minutes. Wait until this clears before importing.",
       });
     }
   }
@@ -272,10 +271,10 @@ export default function ImportsPage() {
         <div className="max-w-3xl">
           <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Imports</h1>
           <p className="mt-2 text-pencil">
-            Bring FamilySearch source captures and memories into the vault. Raw capture artifacts stay on disk, while the structured person, place, source, and memory graph is merged into Convex.
+            Bring in people, sources and memories from FamilySearch, a GEDCOM file or your own notes.
           </p>
           <p className="mt-2 text-sm text-pencil">
-            Browser capture stays user-mediated. Nothing is imported automatically: every package is reviewed before it merges.
+            Browser capture stays user-mediated. Nothing is imported automatically: you review every import before it is saved.
           </p>
         </div>
         <HelpToggle label="What belongs in the vault" title="What belongs in the vault"
@@ -285,9 +284,9 @@ export default function ImportsPage() {
       </header>
 
       <MediaShelf/>
-      {backendStatus ? (
-        <section aria-label="Vault backend" role="status" className={`mt-6 border-l-2 py-1 pl-4 ${backendStatus.tone === "ready" ? "border-evidence" : "border-annotation"}`}>
-          <h2 className={`text-sm font-semibold ${backendStatus.tone === "ready" ? "text-evidence" : "text-annotation"}`}>{backendStatus.title}</h2>
+      {backendStatus && backendStatus.tone !== "ready" ? (
+        <section aria-label="Import status" role="status" className="mt-6 border-l-2 border-annotation py-1 pl-4">
+          <h2 className="text-sm font-semibold text-annotation">{backendStatus.title}</h2>
           <p className="mt-0.5 max-w-4xl text-sm leading-6 text-pencil">{backendStatus.description}</p>
         </section>
       ) : null}

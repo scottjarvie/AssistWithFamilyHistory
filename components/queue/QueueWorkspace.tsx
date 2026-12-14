@@ -201,12 +201,12 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
           }),
         });
         const payload = (await response.json()) as { success?: boolean; item?: QueueItemRecord; error?: string; details?: string };
-        if (!response.ok || !payload.item) throw new Error(payload.details || payload.error || "Could not save the directive");
-        toast.success("Directive saved to your Queue");
+        if (!response.ok || !payload.item) throw new Error(payload.details || payload.error || "Could not save this. Your text is still here.");
+        toast.success("Added to your Queue");
         setDirective("");setOutcome("");setPriority("normal");setPriorityReason("");
         onCreated(payload.item);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not save the directive");
+        toast.error(error instanceof Error ? error.message : "Could not save this. Your text is still here.");
       }
     });
   }
@@ -214,15 +214,14 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
   return (
     <section className="animate-rise-in border-y border-border" aria-labelledby="new-directive-title">
       <div className="flex items-start justify-between gap-5 border-b border-border-subtle py-4">
-        <h2 id="new-directive-title" className="font-display text-2xl font-semibold text-foreground sm:text-3xl">What should stay in the thread?</h2>
-        <Button variant="ghost" size="icon" className="size-11" onClick={onClose} aria-label="Close new directive form">
+        <h2 id="new-directive-title" className="font-display text-2xl font-semibold text-foreground sm:text-3xl">Add to Queue</h2>
+        <Button variant="ghost" size="icon" className="size-11" onClick={onClose} aria-label="Close the Add to Queue form">
           <X aria-hidden="true" />
         </Button>
       </div>
       <form onSubmit={submit} className="space-y-5 py-5">
         <div>
-          <label htmlFor="queue-directive" className="text-sm font-semibold text-foreground">Directive</label>
-          <p className="mt-1 text-xs text-muted-foreground">Write it in your own words. This is the durable instruction.</p>
+          <label htmlFor="queue-directive" className="text-sm font-semibold text-foreground">What do you need?</label>
           <Textarea
             id="queue-directive"
             value={directive}
@@ -274,13 +273,10 @@ function NewDirectiveForm({ onCreated, onClose }: { onCreated: (item: QueueItemR
           ) : null}
         </div>
         <div className="flex flex-col gap-4 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex max-w-xl gap-3 text-sm leading-6 text-muted-foreground">
-
-            <p>The directive will wait for the compatible AI you connect through OAuth. Nothing runs automatically; that AI must connect and deliberately claim it.</p>
-          </div>
+          <p className="max-w-xl text-sm leading-6 text-muted-foreground">It waits here until your connected AI picks it up. Nothing runs on its own. <SafeLink href="/ai" className="text-primary underline underline-offset-4">Connect an AI</SafeLink></p>
           <Button type="submit" disabled={readonlyPreview || isPending || !directive.trim()} className="min-h-11 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90">
             {isPending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Archive aria-hidden="true" />}
-            Save directive
+            Add to Queue
           </Button>
         </div>
       </form>
@@ -716,6 +712,8 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
   }, [selectedId, loadDetail]);
 
   const filtered=Object.entries(filters).some(([key,value])=>key!=="item"&&value);
+  const empty=!loading&&!filtered&&items.length===0&&listDone;
+  const loadMoreItems=()=>void loadItems(true,listCursor);
   const countLabel=(n=0)=>`${n.toLocaleString("en-US")}${totals?.exact?"":"+"}`;
 
   useEffect(()=>{threadScroll.current?.scrollTo({top:0});},[selectedId]);
@@ -761,27 +759,23 @@ function QueueController({preferenceKey,initialFilters={},initial,initialDecisio
   return <div className="min-w-0 p-4 sm:p-8">
     <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
       <h1 className="text-4xl font-semibold sm:text-5xl">Your <em>Queue</em></h1>
-      <Button className="min-h-11" onClick={()=>setShowNew(true)}><Plus/>Leave a directive</Button>
+      <Button className="min-h-11" onClick={()=>setShowNew(true)}><Plus/>Add to Queue</Button>
     </header>
     {!preview ? <EvidenceDecisions initial={initialDecisions} promotionActions={promotionActions}/> : null}
-    <h2 className="mb-2 border-b border-border pb-3 font-display text-2xl font-semibold sm:text-3xl">Research handoffs</h2>
-    <p className="mb-5 max-w-3xl text-sm leading-6 text-muted-foreground">Your AI must claim a directive before work begins. <SafeLink href="/ai" className="text-primary underline">See setup</SafeLink></p>
-
     {showNew&&<div className="mb-5"><NewDirectiveForm onCreated={handleCreated} onClose={()=>setShowNew(false)}/></div>}
     {preview&&<p className="mb-4 text-xs text-annotation">Synthetic preview: all writes are disabled; no backend connected.</p>}
     {loading&&!hasLoaded?<QueueLoading/>:problem?<QueueProblemCard problem={problem} onRetry={()=>void loadItems()}/>:<>
-      {!loading&&!filtered&&items.length===0&&<section className="mb-5 border-y border-border-subtle py-6"><h2 className="font-display text-2xl font-semibold">Nothing needs carrying forward.</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Leave a directive when a research question, review, or story thread should survive this session.</p><Button onClick={()=>setShowNew(true)} className="mt-3 min-h-11"><Plus/>Leave the first directive</Button></section>}
-      <div ref={collection} tabIndex={-1} aria-label="Queue items" className="min-w-0 scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><QueueCollection items={visibleItems} totals={totals} busy={loading} sortedByServer={!preview} counts={serverCounts} filters={filters} selectedId={selectedId} preferenceKey={preferenceKey} onFilters={applyFilters} onSelect={selectItem} onChanged={itemChanged} onReload={reloadRow} onOrderChange={acceptOrder}/>{loading&&<p role="status" className="text-sm text-muted-foreground">Loading matching handoffs…</p>}{!listDone&&<Button variant="outline" className="mt-4 min-h-11" onClick={()=>void loadItems(true,listCursor)} disabled={loadingMore}>{loadingMore?<LoaderCircle className="animate-spin"/>:<ChevronDown/>}Load more handoffs</Button>}</div>
+      {empty&&!showNew?<section className="border-y border-border-subtle py-8 text-center"><Archive className="mx-auto size-10 text-primary"/><h2 className="mt-3 font-display text-2xl font-semibold">Nothing waiting</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Write down a question for your AI, such as “Find where Grandma Ruth was baptized” or “Compare the two birth dates for Thomas”.</p><Button onClick={()=>setShowNew(true)} className="mt-4 min-h-11"><Plus/>Add to Queue</Button><p className="mt-2 text-sm"><SafeLink href="/app/queue?archived=true" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">Show archived</SafeLink></p></section>:null}
+      {!empty&&<div ref={collection} tabIndex={-1} aria-label="Queue items" className="min-w-0 scroll-mt-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><QueueCollection items={visibleItems} totals={totals} busy={loading} sortedByServer={!preview} counts={serverCounts} filters={filters} selectedId={selectedId} preferenceKey={preferenceKey} onFilters={applyFilters} onSelect={selectItem} onChanged={itemChanged} onReload={reloadRow} onOrderChange={acceptOrder} onLoadMore={listDone||loadingMore||loading?undefined:loadMoreItems}/>{loading&&<p role="status" className="text-sm text-muted-foreground">Loading…</p>}{loadingMore&&<p role="status" className="mt-2 text-sm text-muted-foreground">Loading more…</p>}</div>}
 
     </>}
     <Dialog open={Boolean(selectedId)} onOpenChange={open=>{if(!open)setSelectedId(null);}}><DialogContent ref={threadScroll} data-queue-scroll showCloseButton={false} onOpenAutoFocus={event=>{event.preventDefault();threadScroll.current?.focus();}} onCloseAutoFocus={event=>{event.preventDefault();const row=[...(collection.current?.querySelectorAll<HTMLButtonElement>("[data-queue-item]")||[])].find(button=>button.dataset.queueItem===returnItem.current&&button.getClientRects().length>0);if(row){row.scrollIntoView({block:"nearest"});row.focus({preventScroll:true});}else if(origin.current?.isConnected)origin.current.focus({preventScroll:true});else collection.current?.focus({preventScroll:true});origin.current=null;returnItem.current=null;}} tabIndex={-1} id="queue-selected" className="scroll-pt-24 left-0 top-0 block h-[100dvh] max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-0 sm:max-w-none lg:left-auto lg:right-0 lg:w-[48rem] lg:max-w-[calc(100vw-3rem)] lg:border-l">
       <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-background px-4 py-2">
-        <div className="max-sm:sr-only"><DialogTitle className="font-sans text-sm">Selected thread</DialogTitle><DialogDescription className="mt-1 text-xs">{navigationIndex>=0?"Previous/Next follow the visible rows":"Outside this loaded view"}</DialogDescription></div><div className="sm:hidden"><Button variant="ghost" className="min-h-11 px-2" aria-label="Back to loaded handoffs" onClick={closeSelection}><ArrowLeft/>Back</Button></div>
-        <div className="flex gap-1"><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<=0} onClick={()=>{if(navigationIndex>0)navigateQueue({item:navigationItems[navigationIndex-1]._id});}} aria-label="Previous loaded handoff"><ArrowUp/><span className="hidden sm:inline"> Previous</span></Button><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<0||navigationIndex>=navigationItems.length-1} onClick={()=>{if(navigationIndex>=0&&navigationIndex<navigationItems.length-1)navigateQueue({item:navigationItems[navigationIndex+1]._id});}} aria-label="Next loaded handoff"><span className="hidden sm:inline">Next </span><ArrowDown/></Button><Button variant="outline" className="hidden min-h-11 sm:inline-flex" onClick={closeSelection}>Back to loaded handoffs</Button></div>
+        <div className="max-sm:sr-only"><DialogTitle className="font-sans text-sm">Your request</DialogTitle><DialogDescription className="mt-1 text-xs">{navigationIndex>=0?"Previous/Next follow the visible rows":"Outside this loaded view"}</DialogDescription></div><div className="sm:hidden"><Button variant="ghost" className="min-h-11 px-2" aria-label="Back to the list" onClick={closeSelection}><ArrowLeft/>Back</Button></div>
+        <div className="flex gap-1"><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<=0} onClick={()=>{if(navigationIndex>0)navigateQueue({item:navigationItems[navigationIndex-1]._id});}} aria-label="Previous request"><ArrowUp/><span className="hidden sm:inline"> Previous</span></Button><Button variant="ghost" className="min-h-11 px-3" disabled={navigationIndex<0||navigationIndex>=navigationItems.length-1} onClick={()=>{if(navigationIndex>=0&&navigationIndex<navigationItems.length-1)navigateQueue({item:navigationItems[navigationIndex+1]._id});}} aria-label="Next request"><span className="hidden sm:inline">Next </span><ArrowDown/></Button><Button variant="outline" className="hidden min-h-11 sm:inline-flex" onClick={closeSelection}>Back to the list</Button></div>
       </div>
       {selectedId&&(detailProblem?<QueueProblemCard problem={detailProblem} onRetry={()=>void loadDetail(selectedId)}/>:detailLoading||!detail||detail.item._id!==selectedId?<div className="h-80 motion-safe:animate-pulse border-y border-border-subtle bg-muted/40" aria-label="Loading selected Queue item"/>:<QueueDetail key={detail.item._id} item={detail.item} activity={detail.activity.page} activityDone={detail.activity.isDone} activityLoading={activityLoading} onLoadMoreActivity={()=>void loadDetail(detail.item._id,true,detail.activity.continueCursor)} onChanged={itemChanged} onDeleted={itemDeleted} onReload={()=>loadDetail(selectedId,false,null,true)}/>)}
     </DialogContent></Dialog>
-    {!filters.suggestions&&!filters.archived&&<section className="mt-8 border-t border-border pt-3" aria-label="Queue state summary"><h2 className="font-display text-xl font-semibold">Open work by state</h2><p className="mt-1 text-xs text-muted-foreground">{filters.q||filters.priority||filters.condition||filters.actor?"Counts cover all saved handoffs matching your other filters.":"Counts cover all saved handoffs."}</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border-subtle py-2"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="figure text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":totals?.facets?countLabel(totals.facets.state?.[state]):"Unavailable"}</span></button></dt><dd className="pb-2 text-xs leading-5 text-muted-foreground">{QUEUE_STATE_PRESENTATION[state].short}</dd></div>)}</dl></section>}
-    <footer className="mt-8 flex flex-wrap justify-between gap-3 border-t border-border py-5 text-xs leading-5 text-muted-foreground"><p className="flex items-start gap-2"><ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-evidence"/>Queue directives and activity stay private to this vault and share the item&apos;s deletion lifecycle.</p><p>Three states. Needs your input is a flag.</p></footer>
+    {!empty&&!filters.suggestions&&!filters.archived&&<details className="mt-6 border-t border-border" aria-label="Queue state summary"><summary className="disclosure flex min-h-11 items-center text-sm font-medium">Count by state</summary><p className="text-xs text-muted-foreground">{filters.q||filters.priority||filters.condition||filters.actor?"Counts cover everything saved matching your other filters.":"Counts cover everything saved."}</p><dl className="grid gap-x-6 sm:grid-cols-2">{QUEUE_STATES.map(state=><div key={state} className="border-b border-border-subtle py-2"><dt><button type="button" aria-pressed={stateFilter===state} onClick={()=>applyFilters({...filters,state:stateFilter===state?"":state,view:"",actor:""})} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-semibold text-primary"><span className="flex items-center gap-2">{stateIcons[state]({className:"h-4 w-4"})}{QUEUE_STATE_PRESENTATION[state].label}</span><span className="figure text-xs text-muted-foreground">{problem?"Unavailable":loading?"Loading…":totals?.facets?countLabel(totals.facets.state?.[state]):"Unavailable"}</span></button></dt></div>)}</dl></details>}
   </div>;
 }

@@ -784,6 +784,13 @@
     min-width: 520px;
   }
 }
+/* The chart is wider than a phone: fade both edges so it reads as scrollable, not cut off. */
+@media (max-width: 560px) {
+  .fh-fan-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  }
+}
 .fh-fan-wedge {
   cursor: pointer;
   outline: none;
@@ -966,10 +973,13 @@
   padding-top: 28px;
   border-top: 1px solid var(--border);
 }
-.fh-previews-lede {
-  margin-top: 6px;
-  max-width: 40rem;
-  color: var(--muted-foreground);
+.fh-previews-switch { display: none; }
+.fh-previews-grid > * { min-width: 0; }
+@media (max-width: 767px) {
+  .fh-previews-switch { display: flex; gap: 4px; margin-top: 8px; border-bottom: 1px solid var(--border); }
+  .fh-previews-switch button { min-height: 44px; padding-inline: 14px; border-bottom: 2px solid transparent; color: var(--muted-foreground); }
+  .fh-previews-switch button[aria-pressed="true"] { border-bottom-color: var(--primary); color: var(--foreground); font-weight: 600; }
+  .fh-previews-grid > [data-open="false"] { display: none; }
 }
 .fh-previews-grid {
   display: grid;
@@ -981,7 +991,7 @@
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: 32px 48px;
   }
-  .fh-preview-timeline {
+  .fh-previews-wide {
     grid-column: 1 / -1;
   }
 }
