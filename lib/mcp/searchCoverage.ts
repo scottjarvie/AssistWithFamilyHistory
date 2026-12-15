@@ -795,23 +795,29 @@ export function validateAndNormalizeSearchResult(params: {
   );
 
   // Contiguous frontier achieved by combining prior coverage with this slice.
-  const effectiveInspectedEnd = hasStartGap
-    ? priorContiguousEnd
-    : inspectedEnd !== undefined
-      ? priorContiguousEnd !== undefined
-        ? Math.max(priorContiguousEnd, inspectedEnd)
-        : inspectedEnd
-      : priorContiguousEnd;
+  // Never advance the contiguous frontier past an unexamined start gap or slice count shortfall.
+  const effectiveInspectedEnd =
+    hasStartGap || hasCountShortfall
+      ? priorContiguousEnd
+      : inspectedEnd !== undefined
+        ? priorContiguousEnd !== undefined
+          ? Math.max(priorContiguousEnd, inspectedEnd)
+          : inspectedEnd
+        : priorContiguousEnd;
 
   const deriveNextPage = (): number | undefined => {
-    if (requestedNextPage !== undefined) return requestedNextPage;
-    if (hasStartGap && maxAllowedStart !== undefined && (maxBound === undefined || maxAllowedStart <= maxBound)) {
+    // Always prioritize an unexamined start gap or count shortfall over any caller-supplied nextPage!
+    if ((hasStartGap || hasCountShortfall) && maxAllowedStart !== undefined && (maxBound === undefined || maxAllowedStart <= maxBound)) {
       return maxAllowedStart;
     }
-    if (effectiveInspectedEnd !== undefined && (maxBound === undefined || effectiveInspectedEnd < maxBound)) {
-      return effectiveInspectedEnd + 1;
+    const contiguousNext =
+      effectiveInspectedEnd !== undefined && (maxBound === undefined || effectiveInspectedEnd < maxBound)
+        ? effectiveInspectedEnd + 1
+        : undefined;
+    if (requestedNextPage !== undefined) {
+      return contiguousNext !== undefined ? Math.min(requestedNextPage, contiguousNext) : requestedNextPage;
     }
-    return undefined;
+    return contiguousNext;
   };
 
   if (outcome === "paywalled" || outcome === "unavailable" || outcome === "error") {
