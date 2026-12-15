@@ -42,7 +42,8 @@ export async function GET(
       ? rawRendition
       : undefined;
     const download = _request.nextUrl.searchParams.get("download") === "1";
-    const file = await client.action(api.vaultReads.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition });
+    const cleanedThumbnail = _request.nextUrl.searchParams.get("cleaned") === "1" ? true : undefined;
+    const file = await client.action(api.vaultReads.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition, cleanedThumbnail });
     const usesOpaqueB2Url = !!file && new URL(file.url).pathname.startsWith(WEBSITE_EVIDENCE_FILE_PATH);
     if (!file || (rendition === "tiny" && !usesOpaqueB2Url &&
       (file.sizeBytes === null || file.sizeBytes > CONVEX_THUMBNAIL_MAX_BYTES))) {

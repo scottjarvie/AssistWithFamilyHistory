@@ -9,21 +9,21 @@ import schema from "./schema";
 const modules = import.meta.glob("./**/*.ts");
 
 describe("evidence upload relay", () => {
-  test("refuses an upload with no valid length, an unlisted type, or an unknown capability", async () => {
+  test("keeps unknown capabilities opaque for every header combination", async () => {
     const t = convexTest(schema, modules);
     const tooBig = await t.fetch("/evidence-upload/family_evidence_x/token", {
       method: "PUT",
       headers: { "Content-Type": "application/pdf", "Content-Length": String(20 * 1024 * 1024 + 1) },
       body: new Uint8Array(4),
     });
-    expect(tooBig.status).toBe(413);
+    expect(tooBig.status).toBe(404);
 
     const wrongType = await t.fetch("/evidence-upload/family_evidence_x/token", {
       method: "PUT",
       headers: { "Content-Type": "application/zip", "Content-Length": "4" },
       body: new Uint8Array(4),
     });
-    expect(wrongType.status).toBe(415);
+    expect(wrongType.status).toBe(404);
 
     const unknown = await t.fetch("/evidence-upload/family_evidence_x/token", {
       method: "PUT",

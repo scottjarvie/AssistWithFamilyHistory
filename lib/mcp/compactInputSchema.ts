@@ -58,15 +58,23 @@ function deduplicate(root: Schema) {
 }
 
 /** Compact the listed JSON Schema while retaining the original Zod validator. */
-export function compactInputSchema(schema: z.ZodType, publishedSchema?: Readonly<Schema>) {
+export function compactInputSchema(
+  schema: z.ZodType, publishedSchema?: Readonly<Schema>, { omitDefaultDialect = false } = {},
+) {
   const standard = schema["~standard"];
   return {
     "~standard": {
       ...standard,
       jsonSchema: {
         ...standard.jsonSchema,
-        input: (options: Parameters<typeof standard.jsonSchema.input>[0]) =>
-          publishedSchema ?? deduplicate(standard.jsonSchema.input(options)),
+        input: (options: Parameters<typeof standard.jsonSchema.input>[0]) => {
+          const output = publishedSchema ?? deduplicate(standard.jsonSchema.input(options));
+          // MCP uses draft 2020-12 for schema documents without a dialect declaration.
+          if (!omitDefaultDialect || output.$schema !== "https://json-schema.org/draft/2020-12/schema") return output;
+          const compact = { ...output };
+          delete compact.$schema;
+          return compact;
+        },
       },
     },
   };

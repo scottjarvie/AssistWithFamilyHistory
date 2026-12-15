@@ -12,6 +12,12 @@ const plan = makeFunctionReference<"mutation">("mediaEvidenceControl:planMcpEvid
 const claim = makeFunctionReference<"mutation">("mediaEvidenceControl:claimSessionForFinish");
 const commit = makeFunctionReference<"mutation">("mediaEvidenceControl:commitMcpEvidenceUpload");
 
+async function confirmSyntheticTransfer(t: ReturnType<typeof convexTest>, uploadRef: string, relayTokenHash: string) {
+  const transfer = { uploadRef, relayTokenHash };
+  await t.mutation(internal.mediaEvidenceControl.relayAuthorization, transfer);
+  await t.mutation(internal.mediaEvidenceControl.settleEvidencePut, { ...transfer, succeeded: true, uncertain: false });
+}
+
 function principal() {
   return {
     issuer: "https://identity.example.test",
@@ -130,6 +136,7 @@ describe("connected-AI family evidence sessions", () => {
         contentType: "image/jpeg", sizeBytes: 100, sha256: "a".repeat(64),
       },
     });
+    await confirmSyntheticTransfer(t, "family_evidence_two", "token");
     await t.mutation(claim, {
       principal: principal(),
       grantId,
@@ -229,6 +236,7 @@ describe("connected-AI family evidence sessions", () => {
         contentType: "image/jpeg", sizeBytes: 100, sha256: "a".repeat(64),
       },
     });
+    await confirmSyntheticTransfer(t, common.uploadRef, "token");
     await expect(t.mutation(claim, common)).resolves.toMatchObject({ state: "uploaded", replayed: false });
     await expect(t.mutation(claim, common)).rejects.toThrow(/UPLOAD_IN_PROGRESS/);
 
@@ -281,6 +289,7 @@ test("attaches private Markdown transcription to its source once and gates MCP r
     input: { personId, sourceId, title: "Synthetic Markdown", fileName: "fixture.md", contentType: "text/markdown",
       sizeBytes: 100, sha256: "a".repeat(64) },
   });
+  await confirmSyntheticTransfer(t, uploadRef, "text-token");
   await t.mutation(claim, { principal: principal(), grantId, uploadRef, operationId });
   const args = {
     principal: principal(), grantId, uploadRef, original: { ...exact("original", false), contentType: "text/markdown" },

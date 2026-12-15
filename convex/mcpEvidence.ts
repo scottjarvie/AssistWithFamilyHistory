@@ -1,5 +1,5 @@
 import { evidenceContentVersion } from "../lib/media/evidenceStandard";
-import { canReadAutoAcceptedCopy } from "./lib/evidenceDecisions";
+import { canReadAutoAcceptedCopy, evidenceThumbnail, isKnownDeceased, ownedActive } from "./lib/evidenceDecisions";
 import { externalOriginalForAi } from "./lib/mediaFootprint";
 import { confidenceDetails } from "../lib/vault/confidence";
 /**
@@ -27,9 +27,10 @@ import { confidenceDetails } from "../lib/vault/confidence";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
-import { matchesVaultOwner } from "./vaultCore";
+import { matchesVaultOwner, scopedReadsReady } from "./vaultCore";
 import { assertGrantPermits } from "./mcpGrants";
 import { resolveOwnedDocumentPerson } from "./documents";
+import { personWithinGrantBoundary } from "../lib/mcp/authorize";
 import { effectiveExpiry } from "../lib/mcp/grantDefaults";
 import { FAMILY_HISTORY_MCP_LIMITS, hashMcpInput } from "../lib/mcp/contract";
 import { isRenderedEvidenceImage } from "../lib/media/evidenceStandard";
@@ -384,5 +385,107 @@ export const getEvidenceBatch = internalQuery({
     // Kept as an always-empty field for old internal consumers while the
     // former arbitrary remote-fetch path is retired.
     return { delivered, stored, b2Stored, fetchable: [] as never[], skipped, boundary };
+  },
+});
+
+const EVIDENCE_COUNT_SCAN = 2_048;
+export const listEvidenceMedia = internalQuery({
+  args: {
+    principal: principalValidator, grantId: v.optional(v.string()),
+    personId: v.optional(v.string()), sourceId: v.optional(v.string()),
+    cursor: v.optional(v.string()), limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const owner = args.principal.subject.trim();
+    const grant = (await assertGrantPermits(ctx, {
+      owner, principal: args.principal, grantId: args.grantId,
+      toolName: "family_history_list_evidence", input: args,
+    }))!;
+    const personId = args.personId && ctx.db.normalizeId("persons", args.personId);
+    const sourceId = args.sourceId && ctx.db.normalizeId("sources", args.sourceId);
+    const empty = { items: [], totalCount: 0, nextCursor: null };
+    if ((!personId && !sourceId) || (args.personId && (!personId || !ownedActive(await ctx.db.get(personId), owner))) ||
+      (args.sourceId && (!sourceId || !ownedActive(await ctx.db.get(sourceId), owner)))) return empty;
+
+    const indexedPerson = personId && !sourceId && await scopedReadsReady(ctx) ? personId : null;
+    const scope = (await hashMcpInput([owner, grant._id, grant.boundary, personId || null, sourceId || null, !!indexedPerson])).slice(0, 32);
+    const cursor = args.cursor?.startsWith(`${scope}.`) ? args.cursor.slice(scope.length + 1) : null;
+    if (args.cursor && !cursor) throw new Error('MCP_FAMILY_HISTORY_ERROR:{"code":"VALIDATION_ERROR","message":"This evidence cursor belongs to a different list.","recovery":"Restart the list without a cursor."}');
+    const base = () => (sourceId
+      ? ctx.db.query("media").withIndex("by_source", q => q.eq("sourceId", sourceId)).filter(q =>
+          q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("archivedAt"), undefined)))
+      : ctx.db.query("media").withIndex("by_owner_active", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)))
+      .order("desc");
+    const visible = (row: Doc<"media"> | null): row is Doc<"media"> =>
+      ownedActive(row, owner) && (!personId || row.personIds.includes(personId)) &&
+      row.personIds.every(id => personWithinGrantBoundary(grant.boundary, id)) &&
+      (row.mediaState === undefined || row.mediaState === "ready") &&
+      ((row.recordedVia?.grantId === grant._id && row.rightsStatus !== "restricted" &&
+        (row.reviewStatus === "unreviewed" || row.reviewStatus === "ai_accepted")) || !mediaSkipReason(row, grant));
+    const limit = Math.max(1, Math.min(24, Math.floor(args.limit ?? 24)));
+    const options = { cursor, numItems: limit, maximumRowsRead: 256, maximumBytesRead: 4 * 1024 * 1024 };
+    const links = indexedPerson ? () => ctx.db.query("mediaPeople").withIndex("by_person", q => q.eq("personId", indexedPerson)).order("desc") : undefined;
+    const page = links ? await links().paginate(options) : await base().paginate(options);
+    const countRows = links ? await links().take(EVIDENCE_COUNT_SCAN + 1) : await base().take(EVIDENCE_COUNT_SCAN + 1);
+    const hydrate = (rows: Array<Doc<"mediaPeople"> | Doc<"media">>) =>
+      Promise.all(rows.map(row => "mediaId" in row ? ctx.db.get(row.mediaId) : row));
+    const matches = (await hydrate(countRows.slice(0, EVIDENCE_COUNT_SCAN))).filter(visible).length;
+    const items = await Promise.all((await hydrate(page.page)).filter(visible).map(async row => ({
+      id: String(row._id), title: row.title, kind: row.type,
+      contentType: row.mimeType ?? null, sizeBytes: row.sizeBytes ?? null, reviewStatus: row.reviewStatus ?? null,
+      mainThumbUrl: await thumbnailForGrant(ctx, row, grant),
+    })));
+    return {
+      items, nextCursor: page.isDone ? null : `${scope}.${page.continueCursor}`,
+      totalCount: countRows.length <= EVIDENCE_COUNT_SCAN ? matches : null,
+      ...(countRows.length > EVIDENCE_COUNT_SCAN ? { totalCountAtLeast: matches } : {}),
+    };
+  },
+});
+
+async function thumbnailForGrant(ctx: QueryCtx, row: Doc<"media">, grant: Doc<"mcpGrants">) {
+  if (!row.personIds.every(id => personWithinGrantBoundary(grant.boundary, id)) ||
+    (mediaSkipReason(row, grant) && !await canReadAutoAcceptedCopy(ctx, row, grant))) return null;
+  return (await evidenceThumbnail(ctx, row))
+    ? `https://assistwithfamilyhistory.com/api/media/${row._id}/file?rendition=tiny&cleaned=1` : null;
+}
+
+export const mainEvidenceThumbnails = internalQuery({
+  args: { principal: principalValidator, grantId: v.optional(v.string()), personIds: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const grant = await evidenceGrant(ctx, { ...args, items: [] });
+    const owner = grant.vaultOwnerId;
+    const people = await Promise.all(args.personIds.slice(0, FAMILY_HISTORY_MCP_LIMITS.searchLimit).map(async rawId => {
+      const id = personWithinGrantBoundary(grant.boundary, rawId) ? ctx.db.normalizeId("persons", rawId) : null;
+      return id && isKnownDeceased(await ctx.db.get(id), owner) ? id : null;
+    }));
+    const selected = new Set(people.filter(id => id !== null));
+    const urls: Record<string, string> = {};
+    if (!selected.size) return urls;
+    if (await scopedReadsReady(ctx)) {
+      await Promise.all([...selected].map(async personId => {
+        const links = await ctx.db.query("mediaPeople").withIndex("by_person", q => q.eq("personId", personId)).order("desc").take(24);
+        for (const link of links) {
+          const row = await ctx.db.get(link.mediaId);
+          if (!row?.personIds.includes(personId)) continue;
+          const url = await thumbnailForGrant(ctx, row, grant);
+          if (url) { urls[personId] = url; break; }
+        }
+      }));
+    } else {
+      const recent = await ctx.db.query("media").withIndex("by_owner_active", q => q.eq("vaultOwnerId", owner).eq("archivedAt", undefined)).order("desc").take(256);
+      for (const row of recent) {
+        const matches = row.personIds.filter(id => selected.has(id));
+        if (!matches.length) continue;
+        const url = await thumbnailForGrant(ctx, row, grant);
+        if (!url) continue;
+        for (const id of matches) {
+          urls[id] = url;
+          selected.delete(id);
+        }
+        if (!selected.size) break;
+      }
+    }
+    return urls;
   },
 });

@@ -1173,6 +1173,8 @@ export default defineSchema({
       v.literal("failed"),
     )),
     uploadSessionRef: v.optional(v.string()),
+    uploadTransport: v.optional(v.string()),
+    uploadClient: v.optional(v.string()),
     sharedBlobOfMediaId: v.optional(v.id("media")),
     externalOriginal: v.optional(externalOriginalValidator),
     sharedPoolBlobId: v.optional(v.id("sharedPoolBlobs")),
@@ -1326,6 +1328,7 @@ export default defineSchema({
     ...evidenceStorageInput,
     resolvedStorageMode: v.optional(v.union(v.literal("vault_original"), v.literal("external_original"))),
     registeredExternal: v.optional(v.literal(true)),
+    reusedAttachment: v.optional(v.literal(true)),
     stagedOriginalVersionId: v.optional(v.string()),
     storedReceipt: v.optional(v.object({
       mode: v.union(v.literal("vault_original"), v.literal("external_original")),
@@ -1362,6 +1365,12 @@ export default defineSchema({
     relayTokenHash: v.string(),
     putState: v.optional(v.union(v.literal("awaiting"), v.literal("delegated"), v.literal("in_progress"), v.literal("failed"), v.literal("succeeded"))),
     putUncertain: v.optional(v.boolean()),
+    bytesReceived: v.optional(v.number()),
+    providerWriteStarted: v.optional(v.boolean()),
+    uploadTransport: v.optional(v.string()),
+    uploadClient: v.optional(v.string()),
+    batchRef: v.optional(v.string()),
+    closedReason: v.optional(v.union(v.literal("canceled"), v.literal("superseded"))),
     activeParts: v.optional(v.array(v.number())),
     /** Set when the original goes up in parts (over 20 MiB). */
     multipartUploadId: v.optional(v.string()),
@@ -1388,7 +1397,17 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_ref", ["vaultOwnerId", "ref"])
     .index("by_owner_operation", ["vaultOwnerId", "operationId"])
+    .index("by_grant_state", ["grantId", "state", "createdAt"])
     .index("by_ref", ["ref"]),
+
+  mcpEvidenceUploadBatches: defineTable({
+    owner: v.string(), grantId: v.id("mcpGrants"), ref: v.string(),
+    requestHash: v.string(), expected: v.number(), closedAt: v.optional(v.number()),
+  }).index("by_owner_ref", ["owner", "ref"]),
+
+  mcpEvidencePullOperations: defineTable({
+    owner: v.string(), grantId: v.id("mcpGrants"), operationId: v.string(), requestHash: v.string(),
+  }).index("by_owner_operation", ["owner", "operationId"]),
 
   mediaObjectDeletions: defineTable({
     vaultOwnerId: v.string(),
@@ -1401,6 +1420,11 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"]),
 
   mediaDeduplicationReceipts: defineTable({
+    uploadTransport: v.optional(v.string()),
+    uploadClient: v.optional(v.string()),
+    batchRef: v.optional(v.string()),
+    expectedOriginalSha256: v.optional(v.string()),
+    evidenceSourceId: v.optional(v.id("sources")),
     kind: v.optional(v.union(v.literal("website_upload"), v.literal("cleanup"))),
     savedBytes: v.optional(v.number()),
     sharedBlob: v.optional(v.literal(true)),

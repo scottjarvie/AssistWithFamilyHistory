@@ -1,4 +1,4 @@
-import { isKnownDeceased } from "./lib/evidenceDecisions";
+import { isKnownDeceased, evidenceThumbnail } from "./lib/evidenceDecisions";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
 import { claimExcerpt } from "../lib/atlas/snapshot";
 import { staleCount } from "./personScoreModel";
@@ -1167,6 +1167,7 @@ export const getOwnedMediaFile = internalQuery({
     vaultOwnerId: v.string(),
     mediaId: v.string(),
     rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
+    cleanedThumbnail: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     const owner = normalizeVaultOwnerId(args.vaultOwnerId);
@@ -1175,6 +1176,10 @@ export const getOwnedMediaFile = internalQuery({
     // One shape for "no such item" and "someone else's item" — a media route
     // must never work as an existence oracle for another person's vault.
     if (!row || row.archivedAt !== undefined || !matchesVaultOwner(row.vaultOwnerId, owner)) return null;
+    if (args.cleanedThumbnail) {
+      const tiny = await evidenceThumbnail(ctx, row);
+      return tiny ? { b2: tiny, mimeType: tiny.contentType, title: row.title, sizeBytes: tiny.sizeBytes } : null;
+    }
     if (args.rendition === "original") {
       if (row.mediaState === "ready" && row.b2Original) {
         return { b2: row.b2Original, mimeType: row.b2Original.contentType, title: row.title, sizeBytes: row.b2Original.sizeBytes };

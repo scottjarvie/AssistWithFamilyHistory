@@ -298,3 +298,35 @@ migration evidence separate. This Work Order is only specified.
 > obtain one bounded independent review, and report source, local, PR/CI,
 > provider, deploy, real-byte, authorization, named-client, restore, and
 > migration rungs separately. Never claim a rung you did not run.
+
+## Connected photo uploads
+
+- Use `family_history_attach_evidence` with one ChatGPT `file`, up to five `files`,
+  or an HTTPS `url` in `fetch_url` mode. ChatGPT file descriptors carry
+  `file_id` and `download_url`, with optional `mime_type` and `file_name`.
+  Retries reuse the operation ID and the same file IDs or source URL. The
+  HTTPS fetcher identifies itself as AssistWithFamilyHistoryMediaFetcher,
+  verifies public destinations on every hop and keeps the original bytes.
+  [ChatGPT file input specification](https://developers.openai.com/plugins/reference#define-file-inputs)
+- A chat attachment without downloadable bytes returns
+  `CHAT_ATTACHMENT_BYTES_UNAVAILABLE` before reserving upload quota. Ask the
+  person to open their Vault, select the intended person and source, and
+  upload the original from their device. Keep the upload unconfirmed until
+  the Vault returns evidence it was attached.
+- For explicit transfers, begin one upload or a batch, send raw bytes with
+  PUT, and finish using the original operation ID and returned upload
+  reference. The relay accepts neutral Content-Type headers. Authorized
+  errors explain a wrong type, byte length, hash, ended session, or temporary
+  outage. Multipart transfers verify the complete original when joined.
+- Use `family_history_evidence_upload_control` to check `upload_status`,
+  `cancel_upload`, `cancel_batch`, or `close_batch`. A closed batch keeps
+  admission closed and reports the actual results. Use `cancelUnfinished`
+  to abandon remaining lanes. A canceled provider write keeps its reservation
+  until cleanup confirms deletion. A never-written slot can be reclaimed for
+  another upload while the hourly and daily attempt counts remain charged.
+- Terminal replies include `readBack` for the media record and exact original
+  digest where verified. Use `family_history_list_evidence` to page compact
+  metadata by person or source and `family_history_get_evidence` for eligible
+  details and bytes. Thumbnails open an authenticated, cleaned copy for
+  eligible deceased-only media. Exact originals retain their existing
+  delivery rules.

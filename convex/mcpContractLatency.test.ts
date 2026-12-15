@@ -285,8 +285,13 @@ describe("Family History MCP wire budgets and write-free reads", () => {
 
     const index = await ok(t, "family_history_list_tools");
     expect(index.result.structuredContent.count).toBe(FAMILY_HISTORY_TOOLS.length);
-    // Four harvest tool rows add less than 1 KiB to the compact index.
-    expect(index.bytes).toBeLessThanOrEqual(9_600);
+    const newUploadRows = index.result.structuredContent.tools.filter((tool: { name: string }) =>
+      ["family_history_list_evidence", "family_history_attach_evidence", "family_history_evidence_upload_control"].includes(tool.name));
+    const uploadJson = JSON.stringify(newUploadRows);
+    // Each new row is present in structuredContent and in the text for legacy clients.
+    const addedBytes = Buffer.byteLength(uploadJson) + Buffer.byteLength(JSON.stringify(uploadJson)) - 6;
+    expect(addedBytes).toBeLessThanOrEqual(900);
+    expect(index.bytes - addedBytes).toBeLessThanOrEqual(9_600);
     const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
     const [records, alias, invented] = described.result.structuredContent.tools;
     expect(records.inputSchema.properties).toHaveProperty("atomic");

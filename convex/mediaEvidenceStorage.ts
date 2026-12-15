@@ -1,5 +1,5 @@
 "use node";
-import { evidenceStorageInput } from "./lib/evidenceStorageFields";
+import { evidenceStorageInput, uploadTransportValidator } from "./lib/evidenceStorageFields";
 import { storageReceipt } from "./lib/mediaFootprint";
 import { confidenceFields } from "./lib/validators";
 import { normalizeAudioMime } from "./lib/media/audio";
@@ -7,7 +7,7 @@ import { normalizeAudioMime } from "./lib/media/audio";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Generated internal references are runtime-validated by Convex. */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { anyApi } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import type { AiStorage } from "./lib/usageLimits/core";
 import { compactStorage, storageWarningFor, type StorageWarning } from "../lib/mcp/storageWarning";
@@ -23,6 +23,8 @@ import {
 import { finalizeEvidenceFile, verifyEvidenceImage, prepareEvidenceRenditions, writeEvidenceRenditions, makeWebsiteEvidenceCopies } from "../lib/media/evidenceFinalize";
 import { AI_COPY_LONG_EDGE } from "./lib/mcpConnector/mediaRead";
 import { internal } from "./_generated/api";
+import { fetchPhotoBytes } from "../lib/media/evidencePhotoFetch";
+import { hashMcpInput } from "../lib/mcp/contract";
 import type { PoolCandidate } from "./sharedPool";
 import { b2ObjectValidator } from "./lib/storageManagement";
 import {
@@ -40,6 +42,10 @@ import {
   type ExactEvidenceObject,
   WEBSITE_EVIDENCE_FILE_PATH,
   evidenceContentVersion,
+  sniffEvidenceImage,
+  sniffEvidenceFile,
+  evidenceBytesMatchType,
+  evidenceRelayContentType,
 } from "../lib/media/evidenceStandard";
 
 const internalApi = anyApi;
@@ -164,14 +170,37 @@ async function uploadRefused(ctx: ActionCtx, ownerId: string, uploadRefusal: Upl
   return { uploadRefusal, storage, ...(storageWarning ? { storageWarning } : {}) };
 }
 
+type EvidenceAttachReadBack = { verified: false } | {
+  verified: true; mediaId: string; personIds: string[]; sourceId?: string;
+  original: { verified: boolean; retained: boolean; sha256?: string; sizeBytes: number; contentType: string };
+  renditionState: string | null; reviewStatus: string | null;
+};
+
+async function withReadBack<T extends { mediaId: string }>(
+  ctx: ActionCtx,
+  args: { principal: { issuer: string; subject: string; clientId: string; scopes: string[] }; grantId?: string; operationId: string },
+  receipt: T,
+  expected?: { sha256: string; sourceId?: string },
+) {
+  const readBack: EvidenceAttachReadBack = await ctx.runQuery(internalApi.mediaEvidenceControl.evidenceAttachReadBack, {
+    principal: args.principal, grantId: args.grantId, operationId: args.operationId, mediaId: receipt.mediaId,
+    expectedSha256: expected?.sha256, sourceId: expected?.sourceId,
+  });
+  return { ...receipt, readBack };
+}
+
+const beginUploadArgs = {
+  principal: principalValidator,
+  grantId: v.optional(v.string()),
+  operationId: v.string(),
+  requestHash: v.string(),
+  uploadTransport: v.optional(uploadTransportValidator),
+  batchRef: v.optional(v.string()),
+  input: uploadInputValidator,
+};
+
 export const beginMcpEvidenceUpload = internalAction({
-  args: {
-    principal: principalValidator,
-    grantId: v.optional(v.string()),
-    operationId: v.string(),
-    requestHash: v.string(),
-    input: uploadInputValidator,
-  },
+  args: beginUploadArgs,
   handler: async (ctx, args) => {
     args.input.contentType = normalizeAudioMime(args.input.contentType) ?? args.input.contentType.toLowerCase();
     assertEvidenceUploadShape(args.input.contentType, args.input.sizeBytes, Number.MAX_SAFE_INTEGER);
@@ -193,15 +222,15 @@ export const beginMcpEvidenceUpload = internalAction({
     });
     if ("refusal" in planned) return uploadRefused(ctx, args.principal.subject.trim(), planned.refusal);
     if (planned.state === "registered_external") {
-      return {
+      return withReadBack(ctx, args, {
         status: "registered_external" as const, state: "registered_external" as const, mediaId: String(planned.mediaId),
         storageMode: "external_original" as const, replayed: planned.replayed,
         stored: storageReceipt(0, 0, args.input.sizeBytes),
         ...await uploadStorage(ctx, args.principal.subject.trim()),
-      };
+      }, args.input);
     }
     if (planned.state === "deduplicated") {
-      return {
+      return withReadBack(ctx, args, {
         status: "deduplicated" as const,
         mediaId: String(planned.mediaId),
         deduplicated: true as const,
@@ -211,17 +240,17 @@ export const beginMcpEvidenceUpload = internalAction({
         stored: storageReceipt(0, 0, planned.externalOriginalBytes),
         replayed: planned.replayed,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
-      };
+      }, args.input);
     }
     if (planned.state === "ready") {
-      return {
-        status: planned.autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
+      return withReadBack(ctx, args, {
+        status: planned.reusedAttachment ? "deduplicated" as const : planned.autoAccepted ? "ai_accepted" as const : "pending_person_review" as const,
         uploadRef: planned.uploadRef,
         mediaId: String(planned.mediaId),
         replayed: true,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
         reviewAuthority: "person_only" as const,
-      };
+      }, args.input);
     }
     const store = storage();
     if (planned.state === "recovery") {
@@ -229,7 +258,10 @@ export const beginMcpEvidenceUpload = internalAction({
       let visible = false;
       try {
         const head = await store.head(recovery.objectKey);
-        visible = head.sizeBytes === recovery.sizeBytes && head.contentType.toLowerCase() === recovery.contentType.toLowerCase();
+        if (head.sizeBytes === recovery.sizeBytes && head.contentType.toLowerCase() === recovery.contentType.toLowerCase()) {
+          const read = await store.digest(recovery.objectKey, head.versionId);
+          visible = read.sizeBytes === recovery.sizeBytes && read.sha256 === args.input.sha256;
+        }
       } catch { /* An uncertain or missing original must never be written again. */ }
       if (visible && await ctx.runMutation(internalApi.mediaEvidenceControl.adoptEvidencePut, {
         principal: args.principal, grantId: args.grantId, uploadRef: recovery.uploadRef,
@@ -247,6 +279,13 @@ export const beginMcpEvidenceUpload = internalAction({
         return uploadRefused(ctx, args.principal.subject.trim(), refusal);
       }
     }
+    if (args.uploadTransport === "chat_attachment" || args.uploadTransport === "fetch_url") {
+      return {
+        status: "pending_pull" as const, uploadRef: planned.uploadRef as string, objectKey: planned.objectKey as string,
+        relayTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
+        alreadyUploaded: planned.alreadyUploaded === true,
+      };
+    }
     const url = `${relayOrigin()}/evidence-upload/${encodeURIComponent(planned.uploadRef)}/${relayToken}`;
     if (multipart) {
       let uploadId = planned.multipartUploadId as string | undefined;
@@ -257,8 +296,8 @@ export const beginMcpEvidenceUpload = internalAction({
           principal: args.principal, grantId: args.grantId,
           multipartUploadId: created,
           partSizeBytes: EVIDENCE_PART_BYTES,
-        });
-        uploadId = attached.multipartUploadId;
+        }).catch(() => null);
+        uploadId = attached?.multipartUploadId;
         if (uploadId !== created) {
           // Another begin for this same operation won the race; drop ours.
           try { await store.abortMultipart(planned.objectKey, created); } catch { /* cleanup retries */ }
@@ -318,77 +357,53 @@ export const beginMcpEvidenceUpload = internalAction({
 
 /** Returns a one-use forwarding credential, never provider coordinates. */
 export const authorizeMcpEvidenceRelay = action({
-  args: { uploadRef: v.string(), relayToken: v.string() },
+  args: { uploadRef: v.string(), relayToken: v.string(), imageOnly: v.optional(v.literal(true)) },
   handler: async (ctx, args) => {
     const relayToken = randomBytes(32).toString("base64url");
-    await ctx.runMutation(internalApi.mediaEvidenceControl.delegateEvidencePut, {
-      uploadRef: args.uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(args.relayToken)),
-      nextTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
-    });
+    const lookup = { uploadRef: args.uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(args.relayToken)) };
+    try {
+      await ctx.runMutation(internal.mediaEvidenceControl.delegateEvidencePut, {
+        ...lookup, imageOnly: args.imageOnly, nextTokenHash: sha256Hex(new TextEncoder().encode(relayToken)),
+      });
+    } catch (error) {
+      const ended = await ctx.runQuery(internal.mediaEvidenceControl.evidenceRelayEnd, lookup);
+      if (ended) throw new ConvexError({ code: ended });
+      if (/MCP_FAMILY_HISTORY_ERROR:|Upload authorization not found/.test(String(error))) {
+        throw new ConvexError({ code: "not_found" });
+      }
+      throw new ConvexError({ code: "upload_unavailable" });
+    }
     return { relayToken };
   },
 });
 
-/** Called only by the first-party relay after it proves the opaque bearer token. */
-export const prepareMcpEvidenceRelay = internalAction({
-  args: { uploadRef: v.string(), relayToken: v.string(), partNumber: v.optional(v.number()) },
-  handler: async (ctx, args) => {
-    const relay = await ctx.runMutation(internalApi.mediaEvidenceControl.relayAuthorization, {
-      uploadRef: args.uploadRef,
-      relayTokenHash: sha256Hex(new TextEncoder().encode(args.relayToken)),
-      ...(args.partNumber !== undefined ? { partNumber: args.partNumber } : {}),
-    });
-    if (!relay) throw new Error("Upload authorization not found.");
-    try {
+/** Called after the relay verifies the capability, length, and available hashes. */
+export const signClaimedEvidenceRelay = internalAction({
+  args: { uploadRef: v.string(), relayTokenHash: v.string(), partNumber: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ url: string; alreadyStored?: true } | null> => {
+    const relay = await ctx.runQuery(internal.mediaEvidenceControl.claimedEvidenceRelay, args);
+    if (!relay) return null;
     const store = storage();
-    // A multipart session accepts only numbered parts; a single upload only
-    // the whole file. Either mismatch is the same uniform refusal.
-    if (Boolean(relay.multipartUploadId) !== (args.partNumber !== undefined)) {
-      throw new Error("Upload authorization not found.");
-    }
     if (relay.multipartUploadId) {
-      const part = evidenceUploadParts(relay.sizeBytes, relay.partSizeBytes)
-        .find((candidate) => candidate.partNumber === args.partNumber);
-      if (!part) throw new Error("Upload authorization not found.");
-      return {
-        method: "PUT" as const,
-        url: await store.signUploadPart({
-          objectKey: relay.objectKey,
-          uploadId: relay.multipartUploadId,
-          partNumber: part.partNumber,
-          contentLength: part.sizeBytes,
-          expiresAt: relay.expiresAt,
-        }),
-        contentType: relay.contentType,
-        sizeBytes: part.sizeBytes,
-        sha256: null,
-        partNumber: part.partNumber,
-      };
+      const part = evidenceUploadParts(relay.declaredSizeBytes, relay.partSizeBytes)
+        .find(candidate => candidate.partNumber === args.partNumber);
+      if (!part) return null;
+      return { url: await store.signUploadPart({
+        objectKey: relay.objectKey, uploadId: relay.multipartUploadId, partNumber: part.partNumber,
+        contentLength: part.sizeBytes, expiresAt: relay.expiresAt,
+      }) };
     }
     if (relay.putUncertain) {
       const head = await store.head(relay.objectKey);
-      if (head.sizeBytes !== relay.sizeBytes || head.contentType !== relay.contentType) throw new Error("Upload authorization not found.");
-      return { method: "PUT" as const, url: "", alreadyStored: true, contentType: relay.contentType, sizeBytes: relay.sizeBytes, sha256: relay.sha256 };
+      if (head.sizeBytes !== relay.declaredSizeBytes || head.contentType !== relay.declaredContentType) return null;
+      const read = await store.digest(relay.objectKey, head.versionId);
+      if (read.sha256 !== relay.expectedSha256 || read.sizeBytes !== relay.declaredSizeBytes) return null;
+      return { url: "", alreadyStored: true };
     }
-    return {
-      method: "PUT" as const,
-      url: await store.signPut({
-        objectKey: relay.objectKey,
-        contentType: relay.contentType,
-        contentLength: relay.sizeBytes,
-        expiresAt: relay.expiresAt,
-      }),
-      contentType: relay.contentType,
-      sizeBytes: relay.sizeBytes,
-      sha256: relay.sha256,
-    };
-    } catch (error) {
-      await ctx.runMutation(internalApi.mediaEvidenceControl.settleEvidencePut, {
-        uploadRef: args.uploadRef, relayTokenHash: sha256Hex(new TextEncoder().encode(args.relayToken)),
-        ...(args.partNumber !== undefined ? { partNumber: args.partNumber } : {}), succeeded: false, uncertain: relay.putUncertain ?? false,
-      }).catch(() => { /* Leave revoked sessions to ordinary cleanup. */ });
-      throw error;
-    }
+    return { url: await store.signPut({
+      objectKey: relay.objectKey, contentType: relay.declaredContentType,
+      contentLength: relay.declaredSizeBytes, expiresAt: relay.expiresAt,
+    }) };
   },
 });
 
@@ -592,11 +607,13 @@ export const sweepUnattachedPoolVersions = internalAction({
 });
 
 type FinishResponse = Awaited<ReturnType<typeof uploadRefused>> |
-  (ReturnType<typeof uploadReviewFields> & ReturnType<typeof transcriptionReceipt> &
+  (Omit<ReturnType<typeof uploadReviewFields>, "status"> & ReturnType<typeof transcriptionReceipt> &
     Awaited<ReturnType<typeof uploadStorage>> & {
+      status: "ai_accepted" | "pending_person_review" | "deduplicated";
       mediaId: string;
       uploadRef: string;
       replayed: boolean;
+      readBack: EvidenceAttachReadBack;
       stored?: ReturnType<typeof storageReceipt>;
       metadata?: {
         cameraCaptureTime: string | null;
@@ -613,26 +630,30 @@ export const finishMcpEvidenceUpload = internalAction({
     grantId: v.optional(v.string()),
     operationId: v.string(),
     requestHash: v.string(),
-    input: v.object({ uploadRef: v.string() }),
+    input: v.object({
+      uploadRef: v.string(), personId: v.optional(v.string()), sourceId: v.optional(v.string()),
+      additionalPersonIds: v.optional(v.array(v.string())),
+    }),
   },
   handler: async (ctx, args): Promise<FinishResponse> => {
     void args.requestHash;
     const session = await ctx.runMutation(internalApi.mediaEvidenceControl.claimSessionForFinish, {
       principal: args.principal,
       grantId: args.grantId,
-      uploadRef: args.input.uploadRef,
+      ...args.input,
       operationId: args.operationId,
     });
     if (session.state === "ready" && session.mediaId) {
-      return {
+      return withReadBack(ctx, args, {
         ...uploadReviewFields(session.autoAccepted === true),
+        ...(session.reusedAttachment ? { status: "deduplicated" as const } : {}),
         mediaId: String(session.mediaId),
         uploadRef: session.ref,
         replayed: true,
         ...transcriptionReceipt(session),
         stored: session.stored,
         ...await uploadStorage(ctx, args.principal.subject.trim()),
-      };
+      });
     }
     const store = storage();
     try {
@@ -663,7 +684,8 @@ export const finishMcpEvidenceUpload = internalAction({
       const verified = (image ?? file)!;
       const { original, metadataProposal } = verified;
       const needsOriginal = session.resolvedStorageMode !== "external_original";
-      const candidate: PoolCandidate = await ctx.runQuery(internal.sharedPool.lookupPoolCandidate, {
+      const scoped = session.uploadTransport === "chat_attachment" || session.uploadTransport === "fetch_url";
+      const candidate: PoolCandidate = scoped ? { kind: "unique" } : await ctx.runQuery(internal.sharedPool.lookupPoolCandidate, {
         vaultOwnerId: session.vaultOwnerId, sha256: original.sha256, sizeBytes: original.sizeBytes,
         contentType: original.contentType, needsOriginal, needsRenditions: !!image,
       });
@@ -721,7 +743,7 @@ export const finishMcpEvidenceUpload = internalAction({
         renditions = prepared ? await writeEvidenceRenditions(verificationInput, original, prepared) : undefined;
         const standard = { ...commitArgs, tiny: renditions?.tiny, medium: renditions?.medium };
         committed = await ctx.runMutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload, {
-          ...standard, recheckPool: candidate.kind === "unique" ? true : undefined,
+          ...standard, recheckPool: !scoped && candidate.kind === "unique" ? true : undefined,
         });
         if (committed.retryPool) {
           const pooled = await tryPool(committed.retryPool, renditions);
@@ -748,8 +770,9 @@ export const finishMcpEvidenceUpload = internalAction({
       }
       await ctx.scheduler.runAt(session.expiresAt + 5 * 60_000,
         internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: session.ref });
-      return {
+      return withReadBack(ctx, args, {
         ...uploadReviewFields(committed.autoAccepted === true),
+        ...(committed.reusedAttachment ? { status: "deduplicated" as const } : {}),
         mediaId: String(committed.mediaId),
         uploadRef: session.ref,
         replayed: committed.replayed,
@@ -763,8 +786,8 @@ export const finishMcpEvidenceUpload = internalAction({
             gpsAssociation: metadataProposal.location?.association ?? null,
             gpsDisclosurePrecision: metadataProposal.location?.disclosurePrecision ?? null,
           },
-        } : { original: { contentType: original.contentType, sizeBytes: original.sizeBytes, keptExact: true } }),
-      };
+        } : { original: { contentType: original.contentType, sizeBytes: original.sizeBytes, keptExact: true as const } }),
+      });
     } catch (error) {
       if (error instanceof Error && error.message.includes("MCP_FAMILY_HISTORY_ERROR:")) throw error;
       const orphanedBytes=(error as {orphanedBytes?:number})?.orphanedBytes;
@@ -810,6 +833,10 @@ export const cleanupMcpEvidenceUpload = internalAction({
   handler: async (ctx, args) => {
     const state = await ctx.runQuery(internalApi.mediaEvidenceControl.sessionForCleanup, {uploadRef:args.uploadRef});
     if (!state || state.session.registeredExternal) return;
+    if (state.session.closedReason && state.session.expiresAt + 5 * 60_000 > Date.now() &&
+      (state.session.providerWriteStarted || state.session.putUncertain || state.session.activeParts?.length ||
+        state.session.putState === "in_progress" || state.session.putState === "delegated" ||
+        state.session.putState === "succeeded" || state.session.parts?.length)) return;
     const stagedVersion = state.session.stagedOriginalVersionId;
     const expired = state.session.expiresAt <= Date.now();
     const failed = state.session.state === "failed" ||
@@ -890,14 +917,15 @@ export const signOwnedPrivateB2Object = internalAction({
     mediaId: v.string(),
     rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
     manifest: b2ObjectValidator,
+    cleanedThumbnail: v.optional(v.literal(true)),
   },
-  handler: async (_ctx, { vaultOwnerId, mediaId, rendition, manifest }): Promise<string> => {
+  handler: async (_ctx, { vaultOwnerId, mediaId, rendition, manifest, cleanedThumbnail }): Promise<string> => {
     const store = new EvidenceB2Store(loadEvidenceB2Config("private"));
     if (manifest.bucketClass !== "private" || manifest.bucketName !== store.config.bucket) {
       throw new Error("Evidence manifest does not match the configured private bucket.");
     }
     const expiresAt = Date.now() + WEBSITE_TOKEN_TTL_SECONDS * 1000;
-    const data = JSON.stringify([vaultOwnerId, mediaId, rendition ?? null, evidenceContentVersion(manifest), expiresAt]);
+    const data = JSON.stringify([vaultOwnerId, mediaId, rendition ?? null, evidenceContentVersion(manifest), expiresAt, cleanedThumbnail ?? null]);
     const padded = Buffer.alloc(WEBSITE_TOKEN_BYTES, " ");
     if (Buffer.byteLength(data) > padded.length) throw new Error("Evidence capability is unavailable.");
     padded.write(data);
@@ -918,11 +946,11 @@ export const resolveWebsiteEvidenceFile = internalAction({
       const decipher = createDecipheriv("aes-256-gcm", websiteTokenKey(store), payload.subarray(0, 12));
       decipher.setAuthTag(payload.subarray(-16));
       const opened = Buffer.concat([decipher.update(payload.subarray(12, -16)), decipher.final()]);
-      const [vaultOwnerId, mediaId, rendition, version, expiresAt] = JSON.parse(opened.toString()) as
-        [string, string, "tiny" | "medium" | "original" | null, string, number];
+      const [vaultOwnerId, mediaId, rendition, version, expiresAt, cleanedThumbnail] = JSON.parse(opened.toString()) as
+        [string, string, "tiny" | "medium" | "original" | null, string, number, true?];
       const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
       if (ttl < 1 || ttl > WEBSITE_TOKEN_TTL_SECONDS) return null;
-      const file = await ctx.runQuery(internal.vault.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition: rendition ?? undefined });
+      const file = await ctx.runQuery(internal.vault.getOwnedMediaFile, { vaultOwnerId, mediaId, rendition: rendition ?? undefined, cleanedThumbnail: cleanedThumbnail === true ? true : undefined });
       const manifest = file && "b2" in file ? file.b2 : undefined;
       if (!manifest || manifest.bucketClass !== "private" || manifest.bucketName !== store.config.bucket ||
           evidenceContentVersion(manifest) !== version) return null;
@@ -930,5 +958,104 @@ export const resolveWebsiteEvidenceFile = internalAction({
     } catch {
       return null;
     }
+  },
+});
+
+const photoPullTarget = v.object({
+  personId: v.string(), additionalPersonIds: v.optional(v.array(v.string())), sourceId: v.optional(v.string()),
+});
+
+function pullRefusal(code: string, message: string, recovery: string): never {
+  throw new Error(`MCP_FAMILY_HISTORY_ERROR:${JSON.stringify({ code, message, recovery })}`);
+}
+
+const humanHandoff = "Ask the person to open their Family History Vault on their device, choose the intended person and any source, and upload the original file. Tell them the original still needs to be attached.";
+
+export const pullMcpEvidencePhoto = internalAction({
+  args: {
+    principal: principalValidator, grantId: v.optional(v.string()), operationId: v.string(),
+    input: v.object({
+      target: photoPullTarget, title: v.string(), description: v.optional(v.string()),
+      confidenceScore: v.optional(v.number()), confidenceBasis: v.optional(v.string()),
+      fileName: v.optional(v.string()), contentType: v.optional(v.string()), sizeBytes: v.optional(v.number()),
+      sha256: v.optional(v.string()), mode: v.union(v.literal("chat_attachment"), v.literal("fetch_url")),
+      downloadUrl: v.string(), fileId: v.optional(v.string()), fileType: v.optional(v.string()), batchFingerprint: v.optional(v.string()),
+    }),
+  },
+  handler: async (ctx, args): Promise<FinishResponse | { status: string; mediaId: string; replayed: true; readBack: EvidenceAttachReadBack }> => {
+    const { downloadUrl, mode, fileId, fileType, batchFingerprint, target, ...declared } = args.input;
+    const requestHash = await hashMcpInput({
+      mode, source: mode === "chat_attachment" ? fileId : downloadUrl, fileType, batchFingerprint,
+      ...target, ...declared,
+    });
+    const identity = { principal: args.principal, grantId: args.grantId, operationId: args.operationId };
+    const prior = await ctx.runMutation(internal.mediaEvidenceControl.bindEvidencePull, { ...identity, requestHash, input: target });
+    if (mode === "chat_attachment" && !/^https:\/\//i.test(downloadUrl)) {
+      pullRefusal("CHAT_ATTACHMENT_BYTES_UNAVAILABLE", "The chat did not provide downloadable original bytes.", humanHandoff);
+    }
+    if (prior) return withReadBack(ctx, args, { ...prior, replayed: true as const });
+    const fetched = await fetchPhotoBytes(downloadUrl).catch(() => {
+      if (mode === "chat_attachment") pullRefusal("CHAT_ATTACHMENT_BYTES_UNAVAILABLE", "The chat attachment did not provide a complete downloadable original.", humanHandoff);
+      pullRefusal("PHOTO_FETCH_FAILED", "The URL did not provide a complete downloadable photo.", "Use an authorized public HTTPS URL or upload the original from the Vault.");
+    });
+    const bytes = new Uint8Array(fetched);
+    const detected = sniffEvidenceImage(bytes)?.contentType ?? sniffEvidenceFile(bytes.subarray(0, 256 * 1024));
+    const contentType = evidenceRelayContentType(declared.contentType ?? null) ?? detected;
+    if (!contentType?.startsWith("image/") || !evidenceBytesMatchType(bytes, contentType)) {
+      pullRefusal("WRONG_TYPE", "The downloaded bytes do not match a supported photo format.", "Use the original JPEG, PNG, WebP, HEIC, HEIF or TIFF.");
+    }
+    if (declared.sizeBytes !== undefined && declared.sizeBytes !== bytes.byteLength) {
+      pullRefusal("SIZE_MISMATCH", "The downloaded photo differs from the declared byte length.", "Provide the exact original photo.");
+    }
+    const sha256 = sha256Hex(bytes);
+    if (declared.sha256 !== undefined && declared.sha256.toLowerCase() !== sha256) {
+      pullRefusal("BAD_HASH", "The downloaded photo differs from the declared SHA-256.", "Provide the exact original photo.");
+    }
+    const begin = await ctx.runAction(internalApi.mediaEvidenceStorage.beginMcpEvidenceUpload, {
+      ...identity, requestHash, uploadTransport: mode,
+      input: {
+        ...target, ...declared, fileName: declared.fileName ?? "photo",
+        storageMode: "vault_original", contentType, sha256, sizeBytes: bytes.byteLength,
+      },
+    });
+    if (begin.uploadRefusal || begin.mediaId) return begin;
+    if (begin.status !== "pending_pull") throw new Error("The upload could not be prepared.");
+    const { uploadRef, relayTokenHash } = begin;
+    if (!begin.alreadyUploaded) {
+      const claim = { uploadRef, relayTokenHash };
+      const transfer = await ctx.runMutation(internal.mediaEvidenceControl.relayAuthorization, claim);
+      if (!transfer || !("transferBytes" in transfer)) {
+        pullRefusal("UPLOAD_IN_PROGRESS", "The photo transfer could not be claimed.", "Check upload status before retrying with the same operation ID.");
+      }
+      let accepted = false;
+      let uncertain = transfer.putUncertain ?? false;
+      try {
+        if (transfer.sha256 !== sha256 || transfer.transferBytes !== bytes.byteLength || transfer.contentType !== contentType) {
+          throw new Error("The transfer no longer matches the downloaded bytes.");
+        }
+        if (!await ctx.runMutation(internal.mediaEvidenceControl.startEvidenceProviderWrite, claim)) {
+          throw new Error("Transfer claim expired.");
+        }
+        uncertain = true;
+        const store = storage();
+        if (transfer.putUncertain) {
+          // A timed-out PUT may have reached B2. Recover it by exact version digest.
+          const head = await store.head(begin.objectKey);
+          const proof = await store.digest(begin.objectKey, head.versionId);
+          if (head.contentType !== contentType || proof.sha256 !== sha256 || proof.sizeBytes !== bytes.byteLength) {
+            throw new Error("Earlier provider write could not be verified.");
+          }
+        } else {
+          await store.put({ objectKey: begin.objectKey, contentType, bytes });
+        }
+        await ctx.runMutation(internal.mediaEvidenceControl.settleEvidencePut, { ...claim, succeeded: true, uncertain: false });
+        accepted = true;
+      } catch {
+        pullRefusal("UPLOAD_UNAVAILABLE", "The private upload could not be confirmed.", "Check upload status before retrying with the same operation ID.");
+      } finally {
+        if (!accepted) await ctx.runMutation(internal.mediaEvidenceControl.settleEvidencePut, { ...claim, succeeded: false, uncertain }).catch(() => undefined);
+      }
+    }
+    return await ctx.runAction(internalApi.mediaEvidenceStorage.finishMcpEvidenceUpload, { ...identity, requestHash, input: { uploadRef } });
   },
 });

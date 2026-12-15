@@ -99,6 +99,7 @@ export const getOwnedMediaFile = action({
     vaultOwnerId: v.string(),
     mediaId: v.string(),
     rendition: v.optional(v.union(v.literal("tiny"), v.literal("medium"), v.literal("original"))),
+    cleanedThumbnail: v.optional(v.literal(true)),
   },
   handler: async (
     ctx,
@@ -108,7 +109,7 @@ export const getOwnedMediaFile = action({
     const file = await ctx.runQuery(vaultInternal.getOwnedMediaFile, { ...args, vaultOwnerId });
     if (!file || !("b2" in file) || !file.b2) return file;
     const url = await ctx.runAction(internal.mediaEvidenceStorage.signOwnedPrivateB2Object, {
-      vaultOwnerId, mediaId: args.mediaId, rendition: args.rendition, manifest: file.b2,
+      vaultOwnerId, mediaId: args.mediaId, rendition: args.rendition, cleanedThumbnail: args.cleanedThumbnail, manifest: file.b2,
     });
     return {
       url,

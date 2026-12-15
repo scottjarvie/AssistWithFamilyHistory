@@ -1,6 +1,6 @@
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { EVIDENCE_RELAY_BODY_BYTES, EVIDENCE_IMAGE_TYPES } from "@/lib/media/evidenceStandard";
+import { ConvexError } from "convex/values";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,35 +30,44 @@ export async function PUT(
   request: Request,
   context: { params: Promise<{ uploadRef: string; token: string }> },
 ): Promise<Response> {
-  const declaredLength = Number(request.headers.get("content-length"));
-  if (
-    !Number.isSafeInteger(declaredLength)
-    || declaredLength < 1
-    || declaredLength > EVIDENCE_RELAY_BODY_BYTES
-  ) return reply(413, "Upload must declare a valid Content-Length within the evidence limit.");
-
-  const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (!(EVIDENCE_IMAGE_TYPES as readonly string[]).includes(contentType)) {
-    return reply(415, "This evidence relay currently accepts JPEG, PNG, or WebP images.");
-  }
-
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!convexUrl) return reply(503, "Evidence upload is not configured.");
   const { uploadRef, token } = await context.params;
   const origin = new URL(convexUrl);
   if (!origin.hostname.endsWith(".convex.cloud")) return reply(503, "Evidence upload is not configured.");
   origin.hostname = origin.hostname.replace(/\.convex\.cloud$/, ".convex.site");
+  let relayToken: string;
   try {
     const authorization = await new ConvexHttpClient(convexUrl).action(
-      makeFunctionReference<"action", { uploadRef: string; relayToken: string }, { relayToken: string }>("mediaEvidenceStorage:authorizeMcpEvidenceRelay"),
-      { uploadRef, relayToken: token },
+      makeFunctionReference<"action", { uploadRef: string; relayToken: string; imageOnly: true }, { relayToken: string }>("mediaEvidenceStorage:authorizeMcpEvidenceRelay"),
+      { uploadRef, relayToken: token, imageOnly: true },
     );
-    origin.pathname = `/evidence-upload/${encodeURIComponent(uploadRef)}/${encodeURIComponent(authorization.relayToken)}`;
+    relayToken = authorization.relayToken;
+  } catch (error) {
+    const code = error instanceof ConvexError ? (error.data as { code?: string })?.code : undefined;
+    if (code === "not_found") return reply(404, "Upload authorization not found.");
+    if (code === "session_expired" || code === "session_superseded") {
+      return diagnostic(410, code, "This upload session has ended. Check upload status.");
+    }
+    return diagnostic(503, "upload_unavailable", "The upload service is temporarily unavailable.");
+  }
+  origin.pathname = `/evidence-upload/${encodeURIComponent(uploadRef)}/${encodeURIComponent(relayToken)}`;
+  const headers = new Headers();
+  for (const name of ["Content-Type", "Content-Length"]) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  try {
     return await fetch(origin, {
-      method: "PUT", headers: { "Content-Type": contentType, "Content-Length": String(declaredLength) },
-      body: request.body, duplex: "half", redirect: "error",
+      method: "PUT", headers, body: request.body, duplex: "half", redirect: "error",
     } as RequestInit);
   } catch {
-    return reply(404, "Upload authorization not found.");
+    return diagnostic(503, "upload_unavailable", "The upload service is temporarily unavailable.");
   }
+}
+
+function diagnostic(status: number, code: string, message: string) {
+  return Response.json({ ok: false, code, message }, {
+    status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" },
+  });
 }

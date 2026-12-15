@@ -21,3 +21,5 @@ export const externalOriginalValidator = v.object({
   checksumSource: v.union(v.literal("server_verified"), v.literal("client_declared")),
   verifiedAt: v.string(),
 });
+
+export const uploadTransportValidator = v.union(v.literal("relay_put"), v.literal("chat_attachment"), v.literal("fetch_url"));

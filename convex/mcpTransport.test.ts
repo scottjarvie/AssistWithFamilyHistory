@@ -271,6 +271,9 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_get_context", true],
       ["family_history_get_contexts", true],
       ["family_history_get_evidence", true],
+      ["family_history_list_evidence", true],
+      ["family_history_evidence_upload_control", false],
+      ["family_history_attach_evidence", false],
       ["family_history_begin_evidence_upload", false],
       ["family_history_finish_evidence_upload", false],
       ["family_history_begin_evidence_uploads_batch", false],
@@ -314,7 +317,7 @@ describe("stateless Family History MCP transport", () => {
       });
       const { $defs, ...root } = tool.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
-        if (key === "description" && typeof value === "string") return undefined;
+        if (key === "$schema" || (key === "description" && typeof value === "string")) return undefined;
         if (value?.$ref) {
           expect(value.$ref).toMatch(/^#\/\$defs\/[a-z0-9]+$/);
           const definition = $defs?.[value.$ref.slice("#/$defs/".length)];
@@ -329,12 +332,12 @@ describe("stateless Family History MCP transport", () => {
     // family_history_describe_tools so every constraint stays fingerprinted.
     const outlined = tools.filter(tool => typeof tool.inputSchema.description === "string" && tool.inputSchema.description.startsWith("Outline:")).map(tool => tool.name);
     expect(outlined.sort()).toEqual(["family_history_add_source_content", "family_history_add_source_contents_batch",
-      "family_history_begin_evidence_uploads_batch", "family_history_import_tree_batch", "family_history_lookup_records", "family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]);
+      "family_history_begin_evidence_uploads_batch", "family_history_import_tree_batch", "family_history_lookup_records", "family_history_save_complete_result", "family_history_save_records", "family_history_save_research_work", "family_history_save_source_evidence"]);
     const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined } }, "family_history_describe_tools"));
     for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
       const { $defs, ...root } = full.inputSchema;
       const expanded = JSON.stringify(root, (key, value) => {
-        if (key === "description" && typeof value === "string") return undefined;
+        if (key === "$schema" || (key === "description" && typeof value === "string")) return undefined;
         return value?.$ref ? $defs?.[value.$ref.slice("#/$defs/".length)] : value;
       });
       schemaDigests[full.name] = createHash("sha256").update(expanded).digest("hex");
@@ -342,7 +345,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("024de8630da7dd086cf2ecad486bd767b610e8d0df37a4571ab338d1c6dcea12");
+      .toBe("bb5d934738673247fee1fbbf02be23fdb2b42b3bcd663ce7eb2b0ea335461d79");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);
@@ -3722,7 +3725,7 @@ test("upload batches enforce each item's person boundary and retain begin indice
   const runAction = vi.fn().mockResolvedValueOnce({ status: "deduplicated", deduplicated: true, mediaId: "prior-media" })
     .mockResolvedValueOnce({ status: "pending_person_review", mediaId: "finished-media" });
   const runQuery = vi.fn().mockResolvedValue({ ready: true, usedBytes: 80, capBytes: 100, remainingBytes: 20, plan: "free" });
-  const ctx = { runAction, runQuery, scheduler: { runAfter: vi.fn() } } as unknown as ActionCtx;
+  const ctx = { runAction, runQuery, runMutation: vi.fn(), scheduler: { runAfter: vi.fn() } } as unknown as ActionCtx;
   const handler = createMcpHandler(() => createFamilyHistoryServer(
     ctx, { subject: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER, scopes: [] },
     { state: "active", grant: {
@@ -3807,4 +3810,44 @@ test("shared collection URLs do not merge sources with distinct FamilySearch IDs
   expect(allSources.map(row => row.fsId).filter(Boolean).sort()).toEqual([
     "FSA-111", "FSA-UPSERT-1", "FSB-222", "FSB-UPSERT-2", "FSC-UPSERT-3",
   ]);
+});
+
+test("ChatGPT file parameters appear on the wire and unavailable mobile bytes return a human handoff", async () => {
+  const t = convexTest(schema, modules);
+  await approvedConnection(t);
+  const personId = await t.run(ctx => ctx.db.insert("persons", {
+    vaultOwnerId: SUBJECT, name: { given: "Synthetic", surname: "Portrait" }, sex: "unknown",
+    living: false, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+  }));
+  const token = await accessToken();
+  const listed = await (await t.fetch("/mcp", modernRequest("tools/list", token))).json();
+  const tool = listed.result.tools.find((item: { name: string }) => item.name === "family_history_attach_evidence");
+  expect(tool._meta["openai/fileParams"]).toEqual(["file", "files"]);
+  const resolve = (schema: { $ref?: string }) => schema.$ref ? tool.inputSchema.$defs[schema.$ref.split("/").at(-1)!] : schema;
+  const file = resolve(tool.inputSchema.properties.file);
+  const files = resolve(tool.inputSchema.properties.files);
+  expect(resolve(files.items)).toEqual(file);
+  expect(Object.keys(file.properties).sort()).toEqual(["download_url", "file_id", "file_name", "mime_type"]);
+  expect([...file.required].sort()).toEqual(["download_url", "file_id"]);
+
+  const name = tool.name;
+  const argumentsFor = (files: object) => ({ operationId: "synthetic-mobile-photo", personId, title: "Synthetic photo", ...files });
+  const call = async (arguments_: object) => (await (await t.fetch("/mcp", modernRequest("tools/call", token, {
+    name, arguments: arguments_,
+  }, name))).json()).result;
+  const descriptor = { download_url: "sandbox:/mnt/data/synthetic.jpg", file_id: "file-synthetic" };
+  expect(await call(argumentsFor({ file: descriptor }))).toMatchObject({
+    isError: true, structuredContent: { error: {
+      code: "CHAT_ATTACHMENT_BYTES_UNAVAILABLE", recovery: expect.stringContaining("still needs to be attached"),
+    } },
+  });
+  expect(await call(argumentsFor({ file: { ...descriptor, file_id: "file-changed" } }))).toMatchObject({
+    isError: true, structuredContent: { error: { code: "OPERATION_CONFLICT" } },
+  });
+  expect(await call({ ...argumentsFor({ files: [descriptor] }), operationId: "synthetic-mobile-files" })).toMatchObject({
+    structuredContent: { counts: { attached: 0, failed: 1 }, items: [
+      { ok: false, error: { code: "CHAT_ATTACHMENT_BYTES_UNAVAILABLE" } },
+    ] },
+  });
+  expect(await t.run(ctx => ctx.db.query("uploadReservations").collect())).toEqual([]);
 });

@@ -101,6 +101,11 @@ async function aiSession(t:ReturnType<typeof setup>,ref="synthetic-session",size
  const planned=await t.mutation(internal.mediaEvidenceControl.planMcpEvidenceUpload,{...args,requestHash:"synthetic",relayTokenHash:"synthetic",objectKey:`synthetic/${ref}/original`,expiresAt:Date.now()+60000,input:{personId:String(personId),title:"Invented scan",fileName:"invented.jpg",contentType:"image/jpeg",sizeBytes,sha256,...intake}});
  return {args,planned};
 }
+async function confirmAiTransfer(t: ReturnType<typeof setup>, uploadRef: string) {
+  const claim = { uploadRef, relayTokenHash: "synthetic" };
+  await t.mutation(internal.mediaEvidenceControl.relayAuthorization, claim);
+  await t.mutation(internal.mediaEvidenceControl.settleEvidencePut, { ...claim, succeeded: true, uncertain: false });
+}
 function manifest(slot:string){return {bucketClass:"private" as const,bucketName:"synthetic-private",objectKey:`synthetic/synthetic-session/${slot}`,versionId:`invented-${slot}`,sha256:"a".repeat(64),contentType:"image/jpeg",sizeBytes:5,metadataClean:slot!=="original",verifiedAt:"2026-11-11T00:00:00Z"};}
 const metadataProposal={temporal:{uploadTime:"2026-11-11T00:00:00Z"},extractedFromOriginalSha256:"a".repeat(64),extractedAt:"2026-11-11T00:00:00Z",reversible:true as const,decision:"pending" as const};
 test.each([false,true])("S3/S6: real AI plan/finish counts original and copies; pre-deploy=%s",async legacy=>{
@@ -109,6 +114,7 @@ test.each([false,true])("S3/S6: real AI plan/finish counts original and copies; 
  const jobs=await t.run(ctx=>ctx.db.system.query("_scheduled_functions").collect());expect(jobs.length).toBeGreaterThan(0);
  if(legacy)await t.run(async ctx=>{const r=await ctx.db.query("uploadReservations").first();await ctx.db.delete(r!._id);const c=await ctx.db.query("usageCounters").first();await ctx.db.patch(c!._id,{reservedBytes:0,inFlight:0});});
  await t.mutation(internal.usageLimits.recomputeStep,{ownerId:owner});
+ await confirmAiTransfer(t, args.uploadRef);
  await t.mutation(internal.mediaEvidenceControl.claimSessionForFinish,args);
  const {operationId:unused,...commitArgs}=args;void unused;
  const result=await t.mutation(internal.mediaEvidenceControl.commitMcpEvidenceUpload,{...commitArgs,original:manifest("original"),tiny:manifest("tiny"),medium:manifest("medium"),large:manifest("large"),metadataProposal});expect(result).not.toHaveProperty("refusal");expect((await numbers(t))?.storedBytes).toBe(20);expect((await numbers(t))?.reservedBytes).toBe(0);
@@ -134,6 +140,7 @@ test("S6/42/43: real AI finish generates and counts copies without charging extr
  const t=setup();storageEnvironment();await settings(t,{planStoredBytes:{free:100000},maxFileBytes:{copy:0}});
  const bytes=new Uint8Array(await sharp({create:{width:8,height:8,channels:3,background:"#888888"}}).jpeg().toBuffer());
  const {args}=await aiSession(t,"synthetic-real",bytes.byteLength,sha256Hex(bytes));
+ await confirmAiTransfer(t, args.uploadRef);
  const head=vi.spyOn(EvidenceB2Store.prototype,"head").mockResolvedValue({versionId:"synthetic-original",sizeBytes:bytes.byteLength,contentType:"image/jpeg"});
  const read=vi.spyOn(EvidenceB2Store.prototype,"read").mockResolvedValue(bytes);
  const put=vi.spyOn(EvidenceB2Store.prototype,"put").mockImplementation(async input=>({versionId:`synthetic-${input.objectKey.split("/").at(-1)}`,sha256:sha256Hex(input.bytes)}));
@@ -141,7 +148,7 @@ test("S6/42/43: real AI finish generates and counts copies without charging extr
 });
 test("41: a full allowance never refuses or charges the owner's streamed export",async()=>{const t=setup();await settings(t,{planStoredBytes:{free:0}});await t.run(ctx=>ctx.db.insert("persons",{vaultOwnerId:owner,name:{given:"Invented",surname:"Export"},sex:"unknown",living:false,researchStatus:"basic",createdAt:0,updatedAt:0}));const output=await person(t).action(api.yourData.exportPage,{vaultOwnerId:owner,table:"persons",cursor:null});expect(output.rows).toHaveLength(1);expect(await numbers(t)).toBeNull();});
 test("14/19/40: an unregistered system-storage blob blocks global backfill completion",async()=>{const t=setup();await blob(t);let job=await t.mutation(internal.usageRecount.allAccountsStep,{dryRun:false});let blocked=false;for(let n=0;n<25&&!job.done;n++){try{job=await t.mutation(internal.usageRecount.allAccountsStep,{jobId:job.jobId});}catch(error){expect(String(error)).toContain("Backfill incomplete");blocked=true;break;}}expect(blocked).toBe(true);expect(job.unattributedFiles).toBe(1);});
-test("58/67: AI reservation matches the session and a live finish lease postpones cleanup",async()=>{const t=setup();await settings(t);const {args}=await aiSession(t);const before=await t.run(async ctx=>({r:await ctx.db.query("uploadReservations").first(),s:await ctx.db.query("mediaUploadSessions").first()}));expect(before.r?.expiresAt).toBe(before.s?.expiresAt);await t.mutation(internal.mediaEvidenceControl.claimSessionForFinish,args);const after=await t.run(async ctx=>({r:await ctx.db.query("uploadReservations").first(),s:await ctx.db.query("mediaUploadSessions").first()}));expect(after.r?.expiresAt).toBe(after.s?.expiresAt);expect(after.s!.expiresAt).toBeGreaterThan(before.s!.expiresAt);expect(await t.action(internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:args.uploadRef})).toBeNull();expect((await numbers(t))?.reservedBytes).toBe(5);});
+test("58/67: AI reservation matches the session and a live finish lease postpones cleanup",async()=>{const t=setup();await settings(t);const {args}=await aiSession(t);const before=await t.run(async ctx=>({r:await ctx.db.query("uploadReservations").first(),s:await ctx.db.query("mediaUploadSessions").first()}));expect(before.r?.expiresAt).toBe(before.s?.expiresAt);await confirmAiTransfer(t,args.uploadRef);await t.mutation(internal.mediaEvidenceControl.claimSessionForFinish,args);const after=await t.run(async ctx=>({r:await ctx.db.query("uploadReservations").first(),s:await ctx.db.query("mediaUploadSessions").first()}));expect(after.r?.expiresAt).toBe(after.s?.expiresAt);expect(after.s!.expiresAt).toBeGreaterThan(before.s!.expiresAt);expect(await t.action(internal.mediaEvidenceStorage.cleanupMcpEvidenceUpload,{uploadRef:args.uploadRef})).toBeNull();expect((await numbers(t))?.reservedBytes).toBe(5);});
 test("60: bounded size repair fills legacy metadata without changing the object",async()=>{const t=setup();const id=await blob(t,7);const rowId=await t.run(ctx=>ctx.db.insert("media",{vaultOwnerId:owner,storageId:id,type:"document",title:"Invented legacy scan",personIds:[],createdAt:0,updatedAt:0}));await t.mutation(internal.usageLimits.recomputeStep,{ownerId:owner});expect(await t.mutation(internal.usageRecount.repairConvexSizesPage,{cursor:null})).toMatchObject({repaired:1,unknownSizeFiles:0});expect(await t.mutation(internal.usageLimits.recomputeStep,{ownerId:owner})).toMatchObject({done:false,restarts:1});expect((await t.run(ctx=>ctx.db.get(rowId)))?.sizeBytes).toBe(7);expect((await t.run(ctx=>ctx.db.system.get(id)))?.size).toBe(7);});
 test("61/65: admin On really refuses and the admin view uses the same batch defaults as checks",async()=>{const t=setup(),a=person(t,admin);await a.mutation(api.usageLimits.adminSetSiteLimits,{limits:{planStoredBytes:{free:0}},enforcement:"on",reason:"Synthetic policy"});await t.run(async ctx=>{const row=await ctx.db.query("usageLimitSettings").first();await ctx.db.patch(row!._id,{backfillCompletedAt:1});});await expect(start(t)).rejects.toMatchObject({data:{usage:{code:"USAGE_LIMIT_REACHED"}}});const view=await a.action(api.usageLimits.adminOverview,{}) as {site:{limits:{mcpBatchMaxItems:number}}};expect(view.site.limits.mcpBatchMaxItems).toBe((await t.run(ctx=>limitsFor(ctx,owner))).limits.mcpBatchMaxItems);});
 test.each(["photo","video","document","text"])("62: confirmed replacement subtraction covers %s bytes",async kind=>{const t=setup();await settings(t,{planStoredBytes:{free:10}});await start(t,"first");const saved=await attach(t,"first",await blob(t));await start(t,"second");const id=await blob(t);await person(t).mutation(api.vaultMutations.attachMediaFile,{vaultOwnerId:owner,operationId:"second",mediaId:saved.mediaId,storageId:id,title:"Invented replacement",type:kind==="text"?"document":kind as "photo"|"audio"|"video"|"document",mimeType:kind==="text"?"text/plain":`${kind}/synthetic`,sizeBytes:5});expect((await numbers(t))?.storedBytes).toBe(5);expect((await start(t,"third")).created).toBe(true);});
@@ -178,6 +185,7 @@ test("a measured audio refusal uses the existing cleanup and releases its single
  const bytes=twoSecondWav();
  const {args}=await aiSession(t,"synthetic-audio-duration",bytes.length,sha256Hex(bytes));
  await t.run(async ctx=>{const row=await ctx.db.query("mediaUploadSessions").first();await ctx.db.patch(row!._id,{declaredContentType:"audio/wav",audioKind:"voicenote"});});
+ await confirmAiTransfer(t, args.uploadRef);
  const head=vi.spyOn(EvidenceB2Store.prototype,"head").mockResolvedValue({versionId:"synthetic-version",sizeBytes:bytes.length,contentType:"audio/wav"});
  const digest=vi.spyOn(EvidenceB2Store.prototype,"digest").mockResolvedValue({sha256:sha256Hex(bytes),sizeBytes:bytes.length,head:bytes});
  const range=vi.spyOn(EvidenceB2Store.prototype,"readRange").mockImplementation(async(_key,_version,offset,length)=>bytes.subarray(offset,offset+length));
@@ -201,6 +209,8 @@ test.each(Object.entries({webm:"audio/webm",ogg:"audio/ogg",mp4:"audio/mp4",aac:
   await t.mutation(internal.mediaEvidenceControl.attachMultipartUpload,{principal:args.principal,grantId:args.grantId,uploadRef:args.uploadRef,multipartUploadId:"synthetic-multipart",partSizeBytes:16*1024*1024});
   await t.mutation(internal.mediaEvidenceControl.relayAuthorization,{uploadRef:args.uploadRef,relayTokenHash:"synthetic",partNumber:1});
   await t.mutation(internal.mediaEvidenceControl.recordMcpEvidencePart,{uploadRef:args.uploadRef,relayTokenHash:"synthetic",partNumber:1,etag:"synthetic-etag",sizeBytes:bytes.length,sha256:sha256Hex(bytes)});
+ } else {
+  await confirmAiTransfer(t, args.uploadRef);
  }
  const complete=vi.spyOn(EvidenceB2Store.prototype,"completeMultipart").mockResolvedValue({versionId:"synthetic-version"});
  const head=vi.spyOn(EvidenceB2Store.prototype,"head").mockResolvedValue({versionId:"synthetic-version",sizeBytes:bytes.length,contentType});
@@ -228,6 +238,7 @@ test("external scans verify the staged original and charge only two WebP copies"
     contentType: "image/png", externalOriginalUrl: "https://www.familysearch.org/ark:/61903/fixture",
   });
   expect(planned).toMatchObject({ state: "authorized", storageMode: "external_original" });
+  await confirmAiTransfer(t, args.uploadRef);
   const head = vi.spyOn(EvidenceB2Store.prototype, "head").mockResolvedValue({
     versionId: "staged-original-version", sizeBytes, contentType: "image/png",
   });

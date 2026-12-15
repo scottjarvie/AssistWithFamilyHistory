@@ -817,7 +817,31 @@ const beginEvidenceUploadItem = z.object({
   scanTime: z.string().datetime().optional(),
   inferredHistoricalEventDate: z.string().datetime().optional(),
 }).strict();
-const finishEvidenceUploadItem = z.object({ uploadRef: z.string().min(20).max(120) }).strict();
+const finishEvidenceUploadItem = z.object({
+  uploadRef: z.string().min(20).max(120), personId: id.optional(),
+  sourceId: id.optional(), additionalPersonIds: z.array(id).max(30).optional(),
+}).strict();
+const nativeEvidenceFile = z.object({
+  download_url: z.string().max(8192), file_id: z.string().min(1).max(512),
+  file_name: z.string().trim().min(1).max(240).optional(), mime_type: z.string().min(1).max(160).optional(),
+}).strict();
+const attachEvidenceInput = beginEvidenceUploadItem.pick({
+  personId: true, additionalPersonIds: true, sourceId: true, title: true, description: true,
+  confidenceScore: true, confidenceBasis: true,
+}).extend({
+  operationId: z.string().min(8).max(130),
+  file: nativeEvidenceFile.optional(), files: z.array(nativeEvidenceFile).min(1).max(5).optional(),
+  url: z.string().min(1).max(8192).optional(),
+  mode: z.enum(["chat_attachment", "fetch_url"]).optional(),
+  contentType: z.string().min(1).max(160).optional(), fileName: z.string().trim().min(1).max(240).optional(),
+  sizeBytes: z.number().int().positive().optional(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+}).strict().refine(input => Number(!!input.file) + Number(!!input.files) + Number(!!input.url) === 1 &&
+  (!input.mode || (input.mode === "fetch_url") === !!input.url) &&
+  (!input.files || new Set(input.files.map(file => file.file_id)).size === input.files.length) &&
+  (!(input.files && input.files.length > 1) || (input.sizeBytes === undefined && input.sha256 === undefined)), {
+  message: "Supply one file, an array of distinct files, or one HTTPS URL. Length and SHA-256 apply to a single photo.",
+});
 const sourceContentItem = z.object({
   sourceId: id,
   contents: z.array(sourceContent).min(1).max(FAMILY_HISTORY_MCP_LIMITS.contentsPerCall),
@@ -975,6 +999,7 @@ export function createFamilyHistoryServer(
       annotations: Record<string, boolean>;
       outline?: boolean;
       publishedSchema?: Readonly<Record<string, unknown>>;
+      meta?: Record<string, unknown>;
     },
     handler: (input: any, reportedModel?: string) => Promise<any>,
   ) => {
@@ -992,8 +1017,9 @@ export function createFamilyHistoryServer(
       // small; the full schema is one family_history_describe_tools call away.
       inputSchema: config.outline
         ? outlineInputSchema(config.inputSchema, OUTLINE_NOTE)
-        : compactInputSchema(config.inputSchema, config.publishedSchema),
+        : compactInputSchema(config.inputSchema, config.publishedSchema, { omitDefaultDialect: true }),
       annotations: config.annotations,
+      ...(config.meta ? { _meta: config.meta } : {}),
     }, ((input: any, context: ServerContext) => handler(input, modelForCall?.(context))) as any);
   };
 
@@ -1312,7 +1338,16 @@ export function createFamilyHistoryServer(
       cursor: z.string().max(40).describe("nextCursor from the previous page of the same search.").optional(),
     }).strict(),
     annotations: readOnly,
-  }, (input: any) => read("family_history_search", () => actionCtx.runQuery(mcp.search, { principal, ...input, personIds: grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined })));
+  }, (input: any) => read("family_history_search", async () => {
+    const result = await actionCtx.runQuery(mcp.search, {
+      principal, ...input, personIds: grant?.boundary.kind === "selected_people" ? grant.boundary.personIds ?? [] : undefined,
+    });
+    const personIds = result.results.filter(row => row.kind === "person" && row.living === false).map(row => String(row.id));
+    const thumbs = personIds.length && grant && effectiveScopes(grant).includes("family_history:evidence:read")
+      ? await actionCtx.runQuery(internal.mcpEvidence.mainEvidenceThumbnails, { principal, grantId, personIds }).catch(() => ({} as Record<string, string>))
+      : {};
+    return { ...result, results: result.results.map(row => row.kind === "person" ? { ...row, mainThumbUrl: thumbs[String(row.id)] ?? null } : row) };
+  }));
 
   /**
    * Summary first. A person summary is one query; named sections or view
@@ -1435,6 +1470,89 @@ export function createFamilyHistoryServer(
     }
   });
 
+  registerTool("family_history_list_evidence", {
+    inputSchema: z.object({
+      personId: id.optional(), sourceId: id.optional(), cursor: z.string().max(3000).optional(),
+      limit: z.number().int().min(1).max(24).optional(),
+    }).strict().refine(input => !!input.personId || !!input.sourceId, { message: "Supply a personId or sourceId." }),
+    annotations: readOnly,
+  }, input => read("family_history_list_evidence", () => actionCtx.runQuery(internal.mcpEvidence.listEvidenceMedia, {
+    principal, grantId, ...input,
+  })));
+
+  registerTool("family_history_evidence_upload_control", {
+    inputSchema: z.object({
+      action: z.enum(["upload_status", "cancel_upload", "cancel_batch", "close_batch"]),
+      uploadRef: z.string().min(20).max(120).optional(),
+      batchRef: batchOperationId.optional(),
+      cancelUnfinished: z.boolean().optional(),
+    }).strict().refine(input => !!input.uploadRef !== !!input.batchRef &&
+      (input.action !== "cancel_upload" || !!input.uploadRef) &&
+      (input.action !== "cancel_batch" || !!input.batchRef) &&
+      (input.cancelUnfinished === undefined || input.action === "close_batch"), {
+      message: "Supply one reference. Use uploadRef for cancel_upload and batchRef for cancel_batch.",
+    }),
+    annotations: writeSafe,
+  }, input => read("family_history_evidence_upload_control", () => actionCtx.runMutation(internal.mediaEvidenceControl.controlEvidenceUploads, {
+    principal, grantId, ...input,
+  })));
+
+  registerTool("family_history_attach_evidence", {
+    inputSchema: attachEvidenceInput,
+    annotations: writeSafe,
+    meta: { "openai/fileParams": ["file", "files"] },
+  }, async (input: z.infer<typeof attachEvidenceInput>) => {
+    const toolName = "family_history_attach_evidence";
+    const decision = decideToolAccess({ toolName, resolution, now: Date.now(), input });
+    if (!decision.allowed) return refusalResult(decision);
+    const { operationId: op, file, files, url, mode, personId, additionalPersonIds, sourceId, ...declared } = input;
+    const target = { personId, additionalPersonIds, sourceId };
+    const photoInput = (attachment?: z.infer<typeof nativeEvidenceFile>) => ({
+      ...declared, target,
+      mode: mode ?? (attachment ? "chat_attachment" as const : "fetch_url" as const),
+      downloadUrl: attachment?.download_url ?? url!,
+      fileId: attachment?.file_id,
+      fileType: attachment?.mime_type?.split(";", 1)[0].trim().toLowerCase(),
+      fileName: declared.fileName ?? attachment?.file_name,
+      contentType: (declared.contentType ?? attachment?.mime_type)?.split(";", 1)[0].trim().toLowerCase(),
+    });
+    try {
+      if (files) {
+        const requestHash = await hashMcpInput({
+          toolName, target, ...declared, files: files.map(item => ({ id: item.file_id, type: photoInput(item).fileType })),
+        });
+        await actionCtx.runMutation(internal.mediaEvidenceControl.bindEvidencePull, {
+          principal, grantId, operationId: op, requestHash, input: target,
+        });
+        const items = [];
+        for (const [index, attachment] of files.entries()) {
+          const operationId = `${op}:file:${index}`;
+          try {
+            const result = await actionCtx.runAction(mediaEvidence.pullMcpEvidencePhoto, {
+              principal, grantId, operationId, input: { ...photoInput(attachment), batchFingerprint: requestHash },
+            });
+            items.push("uploadRefusal" in result
+              ? { index, operationId, ok: false, error: mcpUploadRefusal(result.uploadRefusal).structuredContent.error }
+              : { index, operationId, ok: true, result });
+          } catch (error) {
+            items.push({ index, operationId, ok: false, error: errorPayload(error) });
+          }
+        }
+        const attached = items.filter(item => item.ok).length;
+        if (attached) await touch(toolName);
+        return toolResult({ items, counts: { attached, failed: items.length - attached } });
+      }
+      const result = await actionCtx.runAction(mediaEvidence.pullMcpEvidencePhoto, {
+        principal, grantId, operationId: op, input: photoInput(file),
+      });
+      if ("uploadRefusal" in result) return mcpUploadRefusal(result.uploadRefusal, result.storageWarning, result.storage);
+      await touch(toolName);
+      return toolResult(result);
+    } catch (error) {
+      return toolError(error);
+    }
+  });
+
   const runHarvestBatch = async (
     toolName: string,
     singleTool: string,
@@ -1484,7 +1602,7 @@ export function createFamilyHistoryServer(
     if (!upload) return toolResult({ results, counts });
     const storage = await actionCtx.runQuery(internal.usageLimits.storageInternal, { ownerId: principal.subject.trim() });
     const storageWarning = storageWarningFor(storage);
-    return toolResult({ results, counts, storage, ...(storageWarning ? { storageWarning } : {}) });
+    return toolResult({ results, counts, batchRef: input.operationId, storage, ...(storageWarning ? { storageWarning } : {}) });
   };
 
   registerTool("family_history_begin_evidence_upload", {
@@ -1520,8 +1638,21 @@ export function createFamilyHistoryServer(
       items: z.array(beginEvidenceUploadItem).min(1).max(FAMILY_HISTORY_MCP_LIMITS.beginEvidenceUploadBatchItems),
     }).strict(),
     annotations: writeSafe, outline: true,
-  }, input => runHarvestBatch("family_history_begin_evidence_uploads_batch", "family_history_begin_evidence_upload", input,
-    args => actionCtx.runAction(mediaEvidence.beginMcpEvidenceUpload, { ...args, input: beginEvidenceUploadItem.parse(args.input) as FunctionArgs<typeof mediaEvidence.beginMcpEvidenceUpload>["input"] }), "begin"));
+  }, async (input: { operationId: string; items: z.infer<typeof beginEvidenceUploadItem>[] }) => {
+    try {
+      await actionCtx.runMutation(internal.mediaEvidenceControl.registerEvidenceUploadBatch, {
+        principal, grantId, batchRef: input.operationId, expected: input.items.length,
+        requestHash: await hashMcpInput(input.items),
+      });
+      return await runHarvestBatch("family_history_begin_evidence_uploads_batch", "family_history_begin_evidence_upload", input,
+        args => actionCtx.runAction(mediaEvidence.beginMcpEvidenceUpload, {
+          ...args, batchRef: input.operationId,
+          input: beginEvidenceUploadItem.parse(args.input) as FunctionArgs<typeof mediaEvidence.beginMcpEvidenceUpload>["input"],
+        }), "begin");
+    } catch (error) {
+      return toolError(error);
+    }
+  });
 
   registerTool("family_history_finish_evidence_uploads_batch", {
     inputSchema: z.object({
@@ -1559,7 +1690,7 @@ export function createFamilyHistoryServer(
 
   registerTool("family_history_save_research_work", {
     inputSchema: withOperation(researchSave),
-    annotations: writeSafe,
+    annotations: writeSafe, outline: true,
   }, (input: any, reportedModel) => write("family_history_save_research_work", mcp.saveResearchWork, input, reportedModel));
 
   registerTool("family_history_save_story_work", {
