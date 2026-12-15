@@ -70,11 +70,11 @@ test("Clear is offered for committed search, visible facets and hidden facets on
   const sorted = html(filters({ facets: [ordering], values: { order: "recent" } }));
   assert.doesNotMatch(sorted, /Clear all/);
   assert.match(sorted, /Remove Sort ordering/);
-  assert.match(html(filters({ query: "Jane" })), /href="\/app\/stories">Clear all<\/a>/);
-  assert.match(html(filters({ facets, values: { workflow: "ready" } })), /href="\/app\/stories">Clear all<\/a>/);
+  assert.match(html(filters({ query: "Jane" })), /href="\/app\/stories"[^>]*>Clear all<span[^>]*>\d+<span class="sr-only"> active<\/span><\/span><\/a>/);
+  assert.match(html(filters({ facets, values: { workflow: "ready" } })), /href="\/app\/stories"[^>]*>Clear all<span[^>]*>\d+<span class="sr-only"> active<\/span><\/span><\/a>/);
   const hidden = html(filters({ facets, values: { status: "draft" }, query: "Jane" }));
-  assert.match(hidden, /href="\/app\/stories">Clear all<\/a>/);
-  assert.match(hidden, /aria-label="Remove Status filter" href="\/app\/stories\?q=Jane"/);
+  assert.match(hidden, /href="\/app\/stories"[^>]*>Clear all<span[^>]*>\d+<span class="sr-only"> active<\/span><\/span><\/a>/);
+  assert.match(hidden, /aria-label="Status: Draft — remove Status filter" href="\/app\/stories\?q=Jane"/);
 });
 
 test("long facet lists keep a counted options rail, finder and shareable GET links", () => {
@@ -143,7 +143,7 @@ test("collection presentation retains table, list, grid, sorting, selection, col
       assert.match(markup, /<table\b[^>]*collection-table/);
       assert.match(markup, /<button[^>]*aria-label="Sources"/);
     } else {
-      assert.match(markup, view === "grid" ? /<ul class="grid\b/ : /<ul class="divide-y\b/);
+      assert.match(markup, view === "grid" ? /<ul class="grid\b/ : /<ul class="collection-rows divide-y\b/);
       assert.doesNotMatch(markup, /<table\b/);
     }
   }

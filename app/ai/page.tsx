@@ -52,13 +52,13 @@ export default function AiSetupPage() {
                 </SafeLink>
               </div>
             </div>
-            <aside className="min-w-0 rounded-lg border border-border bg-card p-5 text-foreground sm:p-6" aria-label="Connection address">
+            <aside className="min-w-0 max-w-full rounded-lg border border-border bg-card p-4 text-foreground sm:p-6" aria-label="Connection address">
               <CopyConnectionText label="Paste this address into your AI" value={MCP_CONNECTION_URL} />
             </aside>
           </div>
         </section>
 
-        <div className="mx-auto max-w-5xl space-y-10 px-5 py-8 sm:px-8 sm:py-12">
+        <div className="mx-auto min-w-0 max-w-5xl space-y-10 px-5 py-8 [overflow-wrap:anywhere] sm:px-8 sm:py-12">
           <section id="setup" className="scroll-mt-24 space-y-4" aria-labelledby="setup-title">
             <h2 id="setup-title" className="font-display text-3xl font-semibold sm:text-4xl">Set up a connection</h2>
             <div className="border-t border-border pt-5">
@@ -93,7 +93,7 @@ export default function AiSetupPage() {
             </details>
             <div className="border-l-2 border-evidence pl-4">
               <h3 className="font-display text-xl font-semibold">Try a first prompt</h3>
-              <p className="mt-2 text-muted-foreground">“{AI_FIRST_PROMPT}”</p>
+              <p className="mt-2 min-w-0 max-w-full text-muted-foreground [overflow-wrap:anywhere]">“{AI_FIRST_PROMPT}”</p>
             </div>
           </section>
 
@@ -108,7 +108,7 @@ export default function AiSetupPage() {
                 <DisclosureIcon kind="settings" />
                 Access details · {FAMILY_HISTORY_SCOPE_INFO.length} permissions · {FAMILY_HISTORY_TOOLS.length + FAMILY_HISTORY_CONTROL_TOOLS.length + FAMILY_HISTORY_DISCOVERY_TOOLS.length} tools
               </summary>
-              <dl className="space-y-4 pb-4 text-sm">
+              <dl className="min-w-0 max-w-full space-y-4 pb-4 text-sm [overflow-wrap:anywhere]">
                 {FAMILY_HISTORY_SCOPE_INFO.map(scope => (
                   <div key={scope.scope} className="border-t border-border pt-3">
                     <dt className="font-semibold">{scope.label}</dt>
@@ -117,14 +117,14 @@ export default function AiSetupPage() {
                 ))}
               </dl>
               <h3 className="font-semibold">Connection limits</h3>
-              <ul className="mt-2 list-disc space-y-1 pb-4 pl-5 text-sm text-muted-foreground">
+              <ul className="mt-2 min-w-0 max-w-full list-disc space-y-1 pb-4 pl-5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
                 {[...NEVER_EXPOSED, ...NEVER_PERMITTED].map(entry => <li key={entry}>{entry}</li>)}
               </ul>
               <SafeLink href="/ai.txt" className="inline-flex min-h-11 items-center text-sm text-primary underline">Read the complete tool index</SafeLink>
             </details>
             <details className="fh-disclosure border-b border-border">
               <summary className="min-h-11 cursor-pointer py-3 font-semibold"><DisclosureIcon kind="more" />AI reading this page? Start here</summary>
-              <p id="site-brief" className="pb-4 text-sm text-muted-foreground">{SITE_BRIEF}</p>
+              <p id="site-brief" className="min-w-0 max-w-full pb-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">{SITE_BRIEF}</p>
             </details>
           </section>
           <HeritagePrompts/>

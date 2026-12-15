@@ -42,7 +42,7 @@ test("collection page headers render no kicker above the headline", () => {
 
 test("Clear all is available for a search even on a collection without facets", () => {
   const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all<\/SafeLink>\}/);
+  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all\{activeCount > 0[^\n]*<\/SafeLink>\}/);
   const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
@@ -223,8 +223,9 @@ test("44px targets: tab triggers, the filter remove link and Atlas coverage acti
   assert.doesNotMatch(list, /(?<![\w-])h-9\b|overflow-hidden/);
   const filters = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
   assert.match(filters, /const touchHeight = "min-h-11\b/);
-  assert.match(filters, /const pill = `inline-flex \$\{touchHeight\} [^`"]*\bshrink-0\b/);
-  assert.match(filters, /aria-label=\{`Remove \$\{facet\.label\} \$\{facet\.kind === "order" \? "ordering" : "filter"\}`\} className=\{`\$\{pill\} \$\{selected\} min-w-11 justify-center /);
+  assert.match(filters, /const pillBase = `inline-flex \$\{touchHeight\} /);
+  assert.match(filters, /const pill = `\$\{pillBase\} [^`"]*\bshrink-0\b/);
+  assert.match(filters, /aria-label=\{`Remove \$\{facet\.label\} \$\{facet\.kind === "order" \? "ordering" : "filter"\}`\} className=\{`\$\{pillBase\} \$\{selected\} collection-chip-remove min-w-11 shrink-0 justify-center /);
   assert.doesNotMatch(readFileSync("components/atlas/CoverageView.tsx", "utf8"), /(?<![\w:-])(?:min-h|min-w)-(?:8|9|10)\b|\bsize-7 shrink-0 items-center/);
 });
 

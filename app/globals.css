@@ -516,3 +516,58 @@ h1 em, h2 em {color:var(--primary);font-family:var(--font-newsreader),Georgia,se
   --site-accent-wash: color-mix(in srgb, var(--primary) 14%, transparent);
   --site-accent-foreground: var(--primary-foreground);
 }
+
+/* Recipe 02 · compact two-line record row with a read-only Peek. */
+.collection-row { position: relative; min-width: 0; }
+.collection-row-line { display: flex; align-items: center; gap: .5rem; min-width: 0; min-height: 3.5rem; padding: .375rem .25rem; cursor: pointer; }
+.collection-row-line:hover { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.collection-row-icon { flex: none; border-radius: .25rem; background: var(--muted); padding: .125rem; }
+.collection-row-icon > div { width: 1.5rem; height: 1.5rem; }
+.collection-row-text { flex: 1 1 auto; min-width: 0; }
+.collection-row-title-line { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
+.collection-row-title { flex: 1 1 auto; min-width: 0; min-height: 1.5rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; font-weight: 600; }
+/* Identity parts read as one clamped line; hidden and screen-reader-only parts keep their own display. */
+.collection-row-title > :not([hidden]):not(.hidden):not(.sr-only) { display: inline; }
+.collection-row-title > :not([hidden]):not(.hidden):not(.sr-only) + :not([hidden]):not(.hidden):not(.sr-only)::before { content: " · "; color: var(--muted-foreground); font-weight: 400; }
+/* Dates, years and counts never shrink to fragments. */
+.collection-row-primary { flex: 0 0 auto; white-space: nowrap; font-size: .875rem; font-weight: 500; color: var(--foreground); }
+.collection-row-primary-label { font-size: .75rem; font-weight: 400; color: var(--muted-foreground); }
+.collection-row-meta { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; line-height: 1.5rem; color: var(--muted-foreground); }
+.collection-row-meta > .collection-row-fact { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The first fact (life dates, a year) stays whole; the second gives way. */
+.collection-row-meta > .collection-row-fact:first-child { flex: 0 0 auto; max-width: 62%; }
+.collection-row-meta > .collection-row-fact:only-child { flex: 0 1 auto; max-width: 100%; }
+.collection-row-meta > .collection-row-fact:last-child:not(:first-child) { flex: 1 1 0; min-width: 2ch; }
+.collection-row-meta > [aria-hidden] { flex: none; white-space: pre; }
+/* Links in the metadata line keep their own box inside their fact, never over the trailing controls. */
+.collection-row-meta a { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* A measured gap before the trailing controls; nothing pulls them closer. */
+.collection-row-trail { flex: none; display: flex; align-items: center; gap: .25rem; margin-left: 0; }
+.collection-row-trail > * { margin-left: 0; }
+.collection-row-trail > label { width: 2rem; }
+/* Identities with their own controls (the Queue) show whole. */
+.collection-row-identity { min-width: 0; overflow-wrap: anywhere; }
+.collection-row-actions { min-width: 0; max-width: 100%; padding: 0 .25rem .5rem 2.5rem; overflow-wrap: anywhere; }
+.collection-peek { box-sizing: border-box; min-width: 0; max-width: 100%; margin: 0 .5rem .75rem 3.125rem; padding: .75rem; border-radius: .5rem; border: 1px solid var(--border); background: var(--card); overflow-wrap: anywhere; font-size: .875rem; cursor: auto; }
+.collection-peek[hidden] { display: none; }
+.collection-peek-title { font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+.collection-peek-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .5rem .75rem; margin-top: .5rem; min-width: 0; }
+.collection-peek-fields dt { font-size: .75rem; color: var(--muted-foreground); }
+.collection-peek-fields dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+.collection-peek-provenance { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-top: .5rem; font-size: .75rem; color: var(--muted-foreground); }
+.collection-peek-open { display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: .25rem; font-weight: 600; color: var(--primary); text-underline-offset: 4px; }
+.collection-peek-open:hover { text-decoration: underline; }
+.grid .collection-peek { margin: .5rem 0 0; }
+@media (max-width: 639px) {
+  .collection-peek { margin-left: .5rem; }
+}
+/* Room for whole focus rings at both edges, and scroll-into-view clearance. */
+.collection-strip { min-width: 0; max-width: 100%; padding: .25rem; scroll-padding-inline: 1rem; }
+/* An active chip and its 44px remove button always fit the strip; only the label gives way. */
+.collection-chip { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.collection-chip > .collection-chip-label { flex: 0 1 auto; min-width: 0; max-width: 14rem; }
+.collection-chip > .collection-chip-remove { flex: none; min-width: 2.75rem; }
+
+/* One-line connection address: sized to its own box from 320px up. */
+.fit-line { container-type: inline-size; min-width: 0; flex: 1 1 16rem; --fit-max: .875rem; --fit-chars: 40; --fit-pad: 1.25rem; }
+.fit-line-text { box-sizing: border-box; display: block; width: 100%; min-width: 0; padding-inline: .625rem; white-space: nowrap; overflow: hidden; text-overflow: clip; font-family: var(--font-ibm-plex-mono), ui-monospace, monospace; font-size: min(var(--fit-max), calc((100cqi - var(--fit-pad)) / (var(--fit-chars) * .62))); }

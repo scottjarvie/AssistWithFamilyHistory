@@ -44,6 +44,7 @@ const tests = [
   "test-atlas-family-card.tsx",
   "test-dashboard-studio.tsx",
   "test-collections-facelift.tsx",
+  "test-recipe02-mcp-polish.tsx",
   "test-places-stories-facelift.tsx",
   "test-person-dossier.tsx",
   "test-marketing-homepage.tsx",
