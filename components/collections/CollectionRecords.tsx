@@ -24,10 +24,14 @@ export function peekToggleAllowed(event: Pick<MouseEvent, "target" | "currentTar
   return !own || !surface.contains(own);
 }
 
+const TEXT_ENTRY = "textarea,select,[contenteditable=true],[contenteditable=''],input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset])";
+
 /** Escape closes an open Peek unless a nearer dialog, menu or open disclosure is handling it. */
 export function peekClosesOnEscape(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target">) {
   if (event.key !== "Escape" || event.defaultPrevented) return false;
   const target = event.target as Element | null;
+  // Escape while typing belongs to the field: never close Peek or blur an unsent reply.
+  if (target?.closest?.(TEXT_ENTRY)) return false;
   return !target?.closest?.("[role=dialog],[role=menu],[role=listbox],details[open]");
 }
 
@@ -40,7 +44,7 @@ function RecordLink({ href, children, className = "" }: { href: string | null; c
 }
 
 /** Same chosen fields in three recognisable presentations. Auto uses List on phones. */
-export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, rowProvenance, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
+export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, actionsInPeek = false, fullIdentity = false, rowProvenance, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
   grouped: [string, Row[]][];
   columns: CollectionColumn<Row>[];
   view: CollectionView;
@@ -50,6 +54,10 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   renderIdentity: (row: Row) => ReactNode;
   renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
   renderActions?: (row: Row) => ReactNode;
+  /** Only an explicit opt-in (the Queue) puts row actions inside Peek; every other Peek stays read-only. */
+  actionsInPeek?: boolean;
+  /** Identities holding their own controls (the Queue) show in full instead of a clamped title. */
+  fullIdentity?: boolean;
   rowProvenance?: (row: Row) => CollectionRowProvenance | null | undefined;
   imageSlot?: (row: Row) => ReactNode;
   select: (row: Row) => ReactNode;
@@ -132,7 +140,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
         <ProvenanceIcon origin="ai" timestamp={provenance.timestamp} detail={provenance.detail} />
         <span>{provenance.label}</span>
       </p>}
-      {renderActions?.(row)}
+      {actionsInPeek && renderActions?.(row)}
       {href && <SafeLink href={href} className="collection-peek-open">Open full page<span aria-hidden="true"> →</span></SafeLink>}
     </div>;
   };
@@ -204,7 +212,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
               <div className="collection-row-icon" aria-hidden="true">{picture(row)}</div>
               <div className="collection-row-text">
                 <div className="collection-row-title-line">
-                  <RecordLink href={rowHref(row)} className="collection-row-title">{renderIdentity(row)}</RecordLink>
+                  <RecordLink href={rowHref(row)} className={fullIdentity ? "collection-row-identity" : "collection-row-title"}>{renderIdentity(row)}</RecordLink>
                   {primary && <span className="collection-row-primary figure" title={primary.label}>
                     {primary.compactRender ? primary.compactRender(row) : primary.render(row)}
                     {labelFor(primary, row) && <span className="collection-row-primary-label"> {labelFor(primary, row)}</span>}
@@ -217,6 +225,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
                 {chevron(row, key, open)}
               </div>
             </div>
+            {!actionsInPeek && renderActions && <div className="collection-row-actions">{renderActions(row)}</div>}
             {peek(row, key, open, columns)}
           </li>;
         })}
@@ -232,6 +241,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
               {renderIdentity(row)}
             </RecordLink>
             {facts(row, columns.slice(0, 2))}
+            {!actionsInPeek && renderActions?.(row)}
             {peek(row, key, open, columns)}
           </li>;
         })}

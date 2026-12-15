@@ -100,10 +100,15 @@ test("Recipe 02 rows: two lines, 56px tap height, non-shrinking primary and a me
   assert.match(rule(".collection-row-line"), /min-height:\s*3\.5rem/);
   const primary = rule(".collection-row-primary");
   assert.match(primary, /flex:\s*0 0 auto/);
-  assert.match(primary, /max-width:\s*45%/);
+  assert.match(primary, /white-space:\s*nowrap/);
+  // Regression (audit #6): "123 sources" and "1847–1921" were clipped to "123 so…" and "1847–1…".
+  assert.doesNotMatch(primary, /max-width|overflow|text-overflow/);
+  assert.match(rule(".collection-row-meta > .collection-row-fact:first-child"), /flex:\s*0 0 auto/);
   assert.match(rule(".collection-row-text"), /min-width:\s*0/);
   assert.match(rule(".collection-row-meta > .collection-row-fact"), /min-width:\s*0/);
-  assert.match(rule(".collection-row-trail"), /margin-left:\s*\.5rem/);
+  // The measured 8px gap is the row's flex gap; nothing pulls the trail closer.
+  assert.match(rule(".collection-row-line"), /gap:\s*\.5rem/);
+  assert.match(rule(".collection-row-trail"), /margin-left:\s*0/);
   assert.match(rule(".collection-row-trail > *"), /margin-left:\s*0/);
   assert.match(rule(".collection-row-title"), /min-height:\s*1\.5rem/);
 });
@@ -120,7 +125,9 @@ test("Peek is read-only context with the full title, every field, actions, AI st
     assert.match(peek, /How this got here: AI[^"]*"/);
     assert.match(peek, /<time[^>]*dateTime="2026-11-02T00:00:00.000Z"/);
     assert.match(peek, />Added by your AI</);
-    assert.match(peek, />Row menu</);
+    // Regression (audit #3): write actions stay outside a non-Queue Peek.
+    assert.doesNotMatch(peek, /Row menu/);
+    assert.match(markup, /Row menu/);
     assert.match(peek, /href="\/app\/people\/r1"[^>]*>Open full page<span aria-hidden="true"> →<\/span><\/a>/);
     assert.match(markup, /aria-expanded="false" aria-controls="collection-peek-r1" aria-label="Peek — Margaretha/);
   }
@@ -149,6 +156,10 @@ test("Escape closes Peek from chevron or row background, and leaves nearer dialo
   for (const inside of ["[role=dialog]", "[role=menu]", "details[open]"])
     assert.equal(peekClosesOnEscape({ key: "Escape", defaultPrevented: false, target: at(inside) as unknown as EventTarget }), false);
   assert.equal(peekClosesOnEscape({ key: "Enter", defaultPrevented: false, target: null }), false);
+  // Regression (audit #2): Escape while typing a Queue reply keeps Peek open and the field focused.
+  const field = (selector: string) => ({ closest: (query: string) => query.split(",").includes(selector) ? {} : null });
+  for (const control of ["textarea", "select", "[contenteditable=true]", "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset])"])
+    assert.equal(peekClosesOnEscape({ key: "Escape", defaultPrevented: false, target: field(control) as unknown as EventTarget }), false, control);
   const source = readFileSync("components/collections/CollectionRecords.tsx", "utf8");
   assert.match(source, /document\.addEventListener\("keydown", onKey\)/, "listens at document level so background-opened Peeks close too");
   assert.match(source, /closePeek[\s\S]*?chevrons\.current\.get\(key\)\?\.focus\(\)/, "focus returns to the chevron");
@@ -176,13 +187,26 @@ test("keyboard focus reveals a whole chip with clearance; pointer presses move t
   assert.match(filters, /ref=\{activeRail\}/);
   assert.match(filters, /ref=\{optionRail\}/);
   assert.match(rule(".collection-strip"), /min-width:\s*0;\s*max-width:\s*100%/);
+  // A chip wider than the space beside a sticky finder still shows its start (where focus lands).
+  const wide = { parentElement: null as unknown, getBoundingClientRect: () => rect(500, 300) };
+  const tight = { scrollWidth: 900, clientWidth: 320, scrollLeft: 0, contains: () => true, children: [finder, wide], getBoundingClientRect: () => rect(0, 320) };
+  wide.parentElement = tight;
+  revealChip(tight as unknown as HTMLElement, wide as unknown as HTMLElement);
+  assert.equal(tight.scrollLeft, 500 - (112 + 24));
 });
 
 test("filter strips keep Clear and its count beside, never crushing, the pills", () => {
   const markup = html(<CollectionFilters path="/app/stories" noun="stories" query="Jane" queryLabel="Search" placeholder="Title"
     values={{ workflow: "ready" }} facets={[{ key: "workflow", label: "Workflow", options: [{ value: "ready", label: "Ready" }] }]} />);
   assert.match(markup, /collection-filter-bar min-w-0 max-w-full flex-wrap/);
-  assert.match(markup, /class="flex flex-1 basis-48 collection-strip min-w-0 max-w-full/);
+  // Regression (audit #4): Clear all wraps early so the strip gets its full width,
+  // and an active chip plus its 44px remove button always fit inside the strip.
+  assert.match(markup, /class="flex flex-1 basis-\[18rem\] collection-strip min-w-0 max-w-full/);
+  assert.match(markup, /<span class="collection-chip inline-flex min-w-0 max-w-full shrink-0 items-center"><button[^>]*class="[^"]*max-w-\[min\(14rem,100%\)\][^"]*min-w-0 shrink rounded-r-none/);
+  assert.match(markup, /aria-label="Remove Workflow filter" class="[^"]*shrink-0[^"]*min-w-11/);
+  assert.match(rule(".collection-chip > a"), /flex:\s*none/);
+  assert.doesNotMatch(css, /\.collection-chip > \* \{[^}]*min-width/, "never strip the remove button's 44px minimum");
+  assert.match(rule(".collection-strip"), /padding:\s*\.25rem/, "focus rings are not clipped at the strip edges");
   assert.match(markup, />Clear all<span class="figure[^"]*">2<span class="sr-only"> active<\/span><\/span><\/a>/);
 });
 
@@ -198,4 +222,31 @@ test("WCAG 2.5.3: every changed control's name contains its visible words and no
   const sortable = html(<CollectionWorkspace rows={rows} columns={[{ key: "docs", label: "Documents", headerLabel: "Docs", render: () => 1, sortValue: () => 1 }]} defaultView="table"
     preferenceKey="test.recipe02.sort" loadMoreHref={null} rowKey={r => r.id} rowTitle={r => r.name} rowHref={() => null} renderIdentity={r => r.name} searchControls={null} emptyState={null} />);
   assert.match(sortable, /aria-label="Docs — Documents">Docs</);
+});
+
+test("Queue keeps its thread button, origin link and reply visible; only the Queue opts actions into Peek", () => {
+  // Regression (audit #1): the Queue origin link was clipped under a one-line title.
+  const queue = readFileSync("components/queue/QueueCollection.tsx", "utf8");
+  assert.match(queue, /renderActions=\{item=><RowReply item=\{item\} onChanged=\{onChanged\} onReload=\{onReload\}\/>\} actionsInPeek fullIdentity/);
+  const markup = html(<CollectionWorkspace rows={rows} columns={columns} defaultView="list" preferenceKey="test.recipe02.queue" loadMoreHref={null}
+    rowKey={r => r.id} rowTitle={r => r.name} rowHref={() => null} actionsInPeek fullIdentity
+    renderIdentity={r => <div><button type="button">{r.name}</button><a href="/app/queue?origin=1">Origin record</a></div>}
+    renderActions={() => <textarea aria-label="Reply" />} searchControls={null} emptyState={null} />);
+  assert.match(markup, /<div class="\[overflow-wrap:anywhere\] collection-row-identity"><div><button[^>]*>Margaretha[^<]*<\/button><a href="\/app\/queue\?origin=1">Origin record<\/a>/);
+  assert.doesNotMatch(markup, /collection-row-title"/);
+  assert.match(markup.match(/<div id="collection-peek-r1"[\s\S]*?<\/div><\/li>/)?.[0] ?? "", /aria-label="Reply"/);
+  assert.match(rule(".collection-row-identity"), /min-width:\s*0/);
+  // Every other caller keeps actions outside the Peek.
+  for (const file of ["components/operations/OperationsCollection.tsx", "components/vault/StoriesCollectionView.tsx"])
+    assert.doesNotMatch(readFileSync(file, "utf8"), /actionsInPeek/);
+});
+
+test("metadata links stay inside their fact and never cover the checkbox or chevron", () => {
+  // Regression (audit #5): a 370px person link spilled out of an 83px fact box.
+  const link = rule(".collection-row-meta a");
+  for (const declaration of [/display:\s*inline-block/, /max-width:\s*100%/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) assert.match(link, declaration);
+  assert.match(rule(".collection-row-meta > .collection-row-fact"), /min-width:\s*0;\s*overflow:\s*hidden/);
+  // 24px metadata line keeps the link a full WCAG 2.2 target.
+  assert.match(rule(".collection-row-meta"), /line-height:\s*1\.5rem/);
+  assert.match(rule(".collection-row-trail > label"), /width:\s*2rem/);
 });

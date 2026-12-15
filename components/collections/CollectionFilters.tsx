@@ -18,7 +18,7 @@ export type CollectionFacet = {
 
 const rail = "collection-strip min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
 const touchHeight = "min-h-11";
-const pill = `inline-flex ${touchHeight} max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
+const pill = `inline-flex ${touchHeight} max-w-[min(14rem,100%)] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
 const idle = "border-edge bg-card text-muted-foreground hover:text-foreground";
 const selected = "border-primary bg-secondary font-medium text-foreground";
 
@@ -71,7 +71,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
     </form>
 
     {(pickers.length > 0 || active.length > 0 || anyActive) && <div role="group" className={`collection-filter-bar min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
-      <div ref={activeRail} className={`flex flex-1 basis-48 ${rail}`}>
+      <div ref={activeRail} className={`flex flex-1 basis-[18rem] ${rail}`}>
         {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Search ${query} — remove search filter`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span>{" "}<span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
@@ -83,11 +83,11 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
             const chosen = Boolean(values[facet.key]);
             const expanded = openKey === facet.key;
             const label = chosen ? `${facet.label}: ${valueLabel(facet)}` : facet.label;
-            return <span key={facet.key} className="inline-flex shrink-0 items-center">
+            return <span key={facet.key} className="collection-chip inline-flex min-w-0 max-w-full shrink-0 items-center">
               <button type="button" id={`${id}-category-${facet.key}`} aria-expanded={expanded}
                 aria-controls={expanded ? `${id}-options` : undefined}
                 onClick={() => { setOpenKey(expanded ? null : facet.key); setOptionQuery(""); }}
-                className={`${pill} ${chosen || expanded ? selected : idle} ${chosen ? "rounded-r-none border-r-0 pr-2" : ""}`}>
+                className={`${pill} ${chosen || expanded ? selected : idle} ${chosen ? "min-w-0 shrink rounded-r-none border-r-0 pr-2" : ""}`}>
                 <span title={label} className="min-w-0 truncate">{label}</span>
                 <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
               </button>
