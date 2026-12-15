@@ -371,6 +371,77 @@ describe("date offset, redaction, and scope-bound cursors", () => {
       }),
     ).toThrow(/cannot mark completeness "complete"/i);
 
+    // Missing range.start defaults to 1 when end or total is given ({total:120} and {end:120})
+    for (const r of [
+      { kind: "images" as const, total: 120 },
+      { kind: "images" as const, end: 120 },
+    ]) {
+      // 11-40 leaves 1-10 unexamined -> partial, nextPage: 1, no contiguous frontier
+      const first = validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        range: r,
+        inspectedStart: 11,
+        inspectedEnd: 40,
+        inspectedCount: 30,
+        coverageConfidence: 3,
+      });
+      expect(first).toEqual({ completeness: "partial", nextPage: 1 });
+
+      // 41-120 after 11-40 with complete MUST be rejected
+      expect(() =>
+        validateAndNormalizeSearchResult({
+          outcome: "not_found",
+          completeness: "complete",
+          range: r,
+          inspectedStart: 41,
+          inspectedEnd: 120,
+          inspectedCount: 80,
+          coverageConfidence: 6,
+          priorInspectedEnd: first.effectiveInspectedEnd,
+          priorNextPage: first.nextPage,
+        }),
+      ).toThrow(/cannot mark completeness "complete"/i);
+
+      // 41-120 after 11-40 with completeness omitted normalizes to partial, nextPage: 1
+      expect(
+        validateAndNormalizeSearchResult({
+          outcome: "not_found",
+          range: r,
+          inspectedStart: 41,
+          inspectedEnd: 120,
+          inspectedCount: 80,
+          coverageConfidence: 6,
+          priorInspectedEnd: first.effectiveInspectedEnd,
+          priorNextPage: first.nextPage,
+        }),
+      ).toEqual({ completeness: "partial", nextPage: 1 });
+
+      // Normal 1-40 -> 41-120 still completes cleanly
+      const normalFirst = validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        range: r,
+        inspectedStart: 1,
+        inspectedEnd: 40,
+        inspectedCount: 40,
+        nextPage: 41,
+        coverageConfidence: 4,
+      });
+      expect(normalFirst).toEqual({ completeness: "partial", nextPage: 41, effectiveInspectedEnd: 40 });
+      expect(
+        validateAndNormalizeSearchResult({
+          outcome: "not_found",
+          completeness: "complete",
+          range: r,
+          inspectedStart: 41,
+          inspectedEnd: 120,
+          inspectedCount: 80,
+          coverageConfidence: 9,
+          priorInspectedEnd: normalFirst.effectiveInspectedEnd,
+          priorNextPage: normalFirst.nextPage,
+        }),
+      ).toEqual({ completeness: "complete", effectiveInspectedEnd: 120 });
+    }
+
     // evaluateSearchReuse never suggests resuming past rangeEnd/rangeTotal
     const boundedResume = evaluateSearchReuse({
       now: Date.parse("2026-12-15T12:00:00Z"),

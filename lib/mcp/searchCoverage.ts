@@ -706,7 +706,14 @@ export function validateAndNormalizeSearchResult(params: {
     throw new Error("inspectedStart must not be greater than inspectedEnd.");
   }
 
-  const targetStart = range?.start;
+  // Default an omitted range.start to 1 whenever range.end or range.total is supplied
+  // so 1-based ranges like {total: 120} or {end: 120} still enforce start-gap protection.
+  const targetStart =
+    range?.start !== undefined
+      ? range.start
+      : range?.end !== undefined || range?.total !== undefined
+        ? 1
+        : undefined;
   const targetEnd = range?.end ?? range?.total;
   const maxBound = range?.end !== undefined && range?.total !== undefined
     ? Math.min(range.end, range.total)
