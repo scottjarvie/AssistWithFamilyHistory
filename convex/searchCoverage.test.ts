@@ -1137,3 +1137,308 @@ test("Blocker 7 & Lifecycle: idempotent legacy negativeSearch backfill preserves
   });
   expect(exported.rows).toHaveLength(2);
 });
+
+test("R2 Blocker 1: restrictedDetails and privateThirdPartyNames are redacted consistently in both search_coverage listing and get_search_attempt detail", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "Redaction", "Jarvie");
+  const pFull = makePrincipal(OWNER, "ai_r2_full");
+  const pNoEv = makePrincipal(OWNER, "ai_r2_no_ev");
+  const grantFull = await seedGrant(t, {
+    clientId: pFull.clientId,
+    scopes: ["family_history:context:read", "family_history:research:write", "family_history:evidence:read"],
+    boundary: { kind: "whole_workspace" },
+  });
+  const grantNoEv = await seedGrant(t, {
+    clientId: pNoEv.clientId,
+    scopes: ["family_history:context:read"],
+    boundary: { kind: "whole_workspace" },
+  });
+
+  const spec = {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Find record mentioning Private Cousin in Glasgow",
+    site: "ScotlandsPeople",
+    archive: "Private Cousin Archive Note",
+    title: "Diary of Private Cousin",
+    place: "Private Cousin Street",
+    query: '"Private Cousin" AND Jarvie',
+    variants: ["Private Cousin", "Jarvie"],
+    filters: { witness: "Private Cousin", parish: "Glasgow" },
+    searchMethod: "index_query",
+  };
+  const lease = await callReserve(t, pFull, grantFull, "op_r2_b1_res", spec);
+  const rec = await callRecord(t, pFull, grantFull, "op_r2_b1_rec", {
+    ...spec,
+    leaseId: lease.leaseId,
+    expectedRevision: lease.revision,
+    searchedAt: "2026-12-15T12:00:00Z",
+    outcome: "not_found",
+    summary: "RESTRICTED_SECRET_SUMMARY about Private Cousin",
+    coverageConfidence: 8,
+    coverageConfidenceBasis: "Restricted evidence check mentioning Private Cousin",
+    retryReason: "Waiting on Private Cousin consent",
+    restrictedDetails: true,
+    privateThirdPartyNames: ["Private Cousin"],
+  });
+
+  // Connection WITHOUT evidence:read sees redacted restricted summary AND zero Private Cousin leaks in listing AND detail.
+  const listNoEv = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pNoEv,
+    grantId: grantNoEv,
+    input: { personId: String(personId) },
+  });
+  expect(listNoEv.attempts).toHaveLength(1);
+  expect(listNoEv.attempts[0]).toMatchObject({
+    summary: "[REDACTED_RESTRICTED_EVIDENCE]",
+    restrictedFieldsRedacted: true,
+    privateThirdPartiesRedacted: true,
+  });
+  const listNoEvJson = JSON.stringify(listNoEv.attempts);
+  expect(listNoEvJson).not.toContain("RESTRICTED_SECRET_SUMMARY");
+  expect(listNoEvJson).not.toMatch(/private cousin/i);
+
+  // Probing question filter for a redacted private third-party name does not match.
+  const probeNoEv = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pNoEv,
+    grantId: grantNoEv,
+    input: { personId: String(personId), question: "Private Cousin" },
+  });
+  expect(probeNoEv.attempts).toHaveLength(0);
+  expect(probeNoEv.totalCount).toBe(0);
+
+  const detailNoEv = await t.query(internal.searchCoverage.getSearchAttempt, {
+    principal: pNoEv,
+    grantId: grantNoEv,
+    attemptId: rec.attemptId as string,
+  });
+  const detailNoEvJson = JSON.stringify(detailNoEv);
+  expect(detailNoEvJson).not.toContain("RESTRICTED_SECRET_SUMMARY");
+  expect(detailNoEvJson).not.toMatch(/private cousin/i);
+  expect(detailNoEv.query).toBeUndefined();
+  expect(detailNoEv.variants).toBeUndefined();
+  expect(detailNoEv.filters).toBeUndefined();
+
+  // Connection WITH evidence:read sees restricted summary, but Private Cousin is STILL redacted across ALL free-text fields!
+  const detailFull = await t.query(internal.searchCoverage.getSearchAttempt, {
+    principal: pFull,
+    grantId: grantFull,
+    attemptId: rec.attemptId as string,
+  });
+  expect(detailFull.result.summary).toContain("RESTRICTED_SECRET_SUMMARY");
+  expect(detailFull.variants).toEqual(["Jarvie", "[REDACTED_PRIVATE_PERSON]"]);
+  expect(detailFull.filters).toEqual({ parish: "Glasgow", witness: "[REDACTED_PRIVATE_PERSON]" });
+  expect(JSON.stringify(detailFull)).not.toMatch(/private cousin/i);
+});
+
+test("R2 Blocker 2: cross-AI 1-40 then 41-120 handoff completes cleanly and subsequent AI gets reuse (never page 121)", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "Handoff", "Jarvie");
+  const p1 = makePrincipal(OWNER, "ai_r2_b2_1");
+  const p2 = makePrincipal(OWNER, "ai_r2_b2_2");
+  const p3 = makePrincipal(OWNER, "ai_r2_b2_3");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const g1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+  const g2 = await seedGrant(t, { clientId: p2.clientId, scopes, boundary: { kind: "whole_workspace" } });
+  const g3 = await seedGrant(t, { clientId: p3.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const registerSpec = {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Browse 1880-1885 parish register images under Jarvie",
+    site: "ScotlandsPeople",
+    collectionId: "OPR-644-HANDOFF",
+    query: '"Jarvie"',
+    searchMethod: "image_browse",
+    range: { kind: "images", start: 1, end: 120, total: 120 },
+  };
+
+  // AI #1 inspects images 1-40 of 120
+  const l1 = await callReserve(t, p1, g1, "op_ho_res_1", registerSpec);
+  expect(l1.status).toBe("proceed");
+  const r1 = await callRecord(t, p1, g1, "op_ho_rec_1", {
+    ...registerSpec,
+    leaseId: l1.leaseId,
+    expectedRevision: l1.revision,
+    searchedAt: "2026-12-15T10:00:00Z",
+    outcome: "not_found",
+    inspectedStart: 1,
+    inspectedEnd: 40,
+    inspectedCount: 40,
+    nextPage: 41,
+    summary: "Inspected images 1-40 of 120; no Jarvie entry yet.",
+    coverageConfidence: 4,
+    coverageConfidenceBasis: "First third of film inspected.",
+  });
+  expect(r1.completeness).toBe("partial");
+  expect(r1.nextPage).toBe(41);
+
+  // AI #2 resumes at 41 and inspects images 41-120 -> marked complete!
+  const l2 = await callReserve(t, p2, g2, "op_ho_res_2", registerSpec);
+  expect(l2.status).toBe("proceed");
+  expect(l2.resumeFromPage).toBe(41);
+
+  const r2 = await callRecord(t, p2, g2, "op_ho_rec_2", {
+    ...registerSpec,
+    leaseId: l2.leaseId,
+    expectedRevision: l2.revision,
+    searchedAt: "2026-12-15T10:30:00Z",
+    outcome: "not_found",
+    completeness: "complete",
+    inspectedStart: 41,
+    inspectedEnd: 120,
+    inspectedCount: 80,
+    summary: "Resumed at 41 and inspected remaining images 41-120; no Jarvie entry in register.",
+    coverageConfidence: 9,
+    coverageConfidenceBasis: "Full 1-120 register now inspected across two passes.",
+  });
+  expect(r2.completeness).toBe("complete");
+  expect(r2.nextPage).toBeUndefined();
+  expect(r2.nextAction).toBe("coverage_recorded");
+
+  // AI #3 checks coverage and reserves -> MUST get reuse (NOT proceed at page 121!)
+  const cov3 = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: p3,
+    grantId: g3,
+    input: { personId: String(personId), proposedSearch: registerSpec },
+  });
+  expect(cov3.proposedMatch).toMatchObject({
+    decision: "reuse",
+    countedAsCoverage: true,
+    priorAttemptId: r2.attemptId,
+  });
+
+  const l3 = await callReserve(t, p3, g3, "op_ho_res_3", registerSpec);
+  expect(l3.status).toBe("reuse");
+  expect(l3.priorAttemptId).toBe(r2.attemptId);
+});
+
+test("R2 Blocker 3: >2,000 non-matching newer rows return continuation nextCursor and never silently return totalCount 0", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "DeepNeedle", "Jarvie");
+  const pFull = makePrincipal(OWNER, "ai_r2_b3");
+  const grantFull = await seedGrant(t, {
+    clientId: pFull.clientId,
+    scopes: ["family_history:context:read"],
+    boundary: { kind: "whole_workspace" },
+  });
+
+  const needleId = await t.run(async ({ db }) => {
+    const baseMs = Date.parse("2026-01-01T00:00:00Z");
+    // 1 older matching needle
+    const nid = await db.insert("searchAttempts", {
+      vaultOwnerId: OWNER,
+      fingerprint: "v1_needle",
+      fingerprintVersion: "v1",
+      subjectKind: "person",
+      personId,
+      coveredPersonIds: [personId],
+      question: "find the golden needle baptism",
+      site: "familysearch",
+      sourceStability: "mutable_index",
+      searchMethod: "index_query",
+      searchedAt: new Date(baseMs).toISOString(),
+      searchedAtMs: baseMs,
+      timezoneOffset: "Z",
+      serverReceivedAt: baseMs,
+      actorKind: "chosen_ai",
+      actorId: pFull.clientId,
+      operationId: "op_needle",
+      outcome: "not_found",
+      completeness: "complete",
+      summary: "Needle summary.",
+      coverageConfidence: 8,
+      coverageConfidenceBasis: "Needle check.",
+    });
+
+    // 2,005 newer non-matching rows (exceeds MAX_PAGE_SCAN = 2,000)
+    for (let i = 1; i <= 2_005; i += 1) {
+      const ts = baseMs + i * 1_000;
+      await db.insert("searchAttempts", {
+        vaultOwnerId: OWNER,
+        fingerprint: `v1_hay_${i}`,
+        fingerprintVersion: "v1",
+        subjectKind: "person",
+        personId,
+        coveredPersonIds: [personId],
+        question: `unrelated haystack entry ${i}`,
+        site: "familysearch",
+        sourceStability: "mutable_index",
+        searchMethod: "index_query",
+        searchedAt: new Date(ts).toISOString(),
+        searchedAtMs: ts,
+        timezoneOffset: "Z",
+        serverReceivedAt: ts,
+        actorKind: "chosen_ai",
+        actorId: pFull.clientId,
+        operationId: `op_hay_${i}`,
+        outcome: "not_found",
+        completeness: "complete",
+        summary: `Haystack ${i}`,
+        coverageConfidence: 8,
+        coverageConfidenceBasis: "Haystack check.",
+      });
+    }
+    return nid;
+  });
+
+  // First call hits MAX_PAGE_SCAN on 2,000 non-matching rows -> MUST return non-null nextCursor and accurate totalCount: 1!
+  const page1 = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { question: "needle", limit: 10 },
+  });
+  expect(page1.attempts).toHaveLength(0);
+  expect(page1.nextCursor).toBeTruthy();
+  expect(page1.totalCount).toBe(1);
+  expect(page1.totalCountExact).toBe(true);
+
+  // Following nextCursor finds the needle cleanly on page 2!
+  const page2 = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { question: "needle", limit: 10, cursor: page1.nextCursor },
+  });
+  expect(page2.attempts).toHaveLength(1);
+  expect(page2.attempts[0]!.attemptId).toBe(String(needleId));
+  expect(page2.nextCursor).toBeNull();
+  expect(page2.totalCount).toBe(1);
+  expect(page2.totalCountExact).toBe(true);
+
+  // Add 2,005 more non-matching rows (total 4,011 > MAX_FILTERED_COUNT_SCAN=4,000) -> count honestly reports totalCountExact: false!
+  await t.run(async ({ db }) => {
+    const baseMs = Date.parse("2026-01-01T00:00:00Z");
+    for (let i = 2_006; i <= 4_010; i += 1) {
+      const ts = baseMs + i * 1_000;
+      await db.insert("searchAttempts", {
+        vaultOwnerId: OWNER,
+        fingerprint: `v1_hay_${i}`,
+        fingerprintVersion: "v1",
+        subjectKind: "person",
+        personId,
+        coveredPersonIds: [personId],
+        question: `unrelated haystack entry ${i}`,
+        site: "familysearch",
+        sourceStability: "mutable_index",
+        searchMethod: "index_query",
+        searchedAt: new Date(ts).toISOString(),
+        searchedAtMs: ts,
+        timezoneOffset: "Z",
+        serverReceivedAt: ts,
+        actorKind: "chosen_ai",
+        actorId: pFull.clientId,
+        operationId: `op_hay_${i}`,
+        outcome: "not_found",
+        completeness: "complete",
+        summary: `Haystack ${i}`,
+        coverageConfidence: 8,
+        coverageConfidenceBasis: "Haystack check.",
+      });
+    }
+  });
+  const capped = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { question: "needle", limit: 10 },
+  });
+  expect(capped.nextCursor).toBeTruthy();
+  expect(capped.totalCountExact).toBe(false);
+});

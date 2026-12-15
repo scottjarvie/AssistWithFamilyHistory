@@ -296,7 +296,7 @@ describe("date offset, redaction, and scope-bound cursors", () => {
         nextPage: 41,
         coverageConfidence: 4,
       }),
-    ).toEqual({ completeness: "partial", nextPage: 41 });
+    ).toEqual({ completeness: "partial", nextPage: 41, effectiveInspectedEnd: 40 });
 
     // Explicitly claiming complete on an incomplete scan is rejected
     expect(() =>
@@ -341,5 +341,55 @@ describe("date offset, redaction, and scope-bound cursors", () => {
         coverageConfidence: 8,
       }),
     ).toThrow(/cannot exceed range/i);
+
+    // Resumed scan (41-120 after prior 1-40) can be marked complete cleanly
+    expect(
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        completeness: "complete",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedStart: 41,
+        inspectedEnd: 120,
+        inspectedCount: 80,
+        coverageConfidence: 9,
+        priorInspectedEnd: 40,
+        priorNextPage: 41,
+      }),
+    ).toEqual({ completeness: "complete", effectiveInspectedEnd: 120 });
+
+    // Resumed scan that skipped 41-50 (starts at 51 after prior 40) cannot be marked complete
+    expect(() =>
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        completeness: "complete",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedStart: 51,
+        inspectedEnd: 120,
+        coverageConfidence: 6,
+        priorInspectedEnd: 40,
+        priorNextPage: 41,
+      }),
+    ).toThrow(/cannot mark completeness "complete"/i);
+
+    // evaluateSearchReuse never suggests resuming past rangeEnd/rangeTotal
+    const boundedResume = evaluateSearchReuse({
+      now: Date.parse("2026-12-15T12:00:00Z"),
+      latest: {
+        attemptId: "att_end",
+        outcome: "partial",
+        completeness: "partial",
+        searchedAt: "2026-12-15T11:00:00Z",
+        searchedAtMs: Date.parse("2026-12-15T11:00:00Z"),
+        sourceStability: "fixed_edition",
+        coverageConfidence: 8,
+        inspectedEnd: 120,
+        rangeEnd: 120,
+        rangeTotal: 120,
+      },
+    });
+    expect(boundedResume.decision).toBe("proceed");
+    if (boundedResume.decision === "proceed") {
+      expect(boundedResume.resumeFromPage).toBeUndefined();
+    }
   });
 });

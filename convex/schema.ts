@@ -2919,6 +2919,8 @@ export default defineSchema({
     latestSourceStability: v.optional(v.union(v.literal("mutable_index"), v.literal("fixed_edition"))),
     latestNextPage: v.optional(v.number()),
     latestInspectedEnd: v.optional(v.number()),
+    latestRangeEnd: v.optional(v.number()),
+    latestRangeTotal: v.optional(v.number()),
     latestSearchedAt: v.optional(v.string()),
     latestSearchedAtMs: v.optional(v.number()),
     latestCoverageConfidence: v.optional(v.number()),

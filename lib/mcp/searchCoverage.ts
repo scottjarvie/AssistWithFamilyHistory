@@ -431,6 +431,8 @@ export type LatestAttemptProjection = {
   coverageConfidence: number;
   nextPage?: number;
   inspectedEnd?: number;
+  rangeEnd?: number;
+  rangeTotal?: number;
   retryAfter?: string;
   retryReason?: string;
 };
@@ -542,8 +544,16 @@ export function evaluateSearchReuse(params: {
   }
 
   if (latest.outcome === "partial" || latest.completeness !== "complete") {
-    const resumeFromPage =
+    const maxRangeBound =
+      latest.rangeEnd !== undefined && latest.rangeTotal !== undefined
+        ? Math.min(latest.rangeEnd, latest.rangeTotal)
+        : (latest.rangeEnd ?? latest.rangeTotal);
+    const rawResume =
       latest.nextPage ?? (latest.inspectedEnd !== undefined ? latest.inspectedEnd + 1 : undefined);
+    const resumeFromPage =
+      rawResume !== undefined && (maxRangeBound === undefined || rawResume <= maxRangeBound)
+        ? rawResume
+        : undefined;
     return {
       decision: "proceed",
       countedAsCoverage: false,
@@ -648,9 +658,12 @@ export function validateAndNormalizeSearchResult(params: {
   matchConfidence?: number;
   retryAfter?: string;
   hasUncoveredLineMembers?: boolean;
+  priorInspectedEnd?: number;
+  priorNextPage?: number;
 }): {
   completeness: SearchCompleteness;
   nextPage?: number;
+  effectiveInspectedEnd?: number;
 } {
   const {
     outcome,
@@ -664,6 +677,8 @@ export function validateAndNormalizeSearchResult(params: {
     matchConfidence,
     retryAfter,
     hasUncoveredLineMembers = false,
+    priorInspectedEnd,
+    priorNextPage,
   } = params;
 
   if (!Number.isInteger(coverageConfidence) || coverageConfidence < 1 || coverageConfidence > 10) {
@@ -713,23 +728,71 @@ export function validateAndNormalizeSearchResult(params: {
     throw new Error(`nextPage (${requestedNextPage}) cannot exceed range end/total (${maxBound}).`);
   }
 
-  const expectedSpan =
+  // Account for contiguous prior coverage when resuming a partial scan (e.g., 1-40 then 41-120).
+  const priorContiguousEnd =
+    priorInspectedEnd !== undefined
+      ? priorInspectedEnd
+      : priorNextPage !== undefined && priorNextPage > 1
+        ? priorNextPage - 1
+        : undefined;
+  const maxAllowedStart =
+    priorContiguousEnd !== undefined
+      ? priorContiguousEnd + 1
+      : targetStart;
+
+  const hasStartGap =
+    maxAllowedStart !== undefined &&
+    inspectedStart !== undefined &&
+    inspectedStart > maxAllowedStart;
+
+  const hasEndRemaining =
+    maxBound !== undefined &&
+    inspectedEnd !== undefined &&
+    inspectedEnd < maxBound;
+
+  const fullRangeSpan =
     range?.start !== undefined && range?.end !== undefined
       ? range.end - range.start + 1
       : range?.total;
+  const sliceSpan =
+    inspectedStart !== undefined && inspectedEnd !== undefined
+      ? inspectedEnd - inspectedStart + 1
+      : undefined;
+  const priorCoveredCount =
+    priorContiguousEnd !== undefined && targetStart !== undefined && priorContiguousEnd >= targetStart
+      ? priorContiguousEnd - targetStart + 1
+      : priorContiguousEnd ?? 0;
+
+  const hasCountShortfall =
+    inspectedCount !== undefined &&
+    (sliceSpan !== undefined
+      ? inspectedCount < sliceSpan
+      : fullRangeSpan !== undefined && priorCoveredCount + inspectedCount < fullRangeSpan);
 
   const hasRemainingRange = Boolean(
     requestedNextPage !== undefined ||
-    (targetEnd !== undefined && inspectedEnd !== undefined && inspectedEnd < targetEnd) ||
-    (targetStart !== undefined && inspectedStart !== undefined && inspectedStart > targetStart) ||
-    (expectedSpan !== undefined && inspectedCount !== undefined && inspectedCount < expectedSpan) ||
+    hasStartGap ||
+    hasEndRemaining ||
+    hasCountShortfall ||
     hasUncoveredLineMembers,
   );
 
+  // Contiguous frontier achieved by combining prior coverage with this slice.
+  const effectiveInspectedEnd = hasStartGap
+    ? priorContiguousEnd
+    : inspectedEnd !== undefined
+      ? priorContiguousEnd !== undefined
+        ? Math.max(priorContiguousEnd, inspectedEnd)
+        : inspectedEnd
+      : priorContiguousEnd;
+
   const deriveNextPage = (): number | undefined => {
     if (requestedNextPage !== undefined) return requestedNextPage;
-    if (inspectedEnd !== undefined && (maxBound === undefined || inspectedEnd < maxBound)) {
-      return inspectedEnd + 1;
+    if (hasStartGap && maxAllowedStart !== undefined && (maxBound === undefined || maxAllowedStart <= maxBound)) {
+      return maxAllowedStart;
+    }
+    if (effectiveInspectedEnd !== undefined && (maxBound === undefined || effectiveInspectedEnd < maxBound)) {
+      return effectiveInspectedEnd + 1;
     }
     return undefined;
   };
@@ -741,6 +804,7 @@ export function validateAndNormalizeSearchResult(params: {
     return {
       completeness: "unknown",
       ...(requestedNextPage !== undefined ? { nextPage: requestedNextPage } : {}),
+      ...(priorContiguousEnd !== undefined ? { effectiveInspectedEnd: priorContiguousEnd } : {}),
     };
   }
 
@@ -752,6 +816,7 @@ export function validateAndNormalizeSearchResult(params: {
     return {
       completeness: "partial",
       ...(nextPage !== undefined ? { nextPage } : {}),
+      ...(effectiveInspectedEnd !== undefined ? { effectiveInspectedEnd } : {}),
     };
   }
 
@@ -766,6 +831,7 @@ export function validateAndNormalizeSearchResult(params: {
     return {
       completeness: "partial",
       ...(nextPage !== undefined ? { nextPage } : {}),
+      ...(effectiveInspectedEnd !== undefined ? { effectiveInspectedEnd } : {}),
     };
   }
 
@@ -774,14 +840,21 @@ export function validateAndNormalizeSearchResult(params: {
     return {
       completeness: "partial",
       ...(nextPage !== undefined ? { nextPage } : {}),
+      ...(effectiveInspectedEnd !== undefined ? { effectiveInspectedEnd } : {}),
     };
   }
 
   if (requestedCompleteness === "unknown") {
-    return { completeness: "unknown" };
+    return {
+      completeness: "unknown",
+      ...(effectiveInspectedEnd !== undefined ? { effectiveInspectedEnd } : {}),
+    };
   }
 
-  return { completeness: "complete" };
+  return {
+    completeness: "complete",
+    ...(effectiveInspectedEnd !== undefined ? { effectiveInspectedEnd } : {}),
+  };
 }
 
 /**

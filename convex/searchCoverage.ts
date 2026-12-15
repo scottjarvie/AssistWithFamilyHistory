@@ -353,6 +353,8 @@ function reservationToLatestProjection(row: Doc<"searchReservations">): LatestAt
     coverageConfidence: row.latestCoverageConfidence ?? 1,
     ...(row.latestNextPage !== undefined ? { nextPage: row.latestNextPage } : {}),
     ...(row.latestInspectedEnd !== undefined ? { inspectedEnd: row.latestInspectedEnd } : {}),
+    ...(row.latestRangeEnd !== undefined ? { rangeEnd: row.latestRangeEnd } : {}),
+    ...(row.latestRangeTotal !== undefined ? { rangeTotal: row.latestRangeTotal } : {}),
     ...(row.latestRetryAfter ? { retryAfter: row.latestRetryAfter } : {}),
     ...(row.latestRetryReason ? { retryReason: row.latestRetryReason } : {}),
   };
@@ -369,6 +371,8 @@ function attemptToLatestProjection(row: Doc<"searchAttempts">): LatestAttemptPro
     coverageConfidence: row.coverageConfidence,
     ...(row.nextPage !== undefined ? { nextPage: row.nextPage } : {}),
     ...(row.inspectedEnd !== undefined ? { inspectedEnd: row.inspectedEnd } : {}),
+    ...(row.rangeEnd !== undefined ? { rangeEnd: row.rangeEnd } : {}),
+    ...(row.rangeTotal !== undefined ? { rangeTotal: row.rangeTotal } : {}),
     ...(row.retryAfter ? { retryAfter: row.retryAfter } : {}),
     ...(row.retryReason ? { retryReason: row.retryReason } : {}),
   };
@@ -632,7 +636,7 @@ async function matchesSubjectRow(
     if (!doc || doc.vaultOwnerId !== owner) return { matched: false };
     attemptDoc = doc;
     coveredIds = doc.coveredPersonIds;
-    question = doc.question;
+    question = redactPrivateThirdParties(doc.question, doc.privateThirdPartyNames);
   }
 
   if (!allPersonsWithinBoundary(boundary, coveredIds)) return { matched: false };
@@ -730,11 +734,14 @@ export const searchCoverage = internalQuery({
 
     const hasInlineOnlyFilters = fromMs === undefined && toMs === undefined && questionFilter === undefined;
     const countersReady = hasInlineOnlyFilters ? await hasCounterState(ctx, owner) : false;
+    const hasEvidenceRead = grant ? effectiveScopes(grant).includes("family_history:evidence:read") : true;
 
     let pageRows: Doc<"searchAttempts">[] = [];
     let hasMore = false;
+    let hitScanBudget = false;
     let lastCursorSource: { searchedAtMs: number; _creationTime: number; _id: string } | null = null;
     let totalCount = 0;
+    let totalCountExact = true;
 
     if (personIdRaw) {
       assertAllPersonsWithinBoundary(boundary, [personIdRaw]);
@@ -743,15 +750,20 @@ export const searchCoverage = internalQuery({
         ? await resolveSubjectAndMembers(ctx, owner, boundary, { kind: "line", lineId: lineIdRaw })
         : undefined;
 
-      // 1. Bounded keyset-paginated read on attemptSubjects (stops at limit + 1 matches!).
+      // 1. Bounded keyset-paginated read on attemptSubjects (stops at limit + 1 matches or MAX_PAGE_SCAN).
       const subjectQuery = buildAttemptSubjectsQuery(ctx, owner, person._id, siteFilter, outcomeFilter, fromMs, pageUpperMs);
       const matchedEntries: Array<{ subject: Doc<"attemptSubjects">; attemptDoc?: Doc<"searchAttempts"> }> = [];
       let passedCursorRow = cursorPos === null;
       let scanned = 0;
+      let lastScannedSource: { searchedAtMs: number; _creationTime: number; _id: string } | null = null;
 
       for await (const row of subjectQuery) {
+        if (scanned >= MAX_PAGE_SCAN) {
+          hitScanBudget = true;
+          hasMore = true;
+          break;
+        }
         scanned += 1;
-        if (scanned > MAX_PAGE_SCAN) break;
 
         if (cursorPos !== null && !passedCursorRow) {
           if (row.searchedAtMs === cursorPos.searchedAtMs) {
@@ -771,6 +783,8 @@ export const searchCoverage = internalQuery({
           }
         }
 
+        lastScannedSource = { searchedAtMs: row.searchedAtMs, _creationTime: row._creationTime, _id: String(row._id) };
+
         const check = await matchesSubjectRow(ctx, owner, row, boundary, resolvedLine?.lineId, questionFilter);
         if (!check.matched) continue;
 
@@ -785,6 +799,8 @@ export const searchCoverage = internalQuery({
       if (pageEntries.length > 0) {
         const last = pageEntries[pageEntries.length - 1]!.subject;
         lastCursorSource = { searchedAtMs: last.searchedAtMs, _creationTime: last._creationTime, _id: String(last._id) };
+      } else if (hitScanBudget && lastScannedSource) {
+        lastCursorSource = lastScannedSource;
       }
 
       // Hydrate ONLY the <= limit attempt documents actually returned on this page!
@@ -815,8 +831,11 @@ export const searchCoverage = internalQuery({
             )
             .order("desc");
           for await (const row of multiQuery) {
+            if (multiScanned >= MAX_FILTERED_COUNT_SCAN) {
+              totalCountExact = false;
+              break;
+            }
             multiScanned += 1;
-            if (multiScanned > MAX_FILTERED_COUNT_SCAN) break;
             if (siteFilter && row.site !== siteFilter) continue;
             if (outcomeFilter && row.outcome !== outcomeFilter) continue;
             const check = await matchesSubjectRow(ctx, owner, row, boundary, resolvedLine?.lineId, undefined);
@@ -824,7 +843,7 @@ export const searchCoverage = internalQuery({
           }
           totalCount = soloCount + multiAuthorizedCount;
         }
-      } else if (cursorPos === null && !hasMore && pageEntries.length === 0) {
+      } else if (cursorPos === null && !hasMore && !hitScanBudget && pageEntries.length === 0) {
         totalCount = 0;
       } else {
         // Bounded index-only count scan on attemptSubjects (does not hydrate searchAttempts for denormalized rows).
@@ -832,8 +851,11 @@ export const searchCoverage = internalQuery({
         let countScanned = 0;
         let countMatched = 0;
         for await (const row of countQuery) {
+          if (countScanned >= MAX_FILTERED_COUNT_SCAN) {
+            totalCountExact = false;
+            break;
+          }
           countScanned += 1;
-          if (countScanned > MAX_FILTERED_COUNT_SCAN) break;
           const check = await matchesSubjectRow(ctx, owner, row, boundary, resolvedLine?.lineId, questionFilter);
           if (check.matched) countMatched += 1;
         }
@@ -849,10 +871,15 @@ export const searchCoverage = internalQuery({
       const matchedDocs: Doc<"searchAttempts">[] = [];
       let passedCursorRow = cursorPos === null;
       let scanned = 0;
+      let lastScannedSource: { searchedAtMs: number; _creationTime: number; _id: string } | null = null;
 
       for await (const doc of lineQuery) {
+        if (scanned >= MAX_PAGE_SCAN) {
+          hitScanBudget = true;
+          hasMore = true;
+          break;
+        }
         scanned += 1;
-        if (scanned > MAX_PAGE_SCAN) break;
 
         if (cursorPos !== null && !passedCursorRow) {
           if (doc.searchedAtMs === cursorPos.searchedAtMs) {
@@ -872,8 +899,10 @@ export const searchCoverage = internalQuery({
           }
         }
 
+        lastScannedSource = { searchedAtMs: doc.searchedAtMs, _creationTime: doc._creationTime, _id: String(doc._id) };
+
         if (!allPersonsWithinBoundary(boundary, doc.coveredPersonIds)) continue;
-        if (questionFilter && !doc.question.toLowerCase().includes(questionFilter)) continue;
+        if (questionFilter && !redactPrivateThirdParties(doc.question, doc.privateThirdPartyNames).toLowerCase().includes(questionFilter)) continue;
 
         matchedDocs.push(doc);
         if (matchedDocs.length > limit) {
@@ -886,6 +915,8 @@ export const searchCoverage = internalQuery({
       if (pageRows.length > 0) {
         const last = pageRows[pageRows.length - 1]!;
         lastCursorSource = { searchedAtMs: last.searchedAtMs, _creationTime: last._creationTime, _id: String(last._id) };
+      } else if (hitScanBudget && lastScannedSource) {
+        lastCursorSource = lastScannedSource;
       }
 
       if (hasInlineOnlyFilters && countersReady) {
@@ -916,24 +947,30 @@ export const searchCoverage = internalQuery({
           let countScanned = 0;
           let countMatched = 0;
           for await (const doc of countQuery) {
+            if (countScanned >= MAX_FILTERED_COUNT_SCAN) {
+              totalCountExact = false;
+              break;
+            }
             countScanned += 1;
-            if (countScanned > MAX_FILTERED_COUNT_SCAN) break;
             if (!allPersonsWithinBoundary(boundary, doc.coveredPersonIds)) continue;
             countMatched += 1;
           }
           totalCount = countMatched;
         }
-      } else if (cursorPos === null && !hasMore && pageRows.length === 0) {
+      } else if (cursorPos === null && !hasMore && !hitScanBudget && pageRows.length === 0) {
         totalCount = 0;
       } else {
         const countQuery = buildLineAttemptsQuery(ctx, owner, resolvedLine.lineId!, siteFilter, outcomeFilter, fromMs, toMs);
         let countScanned = 0;
         let countMatched = 0;
         for await (const doc of countQuery) {
+          if (countScanned >= MAX_FILTERED_COUNT_SCAN) {
+            totalCountExact = false;
+            break;
+          }
           countScanned += 1;
-          if (countScanned > MAX_FILTERED_COUNT_SCAN) break;
           if (!allPersonsWithinBoundary(boundary, doc.coveredPersonIds)) continue;
-          if (questionFilter && !doc.question.toLowerCase().includes(questionFilter)) continue;
+          if (questionFilter && !redactPrivateThirdParties(doc.question, doc.privateThirdPartyNames).toLowerCase().includes(questionFilter)) continue;
           countMatched += 1;
         }
         totalCount = countMatched;
@@ -944,10 +981,15 @@ export const searchCoverage = internalQuery({
       const matchedDocs: Doc<"searchAttempts">[] = [];
       let passedCursorRow = cursorPos === null;
       let scanned = 0;
+      let lastScannedSource: { searchedAtMs: number; _creationTime: number; _id: string } | null = null;
 
       for await (const doc of ownerQuery) {
+        if (scanned >= MAX_PAGE_SCAN) {
+          hitScanBudget = true;
+          hasMore = true;
+          break;
+        }
         scanned += 1;
-        if (scanned > MAX_PAGE_SCAN) break;
 
         if (cursorPos !== null && !passedCursorRow) {
           if (doc.searchedAtMs === cursorPos.searchedAtMs) {
@@ -967,8 +1009,10 @@ export const searchCoverage = internalQuery({
           }
         }
 
+        lastScannedSource = { searchedAtMs: doc.searchedAtMs, _creationTime: doc._creationTime, _id: String(doc._id) };
+
         if (!allPersonsWithinBoundary(boundary, doc.coveredPersonIds)) continue;
-        if (questionFilter && !doc.question.toLowerCase().includes(questionFilter)) continue;
+        if (questionFilter && !redactPrivateThirdParties(doc.question, doc.privateThirdPartyNames).toLowerCase().includes(questionFilter)) continue;
 
         matchedDocs.push(doc);
         if (matchedDocs.length > limit) {
@@ -981,21 +1025,26 @@ export const searchCoverage = internalQuery({
       if (pageRows.length > 0) {
         const last = pageRows[pageRows.length - 1]!;
         lastCursorSource = { searchedAtMs: last.searchedAtMs, _creationTime: last._creationTime, _id: String(last._id) };
+      } else if (hitScanBudget && lastScannedSource) {
+        lastCursorSource = lastScannedSource;
       }
 
       if (hasInlineOnlyFilters && countersReady) {
         totalCount = await readCounterBucket(ctx, owner, buildCounterBucketKey("all", siteFilter, outcomeFilter));
-      } else if (cursorPos === null && !hasMore && pageRows.length === 0) {
+      } else if (cursorPos === null && !hasMore && !hitScanBudget && pageRows.length === 0) {
         totalCount = 0;
       } else {
         const countQuery = buildOwnerAttemptsQuery(ctx, owner, siteFilter, outcomeFilter, fromMs, toMs);
         let countScanned = 0;
         let countMatched = 0;
         for await (const doc of countQuery) {
+          if (countScanned >= MAX_FILTERED_COUNT_SCAN) {
+            totalCountExact = false;
+            break;
+          }
           countScanned += 1;
-          if (countScanned > MAX_FILTERED_COUNT_SCAN) break;
           if (!allPersonsWithinBoundary(boundary, doc.coveredPersonIds)) continue;
-          if (questionFilter && !doc.question.toLowerCase().includes(questionFilter)) continue;
+          if (questionFilter && !redactPrivateThirdParties(doc.question, doc.privateThirdPartyNames).toLowerCase().includes(questionFilter)) continue;
           countMatched += 1;
         }
         totalCount = countMatched;
@@ -1012,32 +1061,42 @@ export const searchCoverage = internalQuery({
         : null;
 
     const now = Date.now();
-    // Compact summaries (intentionally omit raw query text; callers opt in via family_history_get_search_attempt).
-    const attempts = pageRows.map((row) => ({
-      attemptId: String(row._id),
-      fingerprint: row.fingerprint,
-      subjectKind: row.subjectKind,
-      ...(row.personId ? { personId: String(row.personId) } : {}),
-      ...(row.lineId ? { lineId: String(row.lineId), membershipRevision: row.membershipRevision } : {}),
-      ...(row.findingId ? { findingId: String(row.findingId) } : {}),
-      question: row.question,
-      site: row.site,
-      ...(row.archive ? { archive: row.archive } : {}),
-      ...(row.collectionId ? { collectionId: row.collectionId } : {}),
-      ...(row.edition ? { edition: row.edition } : {}),
-      ...(row.indexVersion ? { indexVersion: row.indexVersion } : {}),
-      searchMethod: row.searchMethod,
-      sourceStability: row.sourceStability,
-      outcome: row.outcome,
-      completeness: row.completeness,
-      ...(row.nextPage !== undefined ? { nextPage: row.nextPage } : {}),
-      coverageConfidence: row.coverageConfidence,
-      ...(row.matchConfidence !== undefined ? { matchConfidence: row.matchConfidence } : {}),
-      searchedAt: row.searchedAt,
-      ...(row.retryAfter ? { retryAfter: row.retryAfter } : {}),
-      ...(row.retryReason ? { retryReason: row.retryReason } : {}),
-      summary: redactPrivateThirdParties(row.summary, row.privateThirdPartyNames),
-    }));
+    // Compact summaries: omit raw query text, enforce restrictedDetails + evidence:read gate,
+    // and redact private third parties across every returned free-text field.
+    const attempts = pageRows.map((row) => {
+      const redactRestricted = Boolean(row.restrictedDetails && !hasEvidenceRead);
+      const redact = (text?: string) =>
+        text === undefined ? undefined : redactPrivateThirdParties(text, row.privateThirdPartyNames);
+      return {
+        attemptId: String(row._id),
+        fingerprint: row.fingerprint,
+        subjectKind: row.subjectKind,
+        ...(row.personId ? { personId: String(row.personId) } : {}),
+        ...(row.lineId ? { lineId: String(row.lineId), membershipRevision: row.membershipRevision } : {}),
+        ...(row.findingId ? { findingId: String(row.findingId) } : {}),
+        question: redact(row.question)!,
+        site: row.site,
+        ...(row.archive ? { archive: redact(row.archive) } : {}),
+        ...(row.collectionId ? { collectionId: row.collectionId } : {}),
+        ...(row.edition ? { edition: redact(row.edition) } : {}),
+        ...(row.indexVersion ? { indexVersion: row.indexVersion } : {}),
+        searchMethod: row.searchMethod,
+        sourceStability: row.sourceStability,
+        outcome: row.outcome,
+        completeness: row.completeness,
+        ...(row.nextPage !== undefined ? { nextPage: row.nextPage } : {}),
+        coverageConfidence: row.coverageConfidence,
+        ...(row.matchConfidence !== undefined ? { matchConfidence: row.matchConfidence } : {}),
+        searchedAt: row.searchedAt,
+        ...(row.retryAfter ? { retryAfter: row.retryAfter } : {}),
+        ...(row.retryReason && !redactRestricted ? { retryReason: redact(row.retryReason) } : {}),
+        summary: redactRestricted ? "[REDACTED_RESTRICTED_EVIDENCE]" : redact(row.summary)!,
+        ...(redactRestricted ? { restrictedFieldsRedacted: true as const } : {}),
+        ...(row.privateThirdPartyNames && row.privateThirdPartyNames.length > 0
+          ? { privateThirdPartiesRedacted: true as const }
+          : {}),
+      };
+    });
 
     // Independent point lookup for proposedSearch against the complete index (independent of current page!).
     let proposedMatch: Record<string, unknown> | undefined;
@@ -1145,6 +1204,7 @@ export const searchCoverage = internalQuery({
     return {
       attempts,
       totalCount,
+      totalCountExact,
       nextCursor,
       ...(proposedMatch ? { proposedMatch } : {}),
     };
@@ -1226,17 +1286,17 @@ export const getSearchAttempt = internalQuery({
       coveredPersonIds: attempt.coveredPersonIds.map(String),
       ...(activeTaskId ? { taskId: activeTaskId } : {}),
       ...(activeFindingId ? { findingId: activeFindingId } : {}),
-      question: attempt.question,
+      question: redact(attempt.question)!,
       site: attempt.site,
-      ...(attempt.archive ? { archive: attempt.archive } : {}),
+      ...(attempt.archive ? { archive: redact(attempt.archive) } : {}),
       ...(attempt.collectionId ? { collectionId: attempt.collectionId } : {}),
       ...(attempt.catalogId ? { catalogId: attempt.catalogId } : {}),
-      ...(attempt.title ? { title: attempt.title } : {}),
-      ...(attempt.author ? { author: attempt.author } : {}),
-      ...(attempt.edition ? { edition: attempt.edition } : {}),
+      ...(attempt.title ? { title: redact(attempt.title) } : {}),
+      ...(attempt.author ? { author: redact(attempt.author) } : {}),
+      ...(attempt.edition ? { edition: redact(attempt.edition) } : {}),
       ...(attempt.publicationYear !== undefined ? { publicationYear: attempt.publicationYear } : {}),
-      ...(attempt.volume ? { volume: attempt.volume } : {}),
-      ...(attempt.shelfmark ? { shelfmark: attempt.shelfmark } : {}),
+      ...(attempt.volume ? { volume: redact(attempt.volume) } : {}),
+      ...(attempt.shelfmark ? { shelfmark: redact(attempt.shelfmark) } : {}),
       ...(attempt.canonicalUrl ? { canonicalUrl: attempt.canonicalUrl } : {}),
       sourceStability: attempt.sourceStability,
       ...(attempt.rangeKind
@@ -1250,9 +1310,11 @@ export const getSearchAttempt = internalQuery({
           }
         : {}),
       query: redactRestricted ? undefined : redact(attempt.query),
-      ...(attempt.variants ? { variants: attempt.variants } : {}),
-      ...(attempt.filters ? { filters: attempt.filters } : {}),
-      ...(attempt.place ? { place: attempt.place } : {}),
+      ...(!redactRestricted && attempt.variants ? { variants: attempt.variants.map((v) => redact(v)!) } : {}),
+      ...(!redactRestricted && attempt.filters
+        ? { filters: Object.fromEntries(Object.entries(attempt.filters).map(([k, v]) => [k, redact(v)!])) }
+        : {}),
+      ...(attempt.place ? { place: redact(attempt.place) } : {}),
       ...(attempt.eventYearFrom !== undefined || attempt.eventYearTo !== undefined
         ? {
             eventYears: {
@@ -1272,15 +1334,15 @@ export const getSearchAttempt = internalQuery({
         ...(attempt.nextPage !== undefined ? { nextPage: attempt.nextPage } : {}),
         summary: redactRestricted ? "[REDACTED_RESTRICTED_EVIDENCE]" : redact(attempt.summary)!,
         coverageConfidence: attempt.coverageConfidence,
-        coverageConfidenceBasis: redact(attempt.coverageConfidenceBasis)!,
+        coverageConfidenceBasis: redactRestricted ? "[REDACTED_RESTRICTED_EVIDENCE]" : redact(attempt.coverageConfidenceBasis)!,
         ...(attempt.matchConfidence !== undefined ? { matchConfidence: attempt.matchConfidence } : {}),
-        ...(attempt.matchConfidenceBasis ? { matchConfidenceBasis: redact(attempt.matchConfidenceBasis) } : {}),
-        ...(attempt.contradictions
+        ...(!redactRestricted && attempt.matchConfidenceBasis ? { matchConfidenceBasis: redact(attempt.matchConfidenceBasis) } : {}),
+        ...(!redactRestricted && attempt.contradictions
           ? { contradictions: attempt.contradictions.map((c) => redact(c)!) }
           : {}),
         ...(attempt.retryAfter ? { retryAfter: attempt.retryAfter } : {}),
-        ...(attempt.retryReason ? { retryReason: attempt.retryReason } : {}),
-        ...(attempt.repeatReason ? { repeatReason: attempt.repeatReason } : {}),
+        ...(!redactRestricted && attempt.retryReason ? { retryReason: redact(attempt.retryReason) } : {}),
+        ...(!redactRestricted && attempt.repeatReason ? { repeatReason: redact(attempt.repeatReason) } : {}),
         ...(activeSupersededAttemptId ? { supersededAttemptId: activeSupersededAttemptId } : {}),
       },
       references: {
@@ -1806,6 +1868,9 @@ export const recordSearch = internalMutation({
     const retryAfter = cleanText(r.retryAfter, "retryAfter", 64);
     const retryReason = cleanText(r.retryReason, "retryReason", 500);
 
+    const resumingPriorPartial =
+      reservation.latestCompleteness === "partial" || reservation.latestOutcome === "partial";
+
     let normalizedResult: ReturnType<typeof validateAndNormalizeSearchResult>;
     try {
       normalizedResult = validateAndNormalizeSearchResult({
@@ -1820,6 +1885,8 @@ export const recordSearch = internalMutation({
         matchConfidence: r.matchConfidence,
         retryAfter,
         hasUncoveredLineMembers,
+        priorInspectedEnd: resumingPriorPartial ? reservation.latestInspectedEnd : undefined,
+        priorNextPage: resumingPriorPartial ? reservation.latestNextPage : undefined,
       });
     } catch (err) {
       machineError(
@@ -1829,7 +1896,7 @@ export const recordSearch = internalMutation({
       );
     }
 
-    const { completeness, nextPage } = normalizedResult;
+    const { completeness, nextPage, effectiveInspectedEnd } = normalizedResult;
 
     // 1. Insert immutable append-only searchAttempt row.
     const attemptId = await ctx.db.insert("searchAttempts", {
@@ -1905,6 +1972,7 @@ export const recordSearch = internalMutation({
 
     // 2. Insert subject-level lookup index rows ONLY for actually covered subjects + update indexed counters atomically.
     const isMultiPerson = actualCoveredPersonIds.length > 1;
+    const redactedSubjectQuestion = redactPrivateThirdParties(fp.canonical.question, r.privateThirdPartyNames);
     for (const pid of actualCoveredPersonIds) {
       await ctx.db.insert("attemptSubjects", {
         vaultOwnerId: owner,
@@ -1913,7 +1981,7 @@ export const recordSearch = internalMutation({
         lineId: resolvedSubject.lineId,
         coveredPersonIds: actualCoveredPersonIds,
         isMultiPerson,
-        question: fp.canonical.question,
+        question: redactedSubjectQuestion,
         site: fp.canonical.site,
         outcome,
         fingerprint: fp.fingerprint,
@@ -2001,7 +2069,9 @@ export const recordSearch = internalMutation({
       latestCompleteness: completeness,
       latestSourceStability: fp.sourceStability,
       latestNextPage: nextPage,
-      latestInspectedEnd: r.inspectedEnd,
+      latestInspectedEnd: effectiveInspectedEnd ?? r.inspectedEnd,
+      latestRangeEnd: fp.canonical.range?.end,
+      latestRangeTotal: fp.canonical.range?.total,
       latestSearchedAt: parsedDate.searchedAt,
       latestSearchedAtMs: parsedDate.searchedAtMs,
       latestCoverageConfidence: r.coverageConfidence,
