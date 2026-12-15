@@ -41,7 +41,7 @@ export type SearchSourceStability = (typeof SEARCH_SOURCE_STABILITIES)[number];
 
 export type SearchSubjectSpec =
   | { kind: "person"; personId: string }
-  | { kind: "line"; lineId: string; membershipRevision: number };
+  | { kind: "line"; lineId: string; membershipRevision: number; coveredPersonIds?: string[] };
 
 export type SearchRangeSpec = {
   kind: SearchRangeKind;
@@ -239,10 +239,14 @@ export function sanitizeSearchQuery(rawQuery?: string): string | undefined {
   return normalized;
 }
 
-function normalizeLabel(value?: string): string | undefined {
+export function normalizeSearchLabel(value?: string): string | undefined {
   if (value === undefined) return undefined;
   const normalized = value.normalize("NFC").replace(/\s+/g, " ").trim();
   return normalized ? normalized.toLowerCase() : undefined;
+}
+
+function normalizeLabel(value?: string): string | undefined {
+  return normalizeSearchLabel(value);
 }
 
 function normalizeAccentSensitiveValue(value?: string): string | undefined {
@@ -343,6 +347,12 @@ export function canonicalizeSearchSpec(spec: SearchSpecification): {
   if (range?.start !== undefined && range?.end !== undefined && range.start > range.end) {
     throw new Error("range.start must not be greater than range.end.");
   }
+  if (range?.end !== undefined && range?.total !== undefined && range.end > range.total) {
+    throw new Error("range.end must not exceed range.total.");
+  }
+  if (range?.start !== undefined && range?.total !== undefined && range.start > range.total) {
+    throw new Error("range.start must not exceed range.total.");
+  }
 
   const subject: SearchSubjectSpec =
     spec.subject.kind === "person"
@@ -351,6 +361,9 @@ export function canonicalizeSearchSpec(spec: SearchSpecification): {
           kind: "line",
           lineId: spec.subject.lineId.trim(),
           membershipRevision: spec.subject.membershipRevision,
+          ...(spec.subject.coveredPersonIds && spec.subject.coveredPersonIds.length > 0
+            ? { coveredPersonIds: [...new Set(spec.subject.coveredPersonIds.map((p) => p.trim()).filter(Boolean))].sort() }
+            : {}),
         };
 
   const canonical: CanonicalSearchPayload = {
@@ -619,23 +632,190 @@ export function redactPrivateThirdParties(text: string, privateNames?: readonly 
 }
 
 /**
- * Scope-bound pagination cursor for family_history_search_coverage.
+ * Validate and normalize result completeness, range coverage, confidence, and nextPage.
+ * Prevents incomplete or partial scans (e.g., images 1-40 of 120 or nextPage: 41,
+ * or line attempts leaving frozen members uninspected) from ever being recorded as complete.
  */
+export function validateAndNormalizeSearchResult(params: {
+  outcome: SearchOutcome;
+  completeness?: SearchCompleteness;
+  range?: SearchRangeSpec;
+  inspectedCount?: number;
+  inspectedStart?: number;
+  inspectedEnd?: number;
+  nextPage?: number;
+  coverageConfidence: number;
+  matchConfidence?: number;
+  retryAfter?: string;
+  hasUncoveredLineMembers?: boolean;
+}): {
+  completeness: SearchCompleteness;
+  nextPage?: number;
+} {
+  const {
+    outcome,
+    completeness: requestedCompleteness,
+    range,
+    inspectedCount,
+    inspectedStart,
+    inspectedEnd,
+    nextPage: requestedNextPage,
+    coverageConfidence,
+    matchConfidence,
+    retryAfter,
+    hasUncoveredLineMembers = false,
+  } = params;
+
+  if (!Number.isInteger(coverageConfidence) || coverageConfidence < 1 || coverageConfidence > 10) {
+    throw new Error("coverageConfidence must be an integer between 1 and 10.");
+  }
+  if (matchConfidence !== undefined && (!Number.isInteger(matchConfidence) || matchConfidence < 1 || matchConfidence > 10)) {
+    throw new Error("matchConfidence must be an integer between 1 and 10.");
+  }
+  if (retryAfter !== undefined && !Number.isFinite(Date.parse(retryAfter))) {
+    throw new Error("retryAfter must be a valid ISO date or datetime.");
+  }
+  if (inspectedCount !== undefined && (!Number.isInteger(inspectedCount) || inspectedCount < 0)) {
+    throw new Error("inspectedCount must be a non-negative integer.");
+  }
+  if (inspectedStart !== undefined && (!Number.isInteger(inspectedStart) || inspectedStart < 0)) {
+    throw new Error("inspectedStart must be a non-negative integer.");
+  }
+  if (inspectedEnd !== undefined && (!Number.isInteger(inspectedEnd) || inspectedEnd < 0)) {
+    throw new Error("inspectedEnd must be a non-negative integer.");
+  }
+  if (requestedNextPage !== undefined && (!Number.isInteger(requestedNextPage) || requestedNextPage < 1)) {
+    throw new Error("nextPage must be a positive integer.");
+  }
+  if (inspectedStart !== undefined && inspectedEnd !== undefined && inspectedStart > inspectedEnd) {
+    throw new Error("inspectedStart must not be greater than inspectedEnd.");
+  }
+
+  const targetStart = range?.start;
+  const targetEnd = range?.end ?? range?.total;
+  const maxBound = range?.end !== undefined && range?.total !== undefined
+    ? Math.min(range.end, range.total)
+    : targetEnd;
+
+  if (targetStart !== undefined && inspectedStart !== undefined && inspectedStart < targetStart) {
+    throw new Error(`inspectedStart (${inspectedStart}) cannot be less than range.start (${targetStart}).`);
+  }
+  if (range?.end !== undefined && inspectedEnd !== undefined && inspectedEnd > range.end) {
+    throw new Error(`inspectedEnd (${inspectedEnd}) cannot exceed range.end (${range.end}).`);
+  }
+  if (range?.total !== undefined && inspectedEnd !== undefined && inspectedEnd > range.total) {
+    throw new Error(`inspectedEnd (${inspectedEnd}) cannot exceed range.total (${range.total}).`);
+  }
+  if (requestedNextPage !== undefined && inspectedEnd !== undefined && requestedNextPage <= inspectedEnd) {
+    throw new Error(`nextPage (${requestedNextPage}) must be greater than inspectedEnd (${inspectedEnd}).`);
+  }
+  if (requestedNextPage !== undefined && maxBound !== undefined && requestedNextPage > maxBound) {
+    throw new Error(`nextPage (${requestedNextPage}) cannot exceed range end/total (${maxBound}).`);
+  }
+
+  const expectedSpan =
+    range?.start !== undefined && range?.end !== undefined
+      ? range.end - range.start + 1
+      : range?.total;
+
+  const hasRemainingRange = Boolean(
+    requestedNextPage !== undefined ||
+    (targetEnd !== undefined && inspectedEnd !== undefined && inspectedEnd < targetEnd) ||
+    (targetStart !== undefined && inspectedStart !== undefined && inspectedStart > targetStart) ||
+    (expectedSpan !== undefined && inspectedCount !== undefined && inspectedCount < expectedSpan) ||
+    hasUncoveredLineMembers,
+  );
+
+  const deriveNextPage = (): number | undefined => {
+    if (requestedNextPage !== undefined) return requestedNextPage;
+    if (inspectedEnd !== undefined && (maxBound === undefined || inspectedEnd < maxBound)) {
+      return inspectedEnd + 1;
+    }
+    return undefined;
+  };
+
+  if (outcome === "paywalled" || outcome === "unavailable" || outcome === "error") {
+    if (requestedCompleteness === "complete") {
+      throw new Error(`Outcome "${outcome}" cannot have completeness "complete"; blocked or failed searches leave coverage unknown.`);
+    }
+    return {
+      completeness: "unknown",
+      ...(requestedNextPage !== undefined ? { nextPage: requestedNextPage } : {}),
+    };
+  }
+
+  if (outcome === "partial") {
+    if (requestedCompleteness === "complete") {
+      throw new Error('Outcome "partial" cannot have completeness "complete".');
+    }
+    const nextPage = deriveNextPage();
+    return {
+      completeness: "partial",
+      ...(nextPage !== undefined ? { nextPage } : {}),
+    };
+  }
+
+  // outcome === "found" || outcome === "not_found"
+  if (hasRemainingRange) {
+    if (requestedCompleteness === "complete") {
+      throw new Error(
+        'Cannot mark completeness "complete" when unexamined pages/images, nextPage, or uncovered line members remain. Use completeness "partial" (or outcome "partial").',
+      );
+    }
+    const nextPage = deriveNextPage();
+    return {
+      completeness: "partial",
+      ...(nextPage !== undefined ? { nextPage } : {}),
+    };
+  }
+
+  if (requestedCompleteness === "partial") {
+    const nextPage = deriveNextPage();
+    return {
+      completeness: "partial",
+      ...(nextPage !== undefined ? { nextPage } : {}),
+    };
+  }
+
+  if (requestedCompleteness === "unknown") {
+    return { completeness: "unknown" };
+  }
+
+  return { completeness: "complete" };
+}
+
+/**
+ * Scope-bound keyset pagination cursor for family_history_search_coverage.
+ * Encodes exact index position (searchedAtMs, _creationTime, _id) so paging
+ * never scans from offset 0.
+ */
+export type CoverageCursorPosition = {
+  searchedAtMs: number;
+  creationTime: number;
+  rowId: string;
+};
+
 export async function computeCoverageCursorScopeHash(scope: Record<string, unknown>): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(scope)));
   return [...new Uint8Array(digest)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function encodeCoverageCursor(scopeHash: string, offset: number): string {
-  const json = JSON.stringify({ v: 1, s: scopeHash, o: offset });
+export function encodeCoverageCursor(scopeHash: string, position: CoverageCursorPosition): string {
+  const json = JSON.stringify({
+    v: 2,
+    s: scopeHash,
+    t: position.searchedAtMs,
+    c: position.creationTime,
+    id: position.rowId,
+  });
   const bytes = new TextEncoder().encode(json);
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-export function decodeCoverageCursor(cursor: string, expectedScopeHash: string): number {
-  let parsed: { v?: unknown; s?: unknown; o?: unknown };
+export function decodeCoverageCursor(cursor: string, expectedScopeHash: string): CoverageCursorPosition {
+  let parsed: { v?: unknown; s?: unknown; t?: unknown; c?: unknown; id?: unknown };
   try {
     const padded = cursor.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((cursor.length + 3) % 4);
     const binary = atob(padded);
@@ -644,8 +824,21 @@ export function decodeCoverageCursor(cursor: string, expectedScopeHash: string):
   } catch {
     throw new Error("Invalid coverage pagination cursor.");
   }
-  if (parsed.v !== 1 || parsed.s !== expectedScopeHash || typeof parsed.o !== "number" || !Number.isInteger(parsed.o) || parsed.o < 0) {
+  if (
+    parsed.v !== 2 ||
+    parsed.s !== expectedScopeHash ||
+    typeof parsed.t !== "number" ||
+    !Number.isFinite(parsed.t) ||
+    typeof parsed.c !== "number" ||
+    !Number.isFinite(parsed.c) ||
+    typeof parsed.id !== "string" ||
+    parsed.id.length === 0
+  ) {
     throw new Error("Cursor does not match the current query scope and filters.");
   }
-  return parsed.o;
+  return {
+    searchedAtMs: parsed.t,
+    creationTime: parsed.c,
+    rowId: parsed.id,
+  };
 }

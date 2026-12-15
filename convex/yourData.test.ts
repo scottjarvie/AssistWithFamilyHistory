@@ -189,4 +189,77 @@ describe("your data", () => {
       rows: [{ vaultOwnerId: OWNER, title: "Earlier source", notes: `Earlier notes for ${OWNER}` }],
     });
   });
+
+  test("the vault export includes durable search coverage ledger tables and excludes operational machinery", async () => {
+    expect(EXPORT_TABLES).toContain("researchLines");
+    expect(EXPORT_TABLES).toContain("lineMembers");
+    expect(EXPORT_TABLES).toContain("searchAttempts");
+    expect(EXPORT_TABLES).not.toContain("attemptSubjects");
+    expect(EXPORT_TABLES).not.toContain("searchReservations");
+    expect(EXPORT_TABLES).not.toContain("searchCoverageCounters");
+
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async ({ db }) => {
+      const pOwner = await db.insert("persons", {
+        vaultOwnerId: OWNER, name: { given: "Owner", surname: "Ancestor" },
+        sex: "unknown", living: false, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+      });
+      const pOther = await db.insert("persons", {
+        vaultOwnerId: OTHER, name: { given: "Other", surname: "Ancestor" },
+        sex: "unknown", living: false, researchStatus: "basic", createdAt: 1, updatedAt: 1,
+      });
+      const lineId = await db.insert("researchLines", {
+        vaultOwnerId: OWNER, label: "Owner Branch", rootPersonId: pOwner,
+        membershipRevision: 1, memberCount: 1, createdAt: 1, updatedAt: 1,
+      });
+      await db.insert("lineMembers", {
+        vaultOwnerId: OWNER, lineId, membershipRevision: 1, personId: pOwner, addedAt: 1,
+      });
+      const findingId = await db.insert("researchLog", {
+        vaultOwnerId: OWNER, entityType: "person", entityId: pOwner, activityType: "tier3_deep_research",
+        status: "done", summary: "Checked census", createdAt: 1, updatedAt: 1,
+      });
+      const ownerAttemptId = await db.insert("searchAttempts", {
+        vaultOwnerId: OWNER, fingerprint: "v1_owner", fingerprintVersion: "v1",
+        subjectKind: "person", personId: pOwner, coveredPersonIds: [pOwner], findingId,
+        question: "check 1881 census", site: "scotlandspeople", sourceStability: "mutable_index",
+        searchMethod: "index_query", searchedAt: "2026-12-15T12:00:00Z", searchedAtMs: 1_765_800_000_000,
+        timezoneOffset: "Z", serverReceivedAt: 1_765_800_000_000, actorKind: "chosen_ai",
+        actorId: "client_1", operationId: "op_exp_1", outcome: "not_found", completeness: "complete",
+        summary: "No 1881 entry.", coverageConfidence: 9, coverageConfidenceBasis: "Full index checked.",
+      });
+      await db.insert("searchAttempts", {
+        vaultOwnerId: OTHER, fingerprint: "v1_other", fingerprintVersion: "v1",
+        subjectKind: "person", personId: pOther, coveredPersonIds: [pOther],
+        question: "other private search", site: "ancestry", sourceStability: "mutable_index",
+        searchMethod: "index_query", searchedAt: "2026-12-15T12:00:00Z", searchedAtMs: 1_765_800_000_000,
+        timezoneOffset: "Z", serverReceivedAt: 1_765_800_000_000, actorKind: "chosen_ai",
+        actorId: "client_2", operationId: "op_exp_2", outcome: "not_found", completeness: "complete",
+        summary: "Other owner summary.", coverageConfidence: 8, coverageConfidenceBasis: "Other basis.",
+      });
+      return { lineId, pOwner, findingId, ownerAttemptId };
+    });
+
+    const attemptsPage = await t.query(internal.yourData.exportPageInternal, {
+      vaultOwnerId: OWNER, table: "searchAttempts", cursor: null,
+    });
+    expect(attemptsPage.cursor).toBeNull();
+    expect(attemptsPage.rows).toHaveLength(1);
+    expect(attemptsPage.rows[0]).toMatchObject({
+      _id: ids.ownerAttemptId,
+      vaultOwnerId: OWNER,
+      personId: ids.pOwner,
+      findingId: ids.findingId,
+    });
+
+    const linesPage = await t.query(internal.yourData.exportPageInternal, {
+      vaultOwnerId: OWNER, table: "researchLines", cursor: null,
+    });
+    expect(linesPage.rows).toMatchObject([{ _id: ids.lineId, vaultOwnerId: OWNER, label: "Owner Branch" }]);
+
+    const membersPage = await t.query(internal.yourData.exportPageInternal, {
+      vaultOwnerId: OWNER, table: "lineMembers", cursor: null,
+    });
+    expect(membersPage.rows).toMatchObject([{ lineId: ids.lineId, personId: ids.pOwner }]);
+  });
 });

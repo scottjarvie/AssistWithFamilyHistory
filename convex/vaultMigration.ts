@@ -87,6 +87,7 @@ const OWNED_TABLES = [
   "searchAttempts",
   "attemptSubjects",
   "searchReservations",
+  "searchCoverageCounters",
 ] as const satisfies readonly TableNames[];
 
 export const GUEST_PREFIX = "guest_";

@@ -43,6 +43,7 @@ import { countsReady, ownerTableCounter, type CountTable } from "./vaultCounts";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
 import { assertGrantPermits } from "./mcpGrants";
 import { personWithinGrantBoundary } from "../lib/mcp/authorize";
+import { backfillLegacyNegativeSearchRow } from "./searchCoverage";
 
 const principalValidator = v.object({
   issuer: v.string(),
@@ -1602,6 +1603,10 @@ async function saveResearchRecord(
           completedAt: (finding.status ?? "done") === "done" ? now : undefined,
         });
         await rememberRecord(ctx, owner, "research_log", key, String(findingId));
+        if (finding.negativeSearch && !finding.searchAttemptId) {
+          const insertedFinding = await ctx.db.get(findingId);
+          if (insertedFinding) await backfillLegacyNegativeSearchRow(ctx, insertedFinding);
+        }
         created = true;
       }
     } else {
@@ -1630,6 +1635,10 @@ async function saveResearchRecord(
       // field a later caller gets to edit.
       if (patch.model !== undefined) patch.model = cleanText(patch.model, "finding.model (self-reported)", FAMILY_HISTORY_MCP_LIMITS.shortText);
       await ctx.db.patch(row._id, { ...patch, completedAt: finding.status === "done" ? now : row.completedAt, updatedAt: now });
+      if (finding.negativeSearch && !finding.searchAttemptId) {
+        const updatedFinding = await ctx.db.get(row._id);
+        if (updatedFinding) await backfillLegacyNegativeSearchRow(ctx, updatedFinding);
+      }
       findingId = row._id;
     }
     result.finding = { id: findingId, created };

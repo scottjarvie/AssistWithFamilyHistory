@@ -552,3 +552,588 @@ test("security, grant isolation, mixed-scope denial, redaction, pagination, Gap 
   );
   expect(savedFindingRow?.outputRefs).toContain(`searchAttempt:${recordedAttemptIds[0]}`);
 });
+
+test("Blocker 1: incomplete not_found scan (images 1-40 of 120, nextPage 41) is never complete and resumes at 41", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "James", "Jarvie");
+  const p1 = makePrincipal(OWNER, "ai_b1_1");
+  const p2 = makePrincipal(OWNER, "ai_b1_2");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grant1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+  const grant2 = await seedGrant(t, { clientId: p2.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const spec = {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Inspect parish register film images 1-120",
+    site: "ScotlandsPeople",
+    collectionId: "OPR-644-B1",
+    query: '"Jarvie"',
+    searchMethod: "image_browse",
+    range: { kind: "images", start: 1, end: 120, total: 120 },
+  };
+
+  const lease1 = await callReserve(t, p1, grant1, "op_b1_res_1", spec);
+  expect(lease1.status).toBe("proceed");
+
+  // Explicitly marking an incomplete scan complete is rejected.
+  await expect(
+    callRecord(t, p1, grant1, "op_b1_bad_complete", {
+      ...spec,
+      leaseId: lease1.leaseId,
+      expectedRevision: lease1.revision,
+      searchedAt: "2026-12-15T10:00:00Z",
+      outcome: "not_found",
+      completeness: "complete",
+      inspectedStart: 1,
+      inspectedEnd: 40,
+      inspectedCount: 40,
+      nextPage: 41,
+      summary: "Checked images 1-40 of 120; no hit yet.",
+      coverageConfidence: 4,
+      coverageConfidenceBasis: "First 40 images inspected.",
+    }),
+  ).rejects.toThrow(/VALIDATION_ERROR/);
+
+  // Omitting completeness on not_found with images 1-40 of 120 + nextPage 41 normalizes to partial.
+  const rec = await callRecord(t, p1, grant1, "op_b1_rec_1", {
+    ...spec,
+    leaseId: lease1.leaseId,
+    expectedRevision: lease1.revision,
+    searchedAt: "2026-12-15T10:00:00Z",
+    outcome: "not_found",
+    inspectedStart: 1,
+    inspectedEnd: 40,
+    inspectedCount: 40,
+    nextPage: 41,
+    summary: "Checked images 1-40 of 120; no match so far.",
+    coverageConfidence: 4,
+    coverageConfidenceBasis: "First 40 images inspected.",
+  });
+  expect(rec.completeness).toBe("partial");
+  expect(rec.nextPage).toBe(41);
+  expect(rec.nextAction).toBe("resume_from_page_41");
+
+  // Next reservation MUST proceed at page 41 (NOT reuse!).
+  const lease2 = await callReserve(t, p2, grant2, "op_b1_res_2", spec);
+  expect(lease2.status).toBe("proceed");
+  expect(lease2.resumeFromPage).toBe(41);
+});
+
+test("Blocker 2: fixed-edition search re-recorded as mutable_index honors exact 90-day refresh window", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "Agnes", "Jarvie");
+  const p1 = makePrincipal(OWNER, "ai_b2_1");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grant1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const baseSpec = {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Check printed marriage index",
+    site: "NationalRecords",
+    title: "Lanarkshire Marriage Index",
+    edition: "1st ed.",
+    searchMethod: "book_scan",
+  };
+
+  // First attempt recorded as fixed_edition.
+  const lease1 = await callReserve(t, p1, grant1, "op_b2_res_1", { ...baseSpec, sourceStability: "fixed_edition" });
+  expect(lease1.status).toBe("proceed");
+  await callRecord(t, p1, grant1, "op_b2_rec_1", {
+    ...baseSpec,
+    sourceStability: "fixed_edition",
+    leaseId: lease1.leaseId,
+    expectedRevision: lease1.revision,
+    searchedAt: "2026-01-01T12:00:00Z",
+    outcome: "not_found",
+    completeness: "complete",
+    summary: "Initial check of edition.",
+    coverageConfidence: 9,
+    coverageConfidenceBasis: "Checked all pages.",
+  });
+
+  // Deliberate repeat subsequently recorded as mutable_index (100 days old).
+  const lease2 = await callReserve(t, p1, grant1, "op_b2_res_2", {
+    ...baseSpec,
+    sourceStability: "mutable_index",
+    repeatReason: "Collection is actually a continuously updated online index",
+  });
+  expect(lease2.status).toBe("proceed");
+  const hundredDaysAgoIso = new Date(Date.now() - 100 * 86_400_000).toISOString();
+  await callRecord(t, p1, grant1, "op_b2_rec_2", {
+    ...baseSpec,
+    sourceStability: "mutable_index",
+    leaseId: lease2.leaseId,
+    expectedRevision: lease2.revision,
+    searchedAt: hundredDaysAgoIso,
+    outcome: "not_found",
+    completeness: "complete",
+    summary: "Checked updated mutable index.",
+    coverageConfidence: 9,
+    coverageConfidenceBasis: "Full index checked.",
+  });
+
+  // 100-day-old mutable attempt MUST proceed with staleReason (NOT reuse with fixed-edition guidance!).
+  const coverage100d = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: p1,
+    grantId: grant1,
+    input: { personId: String(personId), proposedSearch: baseSpec },
+  });
+  expect(coverage100d.proposedMatch).toMatchObject({
+    decision: "proceed",
+    sourceStability: "mutable_index",
+    staleReason: "mutable_index_refresh_window_elapsed",
+  });
+
+  const lease3 = await callReserve(t, p1, grant1, "op_b2_res_3", baseSpec);
+  expect(lease3.status).toBe("proceed");
+  expect(lease3.staleReason).toBe("mutable_index_refresh_window_elapsed");
+
+  // Record at 89 days ago -> still fresh -> reuse!
+  const eightyNineDaysAgoIso = new Date(Date.now() - 89 * 86_400_000).toISOString();
+  await callRecord(t, p1, grant1, "op_b2_rec_3", {
+    ...baseSpec,
+    sourceStability: "mutable_index",
+    leaseId: lease3.leaseId,
+    expectedRevision: lease3.revision,
+    searchedAt: eightyNineDaysAgoIso,
+    outcome: "not_found",
+    completeness: "complete",
+    summary: "Checked mutable index 89 days ago.",
+    coverageConfidence: 9,
+    coverageConfidenceBasis: "Full index checked.",
+  });
+  const reuse89d = await callReserve(t, p1, grant1, "op_b2_res_4", baseSpec);
+  expect(reuse89d.status).toBe("reuse");
+});
+
+test("Blocker 3: large history uses bounded keyset pagination and exact O(1) indexed counts without duplicates or skips", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "LargeHistory", "Ancestor");
+  const otherPersonId = await seedPerson(t, OWNER, "Other", "Ancestor");
+  const pFull = makePrincipal(OWNER, "ai_b3_full");
+  const pSel = makePrincipal(OWNER, "ai_b3_sel");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grantFull = await seedGrant(t, { clientId: pFull.clientId, scopes, boundary: { kind: "whole_workspace" } });
+  const grantSel = await seedGrant(t, {
+    clientId: pSel.clientId,
+    scopes,
+    boundary: { kind: "selected_people", personIds: [String(personId)] },
+  });
+
+  // Seed 260 single-person attempts (including identical timestamps to test keyset tie-breaking!) + 1 mixed-scope line attempt.
+  const TOTAL_SOLO = 260;
+  const lineId = await t.run(async ({ db }) => {
+    const now = Date.now();
+    const lid = await db.insert("researchLines", {
+      vaultOwnerId: OWNER, label: "Mixed Large Branch", rootPersonId: personId,
+      membershipRevision: 1, memberCount: 2, createdAt: now, updatedAt: now,
+    });
+    await db.insert("lineMembers", { vaultOwnerId: OWNER, lineId: lid, membershipRevision: 1, personId, addedAt: now });
+    await db.insert("lineMembers", { vaultOwnerId: OWNER, lineId: lid, membershipRevision: 1, personId: otherPersonId, addedAt: now });
+
+    const tiedTs = Date.parse("2026-12-10T12:00:00Z");
+    const counterMap = new Map<string, number>();
+    const bump = (k: string) => counterMap.set(k, (counterMap.get(k) ?? 0) + 1);
+
+    for (let i = 0; i < TOTAL_SOLO; i += 1) {
+      // Cluster 10 identical timestamps per group to exercise keyset tie-breaking thoroughly.
+      const searchedAtMs = tiedTs + Math.floor(i / 10) * 60_000;
+      const site = i % 2 === 0 ? "familysearch" : "ancestry";
+      const outcome = i % 3 === 0 ? "found" : "not_found";
+      const attemptId = await db.insert("searchAttempts", {
+        vaultOwnerId: OWNER,
+        fingerprint: `v1_large_${i}`,
+        fingerprintVersion: "v1",
+        subjectKind: "person",
+        personId,
+        coveredPersonIds: [personId],
+        question: `bulk question ${i}`,
+        site,
+        sourceStability: "mutable_index",
+        searchMethod: "index_query",
+        searchedAt: new Date(searchedAtMs).toISOString(),
+        searchedAtMs,
+        timezoneOffset: "Z",
+        serverReceivedAt: now,
+        actorKind: "chosen_ai",
+        actorId: pFull.clientId,
+        operationId: `op_large_${i}`,
+        outcome,
+        completeness: "complete",
+        summary: `Bulk summary ${i}`,
+        coverageConfidence: 8,
+        coverageConfidenceBasis: "Bulk test.",
+      });
+      await db.insert("attemptSubjects", {
+        vaultOwnerId: OWNER,
+        personId,
+        attemptId,
+        coveredPersonIds: [personId],
+        isMultiPerson: false,
+        question: `bulk question ${i}`,
+        site,
+        outcome,
+        fingerprint: `v1_large_${i}`,
+        searchedAtMs,
+      });
+      for (const prefix of ["all", `person:${String(personId)}`, `person_solo:${String(personId)}`]) {
+        bump(prefix);
+        bump(`${prefix}|site:${site}`);
+        bump(`${prefix}|outcome:${outcome}`);
+        bump(`${prefix}|site:${site}|outcome:${outcome}`);
+      }
+    }
+
+    // Add 1 mixed-scope line attempt covering [personId, otherPersonId]
+    const mixedAttemptId = await db.insert("searchAttempts", {
+      vaultOwnerId: OWNER,
+      fingerprint: "v1_large_mixed",
+      fingerprintVersion: "v1",
+      subjectKind: "line",
+      lineId: lid,
+      membershipRevision: 1,
+      coveredPersonIds: [personId, otherPersonId],
+      question: "mixed branch search",
+      site: "familysearch",
+      sourceStability: "mutable_index",
+      searchMethod: "index_query",
+      searchedAt: new Date(tiedTs + 999_000_000).toISOString(),
+      searchedAtMs: tiedTs + 999_000_000,
+      timezoneOffset: "Z",
+      serverReceivedAt: now,
+      actorKind: "chosen_ai",
+      actorId: pFull.clientId,
+      operationId: "op_large_mixed",
+      outcome: "not_found",
+      completeness: "complete",
+      summary: "Mixed branch summary",
+      coverageConfidence: 8,
+      coverageConfidenceBasis: "Mixed test.",
+    });
+    for (const pid of [personId, otherPersonId]) {
+      await db.insert("attemptSubjects", {
+        vaultOwnerId: OWNER,
+        personId: pid,
+        attemptId: mixedAttemptId,
+        lineId: lid,
+        coveredPersonIds: [personId, otherPersonId],
+        isMultiPerson: true,
+        question: "mixed branch search",
+        site: "familysearch",
+        outcome: "not_found",
+        fingerprint: "v1_large_mixed",
+        searchedAtMs: tiedTs + 999_000_000,
+      });
+      for (const prefix of [`person:${String(pid)}`, `person_line:${String(pid)}:${String(lid)}`]) {
+        bump(prefix);
+        bump(`${prefix}|site:familysearch`);
+        bump(`${prefix}|outcome:not_found`);
+        bump(`${prefix}|site:familysearch|outcome:not_found`);
+      }
+    }
+    for (const prefix of ["all", `line:${String(lid)}`, `line_rev:${String(lid)}:1`]) {
+      bump(prefix);
+      bump(`${prefix}|site:familysearch`);
+      bump(`${prefix}|outcome:not_found`);
+      bump(`${prefix}|site:familysearch|outcome:not_found`);
+    }
+
+    for (const [bucketKey, count] of counterMap.entries()) {
+      await db.insert("searchCoverageCounters", { vaultOwnerId: OWNER, bucketKey, count, updatedAt: now });
+    }
+    return lid;
+  });
+
+  // Selected-people grant sees exact 260 (excludes the 1 mixed-scope line attempt!) and traverses all 260 cleanly across pages.
+  const seenIds = new Set<string>();
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const res: { attempts: Array<{ attemptId: string }>; totalCount: number; nextCursor: string | null } = await t.query(
+      internal.searchCoverage.searchCoverage,
+      {
+        principal: pSel,
+        grantId: grantSel,
+        input: { personId: String(personId), limit: 50, ...(cursor ? { cursor } : {}) },
+      },
+    );
+    expect(res.totalCount).toBe(TOTAL_SOLO);
+    for (const a of res.attempts) {
+      expect(seenIds.has(a.attemptId)).toBe(false);
+      seenIds.add(a.attemptId);
+    }
+    cursor = res.nextCursor;
+    pages += 1;
+  } while (cursor);
+  expect(seenIds.size).toBe(TOTAL_SOLO);
+  expect(pages).toBe(6);
+
+  // Whole-workspace grant sees 261 (260 solo + 1 mixed line), and filtered site=familysearch returns exact 131.
+  const fullFirst = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { personId: String(personId), site: "FamilySearch", limit: 1 },
+  });
+  expect(fullFirst.totalCount).toBe(131);
+  expect(fullFirst.attempts).toHaveLength(1);
+  expect(fullFirst.nextCursor).toBeTruthy();
+
+  const lineCheck = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { lineId: String(lineId), limit: 5 },
+  });
+  expect(lineCheck.totalCount).toBe(1);
+});
+
+test("Blocker 5: createFinding persists bidirectional findingId link atomically and receipt matches detail", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "Bidirectional", "Jarvie");
+  const p1 = makePrincipal(OWNER, "ai_b5");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grant1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const spec = {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Check 1891 Scotland census",
+    site: "ScotlandsPeople",
+    query: '"Bidirectional Jarvie"',
+    searchMethod: "index_query",
+  };
+  const lease = await callReserve(t, p1, grant1, "op_b5_res", spec);
+  const rec = await callRecord(t, p1, grant1, "op_b5_rec", {
+    ...spec,
+    leaseId: lease.leaseId,
+    expectedRevision: lease.revision,
+    searchedAt: "2026-12-15T11:00:00Z",
+    outcome: "not_found",
+    summary: "No 1891 census entry found in Glasgow.",
+    coverageConfidence: 9,
+    coverageConfidenceBasis: "Complete 1891 index checked.",
+    createFinding: true,
+  });
+
+  expect(rec.findingId).toBeTruthy();
+  const detail = await t.query(internal.searchCoverage.getSearchAttempt, {
+    principal: p1,
+    grantId: grant1,
+    attemptId: rec.attemptId as string,
+  });
+  expect(detail.findingId).toBe(rec.findingId);
+
+  const findingRow = await t.run(async ({ db }) => db.get(rec.findingId as Id<"researchLog">));
+  expect(findingRow?.outputRefs).toContain(`searchAttempt:${rec.attemptId}`);
+  // Raw query text must NEVER be written into researchLog!
+  expect(findingRow?.summary).not.toContain('"Bidirectional Jarvie"');
+});
+
+test("Blocker 6: line attempts allow explicit coveredPersonIds within frozen membership and never credit untouched members", async () => {
+  const t = convexTest(schema, modules);
+  const memberA = await seedPerson(t, OWNER, "MemberA", "Jarvie");
+  const memberB = await seedPerson(t, OWNER, "MemberB", "Jarvie");
+  const outsider = await seedPerson(t, OWNER, "Outsider", "Smith");
+  const p1 = makePrincipal(OWNER, "ai_b6");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grant1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const lineId = await t.run(async ({ db }) => {
+    const now = Date.now();
+    const lid = await db.insert("researchLines", {
+      vaultOwnerId: OWNER, label: "Two-Member Line", rootPersonId: memberA,
+      membershipRevision: 1, memberCount: 2, createdAt: now, updatedAt: now,
+    });
+    await db.insert("lineMembers", { vaultOwnerId: OWNER, lineId: lid, membershipRevision: 1, personId: memberA, addedAt: now });
+    await db.insert("lineMembers", { vaultOwnerId: OWNER, lineId: lid, membershipRevision: 1, personId: memberB, addedAt: now });
+    return lid;
+  });
+
+  const lineSpec = {
+    subject: { kind: "line", lineId: String(lineId), membershipRevision: 1 },
+    question: "Check parish births for branch",
+    site: "FamilySearch",
+    query: '"Jarvie"',
+    searchMethod: "index_query",
+  };
+
+  // Passing a non-member in subject.coveredPersonIds is rejected.
+  await expect(
+    callReserve(t, p1, grant1, "op_b6_bad_member", {
+      ...lineSpec,
+      subject: { kind: "line", lineId: String(lineId), membershipRevision: 1, coveredPersonIds: [String(outsider)] },
+    }),
+  ).rejects.toThrow(/VALIDATION_ERROR/);
+
+  const lease = await callReserve(t, p1, grant1, "op_b6_res", lineSpec);
+  expect(lease.status).toBe("proceed");
+
+  // Marking complete when only memberA of [memberA, memberB] was inspected is rejected.
+  await expect(
+    callRecord(t, p1, grant1, "op_b6_bad_complete", {
+      ...lineSpec,
+      leaseId: lease.leaseId,
+      expectedRevision: lease.revision,
+      searchedAt: "2026-12-15T11:10:00Z",
+      outcome: "not_found",
+      completeness: "complete",
+      coveredPersonIds: [String(memberA)],
+      summary: "Checked only MemberA so far.",
+      coverageConfidence: 5,
+      coverageConfidenceBasis: "MemberB not checked yet.",
+    }),
+  ).rejects.toThrow(/VALIDATION_ERROR/);
+
+  // Partial search covering ONLY memberA indexes ONLY memberA (untouched memberB stays at 0!).
+  const rec = await callRecord(t, p1, grant1, "op_b6_rec", {
+    ...lineSpec,
+    leaseId: lease.leaseId,
+    expectedRevision: lease.revision,
+    searchedAt: "2026-12-15T11:10:00Z",
+    outcome: "partial",
+    coveredPersonIds: [String(memberA)],
+    summary: "Checked MemberA only; MemberB remains uninspected.",
+    coverageConfidence: 5,
+    coverageConfidenceBasis: "Only MemberA inspected.",
+  });
+  expect(rec.completeness).toBe("partial");
+
+  const covA = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: p1, grantId: grant1, input: { personId: String(memberA) },
+  });
+  const covB = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: p1, grantId: grant1, input: { personId: String(memberB) },
+  });
+  expect(covA.totalCount).toBe(1);
+  expect(covA.attempts).toHaveLength(1);
+  expect(covB.totalCount).toBe(0);
+  expect(covB.attempts).toHaveLength(0);
+
+  const detail = await t.query(internal.searchCoverage.getSearchAttempt, {
+    principal: p1, grantId: grant1, attemptId: rec.attemptId as string,
+  });
+  expect(detail.coveredPersonIds).toEqual([String(memberA)]);
+});
+
+test("Blocker 7 & Lifecycle: idempotent legacy negativeSearch backfill preserves finding IDs as incomplete + grant revocation/archive handling", async () => {
+  const t = convexTest(schema, modules);
+  const personId = await seedPerson(t, OWNER, "LegacyMiss", "Jarvie");
+  const p1 = makePrincipal(OWNER, "ai_b7");
+  const scopes: FamilyHistoryScope[] = ["family_history:context:read", "family_history:research:write"];
+  const grant1 = await seedGrant(t, { clientId: p1.clientId, scopes, boundary: { kind: "whole_workspace" } });
+
+  const seeded = await t.run(async ({ db }) => {
+    const missId = await db.insert("researchLog", {
+      vaultOwnerId: OWNER,
+      entityType: "person",
+      entityId: personId,
+      activityType: "tier3_deep_research",
+      status: "done",
+      summary: "Checked 1871 census without match",
+      negativeSearch: {
+        searchedTarget: "ScotlandsPeople",
+        queryUsed: '"LegacyMiss Jarvie"',
+        resultKind: "not_found",
+      },
+      createdAt: 1_765_000_000_000,
+      updatedAt: 1_765_000_000_000,
+      completedAt: 1_765_000_000_000,
+    });
+    const paywalledId = await db.insert("researchLog", {
+      vaultOwnerId: OWNER,
+      entityType: "person",
+      entityId: personId,
+      activityType: "tier3_deep_research",
+      status: "blocked",
+      summary: "Newspaper obituary behind paywall",
+      negativeSearch: {
+        searchedTarget: "Newspapers.com",
+        queryUsed: '"LegacyMiss"',
+        resultKind: "paywalled",
+        retryAfter: "2027-01-01T00:00:00Z",
+      },
+      createdAt: 1_765_100_000_000,
+      updatedAt: 1_765_100_000_000,
+    });
+    return { missId, paywalledId };
+  });
+
+  // Run idempotent migration twice -> first run backfills 2, second run backfills 0!
+  const pass1 = await t.mutation(internal.searchCoverage.backfillLegacyNegativeSearchesStep, {
+    vaultOwnerId: OWNER,
+  });
+  expect(pass1.backfilled).toBe(2);
+  expect(pass1.isDone).toBe(true);
+
+  const pass2 = await t.mutation(internal.searchCoverage.backfillLegacyNegativeSearchesStep, {
+    vaultOwnerId: OWNER,
+  });
+  expect(pass2.backfilled).toBe(0);
+  expect(pass2.isDone).toBe(true);
+
+  const cov = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: p1,
+    grantId: grant1,
+    input: { personId: String(personId) },
+  });
+  expect(cov.totalCount).toBe(2);
+  const missAttempt = cov.attempts.find((a: { findingId?: string }) => a.findingId === String(seeded.missId));
+  const paywalledAttempt = cov.attempts.find((a: { findingId?: string }) => a.findingId === String(seeded.paywalledId));
+  expect(missAttempt).toMatchObject({ outcome: "not_found", completeness: "partial" });
+  expect(paywalledAttempt).toMatchObject({ outcome: "paywalled", completeness: "unknown" });
+
+  // Original legacy researchLog rows and IDs remain untouched.
+  const origMiss = await t.run(async ({ db }) => db.get(seeded.missId));
+  expect(origMiss?.summary).toBe("Checked 1871 census without match");
+
+  // Because undocumented legacy miss is marked partial, reserving the same scope MUST proceed (NOT reuse!).
+  const reserveLegacy = await callReserve(t, p1, grant1, "op_b7_res_legacy", {
+    subject: { kind: "person", personId: String(personId) },
+    question: "Checked 1871 census without match",
+    site: "ScotlandsPeople",
+    query: '"LegacyMiss Jarvie"',
+    searchMethod: "other",
+  });
+  expect(reserveLegacy.status).toBe("proceed");
+
+  // Grant revocation mid-lease blocks recordSearch immediately!
+  await t.run(async ({ db }) => {
+    const gId = db.normalizeId("mcpGrants", grant1)!;
+    await db.patch(gId, { status: "revoked", revokedAt: Date.now() });
+  });
+  await expect(
+    callRecord(t, p1, grant1, "op_b7_rec_revoked", {
+      subject: { kind: "person", personId: String(personId) },
+      question: "Checked 1871 census without match",
+      site: "ScotlandsPeople",
+      query: '"LegacyMiss Jarvie"',
+      searchMethod: "other",
+      leaseId: reserveLegacy.leaseId,
+      expectedRevision: reserveLegacy.revision,
+      searchedAt: "2026-12-15T12:00:00Z",
+      outcome: "not_found",
+      summary: "Should fail because grant was revoked.",
+      coverageConfidence: 8,
+      coverageConfidenceBasis: "Revoked test.",
+    }),
+  ).rejects.toThrow(/GRANT_REVOKED/);
+
+  // Archiving a person makes MCP searchCoverage reject with NOT_FOUND while vault export keeps historical attempts.
+  const grant2 = await seedGrant(t, { clientId: "ai_b7_after", scopes, boundary: { kind: "whole_workspace" } });
+  const p2 = makePrincipal(OWNER, "ai_b7_after");
+  await t.run(async ({ db }) => {
+    await db.patch(personId, { archivedAt: Date.now() });
+  });
+  await expect(
+    t.query(internal.searchCoverage.searchCoverage, {
+      principal: p2,
+      grantId: grant2,
+      input: { personId: String(personId) },
+    }),
+  ).rejects.toThrow(/NOT_FOUND/);
+
+  const exported = await t.query(internal.yourData.exportPageInternal, {
+    vaultOwnerId: OWNER,
+    table: "searchAttempts",
+    cursor: null,
+  });
+  expect(exported.rows).toHaveLength(2);
+});

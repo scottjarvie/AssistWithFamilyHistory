@@ -354,7 +354,7 @@ describe("stateless Family History MCP transport", () => {
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("86e77ddee045b57561ddde4ca01fcc6ecd6e0f53fa8a7d9de159dea17d0f90d1");
+      .toBe("bffb8d9ce4d3fa843033d02bf3b08b72df0edb4a03fdecd6efa4aefeabc8fa58");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);

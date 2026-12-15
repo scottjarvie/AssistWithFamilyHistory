@@ -10,6 +10,7 @@ import {
   parseSearchedAtWithOffset,
   redactPrivateThirdParties,
   sanitizeSearchQuery,
+  validateAndNormalizeSearchResult,
   type SearchSpecification,
 } from "./searchCoverage";
 
@@ -241,11 +242,104 @@ describe("date offset, redaction, and scope-bound cursors", () => {
     );
   });
 
-  test("binds pagination cursors to query scope and filters", async () => {
+  test("enforces exact 90-day refresh boundary for mutable indexes", () => {
+    const now = Date.parse("2026-12-15T12:00:00Z");
+    const justInside90Days = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_edge",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: new Date(now - (DEFAULT_MUTABLE_REFRESH_MS - 1)).toISOString(),
+        searchedAtMs: now - (DEFAULT_MUTABLE_REFRESH_MS - 1),
+        sourceStability: "mutable_index",
+        coverageConfidence: 9,
+      },
+    });
+    expect(justInside90Days.decision).toBe("reuse");
+
+    const exact90Days = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_edge",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: new Date(now - DEFAULT_MUTABLE_REFRESH_MS).toISOString(),
+        searchedAtMs: now - DEFAULT_MUTABLE_REFRESH_MS,
+        sourceStability: "mutable_index",
+        coverageConfidence: 9,
+      },
+    });
+    expect(exact90Days.decision).toBe("proceed");
+    if (exact90Days.decision === "proceed") {
+      expect(exact90Days.staleReason).toBe("mutable_index_refresh_window_elapsed");
+    }
+  });
+
+  test("binds keyset pagination cursors to query scope and filters", async () => {
     const hashA = await computeCoverageCursorScopeHash({ owner: "u1", personId: "p1", site: "familysearch" });
     const hashB = await computeCoverageCursorScopeHash({ owner: "u1", personId: "p1", site: "ancestry" });
-    const cursor = encodeCoverageCursor(hashA, 20);
-    expect(decodeCoverageCursor(cursor, hashA)).toBe(20);
+    const pos = { searchedAtMs: 1_765_800_000_000, creationTime: 1_765_800_001_000, rowId: "row_123" };
+    const cursor = encodeCoverageCursor(hashA, pos);
+    expect(decodeCoverageCursor(cursor, hashA)).toEqual(pos);
     expect(() => decodeCoverageCursor(cursor, hashB)).toThrow(/scope and filters/i);
+  });
+
+  test("validates completeness, inspected ranges, nextPage, and uncovered line members", () => {
+    // Incomplete scan (images 1-40 of 120 with nextPage 41) on not_found normalizes to partial
+    expect(
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedStart: 1,
+        inspectedEnd: 40,
+        nextPage: 41,
+        coverageConfidence: 4,
+      }),
+    ).toEqual({ completeness: "partial", nextPage: 41 });
+
+    // Explicitly claiming complete on an incomplete scan is rejected
+    expect(() =>
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        completeness: "complete",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedStart: 1,
+        inspectedEnd: 40,
+        nextPage: 41,
+        coverageConfidence: 4,
+      }),
+    ).toThrow(/cannot mark completeness "complete"/i);
+
+    // Explicitly claiming complete when line members were left uncovered is rejected
+    expect(() =>
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        completeness: "complete",
+        coverageConfidence: 5,
+        hasUncoveredLineMembers: true,
+      }),
+    ).toThrow(/cannot mark completeness "complete"/i);
+
+    // Invalid bounds rejected
+    expect(() =>
+      validateAndNormalizeSearchResult({
+        outcome: "partial",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedStart: 1,
+        inspectedEnd: 40,
+        nextPage: 40,
+        coverageConfidence: 4,
+      }),
+    ).toThrow(/nextPage.*greater than inspectedEnd/i);
+
+    expect(() =>
+      validateAndNormalizeSearchResult({
+        outcome: "not_found",
+        range: { kind: "images", start: 1, end: 120, total: 120 },
+        inspectedEnd: 125,
+        coverageConfidence: 8,
+      }),
+    ).toThrow(/cannot exceed range/i);
   });
 });

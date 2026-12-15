@@ -424,6 +424,12 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
         const proposedPid = nonEmptyId(args.proposedSearch.subject.personId);
         if (proposedPid) found.personIds.push(proposedPid);
         else found.unattributable = true;
+      } else if (args.proposedSearch?.subject?.kind === "line") {
+        for (const cpid of Array.isArray(args.proposedSearch.subject.coveredPersonIds) ? args.proposedSearch.subject.coveredPersonIds : []) {
+          const valid = nonEmptyId(cpid);
+          if (valid) found.personIds.push(valid);
+          else found.unattributable = true;
+        }
       }
       break;
     }
@@ -441,8 +447,20 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       } else if (args.subject?.kind === "line") {
         // Line members are verified authoritatively in Convex (mixed-scope lines are denied).
         if (!nonEmptyId(args.subject.lineId)) found.unattributable = true;
+        for (const cpid of Array.isArray(args.subject.coveredPersonIds) ? args.subject.coveredPersonIds : []) {
+          const valid = nonEmptyId(cpid);
+          if (valid) found.personIds.push(valid);
+          else found.unattributable = true;
+        }
       } else {
         found.unattributable = true;
+      }
+      if (tool.name === "family_history_record_search" && Array.isArray(args.result?.coveredPersonIds)) {
+        for (const cpid of args.result.coveredPersonIds) {
+          const valid = nonEmptyId(cpid);
+          if (valid) found.personIds.push(valid);
+          else found.unattributable = true;
+        }
       }
       break;
     }

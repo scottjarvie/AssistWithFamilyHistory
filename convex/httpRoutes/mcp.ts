@@ -509,7 +509,12 @@ const findingFields = {
 
 const searchSubjectSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), personId: id }).strict(),
-  z.object({ kind: z.literal("line"), lineId: id, membershipRevision: z.number().int().min(1).optional() }).strict(),
+  z.object({
+    kind: z.literal("line"),
+    lineId: id,
+    membershipRevision: z.number().int().min(1).optional(),
+    coveredPersonIds: z.array(id).min(1).max(200).optional(),
+  }).strict(),
 ]);
 
 const searchRangeSchema = z.object({
@@ -609,6 +614,7 @@ const searchResultSchema = z.object({
   modelHint: z.string().max(160).optional(),
   restrictedDetails: z.boolean().optional(),
   privateThirdPartyNames: z.array(z.string().trim().min(2).max(120)).max(20).optional(),
+  coveredPersonIds: z.array(id).min(1).max(200).optional(),
 }).strict();
 
 const recordSearchSchema = z.object({

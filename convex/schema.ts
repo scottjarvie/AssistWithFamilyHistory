@@ -2845,8 +2845,14 @@ export default defineSchema({
     .index("by_owner", ["vaultOwnerId"])
     .index("by_owner_fingerprint_searched", ["vaultOwnerId", "fingerprint", "searchedAtMs"])
     .index("by_owner_line_searched", ["vaultOwnerId", "lineId", "searchedAtMs"])
+    .index("by_owner_line_site_searched", ["vaultOwnerId", "lineId", "site", "searchedAtMs"])
+    .index("by_owner_line_outcome_searched", ["vaultOwnerId", "lineId", "outcome", "searchedAtMs"])
+    .index("by_owner_line_site_outcome_searched", ["vaultOwnerId", "lineId", "site", "outcome", "searchedAtMs"])
+    .index("by_owner_site_searched", ["vaultOwnerId", "site", "searchedAtMs"])
+    .index("by_owner_outcome_searched", ["vaultOwnerId", "outcome", "searchedAtMs"])
     .index("by_owner_site_outcome_searched", ["vaultOwnerId", "site", "outcome", "searchedAtMs"])
     .index("by_owner_searched", ["vaultOwnerId", "searchedAtMs"])
+    .index("by_owner_finding", ["vaultOwnerId", "findingId"])
     .index("by_owner_operation", ["vaultOwnerId", "operationId"]),
 
   attemptSubjects: defineTable({
@@ -2854,6 +2860,9 @@ export default defineSchema({
     personId: v.id("persons"),
     attemptId: v.id("searchAttempts"),
     lineId: v.optional(v.id("researchLines")),
+    coveredPersonIds: v.optional(v.array(v.id("persons"))),
+    isMultiPerson: v.optional(v.boolean()),
+    question: v.optional(v.string()),
     site: v.string(),
     outcome: v.union(
       v.literal("found"),
@@ -2870,6 +2879,8 @@ export default defineSchema({
     .index("by_owner_person_searched", ["vaultOwnerId", "personId", "searchedAtMs"])
     .index("by_owner_person_site_searched", ["vaultOwnerId", "personId", "site", "searchedAtMs"])
     .index("by_owner_person_outcome_searched", ["vaultOwnerId", "personId", "outcome", "searchedAtMs"])
+    .index("by_owner_person_site_outcome_searched", ["vaultOwnerId", "personId", "site", "outcome", "searchedAtMs"])
+    .index("by_owner_person_multi_searched", ["vaultOwnerId", "personId", "isMultiPerson", "searchedAtMs"])
     .index("by_attempt", ["attemptId"]),
 
   searchReservations: defineTable({
@@ -2905,6 +2916,7 @@ export default defineSchema({
       ),
     ),
     latestCompleteness: v.optional(v.union(v.literal("complete"), v.literal("partial"), v.literal("unknown"))),
+    latestSourceStability: v.optional(v.union(v.literal("mutable_index"), v.literal("fixed_edition"))),
     latestNextPage: v.optional(v.number()),
     latestInspectedEnd: v.optional(v.number()),
     latestSearchedAt: v.optional(v.string()),
@@ -2921,4 +2933,17 @@ export default defineSchema({
     .index("by_owner_fingerprint_searched", ["vaultOwnerId", "fingerprint", "latestSearchedAtMs"])
     .index("by_owner_line_searched", ["vaultOwnerId", "lineId", "latestSearchedAtMs"])
     .index("by_owner_site_outcome_searched", ["vaultOwnerId", "site", "latestOutcome", "latestSearchedAtMs"]),
+
+  /**
+   * Indexed exact counters for searchCoverage pagination (machinery; derived
+   * atomically inside recordSearch and legacy negativeSearch backfill).
+   */
+  searchCoverageCounters: defineTable({
+    vaultOwnerId: v.string(),
+    bucketKey: v.string(),
+    count: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_bucket", ["vaultOwnerId", "bucketKey"]),
 });
