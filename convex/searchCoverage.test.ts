@@ -1150,7 +1150,7 @@ test("R2 Blocker 1: restrictedDetails and privateThirdPartyNames are redacted co
   });
   const grantNoEv = await seedGrant(t, {
     clientId: pNoEv.clientId,
-    scopes: ["family_history:context:read"],
+    scopes: ["family_history:context:read", "family_history:research:write"],
     boundary: { kind: "whole_workspace" },
   });
 
@@ -1172,20 +1172,22 @@ test("R2 Blocker 1: restrictedDetails and privateThirdPartyNames are redacted co
     leaseId: lease.leaseId,
     expectedRevision: lease.revision,
     searchedAt: "2026-12-15T12:00:00Z",
-    outcome: "not_found",
+    outcome: "paywalled",
     summary: "RESTRICTED_SECRET_SUMMARY about Private Cousin",
-    coverageConfidence: 8,
+    coverageConfidence: 1,
     coverageConfidenceBasis: "Restricted evidence check mentioning Private Cousin",
-    retryReason: "Waiting on Private Cousin consent",
+    retryAfter: "2099-01-01T00:00:00Z",
+    retryReason: "RESTRICTED_SECRET waiting on Private Cousin consent",
     restrictedDetails: true,
     privateThirdPartyNames: ["Private Cousin"],
   });
 
-  // Connection WITHOUT evidence:read sees redacted restricted summary AND zero Private Cousin leaks in listing AND detail.
+  // Connection WITHOUT evidence:read sees redacted restricted summary AND zero leaks across the ENTIRE
+  // search_coverage response (both attempts AND proposedMatch) AND reserve_search response!
   const listNoEv = await t.query(internal.searchCoverage.searchCoverage, {
     principal: pNoEv,
     grantId: grantNoEv,
-    input: { personId: String(personId) },
+    input: { personId: String(personId), proposedSearch: spec },
   });
   expect(listNoEv.attempts).toHaveLength(1);
   expect(listNoEv.attempts[0]).toMatchObject({
@@ -1193,9 +1195,34 @@ test("R2 Blocker 1: restrictedDetails and privateThirdPartyNames are redacted co
     restrictedFieldsRedacted: true,
     privateThirdPartiesRedacted: true,
   });
-  const listNoEvJson = JSON.stringify(listNoEv.attempts);
-  expect(listNoEvJson).not.toContain("RESTRICTED_SECRET_SUMMARY");
-  expect(listNoEvJson).not.toMatch(/private cousin/i);
+  expect(listNoEv.proposedMatch).toMatchObject({ decision: "retry_after" });
+  expect((listNoEv.proposedMatch as { retryReason?: string }).retryReason).toBeUndefined();
+  const fullListNoEvJson = JSON.stringify(listNoEv);
+  expect(fullListNoEvJson).not.toContain("RESTRICTED_SECRET");
+  expect(fullListNoEvJson).not.toMatch(/private cousin/i);
+
+  const reserveNoEv = await callReserve(t, pNoEv, grantNoEv, "op_r2_b1_res_noev", spec);
+  expect(reserveNoEv.status).toBe("retry_after");
+  expect(reserveNoEv.retryReason).toBeUndefined();
+  const reserveNoEvJson = JSON.stringify(reserveNoEv);
+  expect(reserveNoEvJson).not.toContain("RESTRICTED_SECRET");
+  expect(reserveNoEvJson).not.toMatch(/private cousin/i);
+
+  // Connection WITH evidence:read sees restricted retryReason in proposedMatch & reserve, but Private Cousin is STILL redacted!
+  const listFull = await t.query(internal.searchCoverage.searchCoverage, {
+    principal: pFull,
+    grantId: grantFull,
+    input: { personId: String(personId), proposedSearch: spec },
+  });
+  expect((listFull.proposedMatch as { retryReason?: string }).retryReason).toBe(
+    "RESTRICTED_SECRET waiting on [REDACTED_PRIVATE_PERSON] consent",
+  );
+  expect(JSON.stringify(listFull)).not.toMatch(/private cousin/i);
+
+  const reserveFull = await callReserve(t, pFull, grantFull, "op_r2_b1_res_full_check", spec);
+  expect(reserveFull.status).toBe("retry_after");
+  expect(reserveFull.retryReason).toBe("RESTRICTED_SECRET waiting on [REDACTED_PRIVATE_PERSON] consent");
+  expect(JSON.stringify(reserveFull)).not.toMatch(/private cousin/i);
 
   // Probing question filter for a redacted private third-party name does not match.
   const probeNoEv = await t.query(internal.searchCoverage.searchCoverage, {
@@ -1309,6 +1336,71 @@ test("R2 Blocker 2: cross-AI 1-40 then 41-120 handoff completes cleanly and subs
   const l3 = await callReserve(t, p3, g3, "op_ho_res_3", registerSpec);
   expect(l3.status).toBe("reuse");
   expect(l3.priorAttemptId).toBe(r2.attemptId);
+
+  // R3 Blocker 1: start-gap regression (11-40 then 41-120 leaves pages 1-10 unexamined -> NEVER complete!).
+  const gapSpec = {
+    ...registerSpec,
+    collectionId: "OPR-644-STARTGAP",
+  };
+  const gl1 = await callReserve(t, p1, g1, "op_sg_res_1", gapSpec);
+  const gr1 = await callRecord(t, p1, g1, "op_sg_rec_1", {
+    ...gapSpec,
+    leaseId: gl1.leaseId,
+    expectedRevision: gl1.revision,
+    searchedAt: "2026-12-15T11:00:00Z",
+    outcome: "not_found",
+    inspectedStart: 11,
+    inspectedEnd: 40,
+    inspectedCount: 30,
+    summary: "Checked images 11-40 (images 1-10 still unexamined).",
+    coverageConfidence: 3,
+    coverageConfidenceBasis: "Skipped images 1-10.",
+  });
+  expect(gr1.completeness).toBe("partial");
+  expect(gr1.nextPage).toBe(1);
+
+  const gl2 = await callReserve(t, p2, g2, "op_sg_res_2", gapSpec);
+  expect(gl2.status).toBe("proceed");
+  expect(gl2.resumeFromPage).toBe(1);
+
+  // Claiming complete on 41-120 MUST be rejected because 1-10 were never examined!
+  await expect(
+    callRecord(t, p2, g2, "op_sg_rec_2_bad", {
+      ...gapSpec,
+      leaseId: gl2.leaseId,
+      expectedRevision: gl2.revision,
+      searchedAt: "2026-12-15T11:10:00Z",
+      outcome: "not_found",
+      completeness: "complete",
+      inspectedStart: 41,
+      inspectedEnd: 120,
+      inspectedCount: 80,
+      summary: "Checked 41-120 without checking 1-10.",
+      coverageConfidence: 6,
+      coverageConfidenceBasis: "Only 41-120 checked.",
+    }),
+  ).rejects.toThrow(/VALIDATION_ERROR/);
+
+  // Omitting completeness on 41-120 after 11-40 normalizes to partial with nextPage: 1!
+  const gr2 = await callRecord(t, p2, g2, "op_sg_rec_2_ok", {
+    ...gapSpec,
+    leaseId: gl2.leaseId,
+    expectedRevision: gl2.revision,
+    searchedAt: "2026-12-15T11:10:00Z",
+    outcome: "not_found",
+    inspectedStart: 41,
+    inspectedEnd: 120,
+    inspectedCount: 80,
+    summary: "Checked 41-120; images 1-10 still unexamined.",
+    coverageConfidence: 6,
+    coverageConfidenceBasis: "Only 41-120 checked.",
+  });
+  expect(gr2.completeness).toBe("partial");
+  expect(gr2.nextPage).toBe(1);
+
+  const gl3 = await callReserve(t, p3, g3, "op_sg_res_3", gapSpec);
+  expect(gl3.status).toBe("proceed");
+  expect(gl3.resumeFromPage).toBe(1);
 });
 
 test("R2 Blocker 3: >2,000 non-matching newer rows return continuation nextCursor and never silently return totalCount 0", async () => {

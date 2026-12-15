@@ -339,10 +339,25 @@ async function resolveSubjectAndMembers(
   };
 }
 
-function reservationToLatestProjection(row: Doc<"searchReservations">): LatestAttemptProjection | null {
+async function reservationToLatestProjection(
+  ctx: Pick<QueryCtx, "db">,
+  row: Doc<"searchReservations">,
+  hasEvidenceRead: boolean,
+): Promise<LatestAttemptProjection | null> {
   if (!row.latestAttemptId || !row.latestOutcome || !row.latestCompleteness || !row.latestSearchedAt || row.latestSearchedAtMs === undefined) {
     return null;
   }
+  let restricted = row.latestRestrictedDetails === true;
+  let safeRetryReason = row.latestRetryReason;
+  // Backstop for legacy or manually seeded reservation rows that carry latestRetryReason without latestRestrictedDetails.
+  if (safeRetryReason && row.latestRestrictedDetails === undefined) {
+    const attemptDoc = await ctx.db.get(row.latestAttemptId);
+    if (attemptDoc) {
+      restricted = attemptDoc.restrictedDetails === true;
+      safeRetryReason = redactPrivateThirdParties(safeRetryReason, attemptDoc.privateThirdPartyNames);
+    }
+  }
+  const visibleRetryReason = restricted && !hasEvidenceRead ? undefined : safeRetryReason;
   return {
     attemptId: String(row.latestAttemptId),
     outcome: row.latestOutcome,
@@ -356,11 +371,19 @@ function reservationToLatestProjection(row: Doc<"searchReservations">): LatestAt
     ...(row.latestRangeEnd !== undefined ? { rangeEnd: row.latestRangeEnd } : {}),
     ...(row.latestRangeTotal !== undefined ? { rangeTotal: row.latestRangeTotal } : {}),
     ...(row.latestRetryAfter ? { retryAfter: row.latestRetryAfter } : {}),
-    ...(row.latestRetryReason ? { retryReason: row.latestRetryReason } : {}),
+    ...(visibleRetryReason ? { retryReason: visibleRetryReason } : {}),
   };
 }
 
-function attemptToLatestProjection(row: Doc<"searchAttempts">): LatestAttemptProjection {
+function attemptToLatestProjection(
+  row: Doc<"searchAttempts">,
+  hasEvidenceRead: boolean,
+): LatestAttemptProjection {
+  const redactRestricted = Boolean(row.restrictedDetails && !hasEvidenceRead);
+  const visibleRetryReason =
+    redactRestricted || !row.retryReason
+      ? undefined
+      : redactPrivateThirdParties(row.retryReason, row.privateThirdPartyNames);
   return {
     attemptId: String(row._id),
     outcome: row.outcome,
@@ -374,7 +397,7 @@ function attemptToLatestProjection(row: Doc<"searchAttempts">): LatestAttemptPro
     ...(row.rangeEnd !== undefined ? { rangeEnd: row.rangeEnd } : {}),
     ...(row.rangeTotal !== undefined ? { rangeTotal: row.rangeTotal } : {}),
     ...(row.retryAfter ? { retryAfter: row.retryAfter } : {}),
-    ...(row.retryReason ? { retryReason: row.retryReason } : {}),
+    ...(visibleRetryReason ? { retryReason: visibleRetryReason } : {}),
   };
 }
 
@@ -1169,7 +1192,7 @@ export const searchCoverage = internalQuery({
 
       let latest: LatestAttemptProjection | null = null;
       if (reservation && allPersonsWithinBoundary(boundary, reservation.coveredPersonIds)) {
-        latest = reservationToLatestProjection(reservation);
+        latest = await reservationToLatestProjection(ctx, reservation, hasEvidenceRead);
       }
       if (!latest) {
         const latestAttempt = await ctx.db
@@ -1180,7 +1203,7 @@ export const searchCoverage = internalQuery({
           .order("desc")
           .first();
         if (latestAttempt && allPersonsWithinBoundary(boundary, latestAttempt.coveredPersonIds)) {
-          latest = attemptToLatestProjection(latestAttempt);
+          latest = attemptToLatestProjection(latestAttempt, hasEvidenceRead);
         }
       }
 
@@ -1471,7 +1494,8 @@ export const reserveSearch = internalMutation({
       .withIndex("by_owner_fingerprint", (q) => q.eq("vaultOwnerId", owner).eq("fingerprint", fp.fingerprint))
       .unique();
 
-    let latest = existing ? reservationToLatestProjection(existing) : null;
+    const hasEvidenceRead = grant ? effectiveScopes(grant).includes("family_history:evidence:read") : true;
+    let latest = existing ? await reservationToLatestProjection(ctx, existing, hasEvidenceRead) : null;
     if (!latest) {
       const latestAttempt = await ctx.db
         .query("searchAttempts")
@@ -1481,7 +1505,7 @@ export const reserveSearch = internalMutation({
         .order("desc")
         .first();
       if (latestAttempt && allPersonsWithinBoundary(grant?.boundary, latestAttempt.coveredPersonIds)) {
-        latest = attemptToLatestProjection(latestAttempt);
+        latest = attemptToLatestProjection(latestAttempt, hasEvidenceRead);
       }
     }
 
@@ -2069,14 +2093,16 @@ export const recordSearch = internalMutation({
       latestCompleteness: completeness,
       latestSourceStability: fp.sourceStability,
       latestNextPage: nextPage,
-      latestInspectedEnd: effectiveInspectedEnd ?? r.inspectedEnd,
+      // Store ONLY the contiguous frontier — never fall back to raw r.inspectedEnd when a start gap exists!
+      latestInspectedEnd: effectiveInspectedEnd,
       latestRangeEnd: fp.canonical.range?.end,
       latestRangeTotal: fp.canonical.range?.total,
       latestSearchedAt: parsedDate.searchedAt,
       latestSearchedAtMs: parsedDate.searchedAtMs,
       latestCoverageConfidence: r.coverageConfidence,
       latestRetryAfter: retryAfter,
-      latestRetryReason: retryReason,
+      latestRetryReason: retryReason ? redactPrivateThirdParties(retryReason, r.privateThirdPartyNames) : undefined,
+      latestRestrictedDetails: r.restrictedDetails === true,
       updatedAt: now,
     });
 

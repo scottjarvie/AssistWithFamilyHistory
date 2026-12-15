@@ -2926,6 +2926,7 @@ export default defineSchema({
     latestCoverageConfidence: v.optional(v.number()),
     latestRetryAfter: v.optional(v.string()),
     latestRetryReason: v.optional(v.string()),
+    latestRestrictedDetails: v.optional(v.boolean()),
     expiredLeaseCount: v.optional(v.number()),
     lastExpiredAt: v.optional(v.number()),
     updatedAt: v.number(),

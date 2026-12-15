@@ -729,15 +729,25 @@ export function validateAndNormalizeSearchResult(params: {
   }
 
   // Account for contiguous prior coverage when resuming a partial scan (e.g., 1-40 then 41-120).
+  // When both priorInspectedEnd and priorNextPage exist, take the stricter (minimum) contiguous
+  // frontier so an earlier start gap (e.g., 11-40 with nextPage: 1) can never be bypassed.
+  const priorEndFromNextPage =
+    priorNextPage !== undefined && priorNextPage >= 1 ? priorNextPage - 1 : undefined;
+  const rawPriorEnd =
+    priorInspectedEnd !== undefined && priorEndFromNextPage !== undefined
+      ? Math.min(priorInspectedEnd, priorEndFromNextPage)
+      : priorInspectedEnd !== undefined
+        ? priorInspectedEnd
+        : priorEndFromNextPage;
   const priorContiguousEnd =
-    priorInspectedEnd !== undefined
-      ? priorInspectedEnd
-      : priorNextPage !== undefined && priorNextPage > 1
-        ? priorNextPage - 1
-        : undefined;
+    rawPriorEnd !== undefined && (targetStart === undefined || rawPriorEnd >= targetStart)
+      ? rawPriorEnd
+      : undefined;
   const maxAllowedStart =
     priorContiguousEnd !== undefined
-      ? priorContiguousEnd + 1
+      ? targetStart !== undefined
+        ? Math.max(targetStart, priorContiguousEnd + 1)
+        : priorContiguousEnd + 1
       : targetStart;
 
   const hasStartGap =
