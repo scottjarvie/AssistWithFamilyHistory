@@ -2726,4 +2726,227 @@ export default defineSchema({
   })
     .index("by_metric_day", ["metric", "day"])
     .index("by_metric_day_subject", ["metric", "day", "subject"]),
+
+  /**
+   * PRIVATE SEARCH COVERAGE LEDGER (F2a — Strictly Additive)
+   *
+   * Owner-scoped private tables enabling cross-AI search reuse, partial-scan
+   * resumption, and atomic lease coordination without duplicating work.
+   * Existing `researchLog` rows and indexes remain 100% untouched.
+   */
+  researchLines: defineTable({
+    vaultOwnerId: v.string(),
+    label: v.string(),
+    rootPersonId: v.optional(v.id("persons")),
+    relationshipPath: v.optional(v.string()),
+    membershipRevision: v.number(),
+    memberCount: v.number(),
+    archivedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_root", ["vaultOwnerId", "rootPersonId"]),
+
+  lineMembers: defineTable({
+    vaultOwnerId: v.string(),
+    lineId: v.id("researchLines"),
+    membershipRevision: v.number(),
+    personId: v.id("persons"),
+    relationshipPath: v.optional(v.string()),
+    addedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_line_revision", ["vaultOwnerId", "lineId", "membershipRevision"])
+    .index("by_owner_person", ["vaultOwnerId", "personId"]),
+
+  searchAttempts: defineTable({
+    vaultOwnerId: v.string(),
+    fingerprint: v.string(),
+    fingerprintVersion: v.string(),
+    subjectKind: v.union(v.literal("person"), v.literal("line")),
+    personId: v.optional(v.id("persons")),
+    lineId: v.optional(v.id("researchLines")),
+    membershipRevision: v.optional(v.number()),
+    coveredPersonIds: v.array(v.id("persons")),
+    taskId: v.optional(v.id("researchTasks")),
+    findingId: v.optional(v.id("researchLog")),
+    question: v.string(),
+    site: v.string(),
+    archive: v.optional(v.string()),
+    collectionId: v.optional(v.string()),
+    catalogId: v.optional(v.string()),
+    title: v.optional(v.string()),
+    author: v.optional(v.string()),
+    edition: v.optional(v.string()),
+    publicationYear: v.optional(v.number()),
+    volume: v.optional(v.string()),
+    shelfmark: v.optional(v.string()),
+    canonicalUrl: v.optional(v.string()),
+    sourceStability: v.union(v.literal("mutable_index"), v.literal("fixed_edition")),
+    rangeKind: v.optional(v.union(v.literal("pages"), v.literal("images"), v.literal("results"), v.literal("entries"))),
+    rangeStart: v.optional(v.number()),
+    rangeEnd: v.optional(v.number()),
+    rangeTotal: v.optional(v.number()),
+    query: v.optional(v.string()),
+    variants: v.optional(v.array(v.string())),
+    filters: v.optional(v.record(v.string(), v.string())),
+    place: v.optional(v.string()),
+    eventYearFrom: v.optional(v.number()),
+    eventYearTo: v.optional(v.number()),
+    searchMethod: v.union(
+      v.literal("index_query"),
+      v.literal("image_browse"),
+      v.literal("catalog_lookup"),
+      v.literal("full_text"),
+      v.literal("book_scan"),
+      v.literal("archive_request"),
+      v.literal("other"),
+    ),
+    indexVersion: v.optional(v.string()),
+    searchedAt: v.string(),
+    searchedAtMs: v.number(),
+    timezoneOffset: v.string(),
+    serverReceivedAt: v.number(),
+    actorKind: v.union(v.literal("user"), v.literal("chosen_ai"), v.literal("first_party_ai"), v.literal("system")),
+    actorId: v.string(),
+    clientId: v.optional(v.string()),
+    grantId: v.optional(v.id("mcpGrants")),
+    operationId: v.string(),
+    modelHint: v.optional(v.string()),
+    outcome: v.union(
+      v.literal("found"),
+      v.literal("not_found"),
+      v.literal("partial"),
+      v.literal("paywalled"),
+      v.literal("unavailable"),
+      v.literal("error"),
+    ),
+    inspectedCount: v.optional(v.number()),
+    inspectedStart: v.optional(v.number()),
+    inspectedEnd: v.optional(v.number()),
+    completeness: v.union(v.literal("complete"), v.literal("partial"), v.literal("unknown")),
+    nextPage: v.optional(v.number()),
+    summary: v.string(),
+    supportingSourceIds: v.optional(v.array(v.id("sources"))),
+    supportingCitationIds: v.optional(v.array(v.id("citations"))),
+    contradictions: v.optional(v.array(v.string())),
+    coverageConfidence: v.number(),
+    coverageConfidenceBasis: v.string(),
+    matchConfidence: v.optional(v.number()),
+    matchConfidenceBasis: v.optional(v.string()),
+    retryAfter: v.optional(v.string()),
+    retryReason: v.optional(v.string()),
+    repeatReason: v.optional(v.string()),
+    supersededAttemptId: v.optional(v.id("searchAttempts")),
+    restrictedDetails: v.optional(v.boolean()),
+    privateThirdPartyNames: v.optional(v.array(v.string())),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_fingerprint_searched", ["vaultOwnerId", "fingerprint", "searchedAtMs"])
+    .index("by_owner_line_searched", ["vaultOwnerId", "lineId", "searchedAtMs"])
+    .index("by_owner_line_site_searched", ["vaultOwnerId", "lineId", "site", "searchedAtMs"])
+    .index("by_owner_line_outcome_searched", ["vaultOwnerId", "lineId", "outcome", "searchedAtMs"])
+    .index("by_owner_line_site_outcome_searched", ["vaultOwnerId", "lineId", "site", "outcome", "searchedAtMs"])
+    .index("by_owner_site_searched", ["vaultOwnerId", "site", "searchedAtMs"])
+    .index("by_owner_outcome_searched", ["vaultOwnerId", "outcome", "searchedAtMs"])
+    .index("by_owner_site_outcome_searched", ["vaultOwnerId", "site", "outcome", "searchedAtMs"])
+    .index("by_owner_searched", ["vaultOwnerId", "searchedAtMs"])
+    .index("by_owner_finding", ["vaultOwnerId", "findingId"])
+    .index("by_owner_operation", ["vaultOwnerId", "operationId"]),
+
+  attemptSubjects: defineTable({
+    vaultOwnerId: v.string(),
+    personId: v.id("persons"),
+    attemptId: v.id("searchAttempts"),
+    lineId: v.optional(v.id("researchLines")),
+    coveredPersonIds: v.optional(v.array(v.id("persons"))),
+    isMultiPerson: v.optional(v.boolean()),
+    question: v.optional(v.string()),
+    site: v.string(),
+    outcome: v.union(
+      v.literal("found"),
+      v.literal("not_found"),
+      v.literal("partial"),
+      v.literal("paywalled"),
+      v.literal("unavailable"),
+      v.literal("error"),
+    ),
+    fingerprint: v.string(),
+    searchedAtMs: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_person_searched", ["vaultOwnerId", "personId", "searchedAtMs"])
+    .index("by_owner_person_site_searched", ["vaultOwnerId", "personId", "site", "searchedAtMs"])
+    .index("by_owner_person_outcome_searched", ["vaultOwnerId", "personId", "outcome", "searchedAtMs"])
+    .index("by_owner_person_site_outcome_searched", ["vaultOwnerId", "personId", "site", "outcome", "searchedAtMs"])
+    .index("by_owner_person_multi_searched", ["vaultOwnerId", "personId", "isMultiPerson", "searchedAtMs"])
+    .index("by_attempt", ["attemptId"]),
+
+  searchReservations: defineTable({
+    vaultOwnerId: v.string(),
+    fingerprint: v.string(),
+    fingerprintVersion: v.string(),
+    revision: v.number(),
+    status: v.union(v.literal("active"), v.literal("completed"), v.literal("expired_incomplete"), v.literal("released")),
+    leaseId: v.optional(v.string()),
+    leaseOwnerClientId: v.optional(v.string()),
+    leaseGrantId: v.optional(v.id("mcpGrants")),
+    leaseOperationId: v.optional(v.string()),
+    leaseAcquiredAt: v.optional(v.number()),
+    leaseExpiresAt: v.optional(v.number()),
+    repeatReason: v.optional(v.string()),
+    subjectKind: v.union(v.literal("person"), v.literal("line")),
+    personId: v.optional(v.id("persons")),
+    lineId: v.optional(v.id("researchLines")),
+    membershipRevision: v.optional(v.number()),
+    coveredPersonIds: v.array(v.id("persons")),
+    site: v.string(),
+    question: v.string(),
+    sourceStability: v.union(v.literal("mutable_index"), v.literal("fixed_edition")),
+    latestAttemptId: v.optional(v.id("searchAttempts")),
+    latestOutcome: v.optional(
+      v.union(
+        v.literal("found"),
+        v.literal("not_found"),
+        v.literal("partial"),
+        v.literal("paywalled"),
+        v.literal("unavailable"),
+        v.literal("error"),
+      ),
+    ),
+    latestCompleteness: v.optional(v.union(v.literal("complete"), v.literal("partial"), v.literal("unknown"))),
+    latestSourceStability: v.optional(v.union(v.literal("mutable_index"), v.literal("fixed_edition"))),
+    latestNextPage: v.optional(v.number()),
+    latestInspectedEnd: v.optional(v.number()),
+    latestRangeEnd: v.optional(v.number()),
+    latestRangeTotal: v.optional(v.number()),
+    latestSearchedAt: v.optional(v.string()),
+    latestSearchedAtMs: v.optional(v.number()),
+    latestCoverageConfidence: v.optional(v.number()),
+    latestRetryAfter: v.optional(v.string()),
+    latestRetryReason: v.optional(v.string()),
+    latestRestrictedDetails: v.optional(v.boolean()),
+    expiredLeaseCount: v.optional(v.number()),
+    lastExpiredAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_fingerprint", ["vaultOwnerId", "fingerprint"])
+    .index("by_owner_fingerprint_searched", ["vaultOwnerId", "fingerprint", "latestSearchedAtMs"])
+    .index("by_owner_line_searched", ["vaultOwnerId", "lineId", "latestSearchedAtMs"])
+    .index("by_owner_site_outcome_searched", ["vaultOwnerId", "site", "latestOutcome", "latestSearchedAtMs"]),
+
+  /**
+   * Indexed exact counters for searchCoverage pagination (machinery; derived
+   * atomically inside recordSearch and legacy negativeSearch backfill).
+   */
+  searchCoverageCounters: defineTable({
+    vaultOwnerId: v.string(),
+    bucketKey: v.string(),
+    count: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_owner", ["vaultOwnerId"])
+    .index("by_owner_bucket", ["vaultOwnerId", "bucketKey"]),
 });

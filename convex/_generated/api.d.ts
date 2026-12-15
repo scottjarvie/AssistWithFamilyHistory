@@ -102,6 +102,7 @@ import type * as researchLog from "../researchLog.js";
 import type * as researchPages from "../researchPages.js";
 import type * as researchTasks from "../researchTasks.js";
 import type * as searchBackfill from "../searchBackfill.js";
+import type * as searchCoverage from "../searchCoverage.js";
 import type * as searchRows from "../searchRows.js";
 import type * as searchServer from "../searchServer.js";
 import type * as searchWrites from "../searchWrites.js";
@@ -226,6 +227,7 @@ declare const fullApi: ApiFromModules<{
   researchPages: typeof researchPages;
   researchTasks: typeof researchTasks;
   searchBackfill: typeof searchBackfill;
+  searchCoverage: typeof searchCoverage;
   searchRows: typeof searchRows;
   searchServer: typeof searchServer;
   searchWrites: typeof searchWrites;

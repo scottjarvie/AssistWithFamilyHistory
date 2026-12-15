@@ -406,9 +406,45 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save research work",
     description:
-      "Create or correct a research task, a durable research finding, or both. Record blocked and uncertain outcomes honestly instead of omitting them. Research tasks are record-level research steps, not Queue suggestions. Put your own ideas for new work in family_history_add_queue with addedBy ai_suggestion.",
+      "Create or correct a research task, a durable research finding, or both (optionally linking a searchAttemptId). Record blocked and uncertain outcomes honestly instead of omitting them. Research tasks are record-level research steps, not Queue suggestions. Put your own ideas for new work in family_history_add_queue with addedBy ai_suggestion.",
     implementedBy: "convex/mcpFamilyHistory.saveResearchWork",
     sunsetNote: ALIAS_SUNSET,
+  },
+  {
+    name: "family_history_search_coverage",
+    requiredScope: "family_history:context:read",
+    writes: false,
+    title: "Check search coverage",
+    description:
+      "Check prior private searches for a person or line (server-side filters, cursor pagination, exact totalCount). Supply proposedSearch for an independent reuse/resume/retry lookup.",
+    implementedBy: "convex/searchCoverage.searchCoverage",
+  },
+  {
+    name: "family_history_get_search_attempt",
+    requiredScope: "family_history:context:read",
+    writes: false,
+    title: "Get search attempt",
+    description:
+      "Read one search attempt by attemptId (query, filters, coverage, result, dates, confidence basis, references, provenance). Redacts private third parties and restricted fields.",
+    implementedBy: "convex/searchCoverage.getSearchAttempt",
+  },
+  {
+    name: "family_history_reserve_search",
+    requiredScope: "family_history:research:write",
+    writes: true,
+    title: "Reserve a search",
+    description:
+      "Atomically check coverage and acquire a short lease before searching (requires context read + research write). Returns proceed, reuse, busy, or retry_after; pass repeatReason to repeat.",
+    implementedBy: "convex/searchCoverage.reserveSearch",
+  },
+  {
+    name: "family_history_record_search",
+    requiredScope: "family_history:research:write",
+    writes: true,
+    title: "Record a search",
+    description:
+      "Atomically commit an immutable search attempt (found, not_found, partial with nextPage, paywalled, unavailable, error), update subject indexes, and release the lease. Replay-safe by operationId.",
+    implementedBy: "convex/searchCoverage.recordSearch",
   },
   {
     name: "family_history_save_story_work",

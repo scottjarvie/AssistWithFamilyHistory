@@ -82,6 +82,12 @@ const OWNED_TABLES = [
   "mcpGrants",
   "mcpGrantHistory", "mcpCarriedRestrictions",
   "mcpClientAliases",
+  "researchLines",
+  "lineMembers",
+  "searchAttempts",
+  "attemptSubjects",
+  "searchReservations",
+  "searchCoverageCounters",
 ] as const satisfies readonly TableNames[];
 
 export const GUEST_PREFIX = "guest_";

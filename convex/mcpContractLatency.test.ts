@@ -269,13 +269,13 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     expect(jobs.filter(job => job.name.includes("touchGrantUse") && job.state.kind === "pending")).toHaveLength(1);
   });
 
-  test("tools/list stays under 58 KB and two-tier discovery describes only permitted tools", async () => {
+  test("tools/list stays under 65 KB and two-tier discovery describes only permitted tools", async () => {
     const t = convexTest(schema, modules);
     await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
     const response = await t.fetch("/mcp", rpc("tools/list", await accessToken()));
     const raw = await response.text();
     console.info(`[budget] tools/list: ${Buffer.byteLength(raw)} B`);
-    expect(Buffer.byteLength(raw)).toBeLessThan(58 * 1024);
+    expect(Buffer.byteLength(raw)).toBeLessThan(65 * 1024);
     const names = JSON.parse(raw).result.tools.map((tool: { name: string }) => tool.name);
     expect(names).toEqual(expect.arrayContaining([
       ...FAMILY_HISTORY_CONTROL_TOOLS.map(tool => tool.name),
@@ -290,8 +290,13 @@ describe("Family History MCP wire budgets and write-free reads", () => {
     const uploadJson = JSON.stringify(newUploadRows);
     // Each new row is present in structuredContent and in the text for legacy clients.
     const addedBytes = Buffer.byteLength(uploadJson) + Buffer.byteLength(JSON.stringify(uploadJson)) - 6;
+    const searchCoverageRows = index.result.structuredContent.tools.filter((tool: { name: string }) =>
+      ["family_history_search_coverage", "family_history_get_search_attempt", "family_history_reserve_search", "family_history_record_search"].includes(tool.name));
+    const searchCoverageJson = JSON.stringify(searchCoverageRows);
+    const searchCoverageAddedBytes = Buffer.byteLength(searchCoverageJson) + Buffer.byteLength(JSON.stringify(searchCoverageJson)) - 6;
     expect(addedBytes).toBeLessThanOrEqual(900);
-    expect(index.bytes - addedBytes).toBeLessThanOrEqual(9_600);
+    expect(searchCoverageAddedBytes).toBeLessThanOrEqual(1_400);
+    expect(index.bytes - addedBytes - searchCoverageAddedBytes).toBeLessThanOrEqual(9_600);
     const described = await ok(t, "family_history_describe_tools", { names: ["family_history_save_records", "save_person", "family_history_delete_everything"] });
     const [records, alias, invented] = described.result.structuredContent.tools;
     expect(records.inputSchema.properties).toHaveProperty("atomic");
@@ -612,7 +617,11 @@ describe("audit R2 regressions", () => {
     const listed: { name: string; inputSchema: ToolJson }[] = JSON.parse(await (await t.fetch("/mcp", rpc("tools/list", await accessToken()))).text()).result.tools;
     const outlined = listed.filter(tool => JSON.stringify(tool.inputSchema).includes("family_history_describe_tools"));
     expect(outlined.map(tool => tool.name)).toEqual(expect.arrayContaining(["family_history_save_complete_result", "family_history_save_records", "family_history_save_source_evidence"]));
-    const full = (await ok(t, "family_history_describe_tools", { names: outlined.map(tool => tool.name) })).result.structuredContent.tools;
+    const full: { inputSchema: ToolJson }[] = [];
+    for (let i = 0; i < outlined.length; i += 10) {
+      const batch = outlined.slice(i, i + 10);
+      full.push(...(await ok(t, "family_history_describe_tools", { names: batch.map(tool => tool.name) })).result.structuredContent.tools);
+    }
     for (const [index, tool] of outlined.entries()) {
       expect(tool.inputSchema.required ?? []).toEqual(full[index].inputSchema.required ?? []);
       for (const [key, property] of Object.entries<ToolJson>(full[index].inputSchema.properties)) {

@@ -13,6 +13,7 @@ export const EXPORT_TABLES = [
   "evidenceDecisions", "evidenceDecisionEvents",
   "queueItems", "queueActivity", "documents", "stories", "storyReviewEvents", "provisionalRelatives",
   "researchChecks", "historicalContext", "agentActivity", "mcpGrants", "mcpGrantHistory", "mcpCarriedRestrictions",
+  "researchLines", "lineMembers", "searchAttempts",
 ] as const satisfies readonly TableNames[];
 
 export type ExportTable = (typeof EXPORT_TABLES)[number];

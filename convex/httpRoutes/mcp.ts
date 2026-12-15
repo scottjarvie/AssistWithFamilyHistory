@@ -1,3 +1,12 @@
+import {
+  SEARCH_COMPLETENESS,
+  SEARCH_COVERAGE_DEFAULT_LIMIT,
+  SEARCH_COVERAGE_MAX_LIMIT,
+  SEARCH_METHODS,
+  SEARCH_OUTCOMES,
+  SEARCH_RANGE_KINDS,
+  SEARCH_SOURCE_STABILITIES,
+} from "../../lib/mcp/searchCoverage";
 import { REPORTED_MODEL_HEADERS, reportedModelFromCall, reportedModelFromHeaders, reportedModelFromMeta } from "../../lib/mcp/reportedModel";
 import { lookupRecordsSchema } from "../../lib/mcp/lookupRecords";
 import { storageWarningFor } from "../../lib/mcp/storageWarning";
@@ -495,7 +504,127 @@ const findingFields = {
     resultKind: z.enum(NEGATIVE_SEARCH_RESULTS),
     retryAfter: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional(),
   }).strict().optional(),
+  searchAttemptId: id.optional(),
 };
+
+const searchSubjectSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), personId: id }).strict(),
+  z.object({
+    kind: z.literal("line"),
+    lineId: id,
+    membershipRevision: z.number().int().min(1).optional(),
+    coveredPersonIds: z.array(id).min(1).max(200).optional(),
+  }).strict(),
+]);
+
+const searchRangeSchema = z.object({
+  kind: z.enum(SEARCH_RANGE_KINDS),
+  start: z.number().int().min(0).optional(),
+  end: z.number().int().min(0).optional(),
+  total: z.number().int().min(0).optional(),
+}).strict();
+
+const searchEventYearsSchema = z.object({
+  from: z.number().int().min(1000).max(2200).optional(),
+  to: z.number().int().min(1000).max(2200).optional(),
+}).strict();
+
+const searchSpecFields = {
+  question: z.string().trim().min(1).max(500),
+  site: z.string().trim().min(1).max(200).optional(),
+  repository: z.string().trim().min(1).max(200).optional(),
+  archive: z.string().trim().max(200).optional(),
+  collectionId: z.string().trim().max(200).optional(),
+  catalogId: z.string().trim().max(200).optional(),
+  title: z.string().trim().max(500).optional(),
+  author: z.string().trim().max(300).optional(),
+  edition: z.string().trim().max(200).optional(),
+  publicationYear: z.number().int().min(1400).max(2200).optional(),
+  volume: z.string().trim().max(120).optional(),
+  shelfmark: z.string().trim().max(200).optional(),
+  url: z.string().trim().max(2_000).optional(),
+  query: z.string().max(1_000).optional(),
+  variants: z.array(z.string().trim().min(1).max(160)).max(30).optional(),
+  filters: z.record(z.string().max(80), z.string().max(300)).optional(),
+  place: z.string().trim().max(300).optional(),
+  eventYears: searchEventYearsSchema.optional(),
+  searchMethod: z.enum(SEARCH_METHODS).optional(),
+  indexVersion: z.string().trim().max(120).optional(),
+  range: searchRangeSchema.optional(),
+  sourceStability: z.enum(SEARCH_SOURCE_STABILITIES).optional(),
+};
+
+const searchSpecSchema = z.object(searchSpecFields).strict().refine((value) => Boolean(value.site || value.repository), {
+  message: "Provide site or repository.",
+});
+
+const searchCoverageSchema = z.object({
+  personId: id.optional(),
+  lineId: id.optional(),
+  repository: z.string().trim().max(200).optional(),
+  site: z.string().trim().max(200).optional(),
+  outcome: z.enum(SEARCH_OUTCOMES).optional(),
+  fromDate: z.string().trim().max(64).optional(),
+  toDate: z.string().trim().max(64).optional(),
+  question: z.string().trim().max(500).optional(),
+  proposedSearch: z.object({
+    subject: searchSubjectSchema.optional(),
+    ...searchSpecFields,
+  }).strict().refine((value) => Boolean(value.site || value.repository), {
+    message: "Provide proposedSearch.site or proposedSearch.repository.",
+  }).optional(),
+  cursor: z.string().trim().max(500).optional(),
+  limit: z.number().int().min(1).max(SEARCH_COVERAGE_MAX_LIMIT).default(SEARCH_COVERAGE_DEFAULT_LIMIT).optional(),
+}).strict();
+
+const getSearchAttemptSchema = z.object({
+  attemptId: id,
+}).strict();
+
+const reserveSearchSchema = z.object({
+  operationId,
+  subject: searchSubjectSchema,
+  search: searchSpecSchema,
+  repeatReason: z.string().trim().min(1).max(500).optional(),
+  leaseTtlSeconds: z.number().int().min(60).max(1_800).optional(),
+}).strict();
+
+const searchResultSchema = z.object({
+  searchedAt: z.string().trim().min(10).max(64),
+  outcome: z.enum(SEARCH_OUTCOMES),
+  completeness: z.enum(SEARCH_COMPLETENESS).optional(),
+  inspectedCount: z.number().int().min(0).optional(),
+  inspectedStart: z.number().int().min(0).optional(),
+  inspectedEnd: z.number().int().min(0).optional(),
+  nextPage: z.number().int().min(1).optional(),
+  summary: z.string().trim().min(1).max(1_000),
+  supportingSourceIds: z.array(id).max(50).optional(),
+  supportingCitationIds: z.array(id).max(50).optional(),
+  contradictions: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+  coverageConfidence: z.number().int().min(1).max(10),
+  coverageConfidenceBasis: z.string().trim().min(1).max(1_000),
+  matchConfidence: z.number().int().min(1).max(10).optional(),
+  matchConfidenceBasis: z.string().trim().max(1_000).optional(),
+  retryAfter: z.string().trim().max(64).optional(),
+  retryReason: z.string().trim().max(500).optional(),
+  taskId: id.optional(),
+  findingId: id.optional(),
+  supersededAttemptId: id.optional(),
+  createFinding: z.boolean().optional(),
+  modelHint: z.string().max(160).optional(),
+  restrictedDetails: z.boolean().optional(),
+  privateThirdPartyNames: z.array(z.string().trim().min(2).max(120)).max(20).optional(),
+  coveredPersonIds: z.array(id).min(1).max(200).optional(),
+}).strict();
+
+const recordSearchSchema = z.object({
+  operationId,
+  leaseId: z.string().trim().min(1).max(160),
+  expectedRevision: z.number().int().min(1),
+  subject: searchSubjectSchema,
+  search: searchSpecSchema,
+  result: searchResultSchema,
+}).strict();
 const findingSave = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("create"), createKey, ...findingFields, entityType: findingFields.entityType.unwrap(), summary: findingFields.summary.unwrap() }).strict(),
   z.object({ mode: z.literal("update"), findingId: id, expectedUpdatedAt: z.number(), ...findingFields }).strict(),
@@ -1692,6 +1821,28 @@ export function createFamilyHistoryServer(
     inputSchema: withOperation(researchSave),
     annotations: writeSafe, outline: true,
   }, (input: any, reportedModel) => write("family_history_save_research_work", mcp.saveResearchWork, input, reportedModel));
+
+  registerTool("family_history_search_coverage", {
+    inputSchema: searchCoverageSchema,
+    annotations: readOnly, outline: true,
+  }, (input: any) => read("family_history_search_coverage", () =>
+    actionCtx.runQuery(internal.searchCoverage.searchCoverage, { principal, grantId, input })));
+
+  registerTool("family_history_get_search_attempt", {
+    inputSchema: getSearchAttemptSchema,
+    annotations: readOnly,
+  }, ({ attemptId }: { attemptId: string }) => read("family_history_get_search_attempt", () =>
+    actionCtx.runQuery(internal.searchCoverage.getSearchAttempt, { principal, grantId, attemptId })));
+
+  registerTool("family_history_reserve_search", {
+    inputSchema: reserveSearchSchema,
+    annotations: writeSafe, outline: true,
+  }, (input: any, reportedModel) => write("family_history_reserve_search", internal.searchCoverage.reserveSearch, input, reportedModel));
+
+  registerTool("family_history_record_search", {
+    inputSchema: recordSearchSchema,
+    annotations: writeSafe, outline: true,
+  }, (input: any, reportedModel) => write("family_history_record_search", internal.searchCoverage.recordSearch, input, reportedModel));
 
   registerTool("family_history_save_story_work", {
     inputSchema: withOperation(storySave),

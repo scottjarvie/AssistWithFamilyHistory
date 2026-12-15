@@ -236,8 +236,8 @@ describe("stateless Family History MCP transport", () => {
     const response = await t.fetch("/mcp", request("tools/list"));
     expect(response.status).toBe(200);
     const raw = await response.text();
-    // Two-tier discovery keeps the full list under 58 KB with every tool present.
-    expect(Buffer.byteLength(raw)).toBeLessThan(58 * 1024);
+    // Two-tier discovery keeps the full list under 65 KB with all 43 canonical tools present.
+    expect(Buffer.byteLength(raw)).toBeLessThan(65 * 1024);
     const { result } = parseWire(raw);
     const allowedKeys = ["tools", "nextCursor", "_meta", "instructions"];
     // The modern wire codec requires these standard result/cache fields.
@@ -253,7 +253,7 @@ describe("stateless Family History MCP transport", () => {
     const treeBytes = tools.filter(tool => treeTools.has(tool.name))
       .reduce((bytes, tool) => bytes + Buffer.byteLength(JSON.stringify(tool)) + 1, 0);
     expect(treeBytes).toBeLessThanOrEqual(2_700);
-    expect(Buffer.byteLength(raw) - treeBytes).toBeLessThan(58 * 1024 - 2_000);
+    expect(Buffer.byteLength(raw) - treeBytes).toBeLessThan(65 * 1024 - 2_000);
     const catalog: [string, boolean][] = [
       ["family_history_connection", true],
       ["family_history_limit_connection", false],
@@ -283,6 +283,10 @@ describe("stateless Family History MCP transport", () => {
       ["family_history_save_event", false],
       ["family_history_save_source_evidence", false],
       ["family_history_save_research_work", false],
+      ["family_history_search_coverage", true],
+      ["family_history_get_search_attempt", true],
+      ["family_history_reserve_search", false],
+      ["family_history_record_search", false],
       ["family_history_save_story_work", false],
       ["family_history_unpublish_story", false],
       ["family_history_save_records", false],
@@ -332,20 +336,25 @@ describe("stateless Family History MCP transport", () => {
     // family_history_describe_tools so every constraint stays fingerprinted.
     const outlined = tools.filter(tool => typeof tool.inputSchema.description === "string" && tool.inputSchema.description.startsWith("Outline:")).map(tool => tool.name);
     expect(outlined.sort()).toEqual(["family_history_add_source_content", "family_history_add_source_contents_batch",
-      "family_history_begin_evidence_uploads_batch", "family_history_import_tree_batch", "family_history_lookup_records", "family_history_save_complete_result", "family_history_save_records", "family_history_save_research_work", "family_history_save_source_evidence"]);
-    const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined } }, "family_history_describe_tools"));
-    for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
-      const { $defs, ...root } = full.inputSchema;
-      const expanded = JSON.stringify(root, (key, value) => {
-        if (key === "$schema" || (key === "description" && typeof value === "string")) return undefined;
-        return value?.$ref ? $defs?.[value.$ref.slice("#/$defs/".length)] : value;
-      });
-      schemaDigests[full.name] = createHash("sha256").update(expanded).digest("hex");
+      "family_history_begin_evidence_uploads_batch", "family_history_import_tree_batch", "family_history_lookup_records",
+      "family_history_record_search", "family_history_reserve_search",
+      "family_history_save_complete_result", "family_history_save_records", "family_history_save_research_work", "family_history_save_source_evidence",
+      "family_history_search_coverage"]);
+    for (let i = 0; i < outlined.length; i += 10) {
+      const described = await t.fetch("/mcp", modernRequest("tools/call", token, { name: "family_history_describe_tools", arguments: { names: outlined.slice(i, i + 10) } }, "family_history_describe_tools"));
+      for (const full of (await described.json()).result.structuredContent.tools as { name: string; inputSchema: Record<string, unknown> & { $defs?: Record<string, unknown> } }[]) {
+        const { $defs, ...root } = full.inputSchema;
+        const expanded = JSON.stringify(root, (key, value) => {
+          if (key === "$schema" || (key === "description" && typeof value === "string")) return undefined;
+          return value?.$ref ? $defs?.[value.$ref.slice("#/$defs/".length)] : value;
+        });
+        schemaDigests[full.name] = createHash("sha256").update(expanded).digest("hex");
+      }
     }
     // Fingerprint of all pre-compaction inputs, excluding prose and expanding
     // local references. This pins required keys, enums, and every constraint.
     expect(createHash("sha256").update(JSON.stringify(schemaDigests)).digest("hex"))
-      .toBe("bb5d934738673247fee1fbbf02be23fdb2b42b3bcd663ce7eb2b0ea335461d79");
+      .toBe("bffb8d9ce4d3fa843033d02bf3b08b72df0edb4a03fdecd6efa4aefeabc8fa58");
 
     const discover = await t.fetch("/mcp", request("server/discover"));
     expect(discover.status).toBe(200);

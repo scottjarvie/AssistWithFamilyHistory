@@ -43,6 +43,7 @@ import { countsReady, ownerTableCounter, type CountTable } from "./vaultCounts";
 import { appendPersonHistory, changedPersonFields, savesPerson } from "./personHistory";
 import { assertGrantPermits } from "./mcpGrants";
 import { personWithinGrantBoundary } from "../lib/mcp/authorize";
+import { backfillLegacyNegativeSearchRow } from "./searchCoverage";
 
 const principalValidator = v.object({
   issuer: v.string(),
@@ -1569,6 +1570,17 @@ async function saveResearchRecord(
         findingId = (await owned(ctx, "researchLog", mapping.recordId, owner, "Research finding"))._id;
       } else {
         await assertOwnedFindingTarget(ctx, owner, finding.entityType, finding.entityId);
+        let linkedOutputRefs = finding.outputRefs ? [...finding.outputRefs] : undefined;
+        if (finding.searchAttemptId) {
+          const attempt = await owned(ctx, "searchAttempts", finding.searchAttemptId, owner, "Search attempt");
+          if (boundary && boundary.kind !== "whole_workspace") {
+            if (!attempt.coveredPersonIds.every((pid) => personWithinGrantBoundary(boundary, String(pid)))) {
+              throwOutsideGrantBoundary();
+            }
+          }
+          const ref = `searchAttempt:${String(attempt._id)}`;
+          linkedOutputRefs = linkedOutputRefs ? [...new Set([...linkedOutputRefs, ref])] : [ref];
+        }
         findingId = await ctx.db.insert("researchLog", {
           vaultOwnerId: owner,
           entityType: finding.entityType,
@@ -1577,7 +1589,7 @@ async function saveResearchRecord(
           status: finding.status ?? "done",
           summary: finding.summary,
           details: cleanText(finding.details, "research finding details", FAMILY_HISTORY_MCP_LIMITS.notes),
-          outputRefs: finding.outputRefs,
+          outputRefs: linkedOutputRefs,
           negativeSearch: finding.negativeSearch,
           // Self-reported and untrusted: a client can name any model it likes,
           // or none. It is kept because a person may find it useful to see, and
@@ -1591,6 +1603,10 @@ async function saveResearchRecord(
           completedAt: (finding.status ?? "done") === "done" ? now : undefined,
         });
         await rememberRecord(ctx, owner, "research_log", key, String(findingId));
+        if (finding.negativeSearch && !finding.searchAttemptId) {
+          const insertedFinding = await ctx.db.get(findingId);
+          if (insertedFinding) await backfillLegacyNegativeSearchRow(ctx, insertedFinding);
+        }
         created = true;
       }
     } else {
@@ -1603,11 +1619,26 @@ async function saveResearchRecord(
         finding.entityId ?? (row.entityId ? String(row.entityId) : undefined),
       );
       const patch = pickDefined(finding, ["entityType", "entityId", "activityType", "status", "summary", "details", "outputRefs", "model", "negativeSearch"]);
+      if (finding.searchAttemptId) {
+        const attempt = await owned(ctx, "searchAttempts", finding.searchAttemptId, owner, "Search attempt");
+        if (boundary && boundary.kind !== "whole_workspace") {
+          if (!attempt.coveredPersonIds.every((pid) => personWithinGrantBoundary(boundary, String(pid)))) {
+            throwOutsideGrantBoundary();
+          }
+        }
+        const ref = `searchAttempt:${String(attempt._id)}`;
+        const existingRefs = (patch.outputRefs as string[] | undefined) ?? row.outputRefs ?? [];
+        patch.outputRefs = [...new Set([...existingRefs, ref])];
+      }
       // Still self-reported on a correction, and still bounded. A correction can
       // never rewrite `creationProvenance`: who first wrote a record is not a
       // field a later caller gets to edit.
       if (patch.model !== undefined) patch.model = cleanText(patch.model, "finding.model (self-reported)", FAMILY_HISTORY_MCP_LIMITS.shortText);
       await ctx.db.patch(row._id, { ...patch, completedAt: finding.status === "done" ? now : row.completedAt, updatedAt: now });
+      if (finding.negativeSearch && !finding.searchAttemptId) {
+        const updatedFinding = await ctx.db.get(row._id);
+        if (updatedFinding) await backfillLegacyNegativeSearchRow(ctx, updatedFinding);
+      }
       findingId = row._id;
     }
     result.finding = { id: findingId, created };
