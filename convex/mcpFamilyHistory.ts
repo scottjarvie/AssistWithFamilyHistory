@@ -1569,6 +1569,17 @@ async function saveResearchRecord(
         findingId = (await owned(ctx, "researchLog", mapping.recordId, owner, "Research finding"))._id;
       } else {
         await assertOwnedFindingTarget(ctx, owner, finding.entityType, finding.entityId);
+        let linkedOutputRefs = finding.outputRefs ? [...finding.outputRefs] : undefined;
+        if (finding.searchAttemptId) {
+          const attempt = await owned(ctx, "searchAttempts", finding.searchAttemptId, owner, "Search attempt");
+          if (boundary && boundary.kind !== "whole_workspace") {
+            if (!attempt.coveredPersonIds.every((pid) => personWithinGrantBoundary(boundary, String(pid)))) {
+              throwOutsideGrantBoundary();
+            }
+          }
+          const ref = `searchAttempt:${String(attempt._id)}`;
+          linkedOutputRefs = linkedOutputRefs ? [...new Set([...linkedOutputRefs, ref])] : [ref];
+        }
         findingId = await ctx.db.insert("researchLog", {
           vaultOwnerId: owner,
           entityType: finding.entityType,
@@ -1577,7 +1588,7 @@ async function saveResearchRecord(
           status: finding.status ?? "done",
           summary: finding.summary,
           details: cleanText(finding.details, "research finding details", FAMILY_HISTORY_MCP_LIMITS.notes),
-          outputRefs: finding.outputRefs,
+          outputRefs: linkedOutputRefs,
           negativeSearch: finding.negativeSearch,
           // Self-reported and untrusted: a client can name any model it likes,
           // or none. It is kept because a person may find it useful to see, and
@@ -1603,6 +1614,17 @@ async function saveResearchRecord(
         finding.entityId ?? (row.entityId ? String(row.entityId) : undefined),
       );
       const patch = pickDefined(finding, ["entityType", "entityId", "activityType", "status", "summary", "details", "outputRefs", "model", "negativeSearch"]);
+      if (finding.searchAttemptId) {
+        const attempt = await owned(ctx, "searchAttempts", finding.searchAttemptId, owner, "Search attempt");
+        if (boundary && boundary.kind !== "whole_workspace") {
+          if (!attempt.coveredPersonIds.every((pid) => personWithinGrantBoundary(boundary, String(pid)))) {
+            throwOutsideGrantBoundary();
+          }
+        }
+        const ref = `searchAttempt:${String(attempt._id)}`;
+        const existingRefs = (patch.outputRefs as string[] | undefined) ?? row.outputRefs ?? [];
+        patch.outputRefs = [...new Set([...existingRefs, ref])];
+      }
       // Still self-reported on a correction, and still bounded. A correction can
       // never rewrite `creationProvenance`: who first wrote a record is not a
       // field a later caller gets to edit.

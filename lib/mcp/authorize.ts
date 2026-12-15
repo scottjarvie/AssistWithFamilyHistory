@@ -415,6 +415,37 @@ export function namedRecordsInInput(toolName: string, input: unknown): NamedReco
       collectResearchIds(found, args);
       break;
     }
+    case "family_history_search_coverage": {
+      const pid = nonEmptyId(args.personId);
+      const lid = nonEmptyId(args.lineId);
+      if (pid) found.personIds.push(pid);
+      else if (!lid) found.unattributable = true;
+      if (args.proposedSearch?.subject?.kind === "person") {
+        const proposedPid = nonEmptyId(args.proposedSearch.subject.personId);
+        if (proposedPid) found.personIds.push(proposedPid);
+        else found.unattributable = true;
+      }
+      break;
+    }
+    case "family_history_get_search_attempt": {
+      // Attempt ownership and every covered person are verified authoritatively in Convex
+      // (`getSearchAttempt`), denying mixed-scope records while refusing queue_only outright.
+      break;
+    }
+    case "family_history_reserve_search":
+    case "family_history_record_search": {
+      if (args.subject?.kind === "person") {
+        const pid = nonEmptyId(args.subject.personId);
+        if (pid) found.personIds.push(pid);
+        else found.unattributable = true;
+      } else if (args.subject?.kind === "line") {
+        // Line members are verified authoritatively in Convex (mixed-scope lines are denied).
+        if (!nonEmptyId(args.subject.lineId)) found.unattributable = true;
+      } else {
+        found.unattributable = true;
+      }
+      break;
+    }
     case "family_history_save_story_work": {
       collectStoryIds(found, args);
       break;
@@ -588,6 +619,11 @@ export function decideToolAccess(params: {
   // (scopes), never record boundaries such as queue_only or selected_people.
   if (!tool.activeGrantOnly && !effectiveScopes(grant).includes(tool.requiredScope)) return {
     ...refusal("SCOPE_NOT_GRANTED"), message: `Missing power: ${tool.requiredScope}. Only the person can restore it.`,
+    recovery: `Only the person can restore this power at ${CONNECTION_SETTINGS_URL}.`,
+  };
+  if (tool.name === "family_history_reserve_search" && !effectiveScopes(grant).includes("family_history:context:read")) return {
+    ...refusal("SCOPE_NOT_GRANTED"),
+    message: "Missing power: family_history:context:read. Only the person can restore it.",
     recovery: `Only the person can restore this power at ${CONNECTION_SETTINGS_URL}.`,
   };
 

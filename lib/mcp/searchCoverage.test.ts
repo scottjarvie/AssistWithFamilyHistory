@@ -1,0 +1,251 @@
+import { describe, expect, test } from "vitest";
+import {
+  cleanSearchUrl,
+  computeCoverageCursorScopeHash,
+  computeSearchFingerprint,
+  decodeCoverageCursor,
+  DEFAULT_MUTABLE_REFRESH_MS,
+  encodeCoverageCursor,
+  evaluateSearchReuse,
+  parseSearchedAtWithOffset,
+  redactPrivateThirdParties,
+  sanitizeSearchQuery,
+  type SearchSpecification,
+} from "./searchCoverage";
+
+const BASE_SPEC: SearchSpecification = {
+  subject: { kind: "person", personId: "person_1" },
+  question: "Find 1880-1885 parish baptism entry",
+  site: "FamilySearch",
+  collectionId: "FS-PARISH-1880",
+  url: "https://www.FamilySearch.org/search/record/results?q.surname=Jarvie&utm_source=email&fbclid=abc123",
+  query: '"Jarvie" AND bapt*',
+  eventYears: { from: 1880, to: 1885 },
+  searchMethod: "index_query",
+  indexVersion: "2026.1",
+};
+
+describe("cleanSearchUrl", () => {
+  test("strips tracking parameters and normalizes host, port, and query order", () => {
+    const a = cleanSearchUrl("https://WWW.FamilySearch.org:443/search/records/?b=2&utm_medium=social&a=1&gclid=xyz#section");
+    const b = cleanSearchUrl("https://www.familysearch.org/search/records?a=1&b=2&ref=nav");
+    expect(a).toBe("https://www.familysearch.org/search/records?a=1&b=2");
+    expect(a).toBe(b);
+  });
+
+  test("rejects embedded credentials, signed URLs, cookies, and non-http protocols", () => {
+    expect(() => cleanSearchUrl("https://user:pass@archive.org/book")).toThrow(/credentials/i);
+    expect(() => cleanSearchUrl("https://s3.amazonaws.com/bucket/img.jpg?X-Amz-Signature=deadbeef")).toThrow(/signed or credential/i);
+    expect(() => cleanSearchUrl("https://example.org/search?access_token=secret123")).toThrow(/signed or credential/i);
+    expect(() => cleanSearchUrl("https://example.org/search?cookie=sid%3D1")).toThrow(/signed or credential/i);
+    expect(() => cleanSearchUrl("https://example.org/search#id_token=jwt")).toThrow(/signed or credential/i);
+    expect(() => cleanSearchUrl("javascript:alert(1)")).toThrow(/http or https/i);
+  });
+});
+
+describe("sanitizeSearchQuery", () => {
+  test("preserves quotes, wildcards, and accent-sensitive spellings", () => {
+    expect(sanitizeSearchQuery('  "Müller" OR Jarv* ?e  ')).toBe('"Müller" OR Jarv* ?e');
+    expect(sanitizeSearchQuery("Müller")).not.toBe(sanitizeSearchQuery("Muller"));
+  });
+
+  test("rejects cookie and authorization headers in query text", () => {
+    expect(() => sanitizeSearchQuery("Authorization: Bearer eyJhbGciOi")).toThrow(/cookies|authorization/i);
+    expect(() => sanitizeSearchQuery("Cookie: session=abc123")).toThrow(/cookies|authorization/i);
+  });
+});
+
+describe("computeSearchFingerprint", () => {
+  test("is deterministic across tracking params and filter key order", async () => {
+    const fp1 = await computeSearchFingerprint({
+      ...BASE_SPEC,
+      filters: { county: "Lanarkshire", parish: "Glasgow" },
+    });
+    const fp2 = await computeSearchFingerprint({
+      ...BASE_SPEC,
+      url: "https://www.familysearch.org/search/record/results?q.surname=Jarvie&utm_campaign=fall",
+      filters: { parish: "Glasgow", county: "Lanarkshire" },
+    });
+    expect(fp1.fingerprint).toBe(fp2.fingerprint);
+    expect(fp1.fingerprint).toMatch(/^v1_[0-9a-f]{64}$/);
+  });
+
+  test("produces distinct fingerprints for spelling variants, wider year ranges, accent differences, and newer index versions", async () => {
+    const base = await computeSearchFingerprint(BASE_SPEC);
+    const variantSpelling = await computeSearchFingerprint({ ...BASE_SPEC, query: '"Jarvey" AND bapt*' });
+    const widerYears = await computeSearchFingerprint({ ...BASE_SPEC, eventYears: { from: 1875, to: 1890 } });
+    const newerIndex = await computeSearchFingerprint({ ...BASE_SPEC, indexVersion: "2026.2" });
+    const accented = await computeSearchFingerprint({ ...BASE_SPEC, query: '"Järvie" AND bapt*' });
+
+    expect(variantSpelling.fingerprint).not.toBe(base.fingerprint);
+    expect(widerYears.fingerprint).not.toBe(base.fingerprint);
+    expect(newerIndex.fingerprint).not.toBe(base.fingerprint);
+    expect(accented.fingerprint).not.toBe(base.fingerprint);
+  });
+
+  test("infers fixed_edition stability for published books without mutable indexVersion", async () => {
+    const book = await computeSearchFingerprint({
+      subject: { kind: "person", personId: "person_1" },
+      question: "Check printed parish transcript",
+      site: "Internet Archive",
+      title: "Registers of Glasgow",
+      edition: "1st ed.",
+      publicationYear: 1904,
+      shelfmark: "CS477.G5",
+      searchMethod: "book_scan",
+    });
+    expect(book.sourceStability).toBe("fixed_edition");
+  });
+});
+
+describe("evaluateSearchReuse", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+
+  test("reuses complete fresh mutable index search, expires after 90 days, and allows deliberate repeat", () => {
+    const fresh = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_1",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: "2026-12-01T12:00:00Z",
+        searchedAtMs: now - 14 * 86_400_000,
+        sourceStability: "mutable_index",
+        coverageConfidence: 9,
+      },
+    });
+    expect(fresh.decision).toBe("reuse");
+    expect(fresh.countedAsCoverage).toBe(true);
+
+    const deliberate = evaluateSearchReuse({
+      now,
+      repeatReason: "New conflicting birth date from census",
+      latest: {
+        attemptId: "att_1",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: "2026-12-01T12:00:00Z",
+        searchedAtMs: now - 14 * 86_400_000,
+        sourceStability: "mutable_index",
+        coverageConfidence: 9,
+      },
+    });
+    expect(deliberate.decision).toBe("proceed");
+
+    const stale = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_1",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: "2026-08-01T12:00:00Z",
+        searchedAtMs: now - DEFAULT_MUTABLE_REFRESH_MS - 1_000,
+        sourceStability: "mutable_index",
+        coverageConfidence: 9,
+      },
+    });
+    expect(stale.decision).toBe("proceed");
+    if (stale.decision === "proceed") {
+      expect(stale.staleReason).toBe("mutable_index_refresh_window_elapsed");
+    }
+  });
+
+  test("does not expire fixed book editions merely with time", () => {
+    const oldBook = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_book",
+        outcome: "not_found",
+        completeness: "complete",
+        searchedAt: "2025-01-01T12:00:00Z",
+        searchedAtMs: now - 500 * 86_400_000,
+        sourceStability: "fixed_edition",
+        coverageConfidence: 10,
+      },
+    });
+    expect(oldBook.decision).toBe("reuse");
+    expect(oldBook.countedAsCoverage).toBe(true);
+  });
+
+  test("resumes partial scans at nextPage instead of skipping", () => {
+    const partial = evaluateSearchReuse({
+      now,
+      latest: {
+        attemptId: "att_partial",
+        outcome: "partial",
+        completeness: "partial",
+        searchedAt: "2026-12-14T12:00:00Z",
+        searchedAtMs: now - 86_400_000,
+        sourceStability: "fixed_edition",
+        coverageConfidence: 4,
+        inspectedEnd: 40,
+        nextPage: 41,
+      },
+    });
+    expect(partial.decision).toBe("proceed");
+    expect(partial.countedAsCoverage).toBe(false);
+    if (partial.decision === "proceed") {
+      expect(partial.resumeFromPage).toBe(41);
+    }
+  });
+
+  test("never counts paywalled, unavailable, or error attempts as coverage", () => {
+    for (const outcome of ["paywalled", "unavailable", "error"] as const) {
+      const blocked = evaluateSearchReuse({
+        now,
+        latest: {
+          attemptId: `att_${outcome}`,
+          outcome,
+          completeness: "unknown",
+          searchedAt: "2026-12-15T11:00:00Z",
+          searchedAtMs: now - 3_600_000,
+          sourceStability: "mutable_index",
+          coverageConfidence: 1,
+          retryAfter: "2026-12-16T12:00:00Z",
+          retryReason: "Requires subscription or temporary outage",
+        },
+      });
+      expect(blocked.decision).toBe("retry_after");
+      expect(blocked.countedAsCoverage).toBe(false);
+    }
+  });
+
+  test("handles active lease as busy and recovers expired lease as incomplete", () => {
+    const busy = evaluateSearchReuse({
+      now,
+      lease: { status: "active", leaseExpiresAt: now + 60_000 },
+    });
+    expect(busy.decision).toBe("busy");
+
+    const expired = evaluateSearchReuse({
+      now,
+      lease: { status: "active", leaseExpiresAt: now - 1_000 },
+    });
+    expect(expired.decision).toBe("proceed");
+    if (expired.decision === "proceed") {
+      expect(expired.recoveredExpiredLease).toBe(true);
+    }
+  });
+});
+
+describe("date offset, redaction, and scope-bound cursors", () => {
+  test("requires explicit timezone offset on searchedAt", () => {
+    const parsed = parseSearchedAtWithOffset("2026-12-15T12:00:00-07:00");
+    expect(parsed.timezoneOffset).toBe("-07:00");
+    expect(() => parseSearchedAtWithOffset("2026-12-15T12:00:00")).toThrow(/timezone offset/i);
+  });
+
+  test("redacts private third-party names", () => {
+    expect(redactPrivateThirdParties("Mentioned Jane Living in margin", ["Jane Living"])).toBe(
+      "Mentioned [REDACTED_PRIVATE_PERSON] in margin",
+    );
+  });
+
+  test("binds pagination cursors to query scope and filters", async () => {
+    const hashA = await computeCoverageCursorScopeHash({ owner: "u1", personId: "p1", site: "familysearch" });
+    const hashB = await computeCoverageCursorScopeHash({ owner: "u1", personId: "p1", site: "ancestry" });
+    const cursor = encodeCoverageCursor(hashA, 20);
+    expect(decodeCoverageCursor(cursor, hashA)).toBe(20);
+    expect(() => decodeCoverageCursor(cursor, hashB)).toThrow(/scope and filters/i);
+  });
+});
