@@ -1,4 +1,7 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
+import nextConfig from "../../next.config";
 import { NextRequest, type NextFetchEvent } from "next/server";
 import {
   isSignedOutQueuePulseRead,
@@ -117,6 +120,58 @@ describe("signed-out vault page proxy", () => {
       expect(state.protect).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["/people", "/app/people"],
+    ["/queue", "/app/queue"],
+    ["/research", "/app/research"],
+    ["/me", "/app/me"],
+    ["/stats", "/app/me"],
+    ["/sources", "/app/atlas?view=xray"],
+    ["/sources?view=timeline", "/app/atlas?view=timeline"],
+  ])("keeps %s on the same origin through workspace sign-in", async (alias, target) => {
+    const origin = "https://synthetic.example";
+    const url = new URL(alias, origin);
+    url.searchParams.set("q", "Smith & Jones + 1");
+    const response = await unstable_getResponseFromNextConfig({ url: url.href, nextConfig });
+    expect(response.status).toBe(307);
+    expect(response.headers.has("set-cookie")).toBe(false);
+    const destination = new URL(response.headers.get("location")!, origin);
+    const expected = new URL(target, origin);
+    expected.searchParams.set("q", url.searchParams.get("q")!);
+    destination.searchParams.sort();
+    expected.searchParams.sort();
+    expect(destination.href).toBe(expected.href);
+
+    const proxy = await loadProxy();
+    const read = () => proxy(new NextRequest(destination), {} as NextFetchEvent);
+    const signIn = new URL((await read())!.headers.get("location")!);
+    expect(signIn.pathname).toBe("/sign-in");
+    expect(signIn.searchParams.get("redirect_url")).toBe(destination.href);
+    state.userId = "user_synthetic";
+    expect(await read()).toBeUndefined();
+    expect(state.protect).toHaveBeenCalledOnce();
+  });
+
+  it("leaves public routes, missing pages and nested paths alone", async () => {
+    for (const path of ["/", "/ai", "/queue/suggestions", "/people/foo", "/lists", "/app/people"]) {
+      const url = `https://synthetic.example${path}`;
+      const response = await unstable_getResponseFromNextConfig({ url, nextConfig });
+      expect(response.headers.get("location")).toBeNull();
+    }
+  });
+
+  it("preserves a signed-out bookmark through the local Clerk adapter", async () => {
+    const { localLiveProxy } = await import("../../lib/localLiveAuth");
+    const path = "/app/people?q=Smith&tag=a&tag=b";
+    const response = await localLiveProxy(new NextRequest("http://localhost:3444" + path, {
+      headers: { host: "127.0.0.1:3444" },
+    }));
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("redirect_url")).toBe("http://127.0.0.1:3444" + path);
+  });
 
   it("keeps a signed-in vault read on auth.protect()", async () => {
     state.userId = "user_synthetic";

@@ -6,6 +6,15 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
+      // Exact bookmarks only. Clerk handles the protected destination and return URL.
+      ...["people", "queue", "research", "me"].map(page => ({
+        source: `/${page}`, destination: `/app/${page}`, permanent: false,
+      })),
+      { source: "/stats", destination: "/app/me", permanent: false },
+      // Match the dashboard's Sources link unless the bookmark specifies a view.
+      { source: "/sources", destination: "/app/atlas?view=xray", permanent: false,
+        missing: [{ type: "query", key: "view" }] },
+      { source: "/sources", destination: "/app/atlas", permanent: false },
       ...AI_SETUP_ALIASES.map(source => ({ source, destination: AI_SETUP_PATH, permanent: true })),
     ];
   },
