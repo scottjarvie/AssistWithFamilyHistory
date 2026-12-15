@@ -18,7 +18,9 @@ export type CollectionFacet = {
 
 const rail = "collection-strip min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
 const touchHeight = "min-h-11";
-const pill = `inline-flex ${touchHeight} max-w-[min(14rem,100%)] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
+const pillBase = `inline-flex ${touchHeight} items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
+/** Standalone chips keep their size and scroll; a chosen facet chip (label + remove) is sized by `.collection-chip`. */
+const pill = `${pillBase} max-w-[min(14rem,100%)] shrink-0`;
 const idle = "border-edge bg-card text-muted-foreground hover:text-foreground";
 const selected = "border-primary bg-secondary font-medium text-foreground";
 
@@ -83,15 +85,15 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
             const chosen = Boolean(values[facet.key]);
             const expanded = openKey === facet.key;
             const label = chosen ? `${facet.label}: ${valueLabel(facet)}` : facet.label;
-            return <span key={facet.key} className="collection-chip inline-flex min-w-0 max-w-full shrink-0 items-center">
+            return <span key={facet.key} className={chosen ? "collection-chip inline-flex items-center" : "inline-flex shrink-0 items-center"}>
               <button type="button" id={`${id}-category-${facet.key}`} aria-expanded={expanded}
                 aria-controls={expanded ? `${id}-options` : undefined}
                 onClick={() => { setOpenKey(expanded ? null : facet.key); setOptionQuery(""); }}
-                className={`${pill} ${chosen || expanded ? selected : idle} ${chosen ? "min-w-0 shrink rounded-r-none border-r-0 pr-2" : ""}`}>
+                className={chosen ? `${pillBase} ${selected} collection-chip-label rounded-r-none border-r-0 pr-2` : `${pill} ${expanded ? selected : idle}`}>
                 <span title={label} className="min-w-0 truncate">{label}</span>
                 <ChevronDown aria-hidden="true" className={`size-3.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
               </button>
-              {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} ${selected} min-w-11 justify-center rounded-l-none px-2`}>
+              {chosen && <SafeLink href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pillBase} ${selected} collection-chip-remove min-w-11 shrink-0 justify-center rounded-l-none px-2`}>
                 <X aria-hidden="true" className="size-3.5" />
               </SafeLink>}
             </span>;

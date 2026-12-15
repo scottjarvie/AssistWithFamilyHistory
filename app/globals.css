@@ -564,7 +564,9 @@ h1 em, h2 em {color:var(--primary);font-family:var(--font-newsreader),Georgia,se
 /* Room for whole focus rings at both edges, and scroll-into-view clearance. */
 .collection-strip { min-width: 0; max-width: 100%; padding: .25rem; scroll-padding-inline: 1rem; }
 /* An active chip and its 44px remove button always fit the strip; only the label gives way. */
-.collection-chip > a { flex: none; }
+.collection-chip { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.collection-chip > .collection-chip-label { flex: 0 1 auto; min-width: 0; max-width: 14rem; }
+.collection-chip > .collection-chip-remove { flex: none; min-width: 2.75rem; }
 
 /* One-line connection address: sized to its own box from 320px up. */
 .fit-line { container-type: inline-size; min-width: 0; flex: 1 1 16rem; --fit-max: .875rem; --fit-chars: 40; --fit-pad: 1.25rem; }

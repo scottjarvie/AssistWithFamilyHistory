@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 
 /** Keep at least this much of the strip visible beside a revealed chip. */
-const MIN_CLEARANCE = 12;
+const MIN_CLEARANCE = 6;
+const MAX_CLEARANCE = 20;
 
 /**
  * Sideways chip strips reveal a focused chip only for keyboard focus.
@@ -65,11 +66,20 @@ export function revealChip(strip: HTMLElement, target: HTMLElement) {
     if (child === chip) continue;
     if (getComputedStyle(child).position === "sticky") sticky = Math.max(sticky, child.getBoundingClientRect().width);
   }
-  const clearance = Math.max(MIN_CLEARANCE, Math.min(rect.width / 2, 24));
-  const startEdge = box.left + sticky + clearance;
-  const endEdge = box.right - clearance;
+  const style = getComputedStyle(strip);
+  const padStart = parseFloat(style.paddingLeft) || 0;
+  const padEnd = parseFloat(style.paddingRight) || 0;
+  const innerStart = box.left + padStart + sticky;
+  const innerEnd = box.right - padEnd;
+  const room = innerEnd - innerStart;
+  // Adaptive clearance: generous beside small chips, never more than the space left over.
+  const clearance = Math.max(MIN_CLEARANCE, Math.min(MAX_CLEARANCE, Math.floor((room - rect.width) / 2)));
   let delta = 0;
-  if (rect.left < startEdge) delta = rect.left - startEdge;
-  else if (rect.right > endEdge) delta = Math.min(rect.right - endEdge, rect.left - startEdge);
+  if (rect.width + clearance * 2 > room) {
+    // A chip that (nearly) fills the strip: pin its start to the padding edge so its end,
+    // including the remove button and focus ring, lands inside the strip.
+    delta = rect.left - innerStart;
+  } else if (rect.left < innerStart + clearance) delta = rect.left - (innerStart + clearance);
+  else if (rect.right > innerEnd - clearance) delta = rect.right - (innerEnd - clearance);
   if (delta) strip.scrollLeft += delta;
 }

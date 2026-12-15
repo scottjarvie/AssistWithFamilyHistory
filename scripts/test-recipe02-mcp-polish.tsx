@@ -176,10 +176,10 @@ test("keyboard focus reveals a whole chip with clearance; pointer presses move t
   chip.parentElement = strip; early.parentElement = strip;
   style.set(finder, { display: "block", position: "sticky" } as CSSStyleDeclaration);
   revealChip(strip as unknown as HTMLElement, chip as unknown as HTMLElement);
-  assert.equal(strip.scrollLeft, 100 + (390 - (320 - 24)), "Tab brings the chip's end fully into view");
+  assert.equal(strip.scrollLeft, 100 + (390 - (320 - 20)), "Tab brings the chip's end fully into view");
   strip.scrollLeft = 100;
   revealChip(strip as unknown as HTMLElement, early as unknown as HTMLElement);
-  assert.equal(strip.scrollLeft, 100 - (112 + 24 - 60), "Shift+Tab clears the sticky finder");
+  assert.equal(strip.scrollLeft, 100 - (112 + 20 - 60), "Shift+Tab clears the sticky finder");
   const source = readFileSync("components/collections/useKeyboardReveal.ts", "utf8");
   assert.match(source, /pointerScroll = node\.scrollLeft/);
   assert.match(source, /document\.addEventListener\("keydown", onKeyDown, true\)/);
@@ -192,7 +192,33 @@ test("keyboard focus reveals a whole chip with clearance; pointer presses move t
   const tight = { scrollWidth: 900, clientWidth: 320, scrollLeft: 0, contains: () => true, children: [finder, wide], getBoundingClientRect: () => rect(0, 320) };
   wide.parentElement = tight;
   revealChip(tight as unknown as HTMLElement, wide as unknown as HTMLElement);
-  assert.equal(tight.scrollLeft, 500 - (112 + 24));
+  assert.equal(tight.scrollLeft, 500 - 112);
+  // Regression (R2 #4): a chip filling a 320px strip (4px padding each side) shows every pixel
+  // of its 44px remove button and focus ring, in both directions.
+  style.set("pad", { display: "flex", position: "static", paddingLeft: "4px", paddingRight: "4px" } as unknown as CSSStyleDeclaration);
+  for (const [from, label] of [[420, "Tab"], [-380, "Shift+Tab"]] as const) {
+    const full = { parentElement: null as unknown, getBoundingClientRect: () => rect(from, 312) };
+    const phone = { scrollWidth: 1200, clientWidth: 320, scrollLeft: 500, contains: () => true, children: [full], getBoundingClientRect: () => rect(0, 320) };
+    full.parentElement = phone;
+    style.set(phone, style.get("pad")!);
+    revealChip(phone as unknown as HTMLElement, full as unknown as HTMLElement);
+    const shownLeft = from - (phone.scrollLeft - 500);
+    assert.equal(shownLeft, 4, `${label}: chip starts at the padding edge`);
+    assert.ok(shownLeft + 312 <= 320 - 4, `${label}: remove button and ring end inside the strip`);
+  }
+  // No conflicting shrink-0 on the chosen chip or its label; only the remove button refuses to shrink.
+  const chipSource = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
+  const chosenChip = chipSource.match(/className=\{chosen \? "collection-chip[^"]*"/)?.[0] ?? "";
+  assert.ok(chosenChip, "chosen chip wrapper found");
+  assert.doesNotMatch(chosenChip, /shrink-0/);
+  const chosenLabel = chipSource.match(/className=\{chosen \? `\$\{pillBase\}[^`]*collection-chip-label[^`]*`/)?.[0] ?? "";
+  assert.ok(chosenLabel, "chosen label uses the base pill");
+  assert.doesNotMatch(chosenLabel, /shrink|max-w/);
+  assert.doesNotMatch(chipSource.match(/const pillBase = `[^`]*`/)?.[0] ?? "", /shrink/);
+  assert.match(chipSource, /collection-chip-remove min-w-11 shrink-0/);
+  assert.match(rule(".collection-chip"), /flex:\s*0 0 auto;\s*min-width:\s*0;\s*max-width:\s*100%/);
+  assert.match(rule(".collection-chip > .collection-chip-label"), /flex:\s*0 1 auto;\s*min-width:\s*0/);
+  assert.match(rule(".collection-chip > .collection-chip-remove"), /flex:\s*none;\s*min-width:\s*2\.75rem/);
 });
 
 test("filter strips keep Clear and its count beside, never crushing, the pills", () => {
@@ -202,9 +228,9 @@ test("filter strips keep Clear and its count beside, never crushing, the pills",
   // Regression (audit #4): Clear all wraps early so the strip gets its full width,
   // and an active chip plus its 44px remove button always fit inside the strip.
   assert.match(markup, /class="flex flex-1 basis-\[18rem\] collection-strip min-w-0 max-w-full/);
-  assert.match(markup, /<span class="collection-chip inline-flex min-w-0 max-w-full shrink-0 items-center"><button[^>]*class="[^"]*max-w-\[min\(14rem,100%\)\][^"]*min-w-0 shrink rounded-r-none/);
-  assert.match(markup, /aria-label="Remove Workflow filter" class="[^"]*shrink-0[^"]*min-w-11/);
-  assert.match(rule(".collection-chip > a"), /flex:\s*none/);
+  assert.match(markup, /<span class="collection-chip inline-flex items-center"><button[^>]*class="[^"]*collection-chip-label rounded-r-none/);
+  assert.match(markup, /aria-label="Remove Workflow filter" class="[^"]*collection-chip-remove min-w-11 shrink-0/);
+  assert.match(rule(".collection-chip > .collection-chip-remove"), /flex:\s*none/);
   assert.doesNotMatch(css, /\.collection-chip > \* \{[^}]*min-width/, "never strip the remove button's 44px minimum");
   assert.match(rule(".collection-strip"), /padding:\s*\.25rem/, "focus rings are not clipped at the strip edges");
   assert.match(markup, />Clear all<span class="figure[^"]*">2<span class="sr-only"> active<\/span><\/span><\/a>/);
