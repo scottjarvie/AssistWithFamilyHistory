@@ -1085,13 +1085,13 @@ export function AiConnectionCenter({
               type="button"
               variant="outline"
               onClick={copyBrief}
-              className="min-h-11 sm:w-auto"
+              className="min-h-11 shrink-0 self-start sm:w-auto"
             >
               <ClipboardCopy className="mr-2 h-4 w-4" aria-hidden="true" />
               {copied ? "Copied" : "Copy the brief"}
             </Button>
           </div>
-          <pre className="overflow-x-auto p-4 font-mono text-xs leading-6 text-foreground">
+          <pre className="min-w-0 max-w-full whitespace-pre-wrap p-4 font-mono text-xs leading-6 text-foreground [overflow-wrap:anywhere]">
             <code>{MANUAL_QUEUE_BRIEF}</code>
           </pre>
         </div>

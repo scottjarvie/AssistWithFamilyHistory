@@ -8,6 +8,7 @@ import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { collectionFilterHref } from "./filterHref";
+import { useKeyboardReveal } from "./useKeyboardReveal";
 
 export type CollectionFacet = {
   key: string; label: string; picker?: boolean; count?: number;
@@ -15,7 +16,7 @@ export type CollectionFacet = {
   options: { value: string; label: string; count?: number }[];
 };
 
-const rail = "min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
+const rail = "collection-strip min-w-0 max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain";
 const touchHeight = "min-h-11";
 const pill = `inline-flex ${touchHeight} max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`;
 const idle = "border-edge bg-card text-muted-foreground hover:text-foreground";
@@ -29,6 +30,8 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const id = useId();
   const router = useRouter();
   const searchInput = useRef<HTMLInputElement>(null);
+  const activeRail = useKeyboardReveal();
+  const optionRail = useKeyboardReveal();
   useEffect(() => { if (searchInput.current) searchInput.current.value=query; },[query]);
   const href = (patch: Record<string, string>) => collectionFilterHref(path, query, values, patch);
   // Links retain the committed search for new tabs and GET navigation.
@@ -54,6 +57,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const options = open ? findFilterOptions(open.options, optionQuery) : [];
   const valueLabel = (facet: CollectionFacet) => facet.options.find(option => option.value === values[facet.key])?.label ?? values[facet.key];
   const hiddenActive = active.filter(facet => facet.picker === false);
+  const activeCount = (hasQuery ? 1 : 0) + active.filter(facet => facet.kind !== "order").length;
 
   return <div className="collection-search mb-2 grid min-w-0 gap-2 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1fr)]">
     <form role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
@@ -66,12 +70,12 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
       ><SlidersHorizontal aria-hidden="true" className="size-4" /><span className="sr-only">Filters</span></Button></IconTip>}
     </form>
 
-    {(pickers.length > 0 || active.length > 0 || anyActive) && <div className={`min-w-0 items-center gap-2 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
-      <div className={`flex flex-1 ${rail}`}>
-        {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Search ${query}. Remove search filter`} title={query}>
+    {(pickers.length > 0 || active.length > 0 || anyActive) && <div role="group" className={`collection-filter-bar min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
+      <div ref={activeRail} className={`flex flex-1 basis-48 ${rail}`}>
+        {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Search ${query} — remove search filter`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span>{" "}<span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
-        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} ${selected}`} aria-label={`Remove ${facet.label} filter`}>
+        {hiddenActive.map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} className={`${pill} ${selected}`} aria-label={`${facet.label}: ${valueLabel(facet)} — remove ${facet.label} filter`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>)}
         {pickers.length > 0 && <div id={`${id}-categories`} role="group" aria-label={`Filter ${noun}`} className={mobileExpanded ? "contents" : "hidden md:contents"}>
@@ -93,14 +97,14 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
             </span>;
           })}
         </div>}
-        {!mobileExpanded && pickers.filter(facet => values[facet.key]).map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`${facet.label}: ${valueLabel(facet)}. Remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} ${selected} md:hidden`}>
+        {!mobileExpanded && pickers.filter(facet => values[facet.key]).map(facet => <SafeLink key={facet.key} href={href({ [facet.key]: "" })} onClick={keepTyped({ [facet.key]: "" })} aria-label={`${facet.label}: ${valueLabel(facet)} — remove ${facet.label} ${facet.kind === "order" ? "ordering" : "filter"}`} className={`${pill} ${selected} md:hidden`}>
           <span className="min-w-0 truncate">{facet.label}: {valueLabel(facet)}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>)}
       </div>
-      {anyActive && <SafeLink href={path} className={`inline-flex ${touchHeight} shrink-0 items-center whitespace-nowrap px-2 text-sm font-medium text-primary underline-offset-4 hover:underline`}>Clear all</SafeLink>}
+      {anyActive && <SafeLink href={path} className={`inline-flex ${touchHeight} shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-sm font-medium text-primary underline-offset-4 hover:underline`}>Clear all{activeCount > 0 && <span className="figure rounded-sm bg-secondary px-1.5 text-xs text-foreground">{activeCount}<span className="sr-only"> active</span></span>}</SafeLink>}
     </div>}
 
-    {open && <div id={`${id}-options`} role="group" aria-label={`${open.label} options`}
+    {open && <div ref={optionRail} id={`${id}-options`} role="group" aria-label={`${open.label} options`}
       className={`${mobileExpanded ? "flex" : "hidden md:flex"} ${rail} col-span-full border-l border-border pl-2`}
       onKeyDown={event => {
         if (event.key !== "Escape") return;

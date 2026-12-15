@@ -1,24 +1,46 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import { ProvenanceIcon } from "@/components/design";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
 import { SafeLink } from "@/components/layout/SafeLink";
-import type { CollectionColumn } from "./types";
+import type { CollectionColumn, CollectionRowProvenance } from "./types";
 import type { CollectionView } from "./useCollectionPreferences";
 
 const touchHeight = "min-h-11";
 
-function RecordLink({ href, children }: { href: string | null; children: ReactNode }) {
+/** Clicks on these never open or close a Peek: they do their own job. */
+const OWN_ACTION = "a,button,input,label,select,textarea,summary,details,[role=menu],[role=menuitem],[role=dialog],[contenteditable=true],[data-no-peek]";
+
+/** Only a click on the row's own surface toggles its Peek; links, controls and portaled panels keep theirs. */
+export function peekToggleAllowed(event: Pick<MouseEvent, "target" | "currentTarget" | "defaultPrevented">) {
+  if (event.defaultPrevented) return false;
+  const target = event.target as Element | null;
+  const surface = event.currentTarget as Element | null;
+  // Portaled content bubbles through React but is not inside the row's DOM.
+  if (!target || !surface || typeof target.closest !== "function" || !surface.contains(target)) return false;
+  const own = target.closest(OWN_ACTION);
+  return !own || !surface.contains(own);
+}
+
+/** Escape closes an open Peek unless a nearer dialog, menu or open disclosure is handling it. */
+export function peekClosesOnEscape(event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target">) {
+  if (event.key !== "Escape" || event.defaultPrevented) return false;
+  const target = event.target as Element | null;
+  return !target?.closest?.("[role=dialog],[role=menu],[role=listbox],details[open]");
+}
+
+function RecordLink({ href, children, className = "" }: { href: string | null; children: ReactNode; className?: string }) {
   return href ? (
-    <SafeLink href={href} className={`block ${touchHeight} text-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-primary hover:underline focus-visible:rounded-sm`}>
+    <SafeLink href={href} className={`block ${touchHeight} text-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-primary hover:underline focus-visible:rounded-sm ${className}`}>
       {children}
     </SafeLink>
-  ) : <div className="[overflow-wrap:anywhere]">{children}</div>;
+  ) : <div className={`[overflow-wrap:anywhere] ${className}`}>{children}</div>;
 }
 
 /** Same chosen fields in three recognisable presentations. Auto uses List on phones. */
-export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
+export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitle, rowHref, renderIdentity, renderDetail, renderActions, rowProvenance, imageSlot, select, identityLabel, primaryColumn, sortKey, descending, onSort }: {
   grouped: [string, Row[]][];
   columns: CollectionColumn<Row>[];
   view: CollectionView;
@@ -28,6 +50,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   renderIdentity: (row: Row) => ReactNode;
   renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
   renderActions?: (row: Row) => ReactNode;
+  rowProvenance?: (row: Row) => CollectionRowProvenance | null | undefined;
   imageSlot?: (row: Row) => ReactNode;
   select: (row: Row) => ReactNode;
   identityLabel: string;
@@ -36,6 +59,23 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   descending: boolean;
   onSort: (key: string) => void;
 }) {
+  const [peekKey, setPeekKey] = useState<string | null>(null);
+  const chevrons = useRef(new Map<string, HTMLButtonElement>());
+  const closePeek = useCallback((key: string) => {
+    setPeekKey(current => current === key ? null : current);
+    chevrons.current.get(key)?.focus();
+  }, []);
+  // Escape closes the open Peek wherever focus is, unless something nearer already handled it.
+  useEffect(() => {
+    if (!peekKey) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!peekClosesOnEscape(event)) return;
+      event.preventDefault();
+      closePeek(peekKey);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [peekKey, closePeek]);
   const picture = (row: Row, grid = false) => (
     <div className={`${grid ? "size-16" : "size-8"} text-primary`}>
       {imageSlot?.(row) || <ArchiveIllustration className="h-full w-full" />}
@@ -44,37 +84,57 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   const labelFor = (column: CollectionColumn<Row>, row: Row) => (
     typeof column.compactLabel === "function" ? column.compactLabel(row) : column.compactLabel ?? column.label
   );
-  const facts = (row: Row, fields: CollectionColumn<Row>[]) => {
+  const facts = (row: Row, fields: CollectionColumn<Row>[], className = "text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]") => {
     const presented = fields.map(column => ({
       column,
       content: column.compactRender ? column.compactRender(row) : column.render(row),
-    })).filter(({ content }) => content !== null && content !== undefined);
+    })).filter(({ content }) => content !== null && content !== undefined && content !== "");
     if (!presented.length) return null;
-    return <div className="text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+    return <div className={className}>
       {presented.map(({ column, content }, index) => {
         const mode = (typeof column.fact === "function" ? column.fact(row) : column.fact) || (column.numeric ? "suffix" : "bare");
         const label = labelFor(column, row);
         return <Fragment key={column.key}>
           {index > 0 && <span aria-hidden="true"> · </span>}
-          <span title={column.label}>
+          <span title={column.label} className="collection-row-fact">
             {mode === "prefix" && `${label} `}<span className="figure text-foreground">{content}</span>{mode === "suffix" && ` ${label}`}
           </span>
         </Fragment>;
       })}
     </div>;
   };
-  const quickLook = (row:Row, fields:CollectionColumn<Row>[]) => {
-    const detail=renderDetail?.(row,visibleColumnKeys);
-    return <>
-    {facts(row,fields.slice(0,2))}
-    {(fields.length>2 || detail) && <details className="group/look pointer-events-none">
-      <summary aria-label={`Quick look at ${rowTitle(row)}`} className="pointer-events-auto absolute right-0 top-0.5 z-10 flex size-11 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-        <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open/look:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      <div className="pointer-events-auto pb-1 pt-1">{facts(row,fields.slice(2))}{detail}</div>
-    </details>}
-    {renderActions?.(row)}
-    </>;
+  const peekId = (key: string) => `collection-peek-${key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  const togglePeek = (key: string) => setPeekKey(current => current === key ? null : key);
+  const chevron = (row: Row, key: string, open: boolean, className = "") => (
+    <button type="button" ref={node => { if (node) chevrons.current.set(key, node); else chevrons.current.delete(key); }}
+      aria-expanded={open} aria-controls={peekId(key)} aria-label={`Peek — ${rowTitle(row)}`}
+      onClick={() => togglePeek(key)}
+      className={`collection-row-chevron inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary ${className}`}>
+      <ChevronDown aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+    </button>
+  );
+  /** Read-only context: every chosen field in full, details, actions and the way to the full page. */
+  const peek = (row: Row, key: string, open: boolean, fields: CollectionColumn<Row>[]) => {
+    const href = rowHref(row);
+    const provenance = rowProvenance?.(row);
+    const shownFields = fields.map(column => ({ column, content: column.render(row) }))
+      .filter(({ content }) => content !== null && content !== undefined && content !== "");
+    return <div id={peekId(key)} role="region" aria-label={`Peek — ${rowTitle(row)}`} hidden={!open} data-peek className="collection-peek">
+      <p className="collection-peek-title">{rowTitle(row)}</p>
+      {shownFields.length > 0 && <dl className="collection-peek-fields">
+        {shownFields.map(({ column, content }) => <div key={column.key} className="min-w-0">
+          <dt>{column.label}</dt>
+          <dd className={column.numeric ? "figure" : ""}>{content}</dd>
+        </div>)}
+      </dl>}
+      {renderDetail?.(row, visibleColumnKeys)}
+      {provenance && <p className="collection-peek-provenance">
+        <ProvenanceIcon origin="ai" timestamp={provenance.timestamp} detail={provenance.detail} />
+        <span>{provenance.label}</span>
+      </p>}
+      {renderActions?.(row)}
+      {href && <SafeLink href={href} className="collection-peek-open">Open full page<span aria-hidden="true"> →</span></SafeLink>}
+    </div>;
   };
   const weight = (column: CollectionColumn<Row>) => column.width || (column.numeric ? 88 : 128);
   const totalWeight = 320 + columns.reduce((total, column) => total + weight(column), 0);
@@ -101,7 +161,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
             {columns.map(column => <th key={column.key} title={column.label} scope="col" className={column.numeric ? "text-right" : ""}
               aria-sort={sortKey === column.key ? descending ? "descending" : "ascending" : undefined}>
               {column.sortValue ? <button type="button" className={`${touchHeight} w-full text-inherit [text-align:inherit]`}
-                onClick={() => onSort(column.key)} aria-label={column.headerLabel && column.headerLabel !== column.label ? `${column.headerLabel} (${column.label})` : column.label}>
+                onClick={() => onSort(column.key)} aria-label={column.headerLabel && column.headerLabel !== column.label ? `${column.headerLabel} — ${column.label}` : column.label}>
                 {column.headerLabel || column.label}{sortKey === column.key && <span aria-hidden="true">{descending ? " ↓" : " ↑"}</span>}
               </button> : column.headerLabel || column.label}
             </th>)}
@@ -135,35 +195,46 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
     </div>}
     {view !== "table" && grouped.map(([name, rows]) => <section key={name} aria-label={name || "Loaded records"} className={view === "auto" ? "sm:hidden" : ""}>
       {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="figure text-xs font-normal text-muted-foreground">{rows.length}</span></h2>}
-      {view !== "grid" ? <ul className="divide-y divide-border border-y border-border">
-        {rows.map(row => <li data-row={rowKey(row)} key={rowKey(row)} className="relative flex items-start gap-1 px-1 py-1.5">
-          {select(row)}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-2 pr-10">
-              <div className="min-w-0 flex-1">
-                <RecordLink href={rowHref(row)}>
-                  <div className="flex items-start gap-2">
-                    <div className="shrink-0 rounded bg-muted p-1">{picture(row)}</div>
-                    <div className="min-w-0 flex-1">{renderIdentity(row)}</div>
-                  </div>
-                </RecordLink>
+      {view !== "grid" ? <ul className="collection-rows divide-y divide-border border-y border-border">
+        {rows.map(row => {
+          const key = rowKey(row);
+          const open = peekKey === key;
+          return <li data-row={key} key={key} data-peek-open={open || undefined} className="collection-row min-w-0">
+            <div className="collection-row-line" onClick={event => { if (peekToggleAllowed(event)) togglePeek(key); }}>
+              <div className="collection-row-icon" aria-hidden="true">{picture(row)}</div>
+              <div className="collection-row-text">
+                <div className="collection-row-title-line">
+                  <RecordLink href={rowHref(row)} className="collection-row-title">{renderIdentity(row)}</RecordLink>
+                  {primary && <span className="collection-row-primary figure" title={primary.label}>
+                    {primary.compactRender ? primary.compactRender(row) : primary.render(row)}
+                    {labelFor(primary, row) && <span className="collection-row-primary-label"> {labelFor(primary, row)}</span>}
+                  </span>}
+                </div>
+                {facts(row, listFields.slice(0, 2), "collection-row-meta")}
               </div>
-              {primary && <p className="figure max-w-1/3 text-right text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-                {primary.render(row)}<span className="block text-xs font-normal text-muted-foreground">{labelFor(primary, row)}</span>
-              </p>}
+              <div className="collection-row-trail">
+                {select(row)}
+                {chevron(row, key, open)}
+              </div>
             </div>
-            {quickLook(row,listFields)}
-          </div>
-        </li>)}
+            {peek(row, key, open, columns)}
+          </li>;
+        })}
       </ul> : <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {rows.map(row => <li data-row={rowKey(row)} key={rowKey(row)} className="relative min-w-0 rounded-lg border border-border bg-card p-3">
-          <div className="absolute top-3 left-3">{select(row)}</div>
-          <RecordLink href={rowHref(row)}>
-            <div className="mb-2 flex h-16 items-center justify-center rounded bg-muted">{picture(row, true)}</div>
-            {renderIdentity(row)}
-          </RecordLink>
-          {quickLook(row,columns)}
-        </li>)}
+        {rows.map(row => {
+          const key = rowKey(row);
+          const open = peekKey === key;
+          return <li data-row={key} key={key} data-peek-open={open || undefined} className="relative min-w-0 rounded-lg border border-border bg-card p-3">
+            <div className="absolute top-3 left-3">{select(row)}</div>
+            <div className="absolute top-3 right-3">{chevron(row, key, open)}</div>
+            <RecordLink href={rowHref(row)}>
+              <div className="mb-2 flex h-16 items-center justify-center rounded bg-muted">{picture(row, true)}</div>
+              {renderIdentity(row)}
+            </RecordLink>
+            {facts(row, columns.slice(0, 2))}
+            {peek(row, key, open, columns)}
+          </li>;
+        })}
       </ul>}
     </section>)}
   </div>;

@@ -5,3 +5,5 @@ export type CollectionColumn<Row> = {
 };
 export type CollectionGroup<Row> = { key: string; label: string; value: (row: Row) => string; order?: (a: string, b: string) => number };
 export type BuiltInCollectionView = { label: string; href: string; count?: number; active?: boolean; onSelect?:()=>void };
+/** Who made a row, shown in its Peek. Only AI-made rows need one today. */
+export type CollectionRowProvenance = { label: string; timestamp?: number; detail?: ReactNode };

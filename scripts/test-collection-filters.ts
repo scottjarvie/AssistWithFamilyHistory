@@ -42,7 +42,7 @@ test("collection page headers render no kicker above the headline", () => {
 
 test("Clear all is available for a search even on a collection without facets", () => {
   const source = readFileSync("components/collections/CollectionFilters.tsx", "utf8");
-  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all<\/SafeLink>\}/);
+  assert.match(source, /\{anyActive && <SafeLink[^\n]*>Clear all\{activeCount > 0[^\n]*<\/SafeLink>\}/);
   const places = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   const filters = places.match(/<CollectionFilters [^>]*\/>/)?.[0] ?? "";
   assert.ok(filters, "PlaceCollectionView renders CollectionFilters");
