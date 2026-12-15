@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { NextResponse, type NextRequest } from "next/server";
+import { isVaultPageRead, signedOutVaultSignInLocation } from "./vault/signedOutVaultRedirect";
+
 const PRIVATE_CACHE_CONTROL = "private, no-store";
 const isPrivatePath = (pathname: string) => /^\/(?:app)(?:\/|$)/.test(pathname);
 
@@ -61,7 +63,8 @@ export async function localLiveProxy(request: NextRequest) {
     const target=request.nextUrl.clone();target.hostname="family-history.localhost";target.port="3443";
     return NextResponse.redirect(target,{headers:{"Cache-Control":PRIVATE_CACHE_CONTROL}});
   }
-  if (!(localSandboxEnabled() ? LOCAL_SANDBOX_ORIGINS : LOCAL_LIVE_ORIGINS).some(origin => new URL(origin).host === host)) {
+  const localOrigin = (localSandboxEnabled() ? LOCAL_SANDBOX_ORIGINS : LOCAL_LIVE_ORIGINS).find(origin => new URL(origin).host === host);
+  if (!localOrigin) {
     return new NextResponse("Local Live accepts only its configured local host.", { status: 403 });
   }
   if (!["GET", "HEAD"].includes(request.method) && request.nextUrl.pathname.startsWith("/api/")
@@ -79,9 +82,11 @@ export async function localLiveProxy(request: NextRequest) {
   if (isPrivatePath(request.nextUrl.pathname)) {
     const verified = await verifyLocalSession(request.cookies.get("__session")?.value);
     if (!verified) {
-      const url = request.nextUrl.clone();
-      url.pathname = "/sign-in";
-      url.search = "";
+      // Next may report localhost here even on the dedicated sandbox host.
+      const { pathname, search } = request.nextUrl;
+      const url = isVaultPageRead(pathname, request.method)
+        ? signedOutVaultSignInLocation(new URL(pathname + search, localOrigin))
+        : new URL("/sign-in", localOrigin);
       return NextResponse.redirect(url, { headers: { "Cache-Control": PRIVATE_CACHE_CONTROL } });
     }
   }

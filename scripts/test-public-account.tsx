@@ -3,7 +3,8 @@ import { test } from "node:test";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { MarketingNav } from "@/components/layout/MarketingNav";
-import { PublicAccountScope } from "@/components/layout/PublicAccountScope";
+import NotFound from "@/app/not-found";
+import { MarketingSessionContext, PublicAccountScope } from "@/components/layout/PublicAccountScope";
 import { defersAccountRuntime } from "@/lib/clerk/accountRoutes";
 import { hasClerkSessionHint, watchClerkSessionHint } from "@/lib/clerk/sessionHint";
 
@@ -109,4 +110,17 @@ test("public SSR includes the real signed-out links, theme control and page with
   assert.match(html, />Appearance<\/span>/);
   assert.match(html, /<h1>Support<\/h1><textarea name="message">/);
   assert.doesNotMatch(html, /<template|data-clerk-js-script|data-sonner-toaster|Open workspace/);
+});
+
+test("the 404 has a mobile account action outside the collapsed menu", () => {
+  for (const signedIn of [false, true]) {
+    const html = renderToString(
+      <MarketingSessionContext.Provider value={signedIn}>
+        <NotFound />
+      </MarketingSessionContext.Provider>,
+    );
+    const main = html.match(/<main\b.*?<\/main>/s)?.[0] ?? "";
+    assert.match(main, signedIn ? /href="\/app"[^>]*>Open workspace</ : /href="\/sign-in"[^>]*>Sign in</);
+    if (signedIn) assert.doesNotMatch(html, /href="\/sign-in"/);
+  }
 });
