@@ -4,7 +4,7 @@ import { PersonHistory } from "@/components/vault/PersonHistory";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
-import { Fact, IconTip, ProvenanceIcon, TrustMark, UtcDate, type FactCitation, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
+import { Fact, formatFactDate, IconTip, ProvenanceIcon, RelationshipJunctionRow, TrustMark, UtcDate, type FactCitation, type FactDateValue, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import { lifespanLabel } from "@/lib/vault/lifespan";
 import type { api } from "@/convex/_generated/api";
@@ -77,10 +77,19 @@ export function buildVital(kind: VitalKind, person: Pick<Person,"living"|"living
 export type RelationshipRow = {
   _id: string; type: string; person1: string; person2: string; childRelationType?: string; reviewStatus?: string;
   /** Stored relationship facts (Marriage, Divorce, Engagement…) — the only marriage evidence a Couple link carries. */
-  facts?: readonly { type: string }[] | null;
+  facts?: readonly { type: string; date?: FactDateValue }[] | null;
   relatedName: string; relatedPerson: { _id: string; fsId?: string; sex?: string };
 };
-export type Relative = { id: string; name: string; href: string; fsId?: string; role: RelationshipRole; rejected: boolean };
+export type Relative = {
+  id: string;
+  name: string;
+  href: string;
+  fsId?: string;
+  role: RelationshipRole;
+  reviewStatus?: string | null;
+  rejected: boolean;
+  evidenceFacts?: readonly { type: string; date?: string }[];
+};
 const UNMARRIED_FACT = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engag\w*|fianc\w*|betroth\w*|banns)\b/i;
 /** A Couple link reads Husband/Wife only when a stored fact records a marriage; otherwise it is a neutral Partner. */
 export const hasMarriageEvidence = (facts?: readonly { type: string }[] | null) =>
@@ -100,18 +109,24 @@ export function describeRelatives(focalId: string, rows: readonly (RelationshipR
       reviewStatus: row.reviewStatus,
     });
     const route = row.relatedPerson.fsId || String(row.relatedPerson._id);
-    return [{ id: String(row._id), name: row.relatedName, href: `/app/people/${encodeURIComponent(route)}`, fsId: row.relatedPerson.fsId, role, rejected: role.trustStatus === "rejected" }];
+    const evidenceFacts = row.facts?.map(fact => ({ type: fact.type, date: formatFactDate(fact.date) }));
+    return [{ id: String(row._id), name: row.relatedName, href: `/app/people/${encodeURIComponent(route)}`, fsId: row.relatedPerson.fsId, role, reviewStatus: row.reviewStatus ?? null, rejected: role.trustStatus === "rejected", evidenceFacts }];
   });
   return relatives.map((relative, index) => ({ relative, index }))
     .sort((a, b) => GROUP_ORDER.indexOf(a.relative.role.group) - GROUP_ORDER.indexOf(b.relative.role.group) || a.index - b.index)
     .map(({ relative }) => relative);
 }
 
-/** The role, pencilled in while it waits for review. */
+/** The role badge: clean visual status pill with solid/dashed pedigree cue (no confusing non-hoverable dashed underline). */
 export function RoleLabel({ relative }: { relative: Relative }) {
   const { role } = relative;
-  return <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-    <span className={role.needsReview ? "underline decoration-pencil-stroke decoration-dashed underline-offset-4" : relative.rejected ? "line-through" : undefined}>{role.label}</span>
+  const pillClass = relative.rejected
+    ? "border-border bg-muted text-muted-foreground"
+    : role.needsReview
+      ? "border-dashed border-annotation/50 bg-annotation-surface text-annotation"
+      : "border-evidence/40 bg-evidence-surface text-evidence";
+  return <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium", pillClass)}>
+    <span className={relative.rejected ? "line-through" : undefined}>{role.label}</span>
     {role.needsReview ? <TrustMark status="unsourced" label="Pending review" /> : relative.rejected ? <span className="sr-only">, set aside after review</span> : null}
   </span>;
 }
@@ -143,8 +158,8 @@ function VitalRow({ vital, deceased }: { vital: Vital; deceased: boolean }) {
   const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? (deceased ? "Deceased, date unknown" : "Unknown death") : "Not recorded";
   return <div className="flex min-w-0 flex-col gap-0.5 py-2">
     <dt className="text-xs text-muted-foreground">{vital.label}</dt>
-    <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} /> : <span className="text-muted-foreground">{missing}</span>}</dd>
-    {vital.place ? <dd className="min-w-0 text-sm"><Fact {...vital.place} /></dd> : null}
+    <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} workspace /> : <span className="text-muted-foreground">{missing}</span>}</dd>
+    {vital.place ? <dd className="min-w-0 text-sm"><Fact {...vital.place} workspace /></dd> : null}
     {!vital.date && vital.candidateCount > 0 ? <dd><SafeAnchor href={`#${vital.target}`} className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2">Source candidates · <span className="figure">{vital.candidateCount}</span></SafeAnchor></dd> : null}
   </div>;
 }
@@ -169,20 +184,20 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
   const encodedRoute=encodeURIComponent(routeId);
   return <>
     <SafeLink href="/app/people" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="m7 3-5 5 5 5 M2 8h12"/></svg>Back to People</SafeLink>
-    <section aria-label={`${person.displayName}, person dossier`} className="min-w-0">
+    <section aria-label={`${person.displayName}, person dossier`} className="fh-pedigree-frame min-w-0 p-4">
       <div className="flex items-start gap-2">
-        <h1 className="min-w-0 flex-1 text-4xl leading-[1.1] [overflow-wrap:anywhere]">{person.displayName}</h1>
+        <h1 className="min-w-0 flex-1 font-sans text-4xl font-semibold leading-[1.1] tracking-tight [overflow-wrap:anywhere]">{person.displayName}</h1>
         {showHistory && <PersonHistory key={person._id} personId={person._id} />}
       </div>
       {!redacted && person.name?.inferred === true ? <p className="mt-1 text-xs text-muted-foreground">Inferred name</p> : null}
-      <p className="figure mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(
+      <p className="figure mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(
         person.birth?.date?.original || person.birth?.date?.year?.toString(),
         person.death?.date?.original || person.death?.date?.year?.toString(),
         person.living, person.livingStatusUnknown,
       )}
         {!deathDateUnknown ? <><span aria-hidden="true">·</span>
           <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span></> : null}
-        {person.fsId ? <><span aria-hidden="true">·</span><span className="figure">{person.fsId}</span></> : null}
+        {person.fsId ? <><span aria-hidden="true">·</span><span className="fh-folio-mark text-xs font-medium">{person.fsId}</span></> : null}
         {origin ? <ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /> : null}
       </p>
 
@@ -210,11 +225,8 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
         </summary>
         <div className="pb-3">
-          <FindList noun="relative" rows={relatives.map(relative=>({key:relative.id,text:relative.name,content:<div className="flex min-w-0 items-center justify-between gap-2">
-            <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 items-center text-sm text-primary hover:underline [overflow-wrap:anywhere]">{relative.name}</SafeLink>
-            <RoleLabel relative={relative}/>
-          </div>}))}/>
-          {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs text-muted-foreground underline decoration-dashed underline-offset-4 hover:text-foreground">{plural(pending,"link","links")} pending review</SafeAnchor>}
+          <FindList noun="relative" rows={relatives.map(relative=>({key:relative.id,text:`${relative.name} ${relative.fsId??""}`,content:<RelationshipJunctionRow compact name={relative.name} href={relative.href} fsId={relative.fsId} roleLabel={relative.role.label} needsReview={relative.role.needsReview} reviewStatus={relative.reviewStatus} rejected={relative.rejected} evidenceFacts={relative.evidenceFacts} />}))}/>
+          {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs font-medium text-annotation underline-offset-4 hover:underline">{plural(pending,"link","links")} pending review</SafeAnchor>}
         </div>
       </details>}
 

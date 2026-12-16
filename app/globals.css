@@ -1,6 +1,7 @@
 @import "../components/layout/family-row.css";
 @import "../components/tasteKit/taste-kit.css";
 @import "../components/design/section-header.css";
+@import "./pedigree-flare.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../components/icons/icon-pack.css";

@@ -4,6 +4,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { cn } from "@/lib/utils";
 import { TRUST_STATUS_LABELS, TrustGlyph, trustSummary, type TrustStatus } from "./ProvenanceMark";
+import { SourcePin } from "./PedigreeJunction";
 import { FloatingPanel } from "./FloatingPanel";
 import { useDismiss } from "./useDismiss";
 
@@ -39,6 +40,8 @@ export type FactProps = {
   /** A short note for hearsay ("Told by Aunt May, 1972") or other context. */
   note?: string;
   defaultOpen?: boolean;
+  /** Enables workspace-only SourcePin and facsimile excerpt styling; stays off on public pages. */
+  workspace?: boolean;
   className?: string;
 };
 
@@ -57,7 +60,7 @@ function isExternal(href: string) {
  * A clickable vital fact that opens the Source Loupe: its trust state, the
  * supporting citations and a link to the person's claims.
  */
-export function Fact({ label, value, status, citations = [], claimsHref, competingValues, note, defaultOpen = false, className }: FactProps) {
+export function Fact({ label, value, status, citations = [], claimsHref, competingValues, note, defaultOpen = false, workspace = false, className }: FactProps) {
   const [open, setOpen] = useState(defaultOpen);
   const loupeId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -94,9 +97,18 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
         align="start"
         className="w-[min(22rem,calc(100vw-1rem))]"
       >
-        <span className="flex items-center gap-2 font-semibold text-foreground">
-          <TrustGlyph status={status} />
-          <span data-fact-summary="">{summary}</span>
+        <span className="flex flex-wrap items-center justify-between gap-2 font-semibold text-foreground">
+          <span className="inline-flex items-center gap-2">
+            <TrustGlyph status={status} />
+            <span data-fact-summary="">{summary}</span>
+          </span>
+          {workspace ? (
+            <SourcePin
+              status={status === "sourced" ? "supported" : "hypothetical"}
+              label={status === "sourced" ? "Pinned evidence" : "Needs source"}
+              animate={open}
+            />
+          ) : null}
         </span>
         {status === "conflict" && competingValues?.length ? (
           <span className="mt-1 block text-muted-foreground">Also recorded as {competingValues.join(", ")}.</span>
@@ -118,9 +130,13 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
                   ) : (
                     <span className="font-medium text-foreground [overflow-wrap:anywhere]">{citation.title}</span>
                   )}
-                  {citation.detail ? <span className="block text-xs text-muted-foreground">{citation.detail}</span> : null}
+                  {citation.detail ? <span className="block font-mono text-xs tabular-nums text-muted-foreground">{citation.detail}</span> : null}
                   {citation.excerpt ? (
-                    <q className="mt-1 block border-l-2 border-border pl-2 text-muted-foreground italic">{citation.excerpt}</q>
+                    workspace ? (
+                      <q data-document-facsimile="" className="fh-facsimile fh-facsimile-body mt-1.5 block px-2.5 py-1.5 text-sm leading-6">{citation.excerpt}</q>
+                    ) : (
+                      <q className="mt-1 block italic text-muted-foreground">{citation.excerpt}</q>
+                    )
                   ) : null}
                 </span>
               </span>

@@ -20,7 +20,7 @@ interface AppTopBarProps {
 
 export function AppTopBar({ accountMode, vaultOwnerId, clerkEnabled, isAdmin = false }: AppTopBarProps) {
   return (
-    <div className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2 border-b border-border bg-card/95 px-6 backdrop-blur md:flex">
+    <div className="fh-pedigree-topbar sticky top-0 z-20 hidden h-14 items-center justify-end gap-2 px-6 backdrop-blur md:flex">
       {accountMode === "user" ? <ShellQuickCapture variant="desktop" /> : null}
       <AppMenu accountMode={accountMode} vaultOwnerId={vaultOwnerId} clerkEnabled={clerkEnabled} isAdmin={isAdmin}>
         <button
