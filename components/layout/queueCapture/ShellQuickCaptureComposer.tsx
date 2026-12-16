@@ -9,7 +9,6 @@ import { QueueWatchDialog, type WatchDialogRequest } from "./QueueWatchDialog";
 import { voiceRecordingSupported } from "./voiceSupport";
 import { quickCaptureRequest } from "@/lib/queue/quickCapture";
 import { captureDrop, captureUrl, retainCapture } from "@/lib/queue/captureControls";
-import { uploadVaultMediaFile } from "@/lib/media/browserUploadClient";
 import { MEDIA_UPLOAD_ACCEPT_ATTRIBUTE } from "@/lib/media/uploadContract";
 import { LedgerDrawing } from "@/components/design/LedgerDrawing";
 import { useVaultOwnerId } from "../VaultOwnerContext";
@@ -261,10 +260,12 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
       const refs: { kind: string; refId: string }[] = context
         ? [{ kind: context.kind, refId: context.refId }]
         : [];
+      // The upload client downloads only when a capture carries a file or voice note.
+      const client = file || voice ? await import("@/lib/media/browserUploadClient") : null;
       for (const clip of [file, voice]) {
-        if (!clip) continue;
+        if (!clip || !client) continue;
         const isVoice = clip === voice;
-        const upload = await uploadVaultMediaFile({
+        const upload = await client.uploadVaultMediaFile({
           file:
             clip instanceof File ? clip : new File([clip], "voice-note.webm", { type: clip.type || "audio/webm" }),
           operationId: `quick-capture-${key}-${isVoice ? "voice" : "file"}`,
