@@ -44,14 +44,18 @@ test("ProvenanceIcon AI origin renders canonical 16x16 knockout Micro-Jack with 
   assert.doesNotMatch(markup, /ai-provenance/);
 });
 
-test("ProvenanceIcon and HelpToggle suppress IconTip while open for one-Escape dismissal", () => {
+test("ProvenanceIcon and HelpToggle suppress IconTip while open for one-Escape dismissal and allow fresh re-hover while focused", () => {
   const provenanceSource = readFileSync("components/design/ProvenanceMark.tsx", "utf8");
   assert.match(provenanceSource, /<IconTip label=\{info\.label\} suppressed=\{open\}>/);
   const helpSource = readFileSync("components/design/HelpToggle.tsx", "utf8");
   assert.match(helpSource, /<IconTip label=\{label\} side="bottom" suppressed=\{open\}>/);
   const tipSource = readFileSync("components/design/IconTip.tsx", "utf8");
   assert.match(tipSource, /suppressedRef\.current/);
-  assert.match(tipSource, /const open = !suppressed && \(hovered \|\| focused\) && !dismissed;/);
+  assert.match(tipSource, /const open = !suppressed && \(\(hovered && !hoverDismissed\) \|\| \(focused && !focusDismissed\)\);/);
+  // Re-hovering after Escape must clear hoverDismissed even while keyboard focus remains on the trigger.
+  assert.match(tipSource, /onMouseEnter=[\s\S]*?if \(!suppressedRef\.current\) setHoverDismissed\(false\);/);
+  assert.match(tipSource, /onMouseLeave=[\s\S]*?setHoverDismissed\(false\);/);
+  assert.doesNotMatch(tipSource, /if \(!focused && !suppressedRef\.current\)/);
 });
 
 type FakeNode = {

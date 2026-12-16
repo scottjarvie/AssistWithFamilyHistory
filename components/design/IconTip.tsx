@@ -30,7 +30,8 @@ export type IconTipProps = {
 export function IconTip({ label, children, side = "top", hideFromMd = false, suppressed = false, className }: IconTipProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [hoverDismissed, setHoverDismissed] = useState(false);
+  const [focusDismissed, setFocusDismissed] = useState(false);
   const [prevSuppressed, setPrevSuppressed] = useState(suppressed);
   const suppressedRef = useRef(suppressed);
   const tipRef = useRef<HTMLSpanElement>(null);
@@ -43,7 +44,8 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, sup
   if (suppressed !== prevSuppressed) {
     setPrevSuppressed(suppressed);
     if (suppressed) {
-      setDismissed(true);
+      setHoverDismissed(true);
+      setFocusDismissed(true);
     }
   }
 
@@ -51,13 +53,14 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, sup
     suppressedRef.current = suppressed;
   }, [suppressed]);
 
-  const open = !suppressed && (hovered || focused) && !dismissed;
+  const open = !suppressed && ((hovered && !hoverDismissed) || (focused && !focusDismissed));
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setDismissed(true);
+      setHoverDismissed(true);
+      setFocusDismissed(true);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -116,7 +119,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, sup
         if (e.pointerType !== "mouse")
           hold.current = setTimeout(() => {
             if (!suppressedRef.current) {
-              setDismissed(false);
+              setHoverDismissed(false);
               setHovered(true);
             }
           }, 400);
@@ -133,29 +136,29 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, sup
       onMouseEnter={(event) => {
         setPortal(resolvePortalContainer(event.currentTarget));
         setHovered(true);
-        if (!focused && !suppressedRef.current) setDismissed(false);
+        if (!suppressedRef.current) setHoverDismissed(false);
       }}
       onMouseLeave={() => {
         setHovered(false);
-        if (!focused) setDismissed(false);
+        setHoverDismissed(false);
       }}
       onFocusCapture={(event) => {
         setPortal(resolvePortalContainer(event.currentTarget));
         const target = event.target as HTMLElement | null;
         if (suppressedRef.current) {
           setFocused(true);
-          setDismissed(true);
+          setFocusDismissed(true);
           return;
         }
         if (!target || target.matches(":focus-visible")) {
           setFocused(true);
-          setDismissed(false);
+          setFocusDismissed(false);
         }
       }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setFocused(false);
-          if (!hovered) setDismissed(false);
+          setFocusDismissed(false);
         }
       }}
     >
