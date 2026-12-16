@@ -20,7 +20,8 @@ export function FolioIcon({ id, size = 24, label, className }: {
   label?: string;
   className?: string;
 }) {
-  const stroke = STROKE_OVERRIDES[id];
+  const known = Object.hasOwn(GLYPHS, id);
+  const stroke = known ? STROKE_OVERRIDES[id] : undefined;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width={size} height={size}
       fill="none" stroke="var(--icon-ink, currentColor)" strokeWidth="var(--icon-stroke-width, 1.5)"
@@ -30,7 +31,7 @@ export function FolioIcon({ id, size = 24, label, className }: {
       data-icon={id}
       style={stroke === undefined ? undefined : ({ "--icon-stroke-width": stroke } as CSSProperties)}>
       {label && <title>{label}</title>}
-      {GLYPHS[id]}
+      {known ? GLYPHS[id] : <circle cx="12" cy="12" r="7" />}
     </svg>
   );
 }
