@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { z } from "zod";
+import * as z from "zod/mini";
+import "@/lib/zodMessages";
 import {
   readCollectionPreferences,
   subscribeToCollectionPreferences,
@@ -24,8 +25,10 @@ export type CollectionPreferences = {
  */
 export const SINGLE_DENSITY = false as const;
 const emptySnapshot = () => "";
-const savedSchema = z.object({ id: z.string(), name: z.string(), view: z.enum(["auto", "table", "list", "grid"]), compact: z.boolean().optional().transform((): typeof SINGLE_DENSITY => SINGLE_DENSITY), columns: z.array(z.string()), columnVersion: z.number().optional(), group: z.string(), sort: z.string(), descending: z.boolean(), query: z.string(), status: z.string(), filters: z.record(z.string(), z.string()).optional() });
-const preferenceSchema = z.object({ activeViewId: z.string().nullable().optional(), view: z.enum(["auto", "table", "list", "grid"]).optional(), columns: z.array(z.string()).optional(), columnVersion: z.number().optional(), group: z.string().optional(), sort: z.string().optional(), descending: z.boolean().optional(), saved: z.array(savedSchema).optional() });
+// zod/mini keeps full zod out of every collection page's browser bundle; same schema, same results.
+const viewSchema = z.enum(["auto", "table", "list", "grid"]);
+const savedSchema = z.object({ id: z.string(), name: z.string(), view: viewSchema, compact: z.pipe(z.optional(z.boolean()), z.transform((): typeof SINGLE_DENSITY => SINGLE_DENSITY)), columns: z.array(z.string()), columnVersion: z.optional(z.number()), group: z.string(), sort: z.string(), descending: z.boolean(), query: z.string(), status: z.string(), filters: z.optional(z.record(z.string(), z.string())) });
+const preferenceSchema = z.object({ activeViewId: z.optional(z.nullable(z.string())), view: z.optional(viewSchema), columns: z.optional(z.array(z.string())), columnVersion: z.optional(z.number()), group: z.optional(z.string()), sort: z.optional(z.string()), descending: z.optional(z.boolean()), saved: z.optional(z.array(savedSchema)) });
 
 /** Reads stored preferences; anything unreadable is an empty arrangement. A legacy density choice is dropped. */
 export function parseCollectionPreferences(raw: string): CollectionPreferences {

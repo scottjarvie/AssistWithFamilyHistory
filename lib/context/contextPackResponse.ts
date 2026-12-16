@@ -5,7 +5,8 @@
 // load-bearing fields strictly (so server/client drift throws visibly and the
 // privacy gate cannot silently disable itself) while allowing the many extra
 // structured fields to pass through untouched.
-import { z } from "zod";
+import * as z from "zod/mini";
+import "@/lib/zodMessages";
 
 const MediaNeedingPrivacyReviewSchema = z.object({
   title: z.string(),
@@ -15,54 +16,42 @@ const MediaNeedingPrivacyReviewSchema = z.object({
   aiUseAllowed: z.boolean(),
 });
 
-const HistoricalContextEntrySchema = z
-  .object({
-    _id: z.string(),
-    title: z.string(),
-    packType: z.string().optional(),
-    templateVersion: z.string().optional(),
-    privacyLevel: z.string().optional(),
-    reviewStatus: z.string().optional(),
-    aiUseAllowed: z.boolean().optional(),
-  })
-  .loose();
+const HistoricalContextEntrySchema = z.looseObject({
+  _id: z.string(),
+  title: z.string(),
+  packType: z.optional(z.string()),
+  templateVersion: z.optional(z.string()),
+  privacyLevel: z.optional(z.string()),
+  reviewStatus: z.optional(z.string()),
+  aiUseAllowed: z.optional(z.boolean()),
+});
 
-const StoryClaimReadinessSchema = z
-  .object({
-    unresolvedProvisionalRelatives: z.number().optional(),
-    unresolvedImportWarnings: z.array(z.string()).optional(),
-    mediaNeedingPrivacyReview: z.array(MediaNeedingPrivacyReviewSchema).optional(),
-  })
-  .loose();
+const StoryClaimReadinessSchema = z.looseObject({
+  unresolvedProvisionalRelatives: z.optional(z.number()),
+  unresolvedImportWarnings: z.optional(z.array(z.string())),
+  mediaNeedingPrivacyReview: z.optional(z.array(MediaNeedingPrivacyReviewSchema)),
+});
 
-const StructuredSchema = z
-  .object({
-    person: z
-      .object({
-        displayName: z.string(),
-        fsId: z.string().optional(),
-        living: z.boolean().optional(),
-      })
-      .loose(),
-    stats: z
-      .object({
-        sources: z.number(),
-        memories: z.number(),
-        places: z.number(),
-        imports: z.number(),
-      })
-      .loose(),
-    historicalContext: z.array(HistoricalContextEntrySchema).optional(),
-    storyClaimReadiness: StoryClaimReadinessSchema.optional(),
-  })
-  .loose();
+const StructuredSchema = z.looseObject({
+  person: z.looseObject({
+    displayName: z.string(),
+    fsId: z.optional(z.string()),
+    living: z.optional(z.boolean()),
+  }),
+  stats: z.looseObject({
+    sources: z.number(),
+    memories: z.number(),
+    places: z.number(),
+    imports: z.number(),
+  }),
+  historicalContext: z.optional(z.array(HistoricalContextEntrySchema)),
+  storyClaimReadiness: z.optional(StoryClaimReadinessSchema),
+});
 
-export const ContextPackResponseSchema = z
-  .object({
-    success: z.boolean(),
-    structured: StructuredSchema,
-    markdown: z.string(),
-  })
-  .loose();
+export const ContextPackResponseSchema = z.looseObject({
+  success: z.boolean(),
+  structured: StructuredSchema,
+  markdown: z.string(),
+});
 
 export type ContextPackResponse = z.infer<typeof ContextPackResponseSchema>;
