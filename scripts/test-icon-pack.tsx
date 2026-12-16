@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FolioIcon } from "../components/icons/FolioIcon";
+import { FolioIcon, type FolioIconId } from "../components/icons/FolioIcon";
 import { GLYPHS, ICON_PACK_VERSION } from "../components/icons/glyphs.generated";
 import subset from "../components/icons/subset.json";
 import { HeritagePrompts } from "../components/marketing/HeritagePrompts";
@@ -26,10 +26,10 @@ test("the generated subset holds exactly the listed v2 glyphs", async () => {
   assert.deepEqual((await inspect()).problems, []);
 });
 
-test("the check fails closed on unknown, foreign, duplicate and stale ids", async () => {
+test("the check fails closed on unknown, unvendored, duplicate and stale ids", async () => {
   const problems = async (ids: string[]) => (await inspect({ subset: { site: "family-history", ids } })).problems.join("\n");
   assert.match(await problems([...subset.ids, "family-history-nonsense"]), /family-history-nonsense is not in the v2\.0\.0 catalog/);
-  assert.match(await problems([...subset.ids, "plants-harvest"]), /plants-harvest belongs to the plants pack/);
+  assert.match(await problems([...subset.ids, "plants-harvest"]), /plants-harvest is not in the v2\.0\.0 catalog/);
   assert.match(await problems([...subset.ids, subset.ids[0]]), /lists an id twice/);
   assert.match(await problems(subset.ids.slice(1)), /glyphs\.generated\.tsx is stale/);
   assert.match(await problems([...subset.ids, "family-history-birth"]), /family-history-birth is in subset\.json but nothing draws it/);
@@ -44,7 +44,7 @@ test("any direct import of the full pack is caught", () => {
     'const pack = require("../components/iconPack/catalog.json");',
     'import "@/components/iconPack";',
   ]) assert.ok(importsFullPack(source), source);
-  for (const source of ['import { FolioIcon } from "@/components/icons/FolioIcon";', "// see components/iconPack", 'from "./iconPackage"']) {
+  for (const source of ['import { FolioIcon, type FolioIconId } from "@/components/icons/FolioIcon";', "// see components/iconPack", 'from "./iconPackage"']) {
     assert.ok(!importsFullPack(source), source);
   }
 });
@@ -58,6 +58,14 @@ test("an icon is hidden from assistive technology unless it is labelled", () => 
   assert.match(labelled, /<title>Census<\/title>/);
   assert.doesNotMatch(labelled, /aria-hidden/);
   assert.match(html(<FolioIcon id="ai-provenance" />), /--icon-stroke-width:1\.6/, "the site registry's stroke tweak reaches the glyph");
+});
+
+test("unknown icon ids render a neutral glyph, including inherited property names", () => {
+  for (const id of ["family-history-nonsense", "constructor", "__proto__"]) {
+    const markup = html(<FolioIcon id={id as FolioIconId} />);
+    assert.match(markup, /aria-hidden="true"/);
+    assert.match(markup, /<circle cx="12" cy="12" r="7"><\/circle>/);
+  }
 });
 
 test("the homepage records, examples and first empty state wear their own glyphs", () => {

@@ -1,9 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { IconTokens, SiteIconOverrides } from "./catalog";
 import { accent, ink, soft, strokeWidth } from "./roles";
-import { siteGlyphsBatch1 } from "./site-icons-batch1";
-import { siteGlyphsBatch2 } from "./site-icons-batch2";
-import { siteGlyphsBatch3 } from "./site-icons-batch3";
+import { siteGlyphs } from "./site-glyphs";
 
 /** Set only the supplied roles, so a site can also inherit the rest from CSS. */
 export function iconTokenStyle({ ink, accent, fillSoft, strokeWidth }: IconTokens = {}): CSSProperties {
@@ -403,12 +401,8 @@ export const starterGlyphs = {
   </>,
 } satisfies Record<string, ReactNode>;
 
-/** Crafted site pack glyphs, keyed by their catalog slot ID. Each batch lives in its own module. */
-export const siteGlyphs: Readonly<Record<string, ReactNode>> = {
-  ...siteGlyphsBatch1,
-  ...siteGlyphsBatch2,
-  ...siteGlyphsBatch3,
-};
+/** Crafted site pack glyphs, keyed by their catalog slot ID. Each site's glyphs live in their own module. */
+export { siteGlyphs };
 
 /** The crafted glyph for a Shared Core or site pack slot, or null while the slot is planned. */
 export function starterGlyph(id: string): ReactNode {
