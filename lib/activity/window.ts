@@ -1,7 +1,9 @@
+import { safeIsoDate } from "@/lib/timestamps";
+
 export type ActivityPeriod = "all" | "year" | "quarter" | "custom";
 export type ActivityDates = { start: string; end: string };
 export const activityDay = 86_400_000;
-export const activityDate = (time: number) => new Date(time).toISOString().slice(0, 10);
+export const activityDate = (time: number) => safeIsoDate(time) ?? "";
 
 /** Periods end at the latest stored update. A custom bound replaces, rather than intersects, the preset. */
 export function activityWindow(period: ActivityPeriod, dates: ActivityDates, first: number, latest: number) {

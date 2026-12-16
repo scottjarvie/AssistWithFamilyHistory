@@ -7,7 +7,16 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Id } from "@/convex/_generated/dataModel";
+import { safeFormatTimestamp, safeIsoString } from "@/lib/timestamps";
 import { personHistoryFields, type PersonHistoryPage } from "@/lib/vault/personHistory";
+
+const historyTimestampFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function formatPersonHistoryTimestamp(at: number): { iso: string; label: string } | null {
+  const iso = safeIsoString(at);
+  if (!iso) return null;
+  return { iso, label: safeFormatTimestamp(at, historyTimestampFormat, iso) };
+}
 
 export function PersonHistory({ personId }: { personId: Id<"persons"> }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -82,22 +91,29 @@ export function PersonHistory({ personId }: { personId: Id<"persons"> }) {
               <Button variant="outline" onClick={() => void load(null)}>Try again</Button>
             </div>}
             <ol className="divide-y divide-border">
-              {page?.rows.map((row, index) => (
-                <li key={index} className="space-y-1 py-4">
-                  <p className="text-sm font-semibold">{row.action}</p>
-                  <time dateTime={new Date(row.at).toISOString()} className="block text-xs text-muted-foreground">
-                    {new Date(row.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-                  </time>
-                  <p className="text-sm text-muted-foreground">{row.actor} · {row.source}</p>
-                  {row.fields.length > 0 && <details className="mt-2 text-sm">
-                    <summary className="disclosure min-h-11 cursor-pointer py-3 text-primary">Changed fields</summary>
-                    <ul className="list-disc space-y-1 pl-5">
-                      {row.fields.map(field => <li key={field}>{personHistoryFields[field]}</li>)}
-                    </ul>
-                    <p className="mt-2 text-xs text-muted-foreground">Evidence for this edit was unrecorded.</p>
-                  </details>}
-                </li>
-              ))}
+              {page?.rows.map((row, index) => {
+                const timestamp = formatPersonHistoryTimestamp(row.at);
+                return (
+                  <li key={index} className="space-y-1 py-4">
+                    <p className="text-sm font-semibold">{row.action}</p>
+                    {timestamp ? (
+                      <time dateTime={timestamp.iso} className="block text-xs text-muted-foreground">
+                        {timestamp.label}
+                      </time>
+                    ) : (
+                      <span className="block text-xs text-muted-foreground">Not recorded</span>
+                    )}
+                    <p className="text-sm text-muted-foreground">{row.actor} · {row.source}</p>
+                    {row.fields.length > 0 && <details className="mt-2 text-sm">
+                      <summary className="disclosure min-h-11 cursor-pointer py-3 text-primary">Changed fields</summary>
+                      <ul className="list-disc space-y-1 pl-5">
+                        {row.fields.map(field => <li key={field}>{personHistoryFields[field]}</li>)}
+                      </ul>
+                      <p className="mt-2 text-xs text-muted-foreground">Evidence for this edit was unrecorded.</p>
+                    </details>}
+                  </li>
+                );
+              })}
             </ol>
             {loading && <p className="py-3 text-sm text-muted-foreground" role="status">Loading history…</p>}
             {page && page.before !== null && (

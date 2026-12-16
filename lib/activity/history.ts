@@ -1,4 +1,5 @@
 import type { ResearchLogRow } from "@/lib/vault/collectionRows";
+import { isValidTimestampMs, safeFormatTimestamp } from "@/lib/timestamps";
 import { activityAuthorLabel, activityIsAi, activityKindLabel } from "./presentation";
 import { periodStart, type Grain } from "./periods";
 
@@ -34,8 +35,9 @@ const fullDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZon
 const fullMonth = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function periodLabel(start: number, grain: Grain) {
+  if (!isValidTimestampMs(start)) return "Not recorded";
   if (grain === "Year") return String(new Date(start).getUTCFullYear());
-  if (grain === "Month") return fullMonth.format(start);
-  if (grain === "Week") return `${fullDate.format(start)} – ${fullDate.format(periodStart(start, grain, 1) - 1)}`;
-  return fullDate.format(start);
+  if (grain === "Month") return safeFormatTimestamp(start, fullMonth);
+  if (grain === "Week") return `${safeFormatTimestamp(start, fullDate)} – ${safeFormatTimestamp(periodStart(start, grain, 1) - 1, fullDate)}`;
+  return safeFormatTimestamp(start, fullDate);
 }

@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { isValidTimestampMs, safeIsoDate } from "@/lib/timestamps";
 import { AdminUsageView } from "./commandCenter/AdminCommandCenter";
 import type { AdminUsageData, AdminUsagePeriod } from "./commandCenter/contract";
 
 function usageWindow(data: AdminUsageData, days: number): AdminUsageData {
-  const start = new Date(data.generatedAt - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  const start = isValidTimestampMs(data.generatedAt)
+    ? safeIsoDate(data.generatedAt - (days - 1) * 86_400_000)
+    : null;
+  if (!start) return data;
   const daily = data.daily
     .map((series) => ({ ...series, points: series.points.filter(({ day }) => day >= start) }))
     .filter(({ points }) => points.length > 0);

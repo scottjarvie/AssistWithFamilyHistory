@@ -21,6 +21,7 @@ import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
 import { clampLensYear, computeYearLensBounds, evaluateYearLens } from "@/lib/atlas/yearLens";
 import { pushHistoryUrl, replaceHistoryUrl } from "@/lib/router-history";
+import { safeIsoString } from "@/lib/timestamps";
 import { HelpToggle, type HelpLegendItem } from "@/components/design";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
 import {
@@ -573,7 +574,12 @@ export function VisualAtlas({
                   </div>
                 ))}
               </dl>
-              <p className="font-mono text-[11px]">Read {new Date(snapshot.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</p>
+              {(() => {
+                const readIso = safeIsoString(snapshot.generatedAt);
+                return readIso ? (
+                  <p className="font-mono text-[11px]">Read {readIso.slice(0, 16).replace("T", " ")} UTC</p>
+                ) : null;
+              })()}
             </HelpToggle>
           </div>
         </div>

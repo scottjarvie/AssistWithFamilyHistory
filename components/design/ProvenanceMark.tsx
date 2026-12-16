@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { isValidTimestampMs, safeFormatTimestamp, safeIsoString } from "@/lib/timestamps";
 import { cn } from "@/lib/utils";
 import { IconTip } from "./IconTip";
 import { FloatingPanel } from "./FloatingPanel";
@@ -113,26 +114,57 @@ export const PROVENANCE_ORIGINS: Record<ProvenanceOrigin, { label: string; expla
   },
 };
 
-function subscribeToMinutes(update: () => void) {
-  const timer = setInterval(update, 60_000);
-  return () => clearInterval(timer);
-}
+const MINUTE_MS = 60_000;
+const RELATIVE_CUTOFF_MINUTES = 30 * 1440;
 
-const currentMinute = () => Math.floor(Date.now() / 60_000);
+const provenanceDateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const currentMinute = () => Math.floor(Date.now() / MINUTE_MS);
 const serverMinute = () => 0;
 
+export function subscribeProvenanceTime(value: number, update: () => void) {
+  if (!isValidTimestampMs(value)) return () => {};
+  const stopMinute = Math.floor(value / MINUTE_MS) + RELATIVE_CUTOFF_MINUTES;
+  if (currentMinute() >= stopMinute) {
+    return () => {};
+  }
+  let timer: ReturnType<typeof setInterval> | null = setInterval(() => {
+    if (currentMinute() >= stopMinute && timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+    update();
+  }, MINUTE_MS);
+  return () => {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+}
+
 function ProvenanceTime({ value }: { value: number }) {
-  const now = useSyncExternalStore(subscribeToMinutes, currentMinute, serverMinute);
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return null;
-  const minutes = now - Math.floor(value / 60_000);
-  const label = minutes < 0 || minutes >= 30 * 1440
-    ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+  const valid = isValidTimestampMs(value);
+  const subscribe = useCallback(
+    (update: () => void) => (valid ? subscribeProvenanceTime(value, update) : () => {}),
+    [valid, value],
+  );
+  const now = useSyncExternalStore(subscribe, currentMinute, serverMinute);
+  const iso = safeIsoString(value);
+  if (!valid || !iso) return null;
+  const minutes = now - Math.floor(value / MINUTE_MS);
+  const label = minutes < 0 || minutes >= RELATIVE_CUTOFF_MINUTES
+    ? safeFormatTimestamp(value, provenanceDateFormat, iso.slice(0, 10))
     : minutes < 1 ? "now"
     : minutes < 60 ? `${minutes}m ago`
     : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago`
     : `${Math.floor(minutes / 1440)}d ago`;
-  return <time className="self-center whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={date.toISOString()} title={date.toISOString()}>{label}</time>;
+  return <time className="self-center whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={iso} title={iso}>{label}</time>;
 }
 
 export type ProvenanceIconProps = {
