@@ -9,14 +9,11 @@
  *
  * Notes:
  * - Must be a Client Component (Next.js requirement for error.tsx).
- * - `reset()` attempts to re-render the failed segment. A part of the page that did not
- *   download (a chunk error) reloads the page instead, so the browser fetches it fresh and
- *   opens the address the person asked for.
+ * - `reset()` attempts to re-render the failed segment.
  */
 
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { isChunkLoadError } from "@/components/ui/browserChunk";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { WorkspaceStateCard } from "@/components/vault/WorkspaceStateCard";
 
@@ -42,7 +39,7 @@ export default function AppError({
         className="mx-auto max-w-lg"
         actions={
           <>
-            <Button className="min-h-11" onClick={() => (isChunkLoadError(error) ? window.location.reload() : reset())}>Try again</Button>
+            <Button className="min-h-11" onClick={() => reset()}>Try again</Button>
             <Button className="min-h-11" variant="outline" asChild>
               <SafeLink href="/app">Back to dashboard</SafeLink>
             </Button>
