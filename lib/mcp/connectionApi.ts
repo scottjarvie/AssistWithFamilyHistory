@@ -85,49 +85,6 @@ export const recentConnectionActivityRef = makeFunctionReference<
   ConnectionActivityRow[]
 >("mcpGrants:recentConnectionActivity");
 
-export const approveGrantRef = makeFunctionReference<
-  "mutation",
-  {
-    vaultOwnerId: string;
-    grantId: string;
-    label: string;
-    scopes: string[];
-    boundary: ConnectionBoundary;
-    expiresInDays?: number;
-  },
-  { id: string; status: "active"; scopes: FamilyHistoryScope[]; boundary: ConnectionBoundary; expiresAt: number | null }
->("mcpGrants:approveGrant");
-
-export const denyGrantRef = makeFunctionReference<
-  "mutation",
-  { vaultOwnerId: string; grantId: string; reason?: string },
-  { id: string; status: "denied" }
->("mcpGrants:denyGrant");
-
-export const reduceGrantScopesRef = makeFunctionReference<
-  "mutation",
-  { vaultOwnerId: string; grantId: string; scopes: string[] },
-  { id: string; scopes: FamilyHistoryScope[]; scopeChoice: "full" | "chosen" }
->("mcpGrants:reduceGrantScopes");
-
-export const revokeGrantRef = makeFunctionReference<
-  "mutation",
-  { vaultOwnerId: string; grantId: string; reason?: string },
-  { id: string; status: "revoked" }
->("mcpGrants:revokeGrant");
-
-export const removeGrantRef = makeFunctionReference<
-  "mutation",
-  { vaultOwnerId: string; grantId: string },
-  { id: string; removed: true }
->("mcpGrants:removeGrant");
-
-export const updateGrantExpiryRef = makeFunctionReference<
-  "mutation",
-  { vaultOwnerId: string; grantId: string; expiresInDays?: number },
-  { id: string; status: "active"; expiresAt: number | null }
->("mcpGrants:updateGrantExpiry");
-
 export const controlGrantRef = makeFunctionReference<"mutation", {
   vaultOwnerId: string; grantId: string; action: string; revision: number; carriedRevision?: number; opId: string;
   scopes?: string[]; expiresInDays?: number; label?: string; reason?: string; boundary?: ConnectionBoundary;

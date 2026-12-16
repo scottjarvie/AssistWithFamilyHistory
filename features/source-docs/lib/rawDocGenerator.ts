@@ -179,21 +179,3 @@ function generateSourceSection(source: Source): string {
 
   return lines.join("\n");
 }
-
-/**
- * Generate a table of contents for the sources
- */
-export function generateTableOfContents(pack: EvidencePack): string {
-  const lines: string[] = [];
-  
-  lines.push("## Table of Contents");
-  lines.push("");
-  
-  for (const source of pack.sources) {
-    lines.push(`- [${source.id}: ${source.title}](#${source.id})`);
-  }
-  
-  lines.push("");
-  
-  return lines.join("\n");
-}
