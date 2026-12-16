@@ -64,6 +64,12 @@ async function atlasFiles() {
   return files;
 }
 
+// Bundling the Atlas is the slow part; do it once, outside each test's time budget.
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  await atlasFiles();
+});
+
 const origin = "https://atlas.test";
 const DESCENDANCY_CHUNK = /^DescendancyView-[\w-]+\.js$/;
 
