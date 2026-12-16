@@ -5,8 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
+import { ATLAS_VIEW_CHUNKS, atlasViewComponent, preloadAtlasViews } from "../components/atlas/atlasViewChunks";
+import { browserChunk } from "../components/ui/browserChunk";
 import { OriginsView } from "../components/atlas/OriginsView";
 import { CoverageView } from "../components/atlas/CoverageView";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
@@ -58,6 +61,32 @@ const HEADINGS: Record<string, string> = {
   detective: "Detective Board",
   place: "Place Time-Machine",
 };
+
+test("every Atlas view, Pedigree included, loads as its own chunk and renders the server markup", async () => {
+  assert.doesNotMatch(readFileSync("components/atlas/VisualAtlas.tsx", "utf8"), /from "\.\/\w+View"/, "the Atlas shell imports no view eagerly");
+  const loaded = await preloadAtlasViews();
+  assert.equal(new Set(loaded).size, ATLAS_VIEWS.length, "one distinct component per view");
+  const props = { snapshot: fixture(), focusId: "ada", selectedId: "ada", onSelect: () => {}, onFocus: () => {} };
+  ATLAS_VIEWS.forEach(({ id }, index) => {
+    const ServerView = atlasViewComponent(id);
+    const ChunkView = ATLAS_VIEW_CHUNKS[id].Component;
+    assert.equal(loaded[index], ServerView, `${id} chunk holds the view the server renders`);
+    assert.equal(renderToStaticMarkup(<ChunkView {...props} />), renderToStaticMarkup(<ServerView {...props} />), `${id} renders the same from its chunk`);
+  });
+});
+
+test("a view chunk that fails to load rejects, and the next attempt fetches it again", async () => {
+  let attempts = 0;
+  const chunk = browserChunk<object>(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("ChunkLoadError");
+    return () => <p>view</p>;
+  });
+  await assert.rejects(chunk.preload(), /ChunkLoadError/);
+  await chunk.preload();
+  assert.equal(attempts, 2);
+  assert.equal(renderToStaticMarkup(<chunk.Component />), "<p>view</p>");
+});
 
 test("the registry keeps eight primary views and four Lab views with shareable links", () => {
   assert.deepEqual(PRIMARY_ATLAS_VIEWS.map((view) => view.id), ["pedigree", "fan", "descendancy", "family", "timeline", "map", "origins", "coverage"]);

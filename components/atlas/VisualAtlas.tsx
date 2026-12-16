@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import {
   BarChart3,
   Clock,
@@ -34,38 +34,16 @@ import {
   sanitizeAtlasSourceParam,
   type AtlasViewId,
 } from "./atlasViews";
-import { PedigreeView } from "./PedigreeView";
-import { FanChartView } from "./FanChartView";
-import { DescendancyView } from "./DescendancyView";
-import { FamilyGroupSheetView } from "./FamilyGroupSheetView";
-import { TimelineView } from "./TimelineView";
-import { MigrationMapView } from "./MigrationMapView";
-import { OriginsView } from "./OriginsView";
-import { CoverageView } from "./CoverageView";
-import { EvidenceXRayView } from "./EvidenceXRayView";
-import { FanClubView } from "./FanClubView";
-import { DetectiveBoardView } from "./DetectiveBoardView";
-import { PlaceTimeMachineView } from "./PlaceTimeMachineView";
+import { atlasViewComponent, preloadAtlasViews } from "./atlasViewChunks";
 import { YearLensBar } from "./YearLensBar";
 
 /** Views that share the synchronized Year Lens. */
 export const YEAR_LENS_VIEWS: readonly AtlasViewId[] = ["fan", "map", "timeline"];
 
 function renderView(view: AtlasViewId, props: AtlasViewProps, lensYear: number | null = null): ReactNode {
-  switch (view) {
-    case "pedigree": return <PedigreeView {...props} />;
-    case "fan": return <FanChartView {...props} lensYear={lensYear} />;
-    case "descendancy": return <DescendancyView {...props} />;
-    case "family": return <FamilyGroupSheetView {...props} />;
-    case "timeline": return <TimelineView {...props} lensYear={lensYear} />;
-    case "map": return <MigrationMapView {...props} lensYear={lensYear} />;
-    case "origins": return <OriginsView {...props} />;
-    case "coverage": return <CoverageView key={props.resetKey} {...props} />;
-    case "xray": return <EvidenceXRayView {...props} />;
-    case "fanclub": return <FanClubView {...props} />;
-    case "detective": return <DetectiveBoardView {...props} />;
-    case "place": return <PlaceTimeMachineView {...props} />;
-  }
+  const View = atlasViewComponent(view);
+  // Coverage remounts on a new route prop key; only Year Lens views take the lens year.
+  return <View key={view === "coverage" ? props.resetKey : undefined} {...props} {...(YEAR_LENS_VIEWS.includes(view) ? { lensYear } : {})} />;
 }
 
 const VIEW_ICONS: Record<AtlasViewId, ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
@@ -295,6 +273,16 @@ export function VisualAtlas({
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [lensBounds]);
+  // Once hydrated, fetch the other view chunks while the browser is idle so tab switches never wait.
+  useEffect(() => {
+    const prefetch = () => void preloadAtlasViews().catch(() => undefined);
+    if (typeof window.requestIdleCallback !== "function") {
+      const timer = window.setTimeout(prefetch, 200);
+      return () => window.clearTimeout(timer);
+    }
+    const handle = window.requestIdleCallback(prefetch);
+    return () => window.cancelIdleCallback(handle);
+  }, []);
   const stripRef = useRef<HTMLDivElement>(null);
 
   // Keep the active lens visible inside the sideways strip without scrolling the page.
@@ -318,7 +306,7 @@ export function VisualAtlas({
       const requestedPerson = params.get("person");
       const found = requestedPersonExists(snapshot, requestedPerson);
       const resolved = resolveInitialPerson(snapshot, requestedPerson, nextProposed);
-      setNav((prev) => ({
+      startTransition(() => setNav((prev) => ({
         propKey,
         view: nextView,
         focusId: resolved,
@@ -332,7 +320,7 @@ export function VisualAtlas({
         explicitPerson: found,
         missingRequestedPerson: Boolean(requestedPerson && !found),
         selectionEpoch: prev.selectionEpoch + 1,
-      }));
+      })));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -388,7 +376,8 @@ export function VisualAtlas({
       heatmapMode: false,
       labOpen: current.labOpen || LAB_ATLAS_VIEWS.some((row) => row.id === next),
     };
-    setNav(nextState);
+    // A transition keeps the current view on screen until a view chunk that is still loading arrives.
+    startTransition(() => setNav(nextState));
     if (current.focusId) {
       writeUrl(
         {
