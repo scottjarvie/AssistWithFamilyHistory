@@ -9,7 +9,7 @@ import { AdminUsageReport } from "../components/admin/AdminUsageReport";
 import { ActivityLedger } from "../components/activity/ActivityLedger";
 import { FamilySheetPage } from "../components/atlas/FamilySheetPage";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
-import { ProvenanceIcon } from "../components/design/ProvenanceMark";
+import { ProvenanceIcon, subscribeProvenanceTime } from "../components/design/ProvenanceMark";
 import { UtcDate } from "../components/design/UtcDate";
 import { formatQueueWatchExpiry } from "../components/layout/queueCapture/QueueWatchDialog";
 import { QueueOriginRecordView } from "../components/queue/QueueOriginRecordView";
@@ -153,6 +153,64 @@ test("UtcDate and ProvenanceIcon guard invalid timestamps while rendering valid 
     const badProvenance = renderToStaticMarkup(<ProvenanceIcon origin="manual" timestamp={bad} />);
     assert.doesNotMatch(badProvenance, /<time\b/);
   }
+});
+
+test("ProvenanceTime timer skips historical timestamps and releases intervals at the 30-day cutoff", (t) => {
+  const baseNow = Date.UTC(2026, 11, 15, 12, 0, 0);
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  const origDateNow = Date.now;
+  let fakeNow = baseNow;
+  let nextId = 1;
+  const active = new Map<number, () => void>();
+
+  Date.now = () => fakeNow;
+  globalThis.setInterval = ((fn: () => void) => {
+    const id = nextId++;
+    active.set(id, fn);
+    return id as unknown as ReturnType<typeof setInterval>;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((id: ReturnType<typeof setInterval>) => {
+    active.delete(id as unknown as number);
+  }) as typeof clearInterval;
+
+  t.after(() => {
+    Date.now = origDateNow;
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  });
+
+  // Invalid timestamps schedule zero timers
+  for (const bad of BAD_TIMESTAMPS) {
+    const unsub = subscribeProvenanceTime(bad, () => {});
+    assert.equal(active.size, 0);
+    unsub();
+  }
+
+  // 31-day-old historical timestamp schedules zero timers
+  const unsubOld = subscribeProvenanceTime(baseNow - 31 * 86_400_000, () => {});
+  assert.equal(active.size, 0);
+  unsubOld();
+
+  // 29d 23h 59m timestamp schedules 1 timer, fires once at 30d cutoff, and clears itself
+  const nearCutoff = baseNow - (30 * 1440 - 1) * 60_000;
+  let updates = 0;
+  const unsubNear = subscribeProvenanceTime(nearCutoff, () => {
+    updates += 1;
+  });
+  assert.equal(active.size, 1);
+
+  fakeNow = baseNow + 60_000;
+  for (const cb of [...active.values()]) cb();
+  assert.equal(updates, 1);
+  assert.equal(active.size, 0);
+  unsubNear();
+
+  // Recent timestamp cleans up on unmount before cutoff
+  const unsubRecent = subscribeProvenanceTime(baseNow - 5 * 60_000, () => {});
+  assert.equal(active.size, 1);
+  unsubRecent();
+  assert.equal(active.size, 0);
 });
 
 test("ActivityLedger, activityDate, and periodLabel handle invalid and mixed timestamps without throwing", () => {
