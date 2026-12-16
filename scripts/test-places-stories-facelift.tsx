@@ -12,6 +12,8 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PlaceLocatorMap } from "../components/vault/PlaceLocatorMap";
 import { PlaceWorkspaceView, type PlaceWorkspace } from "../components/vault/PlaceWorkspaceView";
 import { StoryReviewView, type StoryReviewBundle } from "../components/vault/StoryReviewView";
+import { Prose } from "../components/prose/Prose";
+import { ProseChunk, preloadProse, proseChunk } from "../components/prose/ProseChunk";
 
 const mockRouter = {
   back: () => {},
@@ -519,4 +521,15 @@ test("Wave 3D audit regressions: uncropped meet viewBox with edge pin padding an
   assert.match(georgiaCountry, /data-locator-mode="region"/);
   assert.match(georgiaCountry, /highlighting Georgia for Georgia/);
   assert.doesNotMatch(georgiaCountry, /Georgia, United States/);
+});
+
+test("person story previews render the same escaped Prose from the server and from its browser chunk", async () => {
+  assert.doesNotMatch(readFileSync("components/vault/PersonStoryCards.tsx", "utf8"), /from "@\/components\/prose\/Prose"/, "story previews load Markdown on demand");
+  const markdown = "## Notes\n\n**Born** 1900 ~~1901~~\n\n| Year | Place |\n| --- | --- |\n| 1900 | Boston |\n\n<script>alert(1)</script>";
+  const expected = renderToStaticMarkup(<Prose markdown={markdown} variant="compact" className="text-sm" />);
+  assert.equal(renderToStaticMarkup(<ProseChunk markdown={markdown} variant="compact" className="text-sm" />), expected);
+  assert.equal(await preloadProse(), Prose);
+  assert.equal(renderToStaticMarkup(<proseChunk.Component markdown={markdown} variant="compact" className="text-sm" />), expected);
+  assert.match(expected, /<table/);
+  assert.doesNotMatch(expected, /<script>/);
 });
