@@ -2,12 +2,11 @@
 /**
  * @fileoverview Verify the synced Assist Icon Pack and build Family History's lean subset.
  *
- * `components/iconPack/` is an exact copy of Assist With Life's pack, written
- * by Life's `scripts/sync-icon-pack.mjs`. Its glyphs live in object literals
- * that hold all 380 drawings, so importing `PackIcon` anywhere ships every
- * glyph to that page. Family History never imports the pack at runtime. This
- * script reads it at build time and writes only the glyphs the site draws to
- * `components/icons/glyphs.generated.tsx`.
+ * `components/iconPack/` holds the shared core and Family History glyphs
+ * from Assist With Life's v2.0.0 pack. Refresh and verify the vendored copy
+ * with Life's `scripts/sync-icon-pack.mjs <repo> --sites family-history`
+ * (add `--check` to verify). This script writes the glyphs the site draws
+ * to `components/icons/glyphs.generated.tsx`.
  *
  *   pnpm check:icons   verify, write nothing (part of `check:contracts`, so
  *                      also of `pnpm verify` and CI)
@@ -15,10 +14,10 @@
  *                      `components/icons/subset.json`
  *
  * The check fails when:
- *   - the synced copy is not the exact v2.0.0 release, or any file was edited
+ *   - the synced copy is not the scoped v2.0.0 receipt, or any file was edited
  *   - a subset id is unknown, not crafted, unused, or from another site's pack
  *   - the generated file is stale
- *   - app code imports `components/iconPack` directly (the whole pack would ship)
+ *   - app code imports `components/iconPack` directly
  */
 
 import { createHash } from "node:crypto";
@@ -35,9 +34,9 @@ const OUT = path.join(ICONS, "glyphs.generated.tsx");
 const EXPECTED = {
   kit: "assist-icon-pack",
   version: "2.0.0",
-  // Digest of icon-pack-sync.json as released (Assist With Life 704e83f). Pinning
+  // Digest of the scoped sync receipt (Assist With Life a296b6a). Pinning
   // it stops a glyph and its checksum from being edited together.
-  receipt: "8c8b0fb4710e585f914bffccaa2964982fbe7f49ebe26146a6d476c48099c2dd",
+  receipt: "cdbfe726f846d453a19a9078ccd8a74ccbe7a1c0189a9d76b25cda9389834271",
 };
 /** Everything that can end up in a bundle. Docs, tests and scripts may name the pack. */
 const APP_CODE = ["app", "components", "convex", "extension", "features", "lib", "proxy.ts"];
@@ -56,7 +55,7 @@ function verifyReceipt() {
   const recorded = read(path.join(PACK, "icon-pack-sync.json"));
   const receipt = JSON.parse(recorded);
   const problems = [];
-  if (sha256(recorded) !== EXPECTED.receipt) problems.push(`icon-pack-sync.json is not the released v${EXPECTED.version} record`);
+  if (sha256(recorded) !== EXPECTED.receipt) problems.push(`icon-pack-sync.json does not match the scoped v${EXPECTED.version} receipt`);
   if (receipt.kit !== EXPECTED.kit) problems.push(`receipt kit is ${receipt.kit}, expected ${EXPECTED.kit}`);
   if (receipt.version !== EXPECTED.version) problems.push(`receipt version is ${receipt.version}, expected ${EXPECTED.version}`);
   const modules = readdirSync(PACK).filter((name) => /\.(json|ts|tsx)$/.test(name) && name !== "icon-pack-sync.json");
@@ -188,7 +187,7 @@ function appSources() {
   return files;
 }
 
-/** App code must reach the pack through the subset, or all 380 glyphs ship. */
+/** App code must use the subset to keep the vendored pack out of runtime bundles. */
 export function importsFullPack(source) {
   return /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`][^"'`\n]*\biconPack(?:\/[^"'`\n]*)?["'`]/.test(source);
 }
