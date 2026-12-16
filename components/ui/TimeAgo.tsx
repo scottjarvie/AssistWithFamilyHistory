@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { TooltipButton } from "./TooltipButton";
 
+const MAX_VALID_TIMESTAMP_MS = 8_640_000_000_000_000;
 const day = 86_400_000;
 const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const exact = new Intl.DateTimeFormat(undefined, {
@@ -10,7 +11,12 @@ const exact = new Intl.DateTimeFormat(undefined, {
   hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
 });
 
+export function isValidTimestampMs(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_VALID_TIMESTAMP_MS;
+}
+
 export function relativeTime(value: number, now: number) {
+  if (!isValidTimestampMs(value)) return "Not recorded";
   const age = now - value;
   if (age < 5_000) return "just now";
   if (age < 60_000) return Math.floor(age / 1_000) + "s ago";
@@ -20,9 +26,10 @@ export function relativeTime(value: number, now: number) {
   return short.format(value);
 }
 
-// Wake only at label boundaries. Old records never need a timer.
-function subscribe(value: number, notify: () => void) {
-  let timer: ReturnType<typeof setTimeout>;
+// Wake only at label boundaries. Old or invalid records never need a timer.
+export function subscribeTimeAgo(value: number, notify: () => void) {
+  if (!isValidTimestampMs(value)) return () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
   function schedule() {
     const age = Date.now() - value;
     if (!Number.isFinite(age) || age >= 30 * day) return;
@@ -33,19 +40,21 @@ function subscribe(value: number, notify: () => void) {
     }, unit - (age % unit));
   }
   schedule();
-  return () => clearTimeout(timer);
+  return () => {
+    if (timer !== undefined) clearTimeout(timer);
+  };
 }
 
 export function TimeAgo({ value }: { value: number }) {
-  const date = new Date(value);
-  const valid = Number.isFinite(date.getTime());
+  const valid = isValidTimestampMs(value);
+  const date = valid ? new Date(value) : null;
   // The server and hydration render agree even across time zones and day changes.
   const label = useSyncExternalStore(
-    useCallback(notify => subscribe(value, notify), [value]),
+    useCallback(notify => subscribeTimeAgo(value, notify), [value]),
     () => valid ? relativeTime(value, Date.now()) : null,
     () => null,
   );
-  if (!valid) return <span>Not recorded</span>;
+  if (!valid || !date) return <span>Not recorded</span>;
   const iso = date.toISOString();
   return (
     <TooltipButton data-relative-time="" tip={label === null ? iso : exact.format(value)}

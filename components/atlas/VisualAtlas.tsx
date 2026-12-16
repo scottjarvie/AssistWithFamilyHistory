@@ -20,6 +20,7 @@ import { defaultFocusPersonId, indexAtlas, personName, resolveInitialPerson } fr
 import { parseHeatmapLayer, type HeatmapLayer } from "@/lib/atlas/heatmapLayer";
 import type { AtlasSnapshot, AtlasTable } from "@/lib/atlas/types";
 import { clampLensYear, computeYearLensBounds, evaluateYearLens } from "@/lib/atlas/yearLens";
+import { pushHistoryUrl, replaceHistoryUrl } from "@/lib/router-history";
 import { HelpToggle, type HelpLegendItem } from "@/components/design";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier, type AtlasMapRoutePatch, type AtlasViewProps } from "./AtlasParts";
 import {
@@ -163,8 +164,8 @@ function writeUrl(
   const nextUrl = `${window.location.pathname}?${params.toString()}`;
   const currentUrl = `${window.location.pathname}${window.location.search}`;
   if (nextUrl === currentUrl) return;
-  if (mode === "push") window.history.pushState(null, "", nextUrl);
-  else window.history.replaceState(null, "", nextUrl);
+  if (mode === "push") pushHistoryUrl(nextUrl);
+  else replaceHistoryUrl(nextUrl);
 }
 
 /** Write only `?year=`; every other route param (view, person, proposed, place, layer…) is left untouched. */
@@ -175,7 +176,7 @@ function writeYearParam(year: number | null) {
   const query = params.toString();
   const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}`;
   if (nextUrl === `${window.location.pathname}${window.location.search}`) return;
-  window.history.replaceState(window.history.state, "", nextUrl);
+  replaceHistoryUrl(nextUrl);
 }
 
 function handleTabListKeyDown<T extends string>(

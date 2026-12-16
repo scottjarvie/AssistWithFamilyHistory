@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { pageHref, parsePageParam } from "@/components/tasteKit/contract";
+import { pushHistoryUrl, replaceHistoryUrl } from "@/lib/router-history";
 
 /** Rows shown on one page of a list. */
 export const COLLECTION_PAGE_SIZE = 25;
@@ -25,8 +26,8 @@ export function useCollectionPage(inAddress: boolean) {
   const show = (page: number, how: "push" | "replace" = "push") => {
     if (!inAddress) { setOwnPage(page); return; }
     const href = pageHref(window.location.pathname, window.location.search, page);
-    if (how === "push") window.history.pushState(null, "", href);
-    else window.history.replaceState(null, "", href);
+    if (how === "push") pushHistoryUrl(href);
+    else replaceHistoryUrl(href);
     window.dispatchEvent(new Event(CHANGED));
   };
   return { page: inAddress ? parsePageParam(new URLSearchParams(search).get("page")) : ownPage, search, show };
