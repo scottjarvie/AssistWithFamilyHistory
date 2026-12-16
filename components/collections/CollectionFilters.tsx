@@ -60,16 +60,17 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const valueLabel = (facet: CollectionFacet) => facet.options.find(option => option.value === values[facet.key])?.label ?? values[facet.key];
   const hiddenActive = active.filter(facet => facet.picker === false);
   const activeCount = (hasQuery ? 1 : 0) + active.filter(facet => facet.kind !== "order").length;
+  const filtersLabel = activeCount > 0 ? `Filters — ${activeCount} active` : "Filters";
 
   return <div className="collection-search mb-2 grid min-w-0 gap-2 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1fr)]">
     <form role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
       <Input ref={searchInput} name="q" defaultValue={query} aria-label={queryLabel} placeholder={placeholder} className={`${touchHeight} min-w-0 flex-1 bg-card`} />
       {Object.entries(values).map(([key, value]) => value ? <input key={key} type="hidden" name={key} value={value} /> : null)}
       <IconAction type="submit" icon={<Search/>} label={searchLabel} tone="primary"/>
-      {pickers.length > 0 && <IconTip label="Filters" className="md:hidden"><Button
-        type="button" aria-label="Filters" variant="outline" data-narrowed={pickers.some(f=>f.kind!=="order" && !!values[f.key])} aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
-        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 min-w-11 shrink-0 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
-      ><SlidersHorizontal aria-hidden="true" className="size-4" /><span className="sr-only">Filters</span></Button></IconTip>}
+      {pickers.length > 0 && <IconTip label={filtersLabel} className="md:hidden"><Button
+        type="button" aria-label={filtersLabel} variant="outline" data-narrowed={pickers.some(f=>f.kind!=="order" && !!values[f.key])} aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
+        onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
+      ><SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only">Filters</span>{activeCount > 0 && <span data-active-count="" aria-hidden="true" className="figure inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold leading-none text-primary-foreground">{activeCount}</span>}</Button></IconTip>}
     </form>
 
     {(pickers.length > 0 || active.length > 0 || anyActive) && <div role="group" className={`collection-filter-bar min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">

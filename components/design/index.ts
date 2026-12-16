@@ -20,6 +20,14 @@ export {
 } from "./InlineFilterRows";
 export { PedigreeSketch, type PedigreeSketchProps } from "./PedigreeSketch";
 export {
+  hasFixedContainingBlockBreaker,
+  isSafeFixedPortalHost,
+  resolvePortalContainer,
+  type StyleLike,
+  type StyleReader,
+} from "./portalContainer";
+export {
+  MICRO_JACK_16_PATH,
   PROVENANCE_ORIGINS,
   ProvenanceIcon,
   TRUST_STATUS_LABELS,

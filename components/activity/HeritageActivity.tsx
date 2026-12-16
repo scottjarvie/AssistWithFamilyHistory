@@ -147,7 +147,7 @@ function PeriodBars({ starts, rows, grain, title, selected, onSelect }: {
     day: grain === "Day" || grain === "Week" ? "numeric" : undefined,
   });
   return (
-    <ol className="mb-4 grid grid-cols-8 gap-1 sm:gap-3">
+    <ol className="mb-4 grid grid-cols-4 gap-2 sm:grid-cols-8 sm:gap-3">
       {starts.map((start, i) => {
         const current = i === starts.length - 1;
         const count = counts[i];
@@ -155,9 +155,9 @@ function PeriodBars({ starts, rows, grain, title, selected, onSelect }: {
         return (
           <li key={start} className="min-w-0">
             <TooltipButton label={tip} tip={tip} pressed={selected === start} onClick={() => onSelect(start)}
-              className="flex h-full min-h-40 w-full flex-col justify-end rounded-md text-center text-xs tabular-nums hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-secondary aria-pressed:ring-2 aria-pressed:ring-primary">
+              className="flex h-full min-h-40 min-w-11 w-full flex-col justify-end rounded-md px-1 py-1.5 text-center text-xs tabular-nums hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-secondary aria-pressed:ring-2 aria-pressed:ring-primary">
               <span>{count}</span>
-              <span className="my-1 block rounded-t-sm bg-primary" style={{
+              <span className="my-1 block w-full rounded-t-sm bg-primary" style={{
                 height: count ? (96 * count) / peak : 2,
                 backgroundImage: current ? "repeating-linear-gradient(135deg, transparent 0 4px, var(--card) 4px 6px)" : undefined,
               }} />

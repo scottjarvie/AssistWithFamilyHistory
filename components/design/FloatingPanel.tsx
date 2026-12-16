@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { resolvePortalContainer } from "./portalContainer";
 
 const VIEWPORT_MARGIN = 8;
 const PANEL_GAP = 6;
@@ -41,6 +42,11 @@ export function FloatingPanel({
   children,
 }: FloatingPanelProps) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const getPortalTarget = useCallback(
+    () => (open ? resolvePortalContainer(triggerRef.current) : null),
+    [open, triggerRef],
+  );
+  const portalTarget = useSyncExternalStore(emptySubscribe, getPortalTarget, () => null);
 
   useLayoutEffect(() => {
     if (!open || !mounted) return;
@@ -130,7 +136,7 @@ export function FloatingPanel({
       >
         {children}
       </div>,
-      document.body,
+      portalTarget ?? document.body,
     );
   }
   return (

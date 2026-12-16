@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { FolioIcon } from "@/components/icons/FolioIcon";
 import { cn } from "@/lib/utils";
 import { IconTip } from "./IconTip";
 import { FloatingPanel } from "./FloatingPanel";
@@ -78,6 +77,9 @@ export function TrustMark({ status, label, tip = true, className }: TrustMarkPro
 
 export type ProvenanceOrigin = "familysearch" | "gedcom" | "manual" | "ai" | "capture" | "import";
 
+export const MICRO_JACK_16_PATH =
+  "M5 0h6a3 3 0 0 1 3 3v1h.7A1.3 1.3 0 0 1 16 5.3v1.4A1.3 1.3 0 0 1 14.7 8H14v1a3 3 0 0 1-3 3H9v3a1 1 0 0 1-2 0v-3H5a3 3 0 0 1-3-3V8h-.7A1.3 1.3 0 0 1 0 6.7V5.3A1.3 1.3 0 0 1 1.3 4H2V3a3 3 0 0 1 3-3ZM5 3.5v2a1 1 0 0 0 2 0v-2a1 1 0 0 0-2 0ZM9 4v1a1 1 0 0 0 2 0V4a1 1 0 0 0-2 0ZM5.1 8h5.8q.6 0 .5.6Q10.9 11 8 11T4.6 8.6Q4.5 8 5.1 8Z";
+
 export const PROVENANCE_ORIGINS: Record<ProvenanceOrigin, { label: string; explanation: string; path: string }> = {
   familysearch: {
     label: "From FamilySearch",
@@ -97,7 +99,7 @@ export const PROVENANCE_ORIGINS: Record<ProvenanceOrigin, { label: string; expla
   ai: {
     label: "AI-assisted",
     explanation: "Added through an AI connection. It stays pencilled in until a person reviews it.",
-    path: "M8 2v3 M8 11v3 M2 8h3 M11 8h3 M8 5.5l.8 1.7 1.7.8-1.7.8L8 10.5l-.8-1.7L5.5 8l1.7-.8z",
+    path: MICRO_JACK_16_PATH,
   },
   capture: {
     label: "Captured from a web page",
@@ -130,13 +132,13 @@ function ProvenanceTime({ value }: { value: number }) {
     : minutes < 60 ? `${minutes}m ago`
     : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago`
     : `${Math.floor(minutes / 1440)}d ago`;
-  return <time className="self-center text-xs tabular-nums text-muted-foreground" dateTime={date.toISOString()} title={date.toISOString()}>{label}</time>;
+  return <time className="self-center whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={date.toISOString()} title={date.toISOString()}>{label}</time>;
 }
 
 export type ProvenanceIconProps = {
   timestamp?: number;
   origin: ProvenanceOrigin;
-  /** Extra specifics, e.g. "smith-tree.ged · 12 Mar 2025" or "Claude · reviewed". */
+  /** Extra specifics, e.g. "smith-tree.ged · 12 Mar 2025" or "Reviewed". */
   detail?: ReactNode;
   className?: string;
 };
@@ -153,8 +155,8 @@ export function ProvenanceIcon({ origin, detail, timestamp, className }: Provena
   const info = PROVENANCE_ORIGINS[origin];
 
   return (
-    <span ref={root} className={cn("relative inline-flex", className)}>
-      <IconTip label={info.label}>
+    <span ref={root} className={cn("relative inline-flex items-center gap-1", className)}>
+      <IconTip label={info.label} suppressed={open}>
         <button
           ref={trigger}
           type="button"
@@ -162,11 +164,27 @@ export function ProvenanceIcon({ origin, detail, timestamp, className }: Provena
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen(value => !value)}
-          className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-11"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          {origin === "ai" ? <FolioIcon id="ai-provenance" size={18}/> : <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d={info.path} />
-          </svg>}
+          {origin === "ai" ? (
+            <svg
+              viewBox="0 0 16 16"
+              width={16}
+              height={16}
+              fill="currentColor"
+              fillRule="evenodd"
+              aria-hidden="true"
+              data-micro-jack=""
+              className="size-4 shrink-0"
+              style={{ width: 16, height: 16 }}
+            >
+              <path d={MICRO_JACK_16_PATH} />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="size-3.5 shrink-0">
+              <path d={info.path} />
+            </svg>
+          )}
         </button>
       </IconTip>
       {timestamp != null && <ProvenanceTime value={timestamp} />}
