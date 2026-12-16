@@ -120,7 +120,12 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
   assert.match(supported, /fh-source-pin-pop/);
   assert.match(supported, /14 May 1874/);
   assert.match(supported, /data-relative-fsid=""[^>]*>KWZM-123</, "FamilySearch ID remains visible on relationship rows");
+  assert.match(supported, /role="group" aria-label="Relationship evidence for Mary Ann Ellis \(KWZM-123\) — Mother"/);
+  assert.doesNotMatch(supported, /role="region"/, "repeated junction panels must not emit duplicate region landmarks");
   assert.doesNotMatch(supported, /decoration-dashed/, "no confusing non-hoverable dashed underline on role label");
+
+  const headerSource = readFileSync("components/vault/PersonHeader.tsx", "utf8");
+  assert.match(headerSource, /<RelationshipJunctionRow\s+compact[^>]*fsId=\{relative\.fsId\}[^>]*reviewStatus=\{relative\.reviewStatus\}/);
 
   const unreviewedNoFacts = html(
     <RelationshipJunctionRow

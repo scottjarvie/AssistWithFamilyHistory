@@ -225,7 +225,7 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
         </summary>
         <div className="pb-3">
-          <FindList noun="relative" rows={relatives.map(relative=>({key:relative.id,text:relative.name,content:<RelationshipJunctionRow compact name={relative.name} href={relative.href} roleLabel={relative.role.label} needsReview={relative.role.needsReview} rejected={relative.rejected} evidenceFacts={relative.evidenceFacts} />}))}/>
+          <FindList noun="relative" rows={relatives.map(relative=>({key:relative.id,text:`${relative.name} ${relative.fsId??""}`,content:<RelationshipJunctionRow compact name={relative.name} href={relative.href} fsId={relative.fsId} roleLabel={relative.role.label} needsReview={relative.role.needsReview} reviewStatus={relative.reviewStatus} rejected={relative.rejected} evidenceFacts={relative.evidenceFacts} />}))}/>
           {pending>0&&<SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-xs font-medium text-annotation underline-offset-4 hover:underline">{plural(pending,"link","links")} pending review</SafeAnchor>}
         </div>
       </details>}

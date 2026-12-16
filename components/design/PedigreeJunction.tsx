@@ -284,8 +284,8 @@ export function RelationshipJunctionRow({
       {open ? (
         <div
           id={panelId}
-          role="region"
-          aria-label={`Relationship evidence for ${name}`}
+          role="group"
+          aria-label={`Relationship evidence for ${name}${fsId ? ` (${fsId})` : ""} — ${roleLabel}`}
           data-relationship-junction="open"
           className={cn(
             "mt-2 rounded-md border bg-card p-3 text-xs leading-5",
