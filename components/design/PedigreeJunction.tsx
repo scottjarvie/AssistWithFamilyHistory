@@ -272,7 +272,13 @@ export function RelationshipJunctionRow({
           {showPendingMark ? (
             <TrustMark
               status="unsourced"
-              label={isAiAccepted ? "Accepted by AI, needs human review" : "Unverified, pending review"}
+              label={
+                isAiAccepted
+                  ? "Accepted by AI, needs human review"
+                  : isExplicitlyProposed
+                    ? "Pending review"
+                    : "Unverified, pending review"
+              }
               tip={false}
               className="size-3.5"
             />

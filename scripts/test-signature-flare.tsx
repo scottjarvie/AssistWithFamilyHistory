@@ -189,7 +189,7 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
   assert.match(hypothetical, /data-evidence-link="hypothetical"/);
   assert.match(hypothetical, /fh-connector-dashed/);
   assert.match(hypothetical, /data-source-pin="hypothetical"/);
-  assert.match(hypothetical, /Unverified, pending review/);
+  assert.match(hypothetical, /aria-label="Pending review"/);
   assert.match(hypothetical, /data-trust-mark="unsourced"/);
 
   const connector = html(<PedigreeConnector kind="supported" />);
