@@ -3,15 +3,22 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 /// <reference types="vite/client" />
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
-import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { SignJWT } from "jose";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, FAMILY_HISTORY_SCOPES, FAMILY_HISTORY_TOOLS } from "../lib/mcp/catalog";
-import { seedGrant } from "../lib/mcp/testSupport";
+import {
+  MCP_TEST_ISSUER as ISSUER,
+  MCP_TEST_RESOURCE as RESOURCE,
+  seedGrant,
+  installMcpHttpFixture,
+  MCP_TEST_PROTOCOL_VERSION as PROTOCOL_VERSION,
+  connectMcpTestClient,
+  mcpTestRequest,
+} from "../lib/mcp/testSupport";
 import { SITE_BRIEF } from "../lib/mcp/siteBrief";
 import { assertConnectorContract } from "./lib/mcpConnector/contract";
 import { QUEUE2_PULSE_TOOL } from "./lib/queue2Kit/contract";
@@ -25,10 +32,7 @@ import type { ActionCtx } from "./_generated/server";
 import sharp from "sharp";
 
 const modules = import.meta.glob("./**/*.ts");
-const RESOURCE = "https://family-history.example.test/mcp";
-const ISSUER = "https://identity.example.test";
 const SUBJECT = "user_mcp_transport_AAAAAAAAA";
-const PROTOCOL_VERSION = "2026-07-28";
 const CLIENT_ID = "synthetic-client";
 
 /** Put an approved connection in place; every tool now requires one. */
@@ -36,66 +40,20 @@ async function approvedConnection(t: ReturnType<typeof convexTest>) {
   return await seedGrant(t, { vaultOwnerId: SUBJECT, clientId: CLIENT_ID, issuer: ISSUER });
 }
 
-let privateKey: KeyLike;
-let jwk: JsonWebKey;
+const auth = installMcpHttpFixture({
+  kid: "synthetic-key",
+  jwksHeaders: { "cache-control": "no-store" },
+  stubClerkSecret: true,
+});
 
-function modernRequest(
-  method: string,
-  token?: string,
-  params: Record<string, unknown> = {},
-  name?: string,
-): RequestInit {
-  return {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": PROTOCOL_VERSION,
-      "mcp-method": method,
-      ...(name ? { "mcp-name": name } : {}),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method,
-      params: {
-        ...params,
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientInfo": { name: "family-history-synthetic-client", version: "1.0.0" },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    }),
-  };
+const modernRequest = mcpTestRequest.bind(null, "family-history-synthetic-client");
+
+function accessToken(clientId = CLIENT_ID, audience = RESOURCE, subject = SUBJECT, scope = "family_history:read family_history:write") {
+  return auth.accessToken(clientId, subject, scope, audience);
 }
 
-async function accessToken(clientId = "synthetic-client", audience = RESOURCE, subject = SUBJECT, scope = "family_history:read family_history:write") {
-  return new SignJWT({ scope, client_id: clientId })
-    .setProtectedHeader({ alg: "RS256", kid: "synthetic-key", typ: "at+jwt" })
-    .setIssuer(ISSUER)
-    .setSubject(subject)
-    .setAudience(audience)
-    .setIssuedAt()
-    .setExpirationTime("5m")
-    .sign(privateKey);
-}
-
-async function connectOfficialClient(t: ReturnType<typeof convexTest>, token: string) {
-  const client = new Client(
-    { name: "family-history-official-client-proof", version: "1.0.0" },
-    { versionNegotiation: { mode: { pin: PROTOCOL_VERSION } } },
-  );
-  await client.connect(new StreamableHTTPClientTransport(new URL(RESOURCE), {
-    authProvider: { token: async () => token },
-    fetch: async (input, init) => {
-      const request = new Request(input, init);
-      const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
-      return t.fetch(new URL(request.url).pathname, { method: request.method, headers: request.headers, body });
-    },
-  }));
-  return client;
+function connectOfficialClient(t: ReturnType<typeof convexTest>, token: string) {
+  return connectMcpTestClient(t, token, "family-history-official-client-proof");
 }
 
 function parseWire(body: string) {
@@ -103,28 +61,6 @@ function parseWire(body: string) {
     body.startsWith("event:") ? body.split("\n").find(line => line.startsWith("data: "))!.slice(6) : body,
   );
 }
-
-beforeAll(async () => {
-  const pair = await generateKeyPair("RS256");
-  privateKey = pair.privateKey;
-  jwk = { ...(await exportJWK(pair.publicKey)), kid: "synthetic-key", use: "sig", alg: "RS256" };
-});
-
-beforeEach(() => {
-  vi.stubEnv("MCP_RESOURCE_URL", RESOURCE);
-  vi.stubEnv("MCP_AUTH_SERVER_URL", ISSUER);
-  vi.stubEnv("CLERK_SECRET_KEY", "");
-  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    if (url !== `${ISSUER}/.well-known/jwks.json`) throw new Error(`Unexpected external fetch: ${url}`);
-    return Response.json({ keys: [jwk] }, { headers: { "cache-control": "no-store" } });
-  }));
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
 
 describe("stateless Family History MCP transport", () => {
   test("send_feedback uses the synced contract and signs the verified account's message", async () => {
@@ -612,7 +548,7 @@ describe("stateless Family History MCP transport", () => {
         .setIssuedAt()
         .setExpirationTime("5m");
       if (audience !== undefined) jwt.setAudience(audience);
-      return jwt.sign(privateKey);
+      return jwt.sign(auth.privateKey);
     }
 
     test("a token whose audience names this resource is accepted", async () => {
@@ -651,7 +587,7 @@ describe("stateless Family History MCP transport", () => {
         .setSubject(SUBJECT)
         .setIssuedAt()
         .setExpirationTime("5m")
-        .sign(privateKey);
+        .sign(auth.privateKey);
       const response = await t.fetch("/mcp", modernRequest("tools/list", foreign));
       expect(response.status).toBe(401);
     });
@@ -942,7 +878,7 @@ describe("stateless Family History MCP transport", () => {
       .setSubject(SUBJECT)
       .setIssuedAt()
       .setExpirationTime("5m")
-      .sign(privateKey);
+      .sign(auth.privateKey);
     const t = convexTest(schema, modules);
     const response = await t.fetch("/mcp", modernRequest("tools/list", token));
     expect(response.status).toBe(401);
@@ -956,7 +892,7 @@ describe("stateless Family History MCP transport", () => {
       .setSubject(SUBJECT)
       .setIssuedAt()
       .setExpirationTime("5m")
-      .sign(privateKey);
+      .sign(auth.privateKey);
     const t = convexTest(schema, modules);
     const response = await t.fetch("/mcp", modernRequest("tools/list", token));
     expect(response.status).toBe(401);

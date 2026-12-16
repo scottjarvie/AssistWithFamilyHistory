@@ -8,6 +8,37 @@ const modules = import.meta.glob<Record<string, unknown>>([
   "./**/*.ts", "!./_generated/**", "!./**/*.test.ts", "!./**/*.d.ts",
 ]);
 
+function groupFunctions(rows: string[]): Record<string, string> {
+  const groups = new Map<string, string[]>();
+  for (const row of rows) {
+    const match = /^([\w/-]+):([\w$]+) (public|internal) (query|mutation|action)$/.exec(row);
+    if (match?.[0] !== row) throw new Error(`Non-canonical Convex function row: ${row}`);
+    const [, modulePath, name, visibility, kind] = match;
+    const key = `${modulePath} ${visibility} ${kind}`;
+    const names = groups.get(key) ?? [];
+    names.push(name);
+    groups.set(key, names);
+  }
+  return Object.fromEntries([...groups].map(([key, names]) => [key, names.join(", ")]));
+}
+
+function expandFunctions(groups: Record<string, string>): string[] {
+  return Object.entries(groups).flatMap(([key, names]) => {
+    const match = /^([\w/-]+) (public|internal) (query|mutation|action)$/.exec(key);
+    const nameList = /^[\w$]+(?:, [\w$]+)*$/.exec(names);
+    if (match?.[0] !== key || nameList?.[0] !== names) {
+      throw new Error(`Non-canonical Convex function group: ${key}: ${names}`);
+    }
+    const [, modulePath, visibility, kind] = match;
+    return names.split(", ").map(name => `${modulePath}:${name} ${visibility} ${kind}`);
+  });
+}
+
+function functionDigest(rows: string[]): string {
+  // Sort the multiset without deduplicating repeated definitions.
+  return createHash("sha256").update(JSON.stringify([...rows].sort())).digest("hex");
+}
+
 test("registered Convex function names, kinds, visibility and HTTP routes", async () => {
   const definitions = await Promise.all(Object.entries(modules).map(async ([path, load]) => {
     const modulePath = path.slice(2, -3);
@@ -23,7 +54,9 @@ test("registered Convex function names, kinds, visibility and HTTP routes", asyn
   }));
   const functions = definitions.flat().sort();
   expect(functions).toContain("vaultReads:getOwnedMediaFile public action");
-  expect(functions).toMatchSnapshot();
+  const grouped = groupFunctions(functions);
+  expect(functionDigest(expandFunctions(grouped))).toBe(functionDigest(functions));
+  expect(grouped).toMatchSnapshot();
   expect(http.getRoutes().map(([path, method]) => `${method} ${path}`)).toMatchSnapshot();
 });
 
