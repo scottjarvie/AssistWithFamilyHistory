@@ -4,6 +4,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { cn } from "@/lib/utils";
 import { TRUST_STATUS_LABELS, TrustGlyph, trustSummary, type TrustStatus } from "./ProvenanceMark";
+import { SourcePin } from "./PedigreeJunction";
 import { FloatingPanel } from "./FloatingPanel";
 import { useDismiss } from "./useDismiss";
 
@@ -94,9 +95,16 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
         align="start"
         className="w-[min(22rem,calc(100vw-1rem))]"
       >
-        <span className="flex items-center gap-2 font-semibold text-foreground">
-          <TrustGlyph status={status} />
-          <span data-fact-summary="">{summary}</span>
+        <span className="flex flex-wrap items-center justify-between gap-2 font-semibold text-foreground">
+          <span className="inline-flex items-center gap-2">
+            <TrustGlyph status={status} />
+            <span data-fact-summary="">{summary}</span>
+          </span>
+          <SourcePin
+            status={status === "sourced" ? "supported" : "hypothetical"}
+            label={status === "sourced" ? "Pinned evidence" : "Needs source"}
+            animate={open}
+          />
         </span>
         {status === "conflict" && competingValues?.length ? (
           <span className="mt-1 block text-muted-foreground">Also recorded as {competingValues.join(", ")}.</span>
@@ -118,9 +126,9 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
                   ) : (
                     <span className="font-medium text-foreground [overflow-wrap:anywhere]">{citation.title}</span>
                   )}
-                  {citation.detail ? <span className="block text-xs text-muted-foreground">{citation.detail}</span> : null}
+                  {citation.detail ? <span className="block font-mono text-xs tabular-nums text-muted-foreground">{citation.detail}</span> : null}
                   {citation.excerpt ? (
-                    <q className="mt-1 block border-l-2 border-border pl-2 text-muted-foreground italic">{citation.excerpt}</q>
+                    <q data-document-facsimile="" className="fh-facsimile fh-facsimile-body mt-1.5 block px-2.5 py-1.5 text-sm leading-6">{citation.excerpt}</q>
                   ) : null}
                 </span>
               </span>

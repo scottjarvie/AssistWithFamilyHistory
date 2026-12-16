@@ -139,8 +139,17 @@ function DerivedDocuments({ documents, error = null }: DocumentsViewerProps) {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="bg-muted rounded-lg p-6 font-mono text-sm whitespace-pre-wrap overflow-x-auto">
-                {doc.contentMarkdown}
+              <div
+                data-document-facsimile=""
+                className="fh-facsimile rounded-lg p-6 text-base leading-7 whitespace-pre-wrap overflow-x-auto"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-xs">
+                  <span className="fh-facsimile-meta font-semibold uppercase tracking-wide">
+                    {doc.type === "PS" ? "Archival Person Sheet · Folio" : "Complete Source Transcription · Facsimile"}
+                  </span>
+                  <span className="fh-facsimile-meta">{doc.type}</span>
+                </div>
+                <div className="fh-facsimile-body">{doc.contentMarkdown}</div>
               </div>
             </CardContent>
           </Card>

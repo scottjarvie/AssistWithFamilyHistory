@@ -12,7 +12,8 @@ import { DeferredDocumentsViewer, DocumentsViewer } from "@/components/Documents
 import { ResearchChecksPanel } from "@/components/vault/ResearchChecksPanel";
 import { MediaPrivacyReviewPanel } from "@/components/vault/MediaPrivacyReviewPanel";
 import { ContextItemsPanel } from "@/components/vault/ContextItemsPanel";
-import { PersonHeader, RoleLabel, describeRelatives, type RelationshipRow, type Relative, type VitalSourceFact } from "@/components/vault/PersonHeader";
+import { PersonHeader, describeRelatives, type RelationshipRow, type Relative, type VitalSourceFact } from "@/components/vault/PersonHeader";
+import { RelationshipJunctionRow, SourcePin } from "@/components/design";
 import { PromoteRelationshipsBanner, type PromoteRelationshipActions } from "@/components/vault/PromoteRelationshipsBanner";
 import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/PersonStoryCards";
 
@@ -205,13 +206,13 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)}`, content: (
                 <details className="group">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 flex-1 font-medium leading-snug">{entry.source.title}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground"><span className="figure">{entry.citations.length}</span> {entry.citations.length === 1 ? "citation" : "citations"}</span>
+                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}</span>
+                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={`${entry.citations.length} ${entry.citations.length === 1 ? "cit." : "cits."}`} className="shrink-0" />
                     <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                   </summary>
                   <div className="pb-4">
-                    <div className="flex flex-wrap items-center gap-1 text-sm">
-                      <span className="mr-2 text-muted-foreground">{statusLabel(entry.source.type)}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <SourcePin status="supported" label="Source record" animate />
                       <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
                         <ScanSearch aria-hidden="true" className="size-4" />Evidence X-Ray
                       </SafeLink>
@@ -222,11 +223,14 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                         </SafeAnchor>
                       ) : null}
                     </div>
-                    <div className="mt-2 space-y-3 text-sm text-muted-foreground">
+                    <div className="mt-3 space-y-3 text-sm">
                       {entry.citations.map((citation, index) => (
-                        <blockquote key={`${String(entry.source._id)}-${index}`} className="border-l-2 border-border-strong pl-4">
-                          <p className="figure font-medium text-foreground">{citation.page || "Imported citation"}</p>
-                          <p className="mt-1 whitespace-pre-wrap leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
+                        <blockquote key={`${String(entry.source._id)}-${index}`} data-document-facsimile="" className="fh-facsimile p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
+                            <p className="fh-facsimile-meta text-xs font-semibold">{citation.page || "Imported citation"}</p>
+                            <span className="fh-facsimile-meta text-[11px]">Folio #{index + 1}</span>
+                          </div>
+                          <p className="fh-facsimile-body mt-2 whitespace-pre-wrap text-[15px] leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
                         </blockquote>
                       ))}
                     </div>
@@ -298,12 +302,14 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               />
             ) : (
               <FindList noun="relative" rows={relatives.map((relative) => ({ key: relative.id, text: `${relative.name} ${relative.fsId ?? ""}`, content: (
-                <div className="flex items-center justify-between gap-x-4">
-                  <SafeLink href={relative.href} className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 text-primary hover:underline [overflow-wrap:anywhere]">
-                    {relative.name}{relative.fsId ? <span className="figure text-xs text-muted-foreground">{relative.fsId}</span> : null}
-                  </SafeLink>
-                  <RoleLabel relative={relative}/>
-                </div>
+                <RelationshipJunctionRow
+                  name={relative.name}
+                  href={relative.href}
+                  roleLabel={relative.role.label}
+                  needsReview={relative.role.needsReview}
+                  rejected={relative.rejected}
+                  evidenceFacts={relative.evidenceFacts}
+                />
               ) }))} />
             )}
           </WorkspaceSection>

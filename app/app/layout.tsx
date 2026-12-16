@@ -53,6 +53,7 @@ export default async function AppLayout({
     <HomeTheme>
     <VaultOwnerProvider key={accessContext.vaultOwnerId} vaultOwnerId={accessContext.mode === "user" ? accessContext.vaultOwnerId : null}>
     <QueueNavCountsProvider key={accessContext.vaultOwnerId}>
+    <div className="fh-workspace">
     <div className="min-h-screen min-w-0 overflow-x-clip bg-background text-foreground">
       <AppSidebar vaultOwnerId={accessContext.vaultOwnerId} />
       <AppMobileNav
@@ -86,6 +87,7 @@ export default async function AppLayout({
           </div>
         </footer><AppFamilyRow signedIn={accessContext.mode === "user"} /></div>
       </main>
+    </div>
     </div>
     </QueueNavCountsProvider>
     </VaultOwnerProvider>

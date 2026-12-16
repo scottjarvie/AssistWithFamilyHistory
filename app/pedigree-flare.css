@@ -1,0 +1,388 @@
+/*
+ * Signature Flare Wave 2 — AssistWithFamilyHistory
+ * Native Artifact: Stitched Pedigree Chart with Footnoted Source Pins
+ *
+ * Scoped strictly to `.fh-workspace` (the /app workspace shell) so the public
+ * home page hero (`.fh-home`) remains completely untouched.
+ *
+ * Palette separation:
+ *   - Outer workspace chart: Cool Archival Slate (#e9eef0 light / #141b22 dark)
+ *   - Historical transcripts & document facsimiles: Warm Parchment (#f7f3e8 light / #262118 dark)
+ *   - Active people & source links: Approved Archive Teal (#234d5e light / #89c6d8 dark)
+ *   - Evidence-backed pins/connectors: Archive Green (#23503d light / #88cfa9 dark)
+ *   - Unverified/hypothetical links: Dashed connector + Annotation Rust (#8c431f light / #ebb082 dark)
+ *   - Folio / locator marks: Deepened Archival Gold (#7d4b13 light / #e5b078 dark) >= 4.5:1
+ */
+
+.fh-workspace {
+  /* Cool archival slate workspace ladder */
+  --surface-0: #e9eef0;
+  --surface-1: #f5f8f9;
+  --surface-2: #dde5e8;
+  --surface-3: #cfd9de;
+  --border-subtle: #cfd8dd;
+  --border-default: #b8c5cc;
+  --border-strong: #8fa2ad;
+  --edge: #60727e;
+  --text-strong: #1d212a;
+  --text-muted: #45505e;
+
+  /* Approved brand hue: Archive Teal for active people & source links */
+  --accent-archive: #234d5e;
+  --accent-archive-ink: #f5f8f9;
+  --accent-gold: #c57d39;
+  --accent-gold-ink: #7d4b13;
+
+  /* Semantic evidence & annotation tones (>= 4.5:1 on all slate surfaces) */
+  --tone-evidence: #23503d;
+  --tone-evidence-surface: #dff0e8;
+  --tone-annotation: #8c431f;
+  --tone-annotation-surface: #f5e6db;
+  --tone-danger: #9c3424;
+  --tone-danger-surface: #f8e2dd;
+
+  /* Deep archival slate-teal navigation rail */
+  --rail: #172731;
+  --rail-raised: #223845;
+  --rail-border: #ffffff1a;
+  --rail-foreground: #eef3f5;
+  --rail-muted: #b5c4cd;
+
+  /* Ink & Pencil trust grammar adapted for cool slate */
+  --ink: #1d212a;
+  --pencil: #4b5563;
+  --pencil-stroke: #667380;
+  --red-pencil: #a32d25;
+  --red-pencil-surface: #f8e2dd;
+  --hearsay: #654b70;
+  --icon-pack-ink: var(--ink);
+  --icon-pack-accent: var(--accent-gold-ink);
+  --icon-pack-soft: #cfd9de;
+
+  /* Historical document facsimile parchment (strictly for transcripts/facsimiles) */
+  --facsimile-bg: #f7f3e8;
+  --facsimile-border: #d4c6a8;
+  --facsimile-rule: #c57d39;
+  --facsimile-ink: #281f19;
+  --facsimile-muted: #554c3f;
+
+  /* Pedigree chart connector & joint tokens */
+  --chart-joint-line: #b4c2ca;
+  --chart-joint-node: #234d5e;
+
+  /* Shadcn & Taste Kit aliases */
+  --background: #e9eef0;
+  --foreground: #1d212a;
+  --card: #f5f8f9;
+  --card-foreground: #1d212a;
+  --popover: #f5f8f9;
+  --popover-foreground: #1d212a;
+  --primary: #234d5e;
+  --primary-foreground: #f5f8f9;
+  --secondary: #cfd9de;
+  --secondary-foreground: #1d212a;
+  --muted: #dde5e8;
+  --muted-foreground: #45505e;
+  --accent: #c57d39;
+  --accent-foreground: #1d212a;
+  --destructive: #9c3424;
+  --destructive-surface: #f8e2dd;
+  --annotation: #8c431f;
+  --annotation-surface: #f5e6db;
+  --evidence: #23503d;
+  --evidence-surface: #dff0e8;
+  --border: #b8c5cc;
+  --input: #60727e;
+  --ring: #234d5e;
+  --sidebar: var(--rail);
+  --sidebar-foreground: var(--rail-foreground);
+  --sidebar-primary: var(--accent-archive);
+  --sidebar-primary-foreground: var(--accent-archive-ink);
+  --sidebar-accent: var(--rail-raised);
+  --sidebar-accent-foreground: var(--rail-foreground);
+  --sidebar-border: var(--rail-border);
+  --sidebar-ring: var(--accent-gold);
+
+  /* Taste Kit re-resolution */
+  --surface: var(--card);
+  --line: var(--border);
+  --ink-2: var(--muted-foreground);
+  --ink-3: var(--muted-foreground);
+  --site-accent: var(--primary);
+  --site-accent-ink: var(--primary);
+  --site-accent-wash: color-mix(in srgb, var(--primary) 13%, transparent);
+  --site-accent-foreground: var(--primary-foreground);
+
+  /* Scale 1 — Ambient Texture: faint pedigree chart-joint grid along outer frame */
+  background-color: var(--background);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--chart-joint-line) 24%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--chart-joint-line) 20%, transparent) 1px, transparent 1px);
+  background-size: 96px 96px;
+  background-position: -1px -1px;
+}
+
+.dark .fh-workspace {
+  /* Deep archival navy-slate workspace ladder */
+  --surface-0: #141b22;
+  --surface-1: #1b242d;
+  --surface-2: #232f3a;
+  --surface-3: #2d3c4a;
+  --border-subtle: #ffffff14;
+  --border-default: #ffffff22;
+  --border-strong: #ffffff38;
+  --edge: #7b8f9e;
+  --text-strong: #edf2f5;
+  --text-muted: #b4c2cc;
+
+  --accent-archive: #89c6d8;
+  --accent-archive-ink: #0f171d;
+  --accent-gold: #d99a5f;
+  --accent-gold-ink: #e5b078;
+
+  --tone-evidence: #88cfa9;
+  --tone-evidence-surface: #193026;
+  --tone-annotation: #ebb082;
+  --tone-annotation-surface: #33251d;
+  --tone-danger: #f08a75;
+  --tone-danger-surface: #3a201c;
+
+  --rail: #0f151b;
+  --rail-raised: #1c2833;
+  --rail-border: #ffffff16;
+  --rail-foreground: #edf2f5;
+  --rail-muted: #adc0cc;
+
+  --ink: #edf2f5;
+  --pencil: #b8c6d0;
+  --pencil-stroke: #8598a6;
+  --red-pencil: #f28e7b;
+  --red-pencil-surface: #3a201c;
+  --hearsay: #cfb2d8;
+  --icon-pack-ink: var(--ink);
+  --icon-pack-accent: var(--accent-gold-ink);
+  --icon-pack-soft: #263440;
+
+  /* Warm lamp-lit parchment for historical facsimiles in dark mode */
+  --facsimile-bg: #262118;
+  --facsimile-border: #544734;
+  --facsimile-rule: #d99a5f;
+  --facsimile-ink: #f3ead8;
+  --facsimile-muted: #cec2ad;
+
+  --chart-joint-line: #314454;
+  --chart-joint-node: #89c6d8;
+
+  --background: #141b22;
+  --foreground: #edf2f5;
+  --card: #1b242d;
+  --card-foreground: #edf2f5;
+  --popover: #1b242d;
+  --popover-foreground: #edf2f5;
+  --primary: #89c6d8;
+  --primary-foreground: #0f171d;
+  --secondary: #2d3c4a;
+  --secondary-foreground: #edf2f5;
+  --muted: #232f3a;
+  --muted-foreground: #b4c2cc;
+  --accent: #d99a5f;
+  --accent-foreground: #0f171d;
+  --destructive: #f08a75;
+  --destructive-surface: #3a201c;
+  --annotation: #ebb082;
+  --annotation-surface: #33251d;
+  --evidence: #88cfa9;
+  --evidence-surface: #193026;
+  --border: #ffffff22;
+  --input: #7b8f9e;
+  --ring: #89c6d8;
+
+  --surface: var(--card);
+  --line: var(--border);
+  --ink-2: var(--muted-foreground);
+  --ink-3: var(--muted-foreground);
+  --site-accent: var(--primary);
+  --site-accent-ink: var(--primary);
+  --site-accent-wash: color-mix(in srgb, var(--primary) 16%, transparent);
+  --site-accent-foreground: var(--primary-foreground);
+
+  background-color: var(--background);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--chart-joint-line) 36%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--chart-joint-line) 30%, transparent) 1px, transparent 1px);
+  background-size: 96px 96px;
+  background-position: -1px -1px;
+}
+
+/* Scale 1 — Ambient Texture: faint pedigree chart-joint grid along outer frame */
+.fh-workspace,
+.fh-workspace > .bg-background {
+  background-color: var(--background);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--chart-joint-line) 24%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--chart-joint-line) 20%, transparent) 1px, transparent 1px);
+  background-size: 96px 96px;
+  background-position: -1px -1px;
+}
+
+.dark .fh-workspace,
+.dark .fh-workspace > .bg-background {
+  background-color: var(--background);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--chart-joint-line) 36%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--chart-joint-line) 30%, transparent) 1px, transparent 1px);
+  background-size: 96px 96px;
+  background-position: -1px -1px;
+}
+
+/* Typography Voice inside workspace: Instrument Sans semibold for people & relationship headings;
+   upright Newsreader strictly for historical transcripts & facsimiles; IBM Plex Mono for dates/folios/IDs. */
+.fh-workspace h1,
+.fh-workspace h2,
+.fh-workspace h3,
+.fh-workspace .fh-sh-title {
+  font-family: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+}
+
+.fh-workspace h1 em,
+.fh-workspace h2 em {
+  font-family: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* Scale 1 & 2 — Pedigree chart-joint rule on section headers and workspace frames */
+.fh-workspace .fh-sh-rule {
+  position: relative;
+  height: 1px;
+  background: linear-gradient(to right, var(--chart-joint-line), var(--chart-joint-line) 76%, transparent);
+}
+
+.fh-workspace .fh-sh-rule::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--chart-joint-node);
+  transform: translateY(-50%);
+}
+
+/* Workspace top bar pedigree seam */
+.fh-pedigree-topbar {
+  position: relative;
+  background: color-mix(in srgb, var(--card) 94%, var(--background));
+  border-bottom: 1px solid var(--border);
+}
+
+.fh-pedigree-topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--primary) 0%,
+    var(--primary) 72px,
+    transparent 72px,
+    transparent 80px,
+    var(--accent-gold) 80px,
+    var(--accent-gold) 96px,
+    transparent 96px
+  );
+  pointer-events: none;
+}
+
+/* Pedigree dossier frame header with faint orthogonal chart-joint corner ticks */
+.fh-pedigree-frame {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+}
+
+.fh-pedigree-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border-top: 2px solid var(--primary);
+  pointer-events: none;
+}
+
+/* Scale 2 — Warm Parchment Document Facsimile (strictly for historical transcripts & excerpts) */
+.fh-facsimile {
+  position: relative;
+  border: 1px solid var(--facsimile-border);
+  border-left: 3px solid var(--facsimile-rule);
+  border-radius: 0.375rem;
+  background-color: var(--facsimile-bg);
+  color: var(--facsimile-ink);
+  font-family: var(--font-newsreader), ui-serif, Georgia, serif;
+  font-style: normal;
+}
+
+.fh-facsimile-meta {
+  font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-gold-ink);
+}
+
+.fh-facsimile-body {
+  font-family: var(--font-newsreader), ui-serif, Georgia, serif;
+  font-style: normal;
+  color: var(--facsimile-ink);
+}
+
+.fh-facsimile-muted {
+  color: var(--facsimile-muted);
+}
+
+/* Scale 3 — Monospace folio & date metadata */
+.fh-folio-mark {
+  font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-gold-ink);
+}
+
+/* Signature Motion — `pin` · 140ms · transform only · NO loops */
+@keyframes fh-source-pin-scale {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.fh-source-pin-pop {
+  animation: fh-source-pin-scale 140ms cubic-bezier(0.2, 0.8, 0.2, 1) 1 both;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fh-source-pin-pop {
+    animation: none !important;
+    transform: scale(1);
+  }
+}
+
+/* Stitched pedigree connector lines */
+.fh-connector-solid {
+  border-top: 2px solid var(--evidence);
+}
+
+.fh-connector-dashed {
+  border-top: 2px dashed var(--annotation);
+}
+
+.fh-connector-muted {
+  border-top: 1.5px dotted var(--pencil-stroke);
+}

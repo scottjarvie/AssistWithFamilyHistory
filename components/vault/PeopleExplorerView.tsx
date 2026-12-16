@@ -69,7 +69,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         { key: "state", label: "Research state", value: (p) => p.researchStatus.replace(/_/g, " ") },
       ]}
       rowKey={(p) => String(p._id)} rowTitle={(p) => p.displayName} rowHref={(p) => `/app/people/${p.routeId}`}
-      renderIdentity={(p) => <><span className="block font-display text-lg font-bold leading-tight [overflow-wrap:anywhere]">{p.displayName}</span>{(p.living || p.livingStatusUnknown) && <span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span>}</>}
+      renderIdentity={(p) => <><span className="block font-sans text-lg font-semibold leading-tight text-foreground [overflow-wrap:anywhere]">{p.displayName}</span>{(p.living || p.livingStatusUnknown) && <span className="text-xs font-normal text-muted-foreground">{livingStatus(p)}</span>}</>}
       renderDetail={p => p.creationProvenance?.evidenceStatus === "unsourced" ? (
         <p className="mt-1 flex items-start gap-1 text-xs leading-5 text-muted-foreground">
           <TrustMark status="unsourced" tip={false} className="mt-0.5 shrink-0" />

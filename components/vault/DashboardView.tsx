@@ -125,7 +125,7 @@ export function DashboardView({
     {isEmptyWorkspace ? <EmptyWorkspace showFirstAiSetup={showFirstAiSetup} /> : <>
       <header className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)] lg:items-end">
         <div className="min-w-0">
-          <h1 className="font-display text-4xl font-semibold leading-[1.05] text-foreground sm:text-5xl">Your family <em>workspace</em></h1>
+          <h1 className="font-sans text-4xl font-semibold leading-[1.08] tracking-tight text-foreground sm:text-5xl">Your family <em>workspace</em></h1>
           <HomeCapture/>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button asChild className="min-h-11"><Link href="/app/people">Find a person <span aria-hidden="true">→</span></Link></Button>
@@ -136,16 +136,16 @@ export function DashboardView({
         <DashboardFanHero snapshot={snapshot} />
       </header>
 
-      <nav aria-label="Workspace figures" className="mt-6 border-y border-foreground/20">
+      <nav aria-label="Workspace figures" className="fh-pedigree-frame mt-6 overflow-hidden">
         <ul className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 xl:grid-cols-6">
           {ledger.map((item) => (
-            <li key={item.key} className="min-w-0 bg-background">
+            <li key={item.key} className="min-w-0 bg-card">
               <Link href={item.href} className="group flex min-h-20 flex-col justify-center px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary" data-ledger-figure={item.key}>
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                   <SectionGlyph kind={item.glyph} className="h-3.5 w-3.5 shrink-0" />
                   {item.label}
                 </span>
-                <span className="mt-1 font-display text-3xl leading-none tabular-nums text-foreground group-hover:text-primary">{item.value}</span>
+                <span className="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums text-foreground group-hover:text-primary">{item.value}</span>
                 <span className="mt-1 truncate text-[11px] text-muted-foreground">{item.detail}</span>
               </Link>
             </li>

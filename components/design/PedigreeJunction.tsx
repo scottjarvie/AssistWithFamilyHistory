@@ -1,0 +1,254 @@
+"use client";
+
+import { useId, useState } from "react";
+import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
+import { cn } from "@/lib/utils";
+import { TrustMark } from "./ProvenanceMark";
+
+export type EvidenceLinkKind = "supported" | "hypothetical" | "rejected";
+export type SourcePinStatus = "supported" | "hypothetical" | "folio" | "rejected";
+
+const PIN_TONE: Record<SourcePinStatus, string> = {
+  supported: "border-evidence/40 bg-evidence-surface text-evidence",
+  hypothetical: "border-dashed border-annotation/45 bg-annotation-surface text-annotation",
+  folio: "border-gold/50 bg-card fh-folio-mark",
+  rejected: "border-border bg-muted text-muted-foreground",
+};
+
+export interface SourcePinProps {
+  status: SourcePinStatus;
+  label: string;
+  date?: string;
+  folio?: string;
+  /** Play the 140ms transform-only `pin` entrance once when surfaced. */
+  animate?: boolean;
+  className?: string;
+}
+
+/**
+ * Footnoted source pin for pedigree claims, citations, and relationship junctions.
+ * Uses Archive Green for evidence-backed claims, Annotation Rust (dashed) for
+ * hypothetical/unverified links, and deepened Archival Gold for folio locators.
+ */
+export function SourcePin({ status, label, date, folio, animate = false, className }: SourcePinProps) {
+  return (
+    <span
+      data-source-pin={status}
+      className={cn(
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5",
+        PIN_TONE[status],
+        animate && "fh-source-pin-pop",
+        className,
+      )}
+    >
+      <svg viewBox="0 0 14 14" width="12" height="12" fill="none" aria-hidden="true" className="size-3 shrink-0">
+        {status === "supported" ? (
+          <>
+            <circle cx="7" cy="5.5" r="3" fill="currentColor" />
+            <path d="M7 8.5v4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </>
+        ) : status === "hypothetical" ? (
+          <>
+            <circle cx="7" cy="5.5" r="2.75" stroke="currentColor" strokeWidth="1.35" strokeDasharray="2 1.5" />
+            <path d="M7 8.5v4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeDasharray="1.5 1.5" />
+          </>
+        ) : status === "folio" ? (
+          <>
+            <rect x="2.5" y="2" width="9" height="10" rx="1.2" stroke="currentColor" strokeWidth="1.3" />
+            <path d="M5 5h4 M5 7.5h4 M5 10h2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </>
+        ) : (
+          <path d="M3.5 7h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        )}
+      </svg>
+      <span className="truncate">{label}</span>
+      {date ? (
+        <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-90" data-pin-date="">
+          {date}
+        </span>
+      ) : null}
+      {folio ? (
+        <span className="shrink-0 font-mono text-[11px] tabular-nums" data-pin-folio="">
+          {folio}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * Stitched pedigree connector between a person and a relative or claim:
+ * solid Archive Green for evidence-backed links, dashed Annotation Rust for hypothetical links.
+ */
+export function PedigreeConnector({ kind, className }: { kind: EvidenceLinkKind; className?: string }) {
+  const isSolid = kind === "supported";
+  const isDashed = kind === "hypothetical";
+  return (
+    <span
+      aria-hidden="true"
+      data-evidence-link={kind}
+      className={cn("inline-flex min-w-6 items-center", className)}
+    >
+      <span
+        className={cn(
+          "size-2 shrink-0 rounded-full border",
+          isSolid
+            ? "border-evidence bg-evidence"
+            : isDashed
+              ? "border-annotation bg-card"
+              : "border-pencil-stroke bg-muted",
+        )}
+      />
+      <span
+        className={cn(
+          "h-0 flex-1",
+          isSolid ? "fh-connector-solid" : isDashed ? "fh-connector-dashed" : "fh-connector-muted",
+        )}
+      />
+      <span
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          isSolid ? "bg-evidence" : isDashed ? "bg-annotation" : "bg-pencil-stroke",
+        )}
+      />
+    </span>
+  );
+}
+
+export interface RelationshipJunctionRowProps {
+  name: string;
+  href: string;
+  roleLabel: string;
+  needsReview: boolean;
+  rejected?: boolean;
+  evidenceFacts?: readonly { type: string; date?: string }[];
+  claimsHref?: string;
+  compact?: boolean;
+  defaultOpen?: boolean;
+}
+
+/**
+ * Owned Move: Interactive person-to-person relationship junction.
+ * Keeps FamilySearch IDs off the list row, eliminates non-hoverable dashed underlines,
+ * and opens an inline footnoted evidence card with a dated SourcePin beside the
+ * solid (evidence-backed) or dashed (hypothetical) stitched pedigree link.
+ */
+export function RelationshipJunctionRow({
+  name,
+  href,
+  roleLabel,
+  needsReview,
+  rejected = false,
+  evidenceFacts = [],
+  claimsHref = "#record-section-sources",
+  compact = false,
+  defaultOpen = false,
+}: RelationshipJunctionRowProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const panelId = useId();
+  const kind: EvidenceLinkKind = rejected ? "rejected" : needsReview ? "hypothetical" : "supported";
+  const factTypes = evidenceFacts.map(fact => fact.type).filter(Boolean);
+  const firstDatedFact = evidenceFacts.find(fact => fact.date)?.date;
+  const pinLabel = rejected
+    ? "Set aside"
+    : needsReview
+      ? "Hypothetical link"
+      : factTypes.length > 0
+        ? `Evidence · ${factTypes[0]}`
+        : "Evidence-backed";
+  const claimCopy = rejected
+    ? `${roleLabel} link was set aside after review.`
+    : needsReview
+      ? `${roleLabel} link is pencilled in as hypothetical until a supporting source is reviewed.`
+      : factTypes.length > 0
+        ? `${roleLabel} link supported by recorded ${factTypes.join(", ").toLowerCase()} evidence.`
+        : `${roleLabel} link verified in the pedigree chart.`;
+
+  return (
+    <div className="min-w-0 py-1" data-relationship-row={kind}>
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <SafeLink
+          href={href}
+          className={cn(
+            "inline-flex min-h-11 min-w-0 items-center font-sans font-semibold text-primary hover:underline [overflow-wrap:anywhere]",
+            compact ? "flex-1 text-sm" : "flex-1 text-sm sm:flex-initial sm:text-base",
+          )}
+        >
+          {name}
+        </SafeLink>
+
+        {!compact ? (
+          <PedigreeConnector kind={kind} className="hidden flex-1 sm:inline-flex" />
+        ) : (
+          <PedigreeConnector kind={kind} className="w-7 shrink-0" />
+        )}
+
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`Inspect ${roleLabel} link for ${name}`}
+          onClick={() => setOpen(value => !value)}
+          data-junction-trigger={kind}
+          className={cn(
+            "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:pointer-fine:min-h-8",
+            kind === "supported"
+              ? "border-evidence/40 bg-evidence-surface text-evidence hover:border-evidence"
+              : kind === "hypothetical"
+                ? "border-dashed border-annotation/50 bg-annotation-surface text-annotation hover:border-annotation"
+                : "border-border bg-muted text-muted-foreground hover:border-border-strong",
+          )}
+        >
+          <span className={rejected ? "line-through" : undefined}>{roleLabel}</span>
+          {needsReview ? <TrustMark status="unsourced" label="Pending review" tip={false} className="size-3.5" /> : null}
+          {rejected ? <span className="sr-only">, set aside after review</span> : null}
+        </button>
+      </div>
+
+      {open ? (
+        <div
+          id={panelId}
+          role="region"
+          aria-label={`Relationship evidence for ${name}`}
+          data-relationship-junction="open"
+          className={cn(
+            "mt-2 rounded-md border bg-card p-3 text-xs leading-5",
+            kind === "supported"
+              ? "border-evidence/35 border-l-2 border-l-evidence"
+              : kind === "hypothetical"
+                ? "border-dashed border-annotation/40 border-l-2 border-l-annotation"
+                : "border-border",
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <SourcePin
+              status={kind}
+              label={pinLabel}
+              date={firstDatedFact}
+              folio={kind === "supported" ? "Solid link" : kind === "hypothetical" ? "Dashed link" : undefined}
+              animate
+            />
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {kind === "supported" ? "Verified junction" : kind === "hypothetical" ? "Awaiting review" : "Dismissed"}
+            </span>
+          </div>
+          <p className="mt-2 text-foreground">{claimCopy}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <SafeAnchor
+              href={claimsHref}
+              className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-2 hover:underline md:pointer-fine:min-h-0"
+            >
+              Inspect supporting sources
+            </SafeAnchor>
+            <SafeLink
+              href={href}
+              className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-2 hover:underline md:pointer-fine:min-h-0"
+            >
+              Open {name}&apos;s dossier
+            </SafeLink>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

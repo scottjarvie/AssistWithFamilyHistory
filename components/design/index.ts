@@ -20,6 +20,15 @@ export {
 } from "./InlineFilterRows";
 export { PedigreeSketch, type PedigreeSketchProps } from "./PedigreeSketch";
 export {
+  PedigreeConnector,
+  RelationshipJunctionRow,
+  SourcePin,
+  type EvidenceLinkKind,
+  type RelationshipJunctionRowProps,
+  type SourcePinProps,
+  type SourcePinStatus,
+} from "./PedigreeJunction";
+export {
   hasFixedContainingBlockBreaker,
   isSafeFixedPortalHost,
   resolvePortalContainer,
