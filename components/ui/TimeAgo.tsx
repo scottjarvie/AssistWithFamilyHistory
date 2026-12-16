@@ -1,19 +1,17 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { isValidTimestampMs } from "@/lib/timestamps";
 import { TooltipButton } from "./TooltipButton";
 
-const MAX_VALID_TIMESTAMP_MS = 8_640_000_000_000_000;
+export { isValidTimestampMs };
+
 const day = 86_400_000;
 const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const exact = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "long", day: "numeric",
   hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
 });
-
-export function isValidTimestampMs(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= MAX_VALID_TIMESTAMP_MS;
-}
 
 export function relativeTime(value: number, now: number) {
   if (!isValidTimestampMs(value)) return "Not recorded";

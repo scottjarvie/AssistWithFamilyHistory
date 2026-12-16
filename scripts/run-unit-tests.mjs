@@ -56,6 +56,7 @@ const tests = [
   "test-icon-pack.tsx",
   "test-person-storage-render.tsx",
   "test-storage-management-render.tsx",
+  "test-timestamp-guards.tsx",
   "local-development.test.mjs",
 ];
 

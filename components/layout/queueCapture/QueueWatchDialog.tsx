@@ -5,6 +5,15 @@ import { SafeLink as Link } from "@/components/layout/SafeLink";
 import type { QueueWatchMinutes } from "@/components/queue2Kit/contract";
 import { readQueueWatchOptions, startQueueWatch, stopQueueWatch, type QueueWatchOptions } from "@/lib/queue/watchClient";
 import { watchOptionsAfterStop } from "@/lib/queue/quickCapture";
+import { safeFormatTimestamp, safeIsoString } from "@/lib/timestamps";
+
+const watchTimeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+export function formatQueueWatchExpiry(expiresAtMs: number): { iso: string; label: string } | null {
+  const iso = safeIsoString(expiresAtMs);
+  if (!iso) return null;
+  return { iso, label: safeFormatTimestamp(expiresAtMs, watchTimeFormat, iso) };
+}
 
 export type WatchDialogRequest = {
   /** Absent when the person only wants to see or stop the current watch. */
@@ -121,6 +130,7 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
 
   const connections = options?.connections ?? [];
   const activeLabel = options?.active ? connections.find(connection => connection.grantId === options.active?.grantId)?.label : undefined;
+  const activeExpiry = options?.active ? formatQueueWatchExpiry(options.active.expiresAtMs) : null;
 
   return (
     <dialog ref={dialog} className="queue2-dialog" aria-labelledby={id} onKeyDown={trapTab} onCancel={event => {
@@ -135,10 +145,15 @@ export function QueueWatchDialog({ request }: { request: WatchDialogRequest }) {
         {options?.active ? (
           <div className="queue2-row">
             <p>
-              {activeLabel ? `${activeLabel} is watching` : "A watch is running"} until{" "}
-              <time dateTime={new Date(options.active.expiresAtMs).toISOString()}>
-                {new Date(options.active.expiresAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-              </time>.
+              {activeLabel ? `${activeLabel} is watching` : "A watch is running"}
+              {activeExpiry ? (
+                <>
+                  {" "}until{" "}
+                  <time dateTime={activeExpiry.iso}>
+                    {activeExpiry.label}
+                  </time>
+                </>
+              ) : null}.
             </p>
             <button type="button" onClick={() => void stop()} disabled={busy}>Stop watch</button>
           </div>

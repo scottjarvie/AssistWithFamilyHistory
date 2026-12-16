@@ -1,4 +1,4 @@
-// assist-admin-command-center-ui v1.1.0 sha256:752ab4d4063a1f3de0c9e7f291b3effe74008271062503a35ea4c51ccfe5fb56
+// assist-admin-command-center-ui v1.1.0 sha256:88117a9b484ca027bcc9104c754bf256eafe4059cf56b19b7148f57eecaa4662
 // Synced from assistwithlife shared/admin-command-center/AdminCommandCenter.tsx. Do not edit here; change it upstream and re-sync.
 "use client";
 /**
@@ -117,7 +117,10 @@ function safeHref(target: unknown, basePath: string): string | null {
 const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 const LEVEL_WORDS: Record<AdminLightLevel, string> = { green: "Good", amber: "Check", red: "Problem" };
 const levelFromShare = (share: number | null): AdminLightLevel => (share === null ? "green" : share >= 0.95 ? "red" : share >= 0.8 ? "amber" : "green");
-const isoOf = (ms: number | null | undefined) => (typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined);
+const MAX_VALID_DATE_MS = 8_640_000_000_000_000;
+const isValidDateMs = (ms: unknown): ms is number =>
+  typeof ms === "number" && Number.isFinite(ms) && Math.abs(ms) <= MAX_VALID_DATE_MS;
+const isoOf = (ms: number | null | undefined) => (isValidDateMs(ms) ? new Date(ms).toISOString() : undefined);
 
 // ---- Gate ---------------------------------------------------------------------------
 
@@ -230,7 +233,7 @@ export function AdminPageHeader({ title, description, generatedAt, now }: { titl
         <h1 className="acc-h1">{title}</h1>
         {description ? <p className="acc-lede">{description}</p> : null}
       </div>
-      {typeof generatedAt === "number" && Number.isFinite(generatedAt) ? (
+      {isValidDateMs(generatedAt) ? (
         <p className="acc-updated">Updated <time dateTime={isoOf(generatedAt)}>{formatPastTime(generatedAt, now ?? generatedAt)}</time></p>
       ) : null}
     </div>
@@ -779,7 +782,7 @@ export function AdminUsageHeader({ generatedAt, now, period, periods = ADMIN_USA
   const [refreshing, startRefresh] = useTransition();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (now !== undefined || generatedAt === undefined) return;
+    if (now !== undefined || !isValidDateMs(generatedAt)) return;
     const tick = () => setClock(Date.now());
     const first = window.setTimeout(tick, 0);
     const timer = window.setInterval(tick, 60_000);
@@ -799,7 +802,7 @@ export function AdminUsageHeader({ generatedAt, now, period, periods = ADMIN_USA
             {periods.map((value) => <option key={value} value={value}>{ADMIN_USAGE_PERIOD_LABELS[value]}</option>)}
           </select>
         ) : period ? <span className="acc-muted">{ADMIN_USAGE_PERIOD_LABELS[period]}</span> : null}
-        {typeof generatedAt === "number" && Number.isFinite(generatedAt) ? (
+        {isValidDateMs(generatedAt) ? (
           <p className="acc-updated">Updated <time dateTime={isoOf(generatedAt)}>{formatPastTime(generatedAt, now ?? clock ?? generatedAt)}</time></p>
         ) : null}
         {onRefresh ? (

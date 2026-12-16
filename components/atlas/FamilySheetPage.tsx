@@ -11,6 +11,7 @@ import { buildFamilyGroupSheet, type FamilyGroupSheet, type SheetPerson } from "
 import { indexAtlas, lifespanLabel, personName, placeLabel, spousesOf, targetKey, type AtlasIndex } from "@/lib/atlas/graph";
 import type { AtlasCitation, AtlasPerson, AtlasRelationship, AtlasRelationshipFact, AtlasSnapshot } from "@/lib/atlas/types";
 import { relationshipRole, type RelationshipRole } from "@/lib/people/relationshipRole";
+import { safeIsoDate } from "@/lib/timestamps";
 import { atlasHref } from "./atlasViews";
 import { personHref } from "./AtlasParts";
 
@@ -759,7 +760,7 @@ export function FamilySheetPage({
   );
 
   const privacyLabel = redactLiving ? "Living hidden in print" : "Living shown in print";
-  const preparedDate = new Date(snapshot.generatedAt).toISOString().slice(0, 10);
+  const preparedDate = safeIsoDate(snapshot.generatedAt);
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-10 pt-4 sm:px-6 sm:pt-6">
@@ -1240,7 +1241,7 @@ export function FamilySheetPage({
 
         <footer className="print-muted mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 font-mono text-[11px] text-muted-foreground">
           <span>Assist With Family History · Family Group Sheet</span>
-          <span>Prepared {preparedDate} UTC</span>
+          <span>{preparedDate ? `Prepared ${preparedDate} UTC` : "Prepared date not recorded"}</span>
         </footer>
       </article>
     </div>
