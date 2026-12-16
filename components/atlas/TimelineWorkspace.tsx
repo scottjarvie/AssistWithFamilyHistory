@@ -5,6 +5,7 @@ import { Compass } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { defaultFocusPersonId, resolveInitialPerson } from "@/lib/atlas/graph";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
+import { replaceHistoryUrl } from "@/lib/router-history";
 import { AtlasEmptyState, FocusPersonPicker, PersonDossier } from "./AtlasParts";
 import { atlasHref } from "./atlasViews";
 import { TimelineView } from "./TimelineView";
@@ -14,7 +15,7 @@ function writeTimelineUrl(personId: string, includeProposed: boolean) {
   params.set("person", personId);
   if (includeProposed) params.set("proposed", "1");
   else params.delete("proposed");
-  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  replaceHistoryUrl(`${window.location.pathname}?${params.toString()}`);
 }
 
 /** The standalone Story Studio timeline: one comparative view plus a way into the full Atlas. */

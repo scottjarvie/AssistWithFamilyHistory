@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
+import { pushHistoryUrl } from "@/lib/router-history";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const views = [
@@ -19,7 +20,7 @@ export function StatsTabs(panels: Record<(typeof views)[number][0], ReactNode>) 
     if (next === view || url.searchParams.get("view") === next) return;
     url.searchParams.set("view", next);
     // Next syncs useSearchParams with native history without rerunning the vault reads.
-    window.history.pushState(null, "", url);
+    pushHistoryUrl(url);
   }
 
   return (

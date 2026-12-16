@@ -3,7 +3,7 @@ import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { TimeAgo, relativeTime } from "../components/ui/TimeAgo";
+import { TimeAgo, isValidTimestampMs, relativeTime, subscribeTimeAgo } from "../components/ui/TimeAgo";
 import { StatsTabs } from "../app/app/me/StatsTabs";
 import { HeritageActivity } from "../components/activity/HeritageActivity";
 import { ActivityLedger } from "../components/activity/ActivityLedger";
@@ -32,6 +32,52 @@ test("TimeAgo server markup is deterministic, semantic and safe for missing date
   assert.match(markup, /<time dateTime="2025-01-01T12:00:00.000Z">2025-01-01<\/time>/);
   assert.doesNotMatch(markup, /autofocus|role="tooltip"/i);
   assert.equal(renderToStaticMarkup(<TimeAgo value={NaN} />), "<span>Not recorded</span>");
+});
+
+test("TimeAgo guards out-of-range and non-finite timestamps without throwing or scheduling timers", () => {
+  const MAX_DATE_MS = 8_640_000_000_000_000;
+  for (const valid of [0, now, MAX_DATE_MS, -MAX_DATE_MS]) {
+    assert.equal(isValidTimestampMs(valid), true);
+  }
+  for (const invalid of [MAX_DATE_MS + 1, -MAX_DATE_MS - 1, 1e16, -1e16, NaN, Infinity, -Infinity, "2025-01-01", null, undefined]) {
+    assert.equal(isValidTimestampMs(invalid), false);
+  }
+
+  const badTimestamps = [1e16, -1e16, NaN, Infinity, -Infinity];
+  for (const bad of badTimestamps) {
+    assert.equal(relativeTime(bad, now), "Not recorded");
+    assert.equal(renderToStaticMarkup(<TimeAgo value={bad} />), "<span>Not recorded</span>");
+  }
+
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  let scheduled = 0;
+  let cleared = 0;
+  globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+    scheduled += 1;
+    return origSetTimeout(...args);
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: Parameters<typeof clearTimeout>[0]) => {
+    cleared += 1;
+    return origClearTimeout(id);
+  }) as typeof clearTimeout;
+
+  try {
+    for (const bad of badTimestamps) {
+      const unsubscribe = subscribeTimeAgo(bad, () => {});
+      unsubscribe();
+    }
+    assert.equal(scheduled, 0, "invalid/out-of-range timestamps must schedule zero timers");
+
+    // Control: a valid recent timestamp schedules a timer and cleans it up on unsubscribe.
+    const unsubscribeValid = subscribeTimeAgo(Date.now() - 1_000, () => {});
+    assert.equal(scheduled, 1, "valid recent timestamp should schedule a timer");
+    unsubscribeValid();
+    assert.equal(cleared, 1, "unsubscribe should clear the scheduled timer");
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
 });
 
 test("stats has one selected tab, matching panel and overview fallback", () => {
