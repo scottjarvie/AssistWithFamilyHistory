@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VisualAtlas } from "../components/atlas/VisualAtlas";
 import { ATLAS_VIEW_CHUNKS, atlasViewComponent, preloadAtlasViews } from "../components/atlas/atlasViewChunks";
-import { browserChunk } from "../components/ui/browserChunk";
+import { browserChunk, isChunkLoadError } from "../components/ui/browserChunk";
 import { OriginsView } from "../components/atlas/OriginsView";
 import { CoverageView } from "../components/atlas/CoverageView";
 import { TimelineWorkspace } from "../components/atlas/TimelineWorkspace";
@@ -86,6 +86,25 @@ test("a view chunk that fails to load rejects, and the next attempt fetches it a
   await chunk.preload();
   assert.equal(attempts, 2);
   assert.equal(renderToStaticMarkup(<chunk.Component />), "<p>view</p>");
+});
+
+test("a view chunk that failed while on screen renders once a retry downloads it", async () => {
+  let attempts = 0;
+  let offline = true;
+  const chunk = browserChunk<object>(async () => {
+    attempts += 1;
+    if (offline) throw new Error("Failed to fetch");
+    return () => <p>view</p>;
+  });
+  // The view is on screen while its download fails.
+  assert.equal(renderToStaticMarkup(<React.Suspense fallback={<p>loading</p>}><chunk.Component /></React.Suspense>), "<p>loading</p>");
+  await assert.rejects(chunk.preload(), (error: Error) => isChunkLoadError(error) && /Failed to fetch/.test(String(error.cause)));
+  assert.throws(() => renderToStaticMarkup(<chunk.Component />), (error: Error) => isChunkLoadError(error), "renders report the failure to the error boundary");
+  assert.equal(attempts, 1, "a render after a failure does not download again by itself");
+  offline = false;
+  await chunk.preload();
+  assert.equal(attempts, 2);
+  assert.equal(renderToStaticMarkup(<chunk.Component />), "<p>view</p>", "the same component renders the downloaded view");
 });
 
 test("the registry keeps eight primary views and four Lab views with shareable links", () => {
