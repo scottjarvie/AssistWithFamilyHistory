@@ -301,14 +301,14 @@
 }
 
 /* Pedigree dossier frame header with faint orthogonal chart-joint corner ticks */
-.fh-pedigree-frame {
+.fh-workspace .fh-pedigree-frame {
   position: relative;
   border: 1px solid var(--border);
   border-radius: 0.625rem;
   background: var(--card);
 }
 
-.fh-pedigree-frame::before {
+.fh-workspace .fh-pedigree-frame::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -317,8 +317,8 @@
   pointer-events: none;
 }
 
-/* Scale 2 — Warm Parchment Document Facsimile (strictly for historical transcripts & excerpts) */
-.fh-facsimile {
+/* Scale 2 — Warm Parchment Document Facsimile (strictly for historical transcripts & excerpts inside workspace) */
+.fh-workspace .fh-facsimile {
   position: relative;
   border: 1px solid var(--facsimile-border);
   border-left: 3px solid var(--facsimile-rule);
@@ -329,24 +329,24 @@
   font-style: normal;
 }
 
-.fh-facsimile-meta {
+.fh-workspace .fh-facsimile-meta {
   font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   color: var(--accent-gold-ink);
 }
 
-.fh-facsimile-body {
+.fh-workspace .fh-facsimile-body {
   font-family: var(--font-newsreader), ui-serif, Georgia, serif;
   font-style: normal;
   color: var(--facsimile-ink);
 }
 
-.fh-facsimile-muted {
+.fh-workspace .fh-facsimile-muted {
   color: var(--facsimile-muted);
 }
 
 /* Scale 3 — Monospace folio & date metadata */
-.fh-folio-mark {
+.fh-workspace .fh-folio-mark {
   font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   color: var(--accent-gold-ink);
@@ -362,27 +362,27 @@
   }
 }
 
-.fh-source-pin-pop {
+.fh-workspace .fh-source-pin-pop {
   animation: fh-source-pin-scale 140ms cubic-bezier(0.2, 0.8, 0.2, 1) 1 both;
   transform-origin: center;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fh-source-pin-pop {
+  .fh-workspace .fh-source-pin-pop {
     animation: none !important;
     transform: scale(1);
   }
 }
 
 /* Stitched pedigree connector lines */
-.fh-connector-solid {
+.fh-workspace .fh-connector-solid {
   border-top: 2px solid var(--evidence);
 }
 
-.fh-connector-dashed {
+.fh-workspace .fh-connector-dashed {
   border-top: 2px dashed var(--annotation);
 }
 
-.fh-connector-muted {
+.fh-workspace .fh-connector-muted {
   border-top: 1.5px dotted var(--pencil-stroke);
 }

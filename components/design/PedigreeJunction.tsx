@@ -8,6 +8,28 @@ import { TrustMark } from "./ProvenanceMark";
 export type EvidenceLinkKind = "supported" | "hypothetical" | "rejected";
 export type SourcePinStatus = "supported" | "hypothetical" | "folio" | "rejected";
 
+export type FactDateValue =
+  | string
+  | { original?: string | null; formal?: string | null; year?: number | null }
+  | null
+  | undefined;
+
+/** Normalize a stored Convex date (string or `{ original, formal, year }`) into a safe display string. */
+export function formatFactDate(value: FactDateValue): string | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  }
+  if (value && typeof value === "object") {
+    const original = typeof value.original === "string" ? value.original.trim() : "";
+    if (original) return original;
+    const formal = typeof value.formal === "string" ? value.formal.trim() : "";
+    if (formal) return formal;
+    if (typeof value.year === "number" && Number.isFinite(value.year)) return String(value.year);
+  }
+  return undefined;
+}
+
 const PIN_TONE: Record<SourcePinStatus, string> = {
   supported: "border-evidence/40 bg-evidence-surface text-evidence",
   hypothetical: "border-dashed border-annotation/45 bg-annotation-surface text-annotation",
@@ -18,7 +40,7 @@ const PIN_TONE: Record<SourcePinStatus, string> = {
 export interface SourcePinProps {
   status: SourcePinStatus;
   label: string;
-  date?: string;
+  date?: FactDateValue;
   folio?: string;
   /** Play the 140ms transform-only `pin` entrance once when surfaced. */
   animate?: boolean;
@@ -31,6 +53,7 @@ export interface SourcePinProps {
  * hypothetical/unverified links, and deepened Archival Gold for folio locators.
  */
 export function SourcePin({ status, label, date, folio, animate = false, className }: SourcePinProps) {
+  const displayDate = formatFactDate(date);
   return (
     <span
       data-source-pin={status}
@@ -62,9 +85,9 @@ export function SourcePin({ status, label, date, folio, animate = false, classNa
         )}
       </svg>
       <span className="truncate">{label}</span>
-      {date ? (
+      {displayDate ? (
         <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-90" data-pin-date="">
-          {date}
+          {displayDate}
         </span>
       ) : null}
       {folio ? (
@@ -118,10 +141,12 @@ export function PedigreeConnector({ kind, className }: { kind: EvidenceLinkKind;
 export interface RelationshipJunctionRowProps {
   name: string;
   href: string;
+  fsId?: string;
   roleLabel: string;
   needsReview: boolean;
+  reviewStatus?: string | null;
   rejected?: boolean;
-  evidenceFacts?: readonly { type: string; date?: string }[];
+  evidenceFacts?: readonly { type: string; date?: FactDateValue }[];
   claimsHref?: string;
   compact?: boolean;
   defaultOpen?: boolean;
@@ -129,15 +154,17 @@ export interface RelationshipJunctionRowProps {
 
 /**
  * Owned Move: Interactive person-to-person relationship junction.
- * Keeps FamilySearch IDs off the list row, eliminates non-hoverable dashed underlines,
- * and opens an inline footnoted evidence card with a dated SourcePin beside the
- * solid (evidence-backed) or dashed (hypothetical) stitched pedigree link.
+ * Keeps FamilySearch IDs visible beside names so same-name relatives stay distinguishable,
+ * derives verification strictly from explicit human review & recorded evidence, and opens
+ * an inline footnoted evidence card with a dated SourcePin beside the stitched pedigree link.
  */
 export function RelationshipJunctionRow({
   name,
   href,
+  fsId,
   roleLabel,
   needsReview,
+  reviewStatus,
   rejected = false,
   evidenceFacts = [],
   claimsHref = "#record-section-sources",
@@ -146,36 +173,78 @@ export function RelationshipJunctionRow({
 }: RelationshipJunctionRowProps) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
-  const kind: EvidenceLinkKind = rejected ? "rejected" : needsReview ? "hypothetical" : "supported";
+  const normalizedReview = (reviewStatus ?? "").trim().toLowerCase();
+  const isRejected = rejected || normalizedReview === "rejected";
+  const isHumanAccepted = normalizedReview === "accepted";
+  const isAiAccepted = normalizedReview === "ai_accepted";
+  const isExplicitlyProposed = needsReview || normalizedReview === "proposed";
   const factTypes = evidenceFacts.map(fact => fact.type).filter(Boolean);
-  const firstDatedFact = evidenceFacts.find(fact => fact.date)?.date;
-  const pinLabel = rejected
+  const hasRecordedFacts = factTypes.length > 0;
+  // Only human-verified relationships earn the solid verified connector and verified wording.
+  const kind: EvidenceLinkKind = isRejected
+    ? "rejected"
+    : isHumanAccepted
+      ? "supported"
+      : "hypothetical";
+  const firstDatedFact = evidenceFacts.map(fact => formatFactDate(fact.date)).find(Boolean);
+  const pinLabel = isRejected
     ? "Set aside"
-    : needsReview
-      ? "Hypothetical link"
-      : factTypes.length > 0
+    : isHumanAccepted
+      ? hasRecordedFacts
         ? `Evidence · ${factTypes[0]}`
-        : "Evidence-backed";
-  const claimCopy = rejected
+        : "Human-reviewed"
+      : isAiAccepted
+        ? "Accepted by AI"
+        : isExplicitlyProposed
+          ? "Hypothetical link"
+          : hasRecordedFacts
+            ? `Recorded · ${factTypes[0]}`
+            : "Unverified link";
+  const statusCopy = isRejected
+    ? "Dismissed"
+    : isHumanAccepted
+      ? "Verified junction"
+      : isAiAccepted
+        ? "Accepted by AI · awaiting human review"
+        : isExplicitlyProposed
+          ? "Awaiting review"
+          : hasRecordedFacts
+            ? "Unreviewed evidence"
+            : "Unverified · no review or facts yet";
+  const claimCopy = isRejected
     ? `${roleLabel} link was set aside after review.`
-    : needsReview
-      ? `${roleLabel} link is pencilled in as hypothetical until a supporting source is reviewed.`
-      : factTypes.length > 0
-        ? `${roleLabel} link supported by recorded ${factTypes.join(", ").toLowerCase()} evidence.`
-        : `${roleLabel} link verified in the pedigree chart.`;
+    : isHumanAccepted
+      ? hasRecordedFacts
+        ? `${roleLabel} link verified with recorded ${factTypes.join(", ").toLowerCase()} evidence.`
+        : `${roleLabel} link confirmed by human review.`
+      : isAiAccepted
+        ? `${roleLabel} link was accepted by AI and still awaits human verification before treating as proven.`
+        : isExplicitlyProposed
+          ? `${roleLabel} link is pencilled in as hypothetical until a supporting source is reviewed.`
+          : hasRecordedFacts
+            ? `${roleLabel} link has recorded ${factTypes.join(", ").toLowerCase()} facts, but has not been reviewed yet.`
+            : `${roleLabel} link has no review status or recorded relationship facts yet.`;
+  const showPendingMark = !isRejected && !isHumanAccepted;
 
   return (
     <div className="min-w-0 py-1" data-relationship-row={kind}>
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-        <SafeLink
-          href={href}
-          className={cn(
-            "inline-flex min-h-11 min-w-0 items-center font-sans font-semibold text-primary hover:underline [overflow-wrap:anywhere]",
-            compact ? "flex-1 text-sm" : "flex-1 text-sm sm:flex-initial sm:text-base",
-          )}
-        >
-          {name}
-        </SafeLink>
+        <span className={cn("inline-flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5", compact ? "flex-1" : "flex-1 sm:flex-initial")}>
+          <SafeLink
+            href={href}
+            className={cn(
+              "inline-flex min-h-11 min-w-0 items-center font-sans font-semibold text-primary hover:underline [overflow-wrap:anywhere]",
+              compact ? "text-sm" : "text-sm sm:text-base",
+            )}
+          >
+            {name}
+          </SafeLink>
+          {fsId ? (
+            <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground" data-relative-fsid="">
+              {fsId}
+            </span>
+          ) : null}
+        </span>
 
         {!compact ? (
           <PedigreeConnector kind={kind} className="hidden flex-1 sm:inline-flex" />
@@ -199,9 +268,16 @@ export function RelationshipJunctionRow({
                 : "border-border bg-muted text-muted-foreground hover:border-border-strong",
           )}
         >
-          <span className={rejected ? "line-through" : undefined}>{roleLabel}</span>
-          {needsReview ? <TrustMark status="unsourced" label="Pending review" tip={false} className="size-3.5" /> : null}
-          {rejected ? <span className="sr-only">, set aside after review</span> : null}
+          <span className={isRejected ? "line-through" : undefined}>{roleLabel}</span>
+          {showPendingMark ? (
+            <TrustMark
+              status="unsourced"
+              label={isAiAccepted ? "Accepted by AI, needs human review" : "Unverified, pending review"}
+              tip={false}
+              className="size-3.5"
+            />
+          ) : null}
+          {isRejected ? <span className="sr-only">, set aside after review</span> : null}
         </button>
       </div>
 
@@ -229,7 +305,7 @@ export function RelationshipJunctionRow({
               animate
             />
             <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-              {kind === "supported" ? "Verified junction" : kind === "hypothetical" ? "Awaiting review" : "Dismissed"}
+              {statusCopy}
             </span>
           </div>
           <p className="mt-2 text-foreground">{claimCopy}</p>

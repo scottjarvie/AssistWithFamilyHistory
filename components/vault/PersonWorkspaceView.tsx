@@ -224,15 +224,32 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                       ) : null}
                     </div>
                     <div className="mt-3 space-y-3 text-sm">
-                      {entry.citations.map((citation, index) => (
-                        <blockquote key={`${String(entry.source._id)}-${index}`} data-document-facsimile="" className="fh-facsimile p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
-                            <p className="fh-facsimile-meta text-xs font-semibold">{citation.page || "Imported citation"}</p>
-                            <span className="fh-facsimile-meta text-[11px]">Folio #{index + 1}</span>
+                      {entry.citations.map((citation, index) => {
+                        const verbatimText = citation.extractedText?.trim();
+                        if (verbatimText) {
+                          return (
+                            <blockquote key={`${String(entry.source._id)}-${index}`} data-document-facsimile="" className="fh-facsimile p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
+                                <p className="fh-facsimile-meta text-xs font-semibold">{citation.page || "Imported citation"}</p>
+                                <span className="fh-facsimile-meta text-[11px]">Folio #{index + 1}</span>
+                              </div>
+                              <p className="fh-facsimile-body mt-2 whitespace-pre-wrap text-[15px] leading-6">{verbatimText}</p>
+                            </blockquote>
+                          );
+                        }
+                        const editedText = citation.editedText?.trim();
+                        return (
+                          <div key={`${String(entry.source._id)}-${index}`} className="rounded-md border border-border bg-card p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5 text-muted-foreground">
+                              <p className="font-mono text-xs font-semibold">{citation.page || "Imported citation"}</p>
+                              <span className="font-mono text-[11px]">{editedText ? "Edited summary" : "No verbatim extract"}</span>
+                            </div>
+                            <p className={editedText ? "mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground" : "mt-2 text-sm text-muted-foreground"}>
+                              {editedText || "No extracted text captured."}
+                            </p>
                           </div>
-                          <p className="fh-facsimile-body mt-2 whitespace-pre-wrap text-[15px] leading-6">{citation.extractedText || citation.editedText || "No extracted text captured."}</p>
-                        </blockquote>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 </details>
@@ -305,8 +322,10 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 <RelationshipJunctionRow
                   name={relative.name}
                   href={relative.href}
+                  fsId={relative.fsId}
                   roleLabel={relative.role.label}
                   needsReview={relative.role.needsReview}
+                  reviewStatus={relative.reviewStatus}
                   rejected={relative.rejected}
                   evidenceFacts={relative.evidenceFacts}
                 />

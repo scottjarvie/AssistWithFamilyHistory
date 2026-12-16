@@ -13,7 +13,11 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { Fact, PedigreeConnector, RelationshipJunctionRow, SourcePin } from "../components/design";
 import { DocumentsViewer } from "../components/DocumentsViewer";
 import { ResearchChecksPanel } from "../components/vault/ResearchChecksPanel";
-import { RoleLabel, type Relative } from "../components/vault/PersonHeader";
+import {
+  describeRelatives,
+  RoleLabel,
+  type Relative,
+} from "../components/vault/PersonHeader";
 
 const html = (node: React.ReactElement) => renderToStaticMarkup(node);
 
@@ -100,9 +104,11 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
     <RelationshipJunctionRow
       name="Mary Ann Ellis"
       href="/app/people/mary"
+      fsId="KWZM-123"
       roleLabel="Mother"
       needsReview={false}
-      evidenceFacts={[{ type: "Marriage", date: "1874" }]}
+      reviewStatus="accepted"
+      evidenceFacts={[{ type: "Marriage", date: { original: "14 May 1874", year: 1874 } }]}
       defaultOpen
     />,
   );
@@ -112,8 +118,57 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
   assert.match(supported, /data-relationship-junction="open"/);
   assert.match(supported, /data-source-pin="supported"/);
   assert.match(supported, /fh-source-pin-pop/);
-  assert.match(supported, /1874/);
+  assert.match(supported, /14 May 1874/);
+  assert.match(supported, /data-relative-fsid=""[^>]*>KWZM-123</, "FamilySearch ID remains visible on relationship rows");
   assert.doesNotMatch(supported, /decoration-dashed/, "no confusing non-hoverable dashed underline on role label");
+
+  const unreviewedNoFacts = html(
+    <RelationshipJunctionRow
+      name="John Ellis"
+      href="/app/people/john"
+      fsId="KWZM-456"
+      roleLabel="Father"
+      needsReview={false}
+      reviewStatus={null}
+      evidenceFacts={[]}
+      defaultOpen
+    />,
+  );
+  assert.match(unreviewedNoFacts, /data-relationship-row="hypothetical"/);
+  assert.match(unreviewedNoFacts, /fh-connector-dashed/);
+  assert.doesNotMatch(unreviewedNoFacts, /Evidence-backed|Verified junction/);
+
+  const aiAcceptedOnly = html(
+    <RelationshipJunctionRow
+      name="Clara Ellis"
+      href="/app/people/clara"
+      fsId="KWZM-789"
+      roleLabel="Wife"
+      needsReview={false}
+      reviewStatus="ai_accepted"
+      evidenceFacts={[{ type: "Marriage", date: { original: "1881", year: 1881 } }]}
+      defaultOpen
+    />,
+  );
+  assert.match(aiAcceptedOnly, /data-relationship-row="hypothetical"/);
+  assert.match(aiAcceptedOnly, /Accepted by AI/);
+  assert.match(aiAcceptedOnly, /1881/);
+  assert.doesNotMatch(aiAcceptedOnly, /Verified junction/);
+
+  const described = describeRelatives("focal-1", [
+    {
+      _id: "rel-1",
+      type: "Couple",
+      person1: "focal-1",
+      person2: "spouse-1",
+      reviewStatus: "accepted",
+      facts: [{ type: "Marriage", date: { original: "3 Oct 1878", year: 1878 } }],
+      relatedName: "Mary Ann Ellis",
+      relatedPerson: { _id: "spouse-1", fsId: "KWZM-123", sex: "Female" },
+    },
+  ]);
+  assert.equal(described[0].evidenceFacts?.[0]?.date, "3 Oct 1878");
+  assert.equal(described[0].reviewStatus, "accepted");
 
   const hypothetical = html(
     <RelationshipJunctionRow
@@ -121,6 +176,7 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
       href="/app/people/thomas"
       roleLabel="Father"
       needsReview={true}
+      reviewStatus="proposed"
       defaultOpen
     />,
   );
@@ -128,7 +184,7 @@ test("solid vs dashed evidence connectors and RelationshipJunctionRow owned move
   assert.match(hypothetical, /data-evidence-link="hypothetical"/);
   assert.match(hypothetical, /fh-connector-dashed/);
   assert.match(hypothetical, /data-source-pin="hypothetical"/);
-  assert.match(hypothetical, /aria-label="Pending review"/);
+  assert.match(hypothetical, /Unverified, pending review/);
   assert.match(hypothetical, /data-trust-mark="unsourced"/);
 
   const connector = html(<PedigreeConnector kind="supported" />);
@@ -176,7 +232,7 @@ test("signature pin motion is 140ms transform-only with no loops and instant red
   );
 });
 
-test("historical transcripts and verbatim excerpts render as warm parchment facsimiles", () => {
+test("historical transcripts and verbatim excerpts render as warm parchment facsimiles only inside workspace", () => {
   const docMarkup = html(
     <DocumentsViewer
       documents={[
@@ -187,6 +243,13 @@ test("historical transcripts and verbatim excerpts render as warm parchment facs
           contentMarkdown: "Household 42, Leeds Parish",
           updatedAt: "2026-01-10T00:00:00Z",
         },
+        {
+          _id: "d2",
+          type: "PS",
+          title: "Generated Person Sheet",
+          contentMarkdown: "# Mary Ann Ellis\nGenerated summary",
+          updatedAt: "2026-01-10T00:00:00Z",
+        },
       ]}
     />,
   );
@@ -194,7 +257,35 @@ test("historical transcripts and verbatim excerpts render as warm parchment facs
   assert.match(docMarkup, /fh-facsimile/);
   assert.match(docMarkup, /fh-facsimile-body/);
 
-  const factMarkup = html(
+  const psOnlyMarkup = html(
+    <DocumentsViewer
+      documents={[
+        {
+          _id: "d2",
+          type: "PS",
+          title: "Generated Person Sheet",
+          contentMarkdown: "# Mary Ann Ellis\nGenerated summary",
+          updatedAt: "2026-01-10T00:00:00Z",
+        },
+      ]}
+    />,
+  );
+  assert.doesNotMatch(psOnlyMarkup, /data-document-facsimile=""|fh-facsimile/, "generated Person Sheet must not use warm parchment");
+
+  const workspaceFactMarkup = html(
+    <Fact
+      label="Born"
+      value="1852"
+      status="sourced"
+      defaultOpen
+      workspace
+      citations={[{ id: "c1", title: "Parish Register", excerpt: "Baptised 4 Mar 1852" }]}
+    />,
+  );
+  assert.match(workspaceFactMarkup, /data-document-facsimile=""/);
+  assert.match(workspaceFactMarkup, /fh-source-pin-pop/);
+
+  const publicFactMarkup = html(
     <Fact
       label="Born"
       value="1852"
@@ -203,8 +294,7 @@ test("historical transcripts and verbatim excerpts render as warm parchment facs
       citations={[{ id: "c1", title: "Parish Register", excerpt: "Baptised 4 Mar 1852" }]}
     />,
   );
-  assert.match(factMarkup, /data-document-facsimile=""/);
-  assert.match(factMarkup, /fh-source-pin-pop/);
+  assert.doesNotMatch(publicFactMarkup, /data-document-facsimile=""|fh-facsimile|fh-source-pin-pop|data-source-pin=/, "public homepage Fact must not leak workspace styling");
 });
 
 test("ResearchChecksPanel renders accessible visual status pills instead of plain select", () => {

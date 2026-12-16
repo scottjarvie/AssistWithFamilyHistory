@@ -20,10 +20,12 @@ export {
 } from "./InlineFilterRows";
 export { PedigreeSketch, type PedigreeSketchProps } from "./PedigreeSketch";
 export {
+  formatFactDate,
   PedigreeConnector,
   RelationshipJunctionRow,
   SourcePin,
   type EvidenceLinkKind,
+  type FactDateValue,
   type RelationshipJunctionRowProps,
   type SourcePinProps,
   type SourcePinStatus,

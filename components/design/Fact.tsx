@@ -40,6 +40,8 @@ export type FactProps = {
   /** A short note for hearsay ("Told by Aunt May, 1972") or other context. */
   note?: string;
   defaultOpen?: boolean;
+  /** Enables workspace-only SourcePin and facsimile excerpt styling; stays off on public pages. */
+  workspace?: boolean;
   className?: string;
 };
 
@@ -58,7 +60,7 @@ function isExternal(href: string) {
  * A clickable vital fact that opens the Source Loupe: its trust state, the
  * supporting citations and a link to the person's claims.
  */
-export function Fact({ label, value, status, citations = [], claimsHref, competingValues, note, defaultOpen = false, className }: FactProps) {
+export function Fact({ label, value, status, citations = [], claimsHref, competingValues, note, defaultOpen = false, workspace = false, className }: FactProps) {
   const [open, setOpen] = useState(defaultOpen);
   const loupeId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -100,11 +102,13 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
             <TrustGlyph status={status} />
             <span data-fact-summary="">{summary}</span>
           </span>
-          <SourcePin
-            status={status === "sourced" ? "supported" : "hypothetical"}
-            label={status === "sourced" ? "Pinned evidence" : "Needs source"}
-            animate={open}
-          />
+          {workspace ? (
+            <SourcePin
+              status={status === "sourced" ? "supported" : "hypothetical"}
+              label={status === "sourced" ? "Pinned evidence" : "Needs source"}
+              animate={open}
+            />
+          ) : null}
         </span>
         {status === "conflict" && competingValues?.length ? (
           <span className="mt-1 block text-muted-foreground">Also recorded as {competingValues.join(", ")}.</span>
@@ -128,7 +132,11 @@ export function Fact({ label, value, status, citations = [], claimsHref, competi
                   )}
                   {citation.detail ? <span className="block font-mono text-xs tabular-nums text-muted-foreground">{citation.detail}</span> : null}
                   {citation.excerpt ? (
-                    <q data-document-facsimile="" className="fh-facsimile fh-facsimile-body mt-1.5 block px-2.5 py-1.5 text-sm leading-6">{citation.excerpt}</q>
+                    workspace ? (
+                      <q data-document-facsimile="" className="fh-facsimile fh-facsimile-body mt-1.5 block px-2.5 py-1.5 text-sm leading-6">{citation.excerpt}</q>
+                    ) : (
+                      <q className="mt-1 block italic text-muted-foreground">{citation.excerpt}</q>
+                    )
                   ) : null}
                 </span>
               </span>

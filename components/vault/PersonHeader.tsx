@@ -4,7 +4,7 @@ import { PersonHistory } from "@/components/vault/PersonHistory";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
-import { Fact, IconTip, ProvenanceIcon, RelationshipJunctionRow, TrustMark, UtcDate, type FactCitation, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
+import { Fact, formatFactDate, IconTip, ProvenanceIcon, RelationshipJunctionRow, TrustMark, UtcDate, type FactCitation, type FactDateValue, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import { lifespanLabel } from "@/lib/vault/lifespan";
 import type { api } from "@/convex/_generated/api";
@@ -77,10 +77,19 @@ export function buildVital(kind: VitalKind, person: Pick<Person,"living"|"living
 export type RelationshipRow = {
   _id: string; type: string; person1: string; person2: string; childRelationType?: string; reviewStatus?: string;
   /** Stored relationship facts (Marriage, Divorce, Engagement…) — the only marriage evidence a Couple link carries. */
-  facts?: readonly { type: string }[] | null;
+  facts?: readonly { type: string; date?: FactDateValue }[] | null;
   relatedName: string; relatedPerson: { _id: string; fsId?: string; sex?: string };
 };
-export type Relative = { id: string; name: string; href: string; fsId?: string; role: RelationshipRole; rejected: boolean; evidenceFacts?: readonly { type: string; date?: string }[] };
+export type Relative = {
+  id: string;
+  name: string;
+  href: string;
+  fsId?: string;
+  role: RelationshipRole;
+  reviewStatus?: string | null;
+  rejected: boolean;
+  evidenceFacts?: readonly { type: string; date?: string }[];
+};
 const UNMARRIED_FACT = /\b(unmarried|unwed|not[- ]?married|never[- ]?married|non[- ]?marital|partner|partnership|cohabit\w*|common[- ]law|domestic|civil[- ]?union|lived[- ]?together|living[- ]?together|engag\w*|fianc\w*|betroth\w*|banns)\b/i;
 /** A Couple link reads Husband/Wife only when a stored fact records a marriage; otherwise it is a neutral Partner. */
 export const hasMarriageEvidence = (facts?: readonly { type: string }[] | null) =>
@@ -100,7 +109,8 @@ export function describeRelatives(focalId: string, rows: readonly (RelationshipR
       reviewStatus: row.reviewStatus,
     });
     const route = row.relatedPerson.fsId || String(row.relatedPerson._id);
-    return [{ id: String(row._id), name: row.relatedName, href: `/app/people/${encodeURIComponent(route)}`, fsId: row.relatedPerson.fsId, role, rejected: role.trustStatus === "rejected", evidenceFacts: row.facts ?? undefined }];
+    const evidenceFacts = row.facts?.map(fact => ({ type: fact.type, date: formatFactDate(fact.date) }));
+    return [{ id: String(row._id), name: row.relatedName, href: `/app/people/${encodeURIComponent(route)}`, fsId: row.relatedPerson.fsId, role, reviewStatus: row.reviewStatus ?? null, rejected: role.trustStatus === "rejected", evidenceFacts }];
   });
   return relatives.map((relative, index) => ({ relative, index }))
     .sort((a, b) => GROUP_ORDER.indexOf(a.relative.role.group) - GROUP_ORDER.indexOf(b.relative.role.group) || a.index - b.index)
@@ -148,8 +158,8 @@ function VitalRow({ vital, deceased }: { vital: Vital; deceased: boolean }) {
   const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? (deceased ? "Deceased, date unknown" : "Unknown death") : "Not recorded";
   return <div className="flex min-w-0 flex-col gap-0.5 py-2">
     <dt className="text-xs text-muted-foreground">{vital.label}</dt>
-    <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} /> : <span className="text-muted-foreground">{missing}</span>}</dd>
-    {vital.place ? <dd className="min-w-0 text-sm"><Fact {...vital.place} /></dd> : null}
+    <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} workspace /> : <span className="text-muted-foreground">{missing}</span>}</dd>
+    {vital.place ? <dd className="min-w-0 text-sm"><Fact {...vital.place} workspace /></dd> : null}
     {!vital.date && vital.candidateCount > 0 ? <dd><SafeAnchor href={`#${vital.target}`} className="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-2">Source candidates · <span className="figure">{vital.candidateCount}</span></SafeAnchor></dd> : null}
   </div>;
 }
