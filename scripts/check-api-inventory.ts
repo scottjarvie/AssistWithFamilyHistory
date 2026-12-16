@@ -1,5 +1,6 @@
-import { readFileSync, readdirSync, statSync } from "fs";
+import { readFileSync } from "fs";
 import path from "path";
+import { toApiPath, walkRouteFiles } from "./lib/apiPaths";
 
 const apiRoot = path.join(process.cwd(), "app", "api");
 const inventoryPath = path.join(process.cwd(), "docs", "api", "route-inventory.md");
@@ -16,28 +17,6 @@ const allowedAgentSupport = new Set([
 ]);
 const allowedRisk = new Set(["low", "medium", "high"]);
 
-function walkRouteFiles(dir: string): string[] {
-  const files: string[] = [];
-
-  for (const entry of readdirSync(dir)) {
-    const fullPath = path.join(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
-      files.push(...walkRouteFiles(fullPath));
-    } else if (entry === "route.ts") {
-      files.push(fullPath);
-    }
-  }
-
-  return files;
-}
-
-function toApiPath(filePath: string) {
-  const relative = path.relative(apiRoot, filePath);
-  const segments = relative.split(path.sep).slice(0, -1);
-  return `/api/${segments.join("/")}`;
-}
-
 const inventory = readFileSync(inventoryPath, "utf8");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
   routes?: Array<{
@@ -52,7 +31,7 @@ const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     notes?: string;
   }>;
 };
-const routes = walkRouteFiles(apiRoot).map(toApiPath).sort();
+const routes = walkRouteFiles(apiRoot).map(file => toApiPath(apiRoot, file)).sort();
 const missing = routes.filter((route) => !inventory.includes(`\`${route}\``));
 const manifestRoutes = manifest.routes ?? [];
 const manifestRouteNames = manifestRoutes.map((entry) => entry.route).filter(Boolean);
