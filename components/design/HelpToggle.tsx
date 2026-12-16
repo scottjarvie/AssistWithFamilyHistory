@@ -56,7 +56,7 @@ export function HelpToggle({ label = "Help", title, children, legend, placement 
 
   return (
     <div ref={root} className={cn(placement === "anchored" ? "relative inline-flex" : "flex flex-col items-start", className)}>
-      <IconTip label={label} side="bottom">
+      <IconTip label={label} side="bottom" suppressed={open}>
         <button
           ref={trigger}
           type="button"

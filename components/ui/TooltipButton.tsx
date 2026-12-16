@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { resolvePortalContainer } from "@/components/design/portalContainer";
 
 type Props = {
   children: ReactNode;
@@ -89,7 +90,7 @@ export function TooltipButton({ children, tip, className, label, pressed, onClic
           className="pointer-events-none fixed z-[100] w-max max-w-[calc(100vw-1rem)] rounded-md bg-foreground px-3 py-2 text-center text-xs text-background shadow-md [overflow-wrap:anywhere]">
           {tip}
         </span>,
-        document.body,
+        resolvePortalContainer(anchor),
       )}
     </>
   );

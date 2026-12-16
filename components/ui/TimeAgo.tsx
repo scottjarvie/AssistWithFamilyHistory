@@ -49,7 +49,7 @@ export function TimeAgo({ value }: { value: number }) {
   const iso = date.toISOString();
   return (
     <TooltipButton data-relative-time="" tip={label === null ? iso : exact.format(value)}
-      className="min-h-6 rounded-sm text-left underline decoration-dotted underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
+      className="inline-flex min-h-11 min-w-11 items-center rounded-sm text-left underline decoration-dotted underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring">
       <time dateTime={iso}>{label ?? iso.slice(0, 10)}</time>
     </TooltipButton>
   );

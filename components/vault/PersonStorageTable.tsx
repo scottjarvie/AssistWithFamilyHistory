@@ -93,22 +93,22 @@ export function PersonStorageTable({ initial, load, title = "Storage by ancestor
                     {row.lifespanLabel && <span className="text-xs font-normal text-muted-foreground">{row.lifespanLabel}</span>}
                   </SafeLink>
                 </div>
-                <div role="cell">
+                <div role="cell" className="min-w-0">
                   <span className="block text-xs text-muted-foreground lg:hidden">Files</span>
                   <span className="text-sm">{countLabel(row.fileCount)}</span>
                   {row.sharedFileCount > 0 && <span className="block text-xs text-muted-foreground">{countLabel(row.sharedFileCount)} shared</span>}
                 </div>
-                <div role="cell">
+                <div role="cell" className="min-w-0">
                   <span className="block text-xs text-muted-foreground lg:hidden">Originals</span>
                   <span className="text-sm">{byteLabel(row.originalBytes)}</span>
                   {row.externalOriginalCount > 0 && <span className="block text-xs text-muted-foreground">{countLabel(row.externalOriginalCount)} external · {byteLabel(row.externalOriginalSavedBytes)}</span>}
                   {row.convexBytes > 0 && <span className="block text-xs text-muted-foreground">{byteLabel(row.convexBytes)} legacy</span>}
                 </div>
-                <div role="cell">
+                <div role="cell" className="min-w-0">
                   <span className="block text-xs text-muted-foreground lg:hidden">Viewing copies</span>
                   <span className="text-sm">{byteLabel(row.viewingCopyBytes)}</span>
                 </div>
-                <div role="cell">
+                <div role="cell" className="min-w-0">
                   <span className="block text-xs text-muted-foreground lg:hidden">Allocated</span>
                   <span className="text-sm font-semibold">{byteLabel(row.allocatedBytes)}</span>
                 </div>

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { resolvePortalContainer } from "./portalContainer";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -14,6 +15,8 @@ export type IconTipProps = {
   side?: "top" | "bottom";
   /** Hide the tip from the `md` breakpoint up, where the control shows its own words. */
   hideFromMd?: boolean;
+  /** Suppress the tip while a companion popover/dialog is open (and keep it closed on Escape focus return until blur/leave). */
+  suppressed?: boolean;
   className?: string;
 };
 
@@ -24,17 +27,31 @@ export type IconTipProps = {
  * never widen the document, and open tips clamp inside the viewport margins.
  * The tip is `aria-hidden`: the child control must carry the real accessible name.
  */
-export function IconTip({ label, children, side = "top", hideFromMd = false, className }: IconTipProps) {
+export function IconTip({ label, children, side = "top", hideFromMd = false, suppressed = false, className }: IconTipProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [prevSuppressed, setPrevSuppressed] = useState(suppressed);
+  const suppressedRef = useRef(suppressed);
   const tipRef = useRef<HTMLSpanElement>(null);
   const [portal, setPortal] = useState<Element | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
   const clearHold = () => clearTimeout(hold.current);
   useEffect(() => clearHold, []);
-  const open = (hovered || focused) && !dismissed;
+
+  if (suppressed !== prevSuppressed) {
+    setPrevSuppressed(suppressed);
+    if (suppressed) {
+      setDismissed(true);
+    }
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    suppressedRef.current = suppressed;
+  }, [suppressed]);
+
+  const open = !suppressed && (hovered || focused) && !dismissed;
 
   useEffect(() => {
     if (!open) return;
@@ -94,12 +111,14 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
     <span
       ref={anchor}
       onPointerDown={(e) => {
-        setPortal(e.currentTarget.closest("dialog"));
+        setPortal(resolvePortalContainer(e.currentTarget));
         clearHold();
         if (e.pointerType !== "mouse")
           hold.current = setTimeout(() => {
-            setDismissed(false);
-            setHovered(true);
+            if (!suppressedRef.current) {
+              setDismissed(false);
+              setHovered(true);
+            }
           }, 400);
       }}
       onPointerUp={() => {
@@ -112,16 +131,22 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       }}
       className={cn("relative inline-flex", className)}
       onMouseEnter={(event) => {
-        setPortal(event.currentTarget.closest("dialog"));
+        setPortal(resolvePortalContainer(event.currentTarget));
         setHovered(true);
-        if (!focused) setDismissed(false);
+        if (!focused && !suppressedRef.current) setDismissed(false);
       }}
       onMouseLeave={() => {
         setHovered(false);
+        if (!focused) setDismissed(false);
       }}
       onFocusCapture={(event) => {
-        setPortal(event.currentTarget.closest("dialog"));
+        setPortal(resolvePortalContainer(event.currentTarget));
         const target = event.target as HTMLElement | null;
+        if (suppressedRef.current) {
+          setFocused(true);
+          setDismissed(true);
+          return;
+        }
         if (!target || target.matches(":focus-visible")) {
           setFocused(true);
           setDismissed(false);
@@ -130,7 +155,7 @@ export function IconTip({ label, children, side = "top", hideFromMd = false, cla
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setFocused(false);
-          setDismissed(false);
+          if (!hovered) setDismissed(false);
         }
       }}
     >
