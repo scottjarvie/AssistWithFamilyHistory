@@ -1,7 +1,5 @@
 # How production deploys
 
-One fact, and it is the whole document.
-
 **Pushing to `main` deploys production.** Vercel is connected to this
 repository's `main` branch and builds every commit on it. The build command is
 `scripts/vercel-build.mjs` (wired through `vercel.json`), and when it sees a
@@ -23,10 +21,35 @@ match `https://accomplished-dodo-308.convex.cloud`. A failed coordinated command
 also fails the release; there is no plain-build fallback in production. Missing
 configuration is an operational hold for the release owner, not authorization
 to change settings or credentials. Offline `pnpm build` and keyless local/CI
-wrapper builds outside the production environment remain usable.
+wrapper builds outside the production environment remain usable. Use the
+automatic release process for production deployments.
 
-There is nothing else to do. No pinned worktree, no manual `vercel deploy`, no
-hand-run `convex deploy`.
+## Required backup before merging
+
+Every merge to `main` triggers the automatic production deploy. Batch related
+merges into a single train and take one Convex export on `oma900` immediately
+before the first merge. For a train that touches file storage, add
+`--include-file-storage` to the export command. A function-only train needs only
+the table export.
+
+```bash
+(
+  set -e
+  umask 077
+  backup_dir=/home/jarvie/code/_backups/AssistWithFamilyHistory
+  install -d -m 700 "$backup_dir"
+  backup_path="$backup_dir/$(date -u +%Y-%m-%dT%H%M%SZ).zip"
+  npx convex export --deployment accomplished-dodo-308 --path "$backup_path"
+  test -s "$backup_path"
+  stat -c '%n %s bytes' "$backup_path"
+)
+```
+
+Before merging, verify that the export succeeded and record its filename and
+size in bytes in the private release status file. If the export or verification
+fails, hold the merge train. Keep the export in the mode-700 directory outside
+all repositories. Never commit, upload, or share it. Delete it after seven days
+once a newer backup exists.
 
 ## How to tell what production is serving
 
