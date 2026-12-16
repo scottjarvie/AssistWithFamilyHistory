@@ -1,4 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Test-only adapters preserve convex-test overloaded contexts and function references. */
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { convexTest } from "convex-test";
+import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
+import { afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { internal } from "../../convex/_generated/api";
 /**
  * Test-only helpers for the Family History MCP grant model.
@@ -95,4 +99,117 @@ export async function prepareLegacyOwner(test: object, owner: string, reset = fa
     if (state.ready) break;
     await t.mutation(internal.mcpGrants.bootstrapOwnerConnections, { vaultOwnerId: owner });
   }
+}
+
+export const MCP_TEST_RESOURCE = "https://family-history.example.test/mcp";
+export const MCP_TEST_ISSUER = "https://identity.example.test";
+export const MCP_TEST_PROTOCOL_VERSION = "2026-07-28";
+
+export function installMcpHttpFixture({
+  kid,
+  jwksHeaders,
+  stubClerkSecret = false,
+}: {
+  kid: string;
+  jwksHeaders?: HeadersInit;
+  stubClerkSecret?: boolean;
+}) {
+  let privateKey: CryptoKey;
+  let jwk: JWK;
+
+  // Keep one signing key for this suite's JWKS cache. Each test starts with
+  // fresh stubs and signs the tokens it needs.
+  beforeAll(async () => {
+    const pair = await generateKeyPair("RS256");
+    privateKey = pair.privateKey;
+    jwk = { ...(await exportJWK(pair.publicKey)), kid, use: "sig", alg: "RS256" };
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("MCP_RESOURCE_URL", MCP_TEST_RESOURCE);
+    vi.stubEnv("MCP_AUTH_SERVER_URL", MCP_TEST_ISSUER);
+    if (stubClerkSecret) vi.stubEnv("CLERK_SECRET_KEY", "");
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url !== `${MCP_TEST_ISSUER}/.well-known/jwks.json`) {
+        throw new Error(`Unexpected external fetch: ${url}`);
+      }
+      return Response.json({ keys: [jwk] }, { headers: jwksHeaders });
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  return {
+    accessToken(clientId: string, subject: string, scope?: string, audience = MCP_TEST_RESOURCE) {
+      return new SignJWT({ ...(scope === undefined ? {} : { scope }), client_id: clientId })
+        .setProtectedHeader({ alg: "RS256", kid, typ: "at+jwt" })
+        .setIssuer(MCP_TEST_ISSUER)
+        .setSubject(subject)
+        .setAudience(audience)
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(privateKey);
+    },
+    get privateKey() {
+      return privateKey;
+    },
+  };
+}
+
+export async function connectMcpTestClient(
+  t: Pick<ReturnType<typeof convexTest>, "fetch">,
+  token: string,
+  clientName: string,
+) {
+  const client = new Client(
+    { name: clientName, version: "1.0.0" },
+    { versionNegotiation: { mode: { pin: MCP_TEST_PROTOCOL_VERSION } } },
+  );
+  await client.connect(new StreamableHTTPClientTransport(new URL(MCP_TEST_RESOURCE), {
+    authProvider: { token: async () => token },
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
+      // Pass Mcp-Name and clientInfo through exactly as the official client set them.
+      return t.fetch(new URL(request.url).pathname, { method: request.method, headers: request.headers, body });
+    },
+  }));
+  return client;
+}
+
+export function mcpTestRequest(
+  clientName: string,
+  method: string,
+  token?: string,
+  params: Record<string, unknown> = {},
+  name?: string,
+): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": MCP_TEST_PROTOCOL_VERSION,
+      "mcp-method": method,
+      ...(name ? { "mcp-name": name } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": MCP_TEST_PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientInfo": { name: clientName, version: "1.0.0" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  };
 }

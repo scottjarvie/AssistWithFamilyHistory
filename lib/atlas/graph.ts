@@ -367,18 +367,3 @@ export function placeLabel(index: AtlasIndex, placeId: string | null, fallback: 
   }
   return fallback;
 }
-
-/** Distinct source ids supporting a person: claims, person citations and primary-event citations. */
-export function sourceIdsForPerson(index: AtlasIndex, personId: string): Set<string> {
-  const ids = new Set<string>();
-  for (const claim of index.claimsByPerson.get(personId) ?? []) if (claim.status !== "rejected") ids.add(claim.sourceId);
-  const addCitations = (key: string) => {
-    for (const citationId of index.citationIdsByTarget.get(key) ?? []) {
-      const citation = index.citations.get(citationId);
-      if (citation) ids.add(citation.sourceId);
-    }
-  };
-  addCitations(targetKey("person", personId));
-  for (const link of index.eventsByPerson.get(personId) ?? []) if (link.role === "primary") addCitations(targetKey("event", link.event.id));
-  return ids;
-}

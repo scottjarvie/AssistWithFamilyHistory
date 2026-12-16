@@ -19,7 +19,7 @@
  *      the STORY-SCOPED snapshot against the bundle built on the FULL snapshot
  *      for the same story.
  *
- * It reuses the same hand-rolled fake QueryCtx as
+ * It shares a hand-rolled fake QueryCtx and common rows with
  * scripts/test-person-snapshot-parity.ts: index reads are ordered by
  * `_creationTime` ascending (matching real Convex `withIndex(...).collect()`),
  * which is the ordering invariant the scoped loaders rely on for identical
@@ -39,259 +39,28 @@ import {
   buildContextCoverage,
   buildStoryBundle,
 } from "@/convex/vault";
-
-const OWNER = "local-dev";
-
-// ---------------------------------------------------------------------------
-// Fake QueryCtx / db (mirrors scripts/test-person-snapshot-parity.ts)
-// ---------------------------------------------------------------------------
-
-type AnyRow = Record<string, unknown> & { _id: string; _creationTime: number };
-
-class FakeQuery {
-  constructor(
-    private rows: AnyRow[],
-    private predicate: (row: AnyRow) => boolean = () => true
-  ) {}
-
-  withIndex(_indexName: string, fn?: (q: IndexBuilder) => IndexBuilder): FakeQuery {
-    if (!fn) return this;
-    const builder = new IndexBuilder();
-    fn(builder);
-    const eqs = builder.eqs;
-    return new FakeQuery(this.rows, (row) =>
-      eqs.every(([field, value]) => {
-        const fieldValue = valueAtPath(row, field);
-        // Convex indexes array fields by element: an eq() on an array-typed
-        // index field matches rows whose array CONTAINS the value.
-        if (Array.isArray(fieldValue)) return fieldValue.includes(value);
-        return fieldValue === value;
-      })
-    );
-  }
-
-  private matched(): AnyRow[] {
-    return this.rows
-      .filter(this.predicate)
-      .sort((a, b) => a._creationTime - b._creationTime);
-  }
-
-  async collect(): Promise<AnyRow[]> {
-    return this.matched();
-  }
-
-  async take(n: number): Promise<AnyRow[]> {
-    return this.matched().slice(0, n);
-  }
-
-  async unique(): Promise<AnyRow | null> { return this.matched()[0] ?? null; }
-
-  async first(): Promise<AnyRow | null> {
-    return this.matched()[0] ?? null;
-  }
-}
-
-class IndexBuilder {
-  eqs: Array<[string, unknown]> = [];
-  eq(field: string, value: unknown): IndexBuilder {
-    this.eqs.push([field, value]);
-    return this;
-  }
-}
-
-function valueAtPath(row: AnyRow, path: string): unknown {
-  return path.split(".").reduce<unknown>((acc, key) => {
-    if (acc && typeof acc === "object") return (acc as Record<string, unknown>)[key];
-    return undefined;
-  }, row);
-}
-
-function makeFakeCtx(tables: Record<string, AnyRow[]>) {
-  const byId = new Map<string, AnyRow>();
-  for (const rows of Object.values(tables)) {
-    for (const row of rows) byId.set(row._id, row);
-  }
-
-  const db = {
-    query(table: string) {
-      return new FakeQuery(tables[table] ?? []);
-    },
-    async get(id: unknown) {
-      return byId.get(String(id)) ?? null;
-    },
-    normalizeId(table: string, id: string) {
-      const row = byId.get(id);
-      return row && id.startsWith(`${table}:`) ? id : null;
-    },
-  };
-
-  return { db } as never;
-}
-
-// ---------------------------------------------------------------------------
-// Fixture vault
-// ---------------------------------------------------------------------------
-
-let clock = 1_000;
-const t = () => ++clock;
-
-function row<T extends Record<string, unknown>>(id: string, fields: T): AnyRow {
-  return { _id: id, _creationTime: t(), vaultOwnerId: OWNER, ...fields } as AnyRow;
-}
-
-const TARGET = "persons:1";
-const SPOUSE = "persons:2";
-const CHILD = "persons:3";
-const STRANGER = "persons:4";
+import { makeFakeCtx, makeParityRows, OWNER, TARGET, STRANGER, type AnyRow } from "../tests/fixtures/parityRows";
 
 const STORY_MAIN = "stories:1"; // TARGET's biography (the story under review)
 const STORY_OTHER = "stories:2"; // TARGET's second story (relatedStories)
 const STORY_STRANGER = "stories:3"; // STRANGER's story (must not leak)
 
-const tables: Record<string, AnyRow[]> = {
-  persons: [
-    row(TARGET, {
-      fsId: "KWCJ-RN4",
-      name: { given: "John", surname: "Jarvie" },
-      sex: "male",
-      living: false,
-      birth: { date: { original: "1 Jan 1880", year: 1880 }, place: { original: "Ogden", placeId: "places:1" } },
-      death: { date: { original: "1950", year: 1950 }, place: { original: "Salt Lake", placeId: "places:2" } },
-      researchStatus: "in_progress",
-      createdAt: t(),
-      updatedAt: t(),
-    }),
-    row(SPOUSE, {
-      fsId: "KWCJ-SP1",
-      name: { given: "Mary", surname: "Jarvie" },
-      sex: "female",
-      living: false,
-      researchStatus: "basic",
-      createdAt: t(),
-      updatedAt: t(),
-    }),
-    row(CHILD, {
-      fsId: "KWCJ-CH1",
-      name: { given: "Anne", surname: "Jarvie" },
-      sex: "female",
-      living: false,
-      researchStatus: "not_started",
-      createdAt: t(),
-      updatedAt: t(),
-    }),
-    row(STRANGER, {
-      fsId: "KWCJ-XXX",
-      name: { given: "Unrelated", surname: "Person" },
-      sex: "male",
-      living: false,
-      researchStatus: "not_started",
-      createdAt: t(),
-      updatedAt: t(),
-    }),
-  ],
-  relationships: [
-    row("relationships:1", { type: "Couple", person1: TARGET, person2: SPOUSE, createdAt: t(), updatedAt: t() }),
-    row("relationships:2", { type: "ParentChild", person1: TARGET, person2: CHILD, createdAt: t(), updatedAt: t() }),
-    row("relationships:3", { type: "Couple", person1: STRANGER, person2: SPOUSE, createdAt: t(), updatedAt: t() }),
-  ],
-  events: [
-    row("events:1", { type: "birth", date: { original: "1880", year: 1880 }, place: { original: "Ogden", placeId: "places:1" }, createdAt: t(), updatedAt: t() }),
-    row("events:2", { type: "census", date: { original: "1900", year: 1900 }, place: { original: "Ogden", placeId: "places:1" }, createdAt: t(), updatedAt: t() }),
-    row("events:3", { type: "death", date: { original: "1950", year: 1950 }, place: { original: "Salt Lake", placeId: "places:2" }, createdAt: t(), updatedAt: t() }),
-    row("events:4", { type: "birth", date: { original: "1881", year: 1881 }, createdAt: t(), updatedAt: t() }),
-  ],
-  personEvents: [
-    row("personEvents:1", { personId: TARGET, eventId: "events:1", role: "primary", createdAt: t() }),
-    row("personEvents:2", { personId: TARGET, eventId: "events:2", role: "primary", createdAt: t() }),
-    row("personEvents:3", { personId: TARGET, eventId: "events:3", role: "primary", createdAt: t() }),
-    row("personEvents:4", { personId: STRANGER, eventId: "events:4", role: "primary", createdAt: t() }),
-  ],
-  places: [
-    row("places:1", { name: "Ogden", fullName: "Ogden, Weber, Utah, United States", type: "city", createdAt: t(), updatedAt: t() }),
-    row("places:2", { name: "Salt Lake City", fullName: "Salt Lake City, Salt Lake, Utah, United States", type: "city", createdAt: t(), updatedAt: t() }),
-    row("places:3", { name: "Nowhere", fullName: "Nowhere, Elsewhere", type: "city", createdAt: t(), updatedAt: t() }),
-  ],
-  sources: [
-    row("sources:1", { title: "Birth and Baptism Register", type: "church_record", repository: "FamilySearch", createdAt: t(), updatedAt: t() }),
-    row("sources:2", { title: "United States Census, 1900", type: "census", repository: "FamilySearch", createdAt: t(), updatedAt: t() }),
-    row("sources:3", { title: "Stranger Source", type: "other", createdAt: t(), updatedAt: t() }),
-  ],
-  citations: [
-    row("citations:1", { sourceId: "sources:1", isEvidence: true, confidence: "high", extractedText: "Born 1880", createdAt: t(), updatedAt: t() }),
-    row("citations:2", { sourceId: "sources:2", isEvidence: true, confidence: "medium", extractedText: "Census 1900", createdAt: t(), updatedAt: t() }),
-    row("citations:3", { sourceId: "sources:3", isEvidence: true, confidence: "low", extractedText: "Unrelated", createdAt: t(), updatedAt: t() }),
-  ],
-  citationLinks: [
-    row("citationLinks:1", { citationId: "citations:1", targetType: "person", targetId: TARGET, field: "birth", createdAt: t() }),
-    row("citationLinks:2", { citationId: "citations:2", targetType: "event", targetId: "events:2", field: "census", createdAt: t() }),
-    row("citationLinks:3", { citationId: "citations:3", targetType: "person", targetId: STRANGER, field: "birth", createdAt: t() }),
-  ],
-  sourceFacts: [
-    row("sourceFacts:1", { personId: TARGET, sourceId: "sources:1", citationId: "citations:1", importKey: "k1", factType: "birth", label: "Birth", value: "1880", confidence: "high", status: "accepted", createdAt: t(), updatedAt: t() }),
-    row("sourceFacts:2", { personId: STRANGER, sourceId: "sources:3", citationId: "citations:3", importKey: "k2", factType: "birth", label: "Birth", value: "1881", confidence: "low", status: "candidate", createdAt: t(), updatedAt: t() }),
-  ],
-  media: [
-    row("media:1", { type: "photo", title: "John Portrait", personIds: [TARGET], privacyLevel: "publish_candidate", reviewStatus: "reviewed", rightsStatus: "owned", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("media:2", { type: "photo", title: "Family Photo", personIds: [TARGET, SPOUSE], privacyLevel: "private", reviewStatus: "unreviewed", createdAt: t(), updatedAt: t() }),
-    row("media:3", { type: "photo", title: "Stranger Photo", personIds: [STRANGER], createdAt: t(), updatedAt: t() }),
-    row("media:4", { type: "photo", title: "Group Photo", personIds: [SPOUSE, TARGET, CHILD], privacyLevel: "family_review", reviewStatus: "reviewed", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("media:5", { type: "photo", title: "Spouse and Child", personIds: [SPOUSE, CHILD], privacyLevel: "private", reviewStatus: "unreviewed", createdAt: t(), updatedAt: t() }),
-    { _id: "media:6", _creationTime: t(), vaultOwnerId: "other-owner", type: "photo", title: "Foreign Owner Photo", personIds: [TARGET], privacyLevel: "private", reviewStatus: "unreviewed", createdAt: t(), updatedAt: t() } as AnyRow,
-  ],
-  contextItems: [
-    row("contextItems:1", { title: "Note about John", itemType: "note", evidenceRole: "raw_material", content: "...", personIds: [TARGET], privacyLevel: "family_review", reviewStatus: "reviewed", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("contextItems:2", { title: "Stranger note", itemType: "note", evidenceRole: "raw_material", content: "...", personIds: [STRANGER], privacyLevel: "private", reviewStatus: "unreviewed", aiUseAllowed: false, createdAt: t(), updatedAt: t() }),
-    row("contextItems:3", { title: "Shared family note", itemType: "note", evidenceRole: "raw_material", content: "...", personIds: [SPOUSE, TARGET], privacyLevel: "family_review", reviewStatus: "reviewed", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("contextItems:4", { title: "Spouse-only note", itemType: "note", evidenceRole: "raw_material", content: "...", personIds: [SPOUSE, CHILD], privacyLevel: "private", reviewStatus: "unreviewed", aiUseAllowed: false, createdAt: t(), updatedAt: t() }),
-    { _id: "contextItems:5", _creationTime: t(), vaultOwnerId: "other-owner", title: "Foreign owner note", itemType: "note", evidenceRole: "raw_material", content: "...", personIds: [TARGET], privacyLevel: "private", reviewStatus: "unreviewed", aiUseAllowed: false, createdAt: t(), updatedAt: t() } as AnyRow,
-  ],
-  importRuns: [
-    row("importRuns:1", { personId: TARGET, personFsId: "KWCJ-RN4", personName: "John Jarvie", captureId: "c1", captureVersion: "1", pageTypes: ["person"], sourceUrls: [], capturedAt: t(), importedAt: t(), compatibilityMode: false, mergeStatus: "created", counts: { sources: 1, citations: 1, memories: 0, relationships: 2, places: 2, events: 3, warnings: 0 }, warnings: [], artifactPaths: {} }),
-    row("importRuns:2", { personFsId: "KWCJ-RN4", personName: "John Jarvie", captureId: "c2", captureVersion: "1", pageTypes: ["sources"], sourceUrls: [], capturedAt: t(), importedAt: t(), compatibilityMode: false, mergeStatus: "updated", counts: { sources: 1, citations: 0, memories: 0, relationships: 0, places: 0, events: 0, warnings: 0 }, warnings: [], artifactPaths: {} }),
-    row("importRuns:3", { personFsId: "KWCJ-XXX", personName: "Unrelated", captureId: "c3", captureVersion: "1", pageTypes: ["person"], sourceUrls: [], capturedAt: t(), importedAt: t(), compatibilityMode: false, mergeStatus: "created", counts: { sources: 0, citations: 0, memories: 0, relationships: 0, places: 0, events: 0, warnings: 0 }, warnings: [], artifactPaths: {} }),
-  ],
-  researchTasks: [
-    row("researchTasks:1", { personId: TARGET, type: "record_search", title: "Find marriage record", status: "todo", priority: "high", aiSuggested: true, createdAt: t(), updatedAt: t() }),
-    row("researchTasks:2", { personId: STRANGER, type: "record_search", title: "Stranger task", status: "todo", priority: "low", aiSuggested: false, createdAt: t(), updatedAt: t() }),
-  ],
-  researchLog: [
-    row("researchLog:1", { entityType: "person", entityId: TARGET, activityType: "tier2_sources", status: "done", summary: "Imported sources", createdAt: t(), updatedAt: t() }),
-    row("researchLog:2", { entityType: "person", entityId: STRANGER, activityType: "tier2_sources", status: "done", summary: "Stranger log", createdAt: t(), updatedAt: t() }),
-    row("researchLog:3", { entityType: "place", entityId: "places:1", activityType: "location_deep_research", status: "done", summary: "Place log", createdAt: t(), updatedAt: t() }),
-  ],
-  documents: [
-    row("documents:1", { personId: "KWCJ-RN4", type: "PS", title: "Person Sheet", contentMarkdown: "# John", contentText: "John", createdAt: t(), updatedAt: t() }),
-    row("documents:2", { personId: "KWCJ-XXX", type: "PS", title: "Stranger Sheet", contentMarkdown: "x", contentText: "x", createdAt: t(), updatedAt: t() }),
-  ],
+const tables = makeParityRows((row, t) => ({
   stories: [
-    row(STORY_MAIN, { personId: TARGET, type: "biography", title: "John's Life", content: "...", citationIds: ["citations:1"], status: "draft", generatedBy: "ai", publicSlug: "johns-life", createdAt: t(), updatedAt: t() }),
-    row(STORY_OTHER, { personId: TARGET, type: "anecdote", title: "John's Anecdote", content: "...", citationIds: [], status: "review", generatedBy: "ai", createdAt: t(), updatedAt: t() }),
-    row(STORY_STRANGER, { personId: STRANGER, type: "biography", title: "Stranger Story", content: "...", citationIds: [], status: "draft", generatedBy: "ai", createdAt: t(), updatedAt: t() }),
+  row(STORY_MAIN, { personId: TARGET, type: "biography", title: "John's Life", content: "...", citationIds: ["citations:1"], status: "draft", generatedBy: "ai", publicSlug: "johns-life", createdAt: t(), updatedAt: t() }),
+  row(STORY_OTHER, { personId: TARGET, type: "anecdote", title: "John's Anecdote", content: "...", citationIds: [], status: "review", generatedBy: "ai", createdAt: t(), updatedAt: t() }),
+  row(STORY_STRANGER, { personId: STRANGER, type: "biography", title: "Stranger Story", content: "...", citationIds: [], status: "draft", generatedBy: "ai", createdAt: t(), updatedAt: t() }),
   ],
   storyReviewEvents: [
-    row("storyReviewEvents:1", { storyId: STORY_MAIN, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
-    row("storyReviewEvents:2", { storyId: STORY_MAIN, eventType: "status_change", fromStatus: "draft", toStatus: "review", actorRole: "reviewer", createdAt: t(), updatedAt: t() }),
-    // events for OTHER stories must NOT appear in STORY_MAIN's reviewHistory.
-    row("storyReviewEvents:3", { storyId: STORY_OTHER, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
-    row("storyReviewEvents:4", { storyId: STORY_STRANGER, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
-    // DIFFERENT owner but names STORY_MAIN — by_story surfaces it, owner filter must drop it.
-    { _id: "storyReviewEvents:5", _creationTime: t(), vaultOwnerId: "other-owner", storyId: STORY_MAIN, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() } as AnyRow,
+  row("storyReviewEvents:1", { storyId: STORY_MAIN, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
+  row("storyReviewEvents:2", { storyId: STORY_MAIN, eventType: "status_change", fromStatus: "draft", toStatus: "review", actorRole: "reviewer", createdAt: t(), updatedAt: t() }),
+  // events for OTHER stories must NOT appear in STORY_MAIN's reviewHistory.
+  row("storyReviewEvents:3", { storyId: STORY_OTHER, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
+  row("storyReviewEvents:4", { storyId: STORY_STRANGER, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() }),
+  // DIFFERENT owner but names STORY_MAIN — by_story surfaces it, owner filter must drop it.
+  { _id: "storyReviewEvents:5", _creationTime: t(), vaultOwnerId: "other-owner", storyId: STORY_MAIN, eventType: "draft_edit", actorRole: "first_party_owner", createdAt: t(), updatedAt: t() } as AnyRow,
   ],
-  historicalContext: [
-    row("historicalContext:1", { placeId: "places:1", timePeriod: { startYear: 1890, endYear: 1920 }, topic: "daily_life", title: "Ogden in 1900", content: "...", sources: [], privacyLevel: "publish_candidate", reviewStatus: "reviewed", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("historicalContext:2", { timePeriod: { startYear: 1900, endYear: 1910 }, topic: "economy", title: "Economy 1900s", content: "...", sources: [], privacyLevel: "family_review", reviewStatus: "reviewed", aiUseAllowed: true, createdAt: t(), updatedAt: t() }),
-    row("historicalContext:3", { placeId: "places:3", timePeriod: { startYear: 1890, endYear: 1920 }, topic: "war", title: "Nowhere", content: "...", sources: [], createdAt: t(), updatedAt: t() }),
-    row("historicalContext:4", { placeId: "places:1", timePeriod: { startYear: 1700, endYear: 1750 }, topic: "culture", title: "Old Ogden", content: "...", sources: [], createdAt: t(), updatedAt: t() }),
-  ],
-  researchChecks: [
-    row("researchChecks:1", { personId: TARGET, checkKey: "birth_record", status: "complete", applicability: "required", completionSource: "user", confidence: 0.9, lastReviewedAt: t(), createdAt: t(), updatedAt: t() }),
-    row("researchChecks:2", { personId: STRANGER, checkKey: "birth_record", status: "missing", applicability: "required", completionSource: "inferred", confidence: 0.2, createdAt: t(), updatedAt: t() }),
-  ],
-  provisionalRelatives: [
-    row("provisionalRelatives:1", { anchorPersonId: TARGET, displayName: "Possible Brother", relationshipHint: "brother", dedupeKey: "d1", evidenceCount: 2, mergeState: "provisional", createdAt: t(), updatedAt: t() }),
-    row("provisionalRelatives:2", { anchorPersonId: STRANGER, displayName: "Stranger Rel", dedupeKey: "d2", evidenceCount: 1, mergeState: "provisional", createdAt: t(), updatedAt: t() }),
-  ],
-};
+}));
 
 type Snapshot = Awaited<ReturnType<typeof getVaultSnapshot>>;
 

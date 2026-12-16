@@ -28,38 +28,29 @@ import { withGrantVersions } from "../lib/mcp/testSupport";
  *   deployment (`convex/mcpAcceptanceFixture.test.ts` proves the cleanup logic,
  *   not a live residue-free re-query).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { convexTest } from "convex-test";
-import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Client } from "@modelcontextprotocol/client";
 
 import schema from "./schema";
 import { FAMILY_HISTORY_CANONICAL_TOOL_NAMES, findTool } from "../lib/mcp/catalog";
-import { seedGrant } from "../lib/mcp/testSupport";
+import {
+  MCP_TEST_ISSUER as ISSUER,
+  MCP_TEST_RESOURCE as RESOURCE,
+  seedGrant,
+  installMcpHttpFixture,
+  connectMcpTestClient,
+} from "../lib/mcp/testSupport";
 import { hasEmbeddedImageMetadata, sniffEvidenceImage } from "../lib/media/evidenceStandard";
 
 const modules = import.meta.glob("./**/*.ts");
-const RESOURCE = "https://family-history.example.test/mcp";
-const ISSUER = "https://identity.example.test";
 const OWNER = "user_ladder_owner_AAAAAAAAAAA";
 const OTHER_OWNER = "user_ladder_other_BBBBBBBBBBB";
 const CLIENT_ID = "ladder-client";
-const PROTOCOL_VERSION = "2026-07-28";
 const RUN_KEY = "codex-test:awf-joined:ladder-local";
 
-let privateKey: KeyLike;
-let jwk: JsonWebKey;
-
-async function accessToken(subject: string) {
-  return new SignJWT({ scope: "openid offline_access", client_id: CLIENT_ID })
-    .setProtectedHeader({ alg: "RS256", kid: "ladder-key", typ: "at+jwt" })
-    .setIssuer(ISSUER)
-    .setSubject(subject)
-    .setAudience(RESOURCE)
-    .setIssuedAt()
-    .setExpirationTime("5m")
-    .sign(privateKey);
-}
+const auth = installMcpHttpFixture({ kid: "ladder-key", jwksHeaders: { "cache-control": "no-store" } });
+const accessToken = (subject: string) => auth.accessToken(CLIENT_ID, subject, "openid offline_access");
 
 type ToolCallResult = {
   isError?: boolean;
@@ -71,28 +62,7 @@ type ToolCallResult = {
 async function connect(t: ReturnType<typeof convexTest>, token: string) {
   const { internal } = await import("./_generated/api");
   await t.mutation(internal.mcpClientTrust.saveRegistration, { clientId: CLIENT_ID, clientName: `[SYNTHETIC QA - DELETE ME] ${RUN_KEY}`, redirectUris: [], provenance: "dcr", status: "valid" });
-  const client = new Client(
-    { name: `[SYNTHETIC QA - DELETE ME] ${RUN_KEY}`, version: "1.0.0" },
-    { versionNegotiation: { mode: { pin: PROTOCOL_VERSION } } },
-  );
-  const transport = new StreamableHTTPClientTransport(new URL(RESOURCE), {
-    authProvider: { token: async () => token },
-    fetch: async (input, init) => {
-      const request = new Request(input, init);
-      const body =
-        request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
-      // `Mcp-Name` is the protocol's tool-name header and is left exactly as the
-      // client set it. The client's own name reaches the server through
-      // `clientInfo` in the body, which is where the grant label comes from.
-      return t.fetch(new URL(request.url).pathname, {
-        method: request.method,
-        headers: request.headers,
-        body,
-      });
-    },
-  });
-  await client.connect(transport);
-  return client;
+  return connectMcpTestClient(t, token, `[SYNTHETIC QA - DELETE ME] ${RUN_KEY}`);
 }
 
 /** The harness's own refusal readers, so both agree on what a refusal looks like. */
@@ -115,30 +85,6 @@ function refusalPayload(result: ToolCallResult): string {
 async function callTool(client: Client, name: string, args: Record<string, unknown>) {
   return (await client.callTool({ name, arguments: args })) as ToolCallResult;
 }
-
-beforeAll(async () => {
-  const pair = await generateKeyPair("RS256");
-  privateKey = pair.privateKey;
-  jwk = { ...(await exportJWK(pair.publicKey)), kid: "ladder-key", use: "sig", alg: "RS256" };
-});
-
-beforeEach(() => {
-  vi.stubEnv("MCP_RESOURCE_URL", RESOURCE);
-  vi.stubEnv("MCP_AUTH_SERVER_URL", ISSUER);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url !== `${ISSUER}/.well-known/jwks.json`) throw new Error(`Unexpected external fetch: ${url}`);
-      return Response.json({ keys: [jwk] }, { headers: { "cache-control": "no-store" } });
-    }),
-  );
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
 
 describe("chosen-AI lifecycle ladder (locally provable rungs)", () => {
   test("1 · an anonymous request is challenged with this resource's own metadata", async () => {

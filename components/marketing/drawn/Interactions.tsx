@@ -1,14 +1,11 @@
 "use client";
 import dynamic from "next/dynamic";
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
-import { PARTS, KEEPS } from "./content";
+import { PARTS } from "./content";
 import { PartPicture } from "./PartPicture";
 
 const IdeasDialog = dynamic(() => import("./IdeasDialog"), { ssr: false });
@@ -139,65 +136,5 @@ export function Parts() {
         ))}
       </div>
     </>
-  );
-}
-export function ItKeeps() {
-  const [selected, setSelected] = useState(0);
-  const row = useRef<HTMLDivElement>(null);
-  const note = useRef<HTMLParagraphElement>(null);
-  const measure = useCallback(() => {
-    const box = row.current;
-    const card = note.current;
-    const chip = box?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    if (!box || !card || !chip) return;
-    const c = chip.offsetLeft + chip.offsetWidth / 2;
-    const left =
-      innerWidth >= 1000
-        ? Math.max(
-            0,
-            Math.min(
-              c - card.offsetWidth / 2,
-              box.offsetWidth - card.offsetWidth,
-            ),
-          )
-        : 0;
-    card.style.marginLeft = `${left}px`;
-    card.style.setProperty(
-      "--pointer",
-      `${Math.max(18, Math.min(c - left, card.offsetWidth - 18))}px`,
-    );
-  }, []);
-  useLayoutEffect(measure, [measure, selected]);
-  useEffect(() => {
-    window.addEventListener("resize", measure);
-    void document.fonts.ready.then(measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [measure]);
-  return (
-    <div className="fh-keeps" ref={row}>
-      <div
-        className="fh-chips"
-        onKeyDown={walk}
-        role="group"
-        aria-label="It keeps · pick one"
-      >
-        <b>
-          It keeps · <span>pick one</span>
-        </b>
-        {KEEPS.map((keep, i) => (
-          <button
-            key={keep.name}
-            aria-pressed={selected === i}
-            aria-controls="fh-keep-note"
-            onClick={() => setSelected(i)}
-          >
-            {keep.name}
-          </button>
-        ))}
-      </div>
-      <p id="fh-keep-note" className="fh-note" ref={note} aria-live="polite">
-        <b>{KEEPS[selected].name}.</b> {KEEPS[selected].text}
-      </p>
-    </div>
   );
 }

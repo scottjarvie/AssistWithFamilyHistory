@@ -7,9 +7,8 @@
  * discovery, zero database writes on established read calls, and /llms.txt ↔
  * /ai.txt ↔ catalog parity. Every payload is synthetic.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { convexTest } from "convex-test";
-import { exportJWK, generateKeyPair, SignJWT, type KeyLike } from "jose";
 import schema from "./schema";
 import { internal } from "./_generated/api";
 import { proPassAccountHash } from "./lib/proPassAccess";
@@ -20,72 +19,22 @@ import {
   FAMILY_HISTORY_TOOLS,
 } from "../lib/mcp/catalog";
 import { PLACE_REFERENCE_TOOL } from "../lib/placeReference";
-import { seedGrant } from "../lib/mcp/testSupport";
+import {
+  MCP_TEST_ISSUER as ISSUER,
+  seedGrant,
+  installMcpHttpFixture,
+  mcpTestRequest,
+} from "../lib/mcp/testSupport";
 import { GET as aiTxtGet } from "../app/ai.txt/route";
 import { GET as llmsTxtGet } from "../app/llms.txt/route";
 
 const modules = import.meta.glob("./**/*.ts");
-const RESOURCE = "https://family-history.example.test/mcp";
-const ISSUER = "https://identity.example.test";
 const SUBJECT = "user_mcp_latency_AAAAAAAAAAA";
 const CLIENT_ID = "synthetic-latency-client";
-const PROTOCOL_VERSION = "2026-07-28";
 
-let privateKey: KeyLike;
-let jwk: JsonWebKey;
-
-beforeAll(async () => {
-  const pair = await generateKeyPair("RS256");
-  privateKey = pair.privateKey;
-  jwk = { ...(await exportJWK(pair.publicKey)), kid: "synthetic-key", use: "sig", alg: "RS256" };
-});
-
-beforeEach(() => {
-  vi.stubEnv("MCP_RESOURCE_URL", RESOURCE);
-  vi.stubEnv("MCP_AUTH_SERVER_URL", ISSUER);
-  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    if (url !== `${ISSUER}/.well-known/jwks.json`) throw new Error(`Unexpected external fetch: ${url}`);
-    return Response.json({ keys: [jwk] });
-  }));
-});
-
-afterAll(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
-
-async function accessToken() {
-  return new SignJWT({ client_id: CLIENT_ID })
-    .setProtectedHeader({ alg: "RS256", kid: "synthetic-key", typ: "at+jwt" })
-    .setIssuer(ISSUER).setSubject(SUBJECT).setAudience(RESOURCE)
-    .setIssuedAt().setExpirationTime("5m").sign(privateKey);
-}
-
-function rpc(method: string, token: string, params: Record<string, unknown> = {}, name?: string): RequestInit {
-  return {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": PROTOCOL_VERSION,
-      "mcp-method": method,
-      ...(name ? { "mcp-name": name } : {}),
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0", id: 1, method,
-      params: {
-        ...params,
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientInfo": { name: "family-history-latency-proof", version: "1.0.0" },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    }),
-  };
-}
+const auth = installMcpHttpFixture({ kid: "synthetic-key" });
+const accessToken = () => auth.accessToken(CLIENT_ID, SUBJECT);
+const rpc = mcpTestRequest.bind(null, "family-history-latency-proof");
 
 type Harness = ReturnType<typeof convexTest>;
 

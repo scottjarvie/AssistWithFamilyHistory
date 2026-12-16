@@ -1,29 +1,9 @@
-import { readdirSync, statSync } from "fs";
 import path from "path";
 import { isProtectedAppPath } from "../lib/vault/protectedRoutes";
 
-function walkRouteFiles(dir: string): string[] {
-  const entries = readdirSync(dir);
-  const files: string[] = [];
+import { toApiPath, walkRouteFiles } from "./lib/apiPaths";
 
-  for (const entry of entries) {
-    const fullPath = path.join(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
-      files.push(...walkRouteFiles(fullPath));
-    } else if (entry === "route.ts") {
-      files.push(fullPath);
-    }
-  }
-
-  return files;
-}
-
-function toApiPath(filePath: string) {
-  const relative = path.relative(path.join(process.cwd(), "app", "api"), filePath);
-  const segments = relative.split(path.sep).slice(0, -1);
-  return `/api/${segments.join("/")}`;
-}
+const apiRoot = path.join(process.cwd(), "app", "api");
 
 const expectedProtected = [
   "/app",
@@ -70,8 +50,8 @@ const publicCapabilityRoutes = new Set([
 
 const failures: string[] = [];
 
-for (const routeFile of walkRouteFiles(path.join(process.cwd(), "app", "api"))) {
-  const apiPath = toApiPath(routeFile);
+for (const routeFile of walkRouteFiles(apiRoot)) {
+  const apiPath = toApiPath(apiRoot, routeFile);
   if (!isProtectedAppPath(apiPath) && !publicCapabilityRoutes.has(apiPath)) {
     failures.push(`API route is not in the protected route set: ${apiPath}`);
   }
