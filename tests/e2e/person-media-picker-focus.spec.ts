@@ -49,6 +49,7 @@ test("person media picker preserves keyboard focus through plan checks and uploa
   const checkGate = Promise.withResolvers<void>();
   const uploadGate = Promise.withResolvers<void>();
   const checkGateAfterTab = Promise.withResolvers<void>();
+  const approvalGate = Promise.withResolvers<void>();
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -64,7 +65,11 @@ test("person media picker preserves keyboard focus through plan checks and uploa
         return route.fulfill({ status: 413, json: { error: "Your Free plan allows up to 50 files per selection." } });
       }
       if (count === 50) return route.fulfill({ json: { approved: true } });
-      if (count === 2) await checkGateAfterTab.promise;
+      if (count === 2) {
+        await approvalGate.promise;
+        return route.fulfill({ json: { approved: true } });
+      }
+      if (count === 3) await checkGateAfterTab.promise;
       return route.abort("failed");
     }
     if (url.pathname === "/synthetic-upload") {
@@ -95,9 +100,10 @@ test("person media picker preserves keyboard focus through plan checks and uploa
     const pick = async (count: number) => {
       await expect(trigger).toHaveText("Upload files");
       await expect(trigger).toBeFocused();
-      const chooser = page.waitForEvent("filechooser");
+      const activations = Number(await input.getAttribute("data-activations"));
       await page.keyboard.press("Enter");
-      await (await chooser).setFiles(Array.from({ length: count }, (_, index) => ({
+      await expect(input).toHaveAttribute("data-activations", String(activations + 1));
+      await input.setInputFiles(Array.from({ length: count }, (_, index) => ({
         name: `synthetic-${index}.txt`, mimeType: "text/plain", buffer: Buffer.from("synthetic"),
       })));
     };
@@ -135,8 +141,8 @@ test("person media picker preserves keyboard focus through plan checks and uploa
     await expect(trigger).toHaveText("Upload files");
     await expect(trigger).toBeFocused();
 
-    await pick(2);
-    await expect.poll(() => checks).toEqual([51, 50, 1, 2]);
+    await pick(3);
+    await expect.poll(() => checks).toEqual([51, 50, 1, 3]);
     await expectBusy("4");
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
@@ -148,9 +154,33 @@ test("person media picker preserves keyboard focus through plan checks and uploa
     await expect(trigger).toHaveText("Upload files");
     await expect(next).toBeFocused();
     expect(uploads).toHaveLength(50);
+
+    await input.evaluate((element: HTMLInputElement) => {
+      const fetchOriginal = window.fetch.bind(window);
+      window.fetch = async (url, options) => {
+        const response = await fetchOriginal(url, options);
+        if (url === "/api/media/upload/check-pick" && response.ok) {
+          const replacement = new DataTransfer();
+          for (let index = 0; index < 51; index++) {
+            replacement.items.add(new File(["synthetic"], `replacement-${index}.txt`));
+          }
+          element.files = replacement.files;
+        }
+        return response;
+      };
+    });
+    await page.keyboard.press("Shift+Tab");
+    await pick(2);
+    await expect.poll(() => checks).toEqual([51, 50, 1, 3, 2]);
+    expect(uploads).toHaveLength(50);
+    approvalGate.resolve();
+    await expect(trigger).toHaveText("Upload files");
+    expect(checks).toEqual([51, 50, 1, 3, 2]);
+    expect(uploads.slice(50)).toEqual(["synthetic-0.txt", "synthetic-1.txt"]);
   } finally {
     checkGate.resolve();
     uploadGate.resolve();
     checkGateAfterTab.resolve();
+    approvalGate.resolve();
   }
 });
