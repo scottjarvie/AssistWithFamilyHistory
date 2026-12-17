@@ -311,13 +311,28 @@ function MediaUploadCard({
   onUploaded: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [pickError, setPickError] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  async function handleFiles(files: FileList) {
+  async function handleFiles(files: File[]) {
     setUploading(true);
+    setPickError(undefined);
     try {
+      const check = await fetch("/api/media/upload/check-pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count: files.length }),
+      }).catch(() => null);
+      const verdict = await check?.json().catch(() => null);
+      if (!check?.ok || verdict?.approved !== true) {
+        setPickError(typeof verdict?.error === "string"
+          ? verdict.error
+          : "Your plan could not be verified. Try selecting the files again.");
+        return;
+      }
+
       let stored = 0;
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const result = await uploadMediaFile({ file, personId });
         if (result.ok) stored += 1;
         else toast.error(`${file.name}: ${result.message}`);
@@ -344,6 +359,9 @@ function MediaUploadCard({
             Files you upload are stored privately here. Nothing is shared with an AI until you
             review the item and allow AI use.
           </p>
+          <p role="alert" className={pickError ? "mt-2 text-sm text-foreground" : "sr-only"}>
+            {pickError}
+          </p>
         </div>
         <Button
           type="button"
@@ -359,12 +377,14 @@ function MediaUploadCard({
           ref={inputRef}
           type="file"
           multiple
-          className="sr-only"
+          hidden
+          disabled={uploading}
           accept={MEDIA_UPLOAD_ACCEPT_ATTRIBUTE}
           onChange={(event) => {
-            const files = event.target.files;
-            event.target.value = "";
-            if (files && files.length > 0) void handleFiles(files);
+            const input = event.currentTarget;
+            const files = Array.from(input.files ?? []);
+            input.value = "";
+            if (files.length > 0) void handleFiles(files);
           }}
         />
       </CardContent>
