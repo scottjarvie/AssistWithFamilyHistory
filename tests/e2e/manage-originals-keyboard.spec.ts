@@ -210,3 +210,35 @@ test("completion leaves focus alone after the user tabs outside", async ({ page 
   await expect(row).toHaveCount(0);
   await expect(outside).toBeFocused();
 });
+
+test("busy delete confirmation ignores mouse, Space, and DOM clicks", async ({ page }) => {
+  await mount(page, "delayed");
+  const row = page.getByRole("listitem").filter({ hasText: "With trim" });
+  const confirm = row.getByRole("button", { name: "Confirm delete" });
+  const updates = () => page.evaluate(() => window.fileUpdates);
+  const expectedUpdates = [["synthetic-0", "delete"]];
+
+  await row.getByRole("button", { name: "Delete file" }).click();
+  await confirm.click();
+  await expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await expect.poll(updates).toEqual(expectedUpdates);
+
+  // Playwright's locator click waits for aria-disabled to clear.
+  const bounds = await confirm.boundingBox();
+  if (!bounds) throw new Error("Busy confirmation has no bounding box");
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press("Space");
+  await confirm.evaluate(button => {
+    if (!(button instanceof HTMLButtonElement)) {
+      throw new Error("Expected confirmation to be a button");
+    }
+    button.click();
+  });
+  expect(await updates()).toEqual(expectedUpdates);
+
+  await page.evaluate(() => window.finishUpdate());
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText("File deleted.", { exact: true })).toBeVisible();
+  expect(await updates()).toEqual(expectedUpdates);
+});
