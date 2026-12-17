@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,10 @@ function emptyStringsByCategory(): Record<ResearchPackCategory, string> {
   ) as Record<ResearchPackCategory, string>;
 }
 
+function preventRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+}
+
 export function ContextReportForm({
   placeId,
   placeName,
@@ -63,6 +67,7 @@ export function ContextReportForm({
   readonlyPreview?: boolean;
 }) {
   const router = useRouter();
+  const claimControlsId = useId();
   const [title, setTitle] = useState(placeName ? `${placeName} context report` : "");
   const [topic, setTopic] = useState("daily_life");
   const [fromYear, setFromYear] = useState(String(startYear || 1850));
@@ -292,6 +297,7 @@ export function ContextReportForm({
         <div className="grid gap-3">
           {localityEraBriefCategories.map((entry) => {
             const claims = categoryClaims[entry.category];
+            const addClaimId = `${claimControlsId}-add-claim-${entry.category}`;
             return (
               <div key={entry.category} className="space-y-3 border-t border-border pt-3 first:border-t-0 first:pt-0">
                 <div className="grid gap-2 @[36rem]:grid-cols-2">
@@ -333,7 +339,9 @@ export function ContextReportForm({
                       type="button"
                       variant="outline"
                       size="sm"
+                      id={addClaimId}
                       onClick={() => addClaim(entry.category)}
+                      onKeyDown={preventRepeatedEnter}
                     >
                       <Plus className="mr-1 h-3.5 w-3.5" />
                       Add claim
@@ -376,7 +384,16 @@ export function ContextReportForm({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => removeClaim(entry.category, index)}
+                                onClick={(event) => {
+                                  const button = event.currentTarget;
+                                  const document = button.ownerDocument;
+                                  // The last row's button will unmount. Earlier rows keep their indexed button.
+                                  if (index === claims.length - 1 && document.activeElement === button) {
+                                    document.getElementById(addClaimId)?.focus();
+                                  }
+                                  removeClaim(entry.category, index);
+                                }}
+                                onKeyDown={preventRepeatedEnter}
                                 aria-label="Remove claim"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />

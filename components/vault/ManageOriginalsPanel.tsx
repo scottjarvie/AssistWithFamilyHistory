@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { AudioLines, FileText, ImageIcon, Video } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,10 @@ type Props = {
   load: (filter: Filter, sort: Sort, cursor: string | null) => Promise<OwnerStorageList>;
   updateFile: (mediaId: Id<"media">, operation: Operation) => Promise<{ result?: MediaRemoval; error?: string }>;
 };
+
+function preventRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+}
 
 function Preview({ row }: { row: Row }) {
   const [failedUrl, setFailedUrl] = useState<string>();
@@ -43,6 +47,33 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
 
+  const list = useRef<HTMLUListElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<{ ids: Row["mediaId"][]; operation: Operation } | null>(null);
+
+  useLayoutEffect(() => {
+    if (confirm) confirmButton.current?.focus();
+  }, [confirm]);
+
+  useLayoutEffect(() => {
+    if (busy || confirm) return;
+    const target = restoreFocus.current;
+    restoreFocus.current = null;
+    if (!target || document.activeElement !== document.body) return;
+
+    for (const id of target.ids) {
+      const row = list.current?.querySelector(`[data-media-id="${CSS.escape(id)}"]`);
+      const button = row?.querySelector<HTMLButtonElement>(`[data-operation="${target.operation}"]`)
+        ?? row?.querySelector<HTMLButtonElement>('[data-operation="delete"]');
+      if (button) {
+        button.focus();
+        return;
+      }
+    }
+    (list.current?.querySelector<HTMLButtonElement>('[data-operation="delete"]') ?? filterButton.current)?.focus();
+  }, [busy, confirm]);
+
   function loadPage(nextFilter: Filter, nextSort: Sort, cursor: string | null = null) {
     setError("");
     setConfirm(null);
@@ -60,6 +91,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   }
 
   function apply(row: Row, operation: Operation) {
+    if (busy) return;
     setError("");
     setMessage("");
     start(async () => {
@@ -68,6 +100,14 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
         if (!result) {
           setError(error ?? "Could not update this file. Try again.");
           return;
+        }
+        if (document.activeElement === confirmButton.current) {
+          const ids = page?.rows.map(item => item.mediaId) ?? [];
+          const index = ids.indexOf(row.mediaId);
+          restoreFocus.current = {
+            ids: [...ids.slice(operation === "delete" ? index + 1 : index), ...ids.slice(0, index).reverse()],
+            operation: "delete",
+          };
         }
         setConfirm(null);
         setMessage([
@@ -99,6 +139,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
           <div role="group" aria-label="Filter files" className="flex flex-wrap gap-1">
             {filters.map(([value, label]) => (
               <Button type="button" key={value} variant={filter === value ? "secondary" : "ghost"}
+                ref={filter === value ? filterButton : undefined} onKeyDown={preventRepeatedEnter}
                 aria-pressed={filter === value} disabled={busy} className="min-h-11 px-3"
                 onClick={() => loadPage(value, sort)}>{label}</Button>
             ))}
@@ -120,11 +161,11 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
           {page.nextCursor ? "No matching files on this page." : "No files match this filter."}
         </p>}
         {!!page?.rows.length && (
-          <ul className="divide-y divide-border border-y border-border">
+          <ul ref={list} className="divide-y divide-border border-y border-border">
             {page.rows.map(row => {
               const operation = confirm?.mediaId === row.mediaId ? confirm.operation : null;
               return (
-                <li key={row.mediaId} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                <li key={row.mediaId} data-media-id={row.mediaId} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
                   <div className="flex min-w-0 gap-3">
                     <Preview row={row} />
                     <div className="min-w-0 space-y-1">
@@ -148,17 +189,23 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
                       <p className="basis-full text-sm text-muted-foreground sm:text-right">
                         {operation === "trim" ? "The original will be removed from this file." : "This removes the file from your vault."}
                       </p>
-                      <Button type="button" variant="destructive" className="min-h-11" disabled={busy}
+                      <Button type="button" variant="destructive" className="min-h-11 aria-disabled:opacity-50"
+                        ref={confirmButton} aria-disabled={busy} onKeyDown={preventRepeatedEnter}
                         onClick={() => apply(row, operation)}>{operation === "trim" ? "Confirm remove original" : "Confirm delete"}</Button>
                       <Button type="button" variant="ghost" className="min-h-11" disabled={busy}
-                        onClick={() => setConfirm(null)}>Cancel</Button>
+                        onClick={() => {
+                          restoreFocus.current = { ids: [row.mediaId], operation };
+                          setConfirm(null);
+                        }}>Cancel</Button>
                     </> : <>
                       {row.canTrimOriginal && <Button type="button" variant="outline" className="min-h-11 whitespace-normal"
-                        disabled={busy} onClick={() => setConfirm({ mediaId: row.mediaId, operation: "trim" })}>
+                        data-operation="trim" disabled={busy} onKeyDown={preventRepeatedEnter}
+                        onClick={() => setConfirm({ mediaId: row.mediaId, operation: "trim" })}>
                         Remove original{!row.isSharedBlob && ` (free ${formatBytes(row.originalBytes)})`}
                       </Button>}
                       <Button type="button" variant="ghost" className="min-h-11 text-destructive"
-                        disabled={busy} onClick={() => setConfirm({ mediaId: row.mediaId, operation: "delete" })}>Delete file</Button>
+                        data-operation="delete" disabled={busy} onKeyDown={preventRepeatedEnter}
+                        onClick={() => setConfirm({ mediaId: row.mediaId, operation: "delete" })}>Delete file</Button>
                     </>}
                   </div>
                 </li>
