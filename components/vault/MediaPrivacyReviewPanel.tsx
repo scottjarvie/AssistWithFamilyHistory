@@ -366,9 +366,11 @@ function MediaUploadCard({
         <Button
           type="button"
           variant="outline"
-          disabled={uploading}
-          onClick={() => inputRef.current?.click()}
-          className="shrink-0"
+          aria-disabled={uploading}
+          onClick={() => {
+            if (!uploading) inputRef.current?.click();
+          }}
+          className="shrink-0 aria-disabled:opacity-50"
         >
           <Upload className="h-4 w-4" />
           {uploading ? "Uploading…" : "Upload files"}
