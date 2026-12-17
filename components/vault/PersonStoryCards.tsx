@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { loadPersonStoryPage } from "@/app/app/people/actions";
 import { SafeLink } from "@/components/layout/SafeLink";
-import { Prose } from "@/components/prose/Prose";
+import { ProseChunk as Prose, preloadProse } from "@/components/prose/ProseChunk";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -51,7 +51,8 @@ export function DeferredPersonStoryCards({ personId, storyIds, owner }: {
     const ids = storyIds.slice(offset, offset + PERSON_STORY_PAGE_SIZE);
     async function load() {
       try {
-        const page = await loadPersonStoryPage(personId, ids, owner);
+        // The Markdown renderer downloads alongside the stories, so cards render as soon as both arrive.
+        const [page] = await Promise.all([loadPersonStoryPage(personId, ids, owner), preloadProse()]);
         if (page && current) {
           setResult(previous => ({ stories: [...previous.stories.slice(0, offset), ...page], completedOffset: offset, failed: false }));
           return;

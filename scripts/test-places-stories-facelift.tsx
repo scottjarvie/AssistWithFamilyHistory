@@ -12,6 +12,10 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PlaceLocatorMap } from "../components/vault/PlaceLocatorMap";
 import { PlaceWorkspaceView, type PlaceWorkspace } from "../components/vault/PlaceWorkspaceView";
 import { StoryReviewView, type StoryReviewBundle } from "../components/vault/StoryReviewView";
+import { Prose } from "../components/prose/Prose";
+import { ProseChunk, preloadProse, proseChunk } from "../components/prose/ProseChunk";
+import { browserChunk } from "../components/ui/browserChunk";
+import AppError from "../app/app/error";
 
 const mockRouter = {
   back: () => {},
@@ -519,4 +523,61 @@ test("Wave 3D audit regressions: uncropped meet viewBox with edge pin padding an
   assert.match(georgiaCountry, /data-locator-mode="region"/);
   assert.match(georgiaCountry, /highlighting Georgia for Georgia/);
   assert.doesNotMatch(georgiaCountry, /Georgia, United States/);
+});
+
+test("person story previews render the same escaped Prose from the server and from its browser chunk", async () => {
+  assert.doesNotMatch(readFileSync("components/vault/PersonStoryCards.tsx", "utf8"), /from "@\/components\/prose\/Prose"/, "story previews load Markdown on demand");
+  const markdown = "## Notes\n\n**Born** 1900 ~~1901~~\n\n| Year | Place |\n| --- | --- |\n| 1900 | Boston |\n\n<script>alert(1)</script>";
+  const expected = renderToStaticMarkup(<Prose markdown={markdown} variant="compact" className="text-sm" />);
+  assert.equal(renderToStaticMarkup(<ProseChunk markdown={markdown} variant="compact" className="text-sm" />), expected);
+  assert.equal(await preloadProse(), Prose);
+  assert.equal(renderToStaticMarkup(<proseChunk.Component markdown={markdown} variant="compact" className="text-sm" />), expected);
+  assert.match(expected, /<table/);
+  assert.doesNotMatch(expected, /<script>/);
+});
+
+/** Runs the app error page's "Try again" button for one thrown error and reports what it did. */
+function pressTryAgain(error: Error): { reloads: number; resets: number } {
+  const calls = { reloads: 0, resets: 0 };
+  let tree: React.ReactNode = null;
+  function Capture() {
+    tree = AppError({ error, reset: () => void calls.resets++ });
+    return null;
+  }
+  renderToStaticMarkup(<Capture />);
+  const find = (node: unknown): React.ReactElement<{ onClick?: () => void }> | undefined => {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const hit = find(child);
+        if (hit) return hit;
+      }
+      return undefined;
+    }
+    if (!React.isValidElement<{ children?: unknown; actions?: unknown; onClick?: () => void }>(node)) return undefined;
+    if (node.props.children === "Try again" && node.props.onClick) return node;
+    return find(node.props.actions) ?? find(node.props.children);
+  };
+  const button = find(tree);
+  assert.ok(button?.props.onClick, "the app error page shows a Try again button");
+  const globals = globalThis as { window?: unknown };
+  const previous = globals.window;
+  globals.window = { location: { reload: () => void calls.reloads++ } };
+  try {
+    button.props.onClick();
+  } finally {
+    if (previous === undefined) delete globals.window;
+    else globals.window = previous;
+  }
+  return calls;
+}
+
+test("Try again reloads the page when a part of it did not download, and re-renders for any other error", async () => {
+  const failing = browserChunk<object>(() => Promise.reject(new Error("Loading chunk 412 failed.")));
+  const chunkError = await failing.preload().then(
+    () => assert.fail("the chunk download should fail"),
+    (error: unknown) => error as Error,
+  );
+  assert.equal(chunkError.name, "ChunkLoadError");
+  assert.deepEqual(pressTryAgain(chunkError), { reloads: 1, resets: 0 }, "a chunk that did not download needs fresh HTML, not a re-render");
+  assert.deepEqual(pressTryAgain(new Error("The vault did not answer.")), { reloads: 0, resets: 1 }, "other errors re-render the segment");
 });

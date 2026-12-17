@@ -48,6 +48,7 @@ const contracts = {
   "check:public-ai-truth": async () => (await import("./check-public-ai-truth")).check(),
   "check:truthful-workspace-states": () => import("./check-truthful-workspace-states"),
   "check:public-research-spine": () => import("./check-public-research-spine"),
+  "check:sharp-trace": () => import("./check-sharp-trace"),
   "check:icons": async () => (await import("./icon-pack.mjs")).check(),
 };
 

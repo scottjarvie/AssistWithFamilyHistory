@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { mediaCardPreview } from "@/lib/media/cardPreview";
-import { uploadVaultMediaFile } from "@/lib/media/browserUploadClient";
 import {
   MEDIA_UPLOAD_ACCEPT_ATTRIBUTE, mediaUploadError,
 } from "@/lib/media/uploadContract";
@@ -53,7 +52,10 @@ async function uploadMediaFile(args: {
   mediaId?: string;
   title?: string;
 }): Promise<{ ok: true } | { ok: false; message: string }> {
-  const result = await uploadVaultMediaFile({
+  // The upload client (hashing, chunking, audio checks) downloads only when someone uploads.
+  const client = await import("@/lib/media/browserUploadClient").catch(() => null);
+  if (!client) return { ok: false, message: "The upload could not be started. Try again." };
+  const result = await client.uploadVaultMediaFile({
     file: args.file,
     title: args.title,
     personIds: args.personId ? [args.personId] : undefined,

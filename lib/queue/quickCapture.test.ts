@@ -57,6 +57,14 @@ describe("Shell bundle", () => {
     }
   });
 
+  test("the media upload client downloads only when someone uploads", () => {
+    for (const file of ["components/layout/queueCapture/ShellQuickCaptureComposer.tsx", "components/vault/MediaPrivacyReviewPanel.tsx"]) {
+      const code = source(file);
+      expect(staticImports(code)).not.toContain("@/lib/media/browserUploadClient");
+      expect(code).toContain('import("@/lib/media/browserUploadClient")');
+    }
+  });
+
   test("the watch dialog's focus comes back to its opener, and a link out closes both dialogs", () => {
     const composer = source("components/layout/queueCapture/ShellQuickCaptureComposer.tsx");
     // The opener is read before the sheet disables its watch button.
