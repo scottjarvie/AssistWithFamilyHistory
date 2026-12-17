@@ -377,6 +377,7 @@ export function ContextReportForm({
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => removeClaim(entry.category, index)}
+                                onKeyDown={(event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
                                 aria-label="Remove claim"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />

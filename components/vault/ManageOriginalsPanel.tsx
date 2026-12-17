@@ -149,6 +149,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
                         {operation === "trim" ? "The original will be removed from this file." : "This removes the file from your vault."}
                       </p>
                       <Button type="button" variant="destructive" className="min-h-11" disabled={busy}
+                        onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
                         onClick={() => apply(row, operation)}>{operation === "trim" ? "Confirm remove original" : "Confirm delete"}</Button>
                       <Button type="button" variant="ghost" className="min-h-11" disabled={busy}
                         onClick={() => setConfirm(null)}>Cancel</Button>
