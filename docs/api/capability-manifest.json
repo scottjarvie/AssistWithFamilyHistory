@@ -479,6 +479,21 @@
       "notes": "Plans a checksum-bound direct-to-B2 browser media upload (single PUT up to 20 MiB or 16 MiB multipart chunks up to 512 MiB) via the Convex-site relay, with within-vault B2 deduplication and automatic local fallback when B2 is unconfigured. Never returns B2 credentials or signed URLs; every upload lands private, unreviewed, and aiUseAllowed:false."
     },
     {
+      "route": "/api/media/upload/check-pick",
+      "methods": [
+        "POST"
+      ],
+      "capability": "person_media_pick_check",
+      "environment": "browser",
+      "agentSupport": "not-supported",
+      "reviewLevel": "trusted-human-review",
+      "risk": "low",
+      "scopes": [
+        "owner_session"
+      ],
+      "notes": "Checks the count for one person media selection using the signed-in owner's plan. Accepts no file bytes and returns only a decision for that selection."
+    },
+    {
       "route": "/api/media/upload/finish",
       "methods": [
         "POST"
