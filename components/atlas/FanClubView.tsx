@@ -23,6 +23,17 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
   const [hovered, setHovered] = useState<string | null>(null);
   const nodes = network.nodes.filter((node) => !hidden.includes(node.ring));
   const inspected = network.nodes.find((node) => node.person.id === (hovered ?? selectedId));
+  /** People tied to the focus only by a proposed (pending-review) direct link. */
+  const proposedIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!includeProposed) return ids;
+    for (const row of snapshot.relationships) {
+      if (row.reviewStatus !== "proposed") continue;
+      if (row.person1 === focusId) ids.add(row.person2);
+      else if (row.person2 === focusId) ids.add(row.person1);
+    }
+    return ids;
+  }, [snapshot.relationships, focusId, includeProposed]);
   if (!network.focus) return null;
   return (
     <section aria-labelledby="fanclub-heading" className="grid gap-3">
@@ -42,12 +53,18 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
           );
         })}
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <p data-count-scope={includeProposed ? "proposed" : "accepted"} className="-mt-1 text-xs text-muted-foreground">
+        {includeProposed
+          ? "Counts include proposed links. People joined to the focus by a proposed link are marked ✎: not established family yet."
+          : "Counts use accepted links only. Showing proposed links can move people into Family and change these counts."}
+      </p>
+      {/* The web gets the full width until very wide screens; the panels sit under it. */}
+      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="rounded-lg border border-border bg-card p-2">
           {network.nodes.length === 0 ? (
             <p className="p-6 text-sm text-muted-foreground">No relatives, shared events, connections or same-place neighbours are recorded for {personName(network.focus)} yet. Witnesses on events and connections between people fill this web.</p>
           ) : (
-            <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={`FAN-Club web around ${personName(network.focus)}`} className="mx-auto block h-auto w-full max-w-[600px]">
+            <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="group" aria-label={`FAN-Club web around ${personName(network.focus)}`} className="mx-auto block h-auto w-full max-w-[780px]">
               {[0.42, 0.6, 0.72, 0.86].map((r) => (
                 <circle key={r} cx={CENTER} cy={CENTER} r={OUTER * r} fill="none" stroke="var(--border)" strokeDasharray="2 5" />
               ))}
@@ -84,9 +101,10 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
                       }
                     }}
                   >
-                    <circle cx={point.x} cy={point.y} r={active ? 10 : 8} fill="var(--card)" stroke={RING_COLOR[node.ring]} strokeWidth={active ? 3 : 2} />
-                    <text x={point.x + (right ? 13 : -13)} y={point.y + 4} textAnchor={right ? "start" : "end"} fontSize={11} fill="var(--foreground)" className="pointer-events-none font-sans">
+                    <circle cx={point.x} cy={point.y} r={active ? 10 : 8} fill="var(--card)" stroke={proposedIds.has(node.person.id) ? "var(--annotation)" : RING_COLOR[node.ring]} strokeWidth={active ? 3 : 2} strokeDasharray={proposedIds.has(node.person.id) ? "4 2" : undefined} />
+                    <text x={point.x + (right ? 13 : -13)} y={point.y + 4} textAnchor={right ? "start" : "end"} fontSize={13} fill="var(--foreground)" className="pointer-events-none font-sans">
                       {clip(personName(node.person), 18)}
+                      {proposedIds.has(node.person.id) ? " ✎" : ""}
                     </text>
                   </g>
                 );
@@ -95,7 +113,7 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
           )}
           {network.truncated && <p className="px-3 pb-2 text-xs text-muted-foreground">Showing the 48 closest connections.</p>}
         </div>
-        <div className="grid content-start gap-3">
+        <div className="grid content-start gap-3 sm:grid-cols-2 2xl:grid-cols-1">
           <div className="folio-tray p-3" aria-live="polite">
             <p className="font-mono text-[11px] text-muted-foreground">Why they are here</p>
             {inspected ? (
@@ -105,6 +123,9 @@ export function FanClubView({ snapshot, focusId, selectedId, includeProposed = f
                 <ul className="mt-2 list-disc pl-4 text-sm text-foreground">
                   {inspected.reasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
+                {proposedIds.has(inspected.person.id) && (
+                  <p className="mt-1.5 font-mono text-[11px] text-annotation"><span aria-hidden="true">✎ </span>Proposed link, pending review: not established yet</p>
+                )}
               </>
             ) : (
               <p className="mt-1 text-sm text-muted-foreground">Hover or select anyone in the web.</p>

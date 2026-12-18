@@ -18,7 +18,7 @@ import { buildFanChartArcs, FAN_LENSES, PROOF_STATE_LABELS, type FanArc, type Fa
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import { sectorLabel, sectorPath } from "@/lib/atlas/geometry";
 import { evaluateYearLens, yearLensPersonPhrase } from "@/lib/atlas/yearLens";
-import { Segmented, type AtlasViewProps } from "./AtlasParts";
+import { ChartOptions, Segmented, compactLifespan, linkScopeLabel, type AtlasViewProps } from "./AtlasParts";
 import {
   CHART_PRINT_CSS,
   HEIRLOOM_PROVENANCE,
@@ -29,7 +29,7 @@ import {
   heirloomSubtitle,
   heirloomTitle,
 } from "./ChartExportControls";
-import { LINEAGE_BRANCHES, hasConflict, lensSwatch, lineageOf, lineageSwatch, treeTrust, trustStroke, type Swatch } from "./palette";
+import { LINEAGE_BRANCHES, hasConflict, lensSwatch, lineageOf, lineageSwatch, treeStroke, treeTrust, type Swatch } from "./palette";
 import { fitAspectRatio, treeLegend } from "./PedigreeView";
 import { ZoomPanSvg } from "./ZoomPanSvg";
 
@@ -40,12 +40,71 @@ const SPAN_OPTIONS = [
 ];
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-function arcLabel(arc: FanArc): string {
+/** Average glyph width as a share of font size (sans / mono), used to fit labels to their wedge. */
+const SANS_CH = 0.58;
+const MONO_CH = 0.62;
+
+/** Radial label for rings 3+: "J. Surname" when it fits the ring depth, else the surname, clipped to fit. */
+function arcLabel(arc: FanArc, fontSize: number): string {
   const person = arc.person;
   if (!person) return "";
   if (arc.generation <= 1) return clip(personName(person), 18);
-  if (arc.generation <= 3) return clip(`${person.given.charAt(0)}. ${person.surname}`.trim(), 12);
-  return clip(person.surname || person.given, 9);
+  const max = Math.max(3, Math.floor((arc.outerRadius - arc.innerRadius - 6) / (fontSize * SANS_CH)));
+  const initialled = `${person.given.charAt(0)}. ${person.surname}`.trim();
+  if (arc.generation <= 3 && person.given && person.surname && initialled.length <= max) return initialled;
+  return clip(person.surname || person.given, max);
+}
+
+/** Is (x, y) inside this annular sector? Angles: 0 at twelve o'clock, clockwise. */
+function insideArc(arc: FanArc, cx: number, cy: number, x: number, y: number): boolean {
+  const r = Math.hypot(x - cx, y - cy);
+  if (r < arc.innerRadius || r > arc.outerRadius) return false;
+  if (arc.endAngle - arc.startAngle >= 359.99) return true;
+  const angle = (Math.atan2(x - cx, cy - y) * 180) / Math.PI;
+  return angle >= arc.startAngle - 0.01 && angle <= arc.endAngle + 0.01;
+}
+
+/**
+ * One horizontal label line fitted to the wedge: centred in the free run of the
+ * sector at height `y` and clipped to what fits, so names never spill into the
+ * neighbouring wedge or past the ring.
+ */
+function fitLine(arc: FanArc, cx: number, cy: number, x0: number, y: number, text: string | string[], fontSize: number, charWidth = SANS_CH) {
+  if (!insideArc(arc, cx, cy, x0, y)) return null;
+  let left = x0;
+  let right = x0;
+  while (left > x0 - 2 * arc.outerRadius && insideArc(arc, cx, cy, left - 1, y)) left -= 1;
+  while (right < x0 + 2 * arc.outerRadius && insideArc(arc, cx, cy, right + 1, y)) right += 1;
+  const max = Math.floor((right - left - 8) / (fontSize * charWidth));
+  if (max < 3) return null;
+  // Prefer the first wording that fits whole; clip the last one only as a fallback.
+  const options = Array.isArray(text) ? text : [text];
+  const whole = options.find((option) => option.length <= max);
+  return { x: Math.round((left + right) / 2), text: whole ?? clip(options[options.length - 1], max) };
+}
+
+/** Name + years for the focus disc and the parents' ring, each line fitted to its wedge. */
+function FittedLabel({ arc, cx, cy, x0, y0, fontSize }: { arc: FanArc; cx: number; cy: number; x0: number; y0: number; fontSize: number }) {
+  const person = arc.person!;
+  const given = person.given || "Unnamed";
+  const lines = [
+    { text: given, dy: -15, size: fontSize, mono: false },
+    { text: person.surname, dy: 0, size: fontSize, mono: false },
+    { text: [compactLifespan(person), person.birthYear !== null ? `b. ${person.birthYear}` : compactLifespan(person)], dy: 14, size: 10, mono: true },
+  ];
+  return (
+    <text textAnchor="middle" fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
+      {lines.map((line, i) => {
+        const fitted = line.text.length ? fitLine(arc, cx, cy, x0, y0 + line.dy, line.text, line.size, line.mono ? MONO_CH : SANS_CH) : null;
+        if (!fitted) return null;
+        return (
+          <tspan key={i} x={fitted.x} y={y0 + line.dy} fontSize={line.size} fontWeight={line.mono ? 400 : undefined} fill={line.mono ? "var(--muted-foreground)" : undefined} className={line.mono ? "font-mono" : undefined}>
+            {fitted.text}
+          </tspan>
+        );
+      })}
+    </text>
+  );
 }
 
 /** On screen, the Generations lens tints each wedge by its grandparental line. */
@@ -82,12 +141,19 @@ export function FanChartView({
   onFocus,
   lensYear = null,
 }: AtlasViewProps & { lensYear?: number | null }) {
-  const [generations, setGenerations] = useState(5);
+  // Until someone picks, show only the rings the data reaches (plus one ring of open slots).
+  const [chosenGenerations, setGenerations] = useState<number | null>(null);
   const [span, setSpan] = useState<180 | 360>(180);
   const [lens, setLens] = useState<FanLens>("generation");
   const [redactLiving, setRedactLiving] = useState(true);
   const [hovered, setHovered] = useState<number | null>(null);
   const lensRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const autoGenerations = useMemo(() => {
+    const probe = buildFanChartArcs(snapshot, focusId, 6, { span, includeProposed });
+    const deepest = probe.arcs.reduce((max, arc) => (arc.person ? Math.max(max, arc.generation) : max), 0);
+    return Math.min(5, Math.max(3, deepest + 2));
+  }, [snapshot, focusId, span, includeProposed]);
+  const generations = chosenGenerations ?? autoGenerations;
   const fan = useMemo(() => buildFanChartArcs(snapshot, focusId, generations, { lens, span, includeProposed }), [snapshot, focusId, generations, lens, span, includeProposed]);
   const legendIndex = useMemo(() => new Map(fan.legend.map((entry, i) => [entry.key, i])), [fan.legend]);
   const radius = fan.radius;
@@ -127,6 +193,17 @@ export function FanChartView({
     }));
     return [...rows.filter((row) => row.key === "gen-0" || row.key === "gen-1"), ...lines, ...rows.filter((row) => row.key === "empty")];
   }, [fan, lens]);
+  /** Outline key: proposed links and unsourced people are drawn differently, with counts. */
+  const outlineCounts = useMemo(() => {
+    let proposed = 0;
+    let unsourced = 0;
+    for (const arc of fan.arcs) {
+      if (!arc.person) continue;
+      if (arc.edgeProposed) proposed += 1;
+      else if (treeTrust(arc.person) === "pencil") unsourced += 1;
+    }
+    return { proposed, unsourced };
+  }, [fan.arcs]);
 
   const yearLens = useMemo(() => (lensYear === null ? null : evaluateYearLens(snapshot, lensYear, focusId)), [snapshot, lensYear, focusId]);
 
@@ -174,8 +251,9 @@ export function FanChartView({
       <h2 id="fan-heading" className="sr-only">Fan Chart</h2>
       <div data-tree-controls="fan" className="flex flex-wrap items-center gap-2 print:hidden">
         <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
+        <ChartOptions>
         <Segmented label="Shape" value={span} options={SPAN_OPTIONS} onChange={setSpan} />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2 sm:ml-auto">
           <ChartExportControls
             chartLabel="Fan Chart"
             redactLiving={redactLiving}
@@ -190,8 +268,7 @@ export function FanChartView({
             <p>Hover or focus to inspect, click to open the dossier, double-click or Shift+Enter to recentre.</p>
           </HelpToggle>
         </div>
-      </div>
-      <div role="radiogroup" aria-label="Colour lens" data-fan-lens-strip="" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] print:hidden">
+      <div role="radiogroup" aria-label="Colour lens" data-fan-lens-strip="" className="-mx-1 flex basis-full gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] print:hidden">
         {FAN_LENSES.map((option, idx) => (
           <button
             key={option.id}
@@ -220,12 +297,16 @@ export function FanChartView({
           </button>
         ))}
       </div>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_240px] print:hidden">
+        </ChartOptions>
+      </div>
+      {/* The chart gets the full width until very wide screens; inspector and legend sit under it. */}
+      <div className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_240px] print:hidden">
         <ZoomPanSvg
           key={`${focusId}:${generations}:${span}:${includeProposed ? 1 : 0}`}
           initialViewBox={stageBox}
           aspectRatio={aspectRatio}
           label={`Fan chart of ${personName(focusPerson)} coloured by ${lensLabel}`}
+          controls="bar"
         >
           {() => (
             <g>
@@ -234,11 +315,11 @@ export function FanChartView({
                 const path = sectorPath(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
                 const active = arc.person && (arc.person.id === selectedId || arc.ahnentafel === hovered);
                 const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
-                const fontSize = arc.generation <= 1 ? 13 : arc.generation <= 3 ? 10.5 : 8.5;
+                const fontSize = arc.generation <= 1 ? 13 : arc.generation <= 3 ? 11 : 9;
                 const showLabel = arc.person && (arc.generation <= 1 || label.arcLength > fontSize * 1.3);
-                const text = arcLabel(arc);
+                const text = arcLabel(arc, fontSize);
                 const trust = treeTrust(arc.person, arc.edgeProposed);
-                const outline = trustStroke(trust);
+                const outline = treeStroke(arc.person, arc.edgeProposed);
                 const conflict = hasConflict(arc.person);
                 const markSize = arc.generation <= 2 ? 14 : 10;
                 const markAt = conflict ? sectorLabel(cx, cy, Math.max(arc.innerRadius, arc.outerRadius - markSize - 4), arc.outerRadius - 2, arc.startAngle, arc.endAngle) : null;
@@ -281,20 +362,14 @@ export function FanChartView({
                       stroke={active || lensAlive ? "var(--foreground)" : arc.person ? outline.stroke : "var(--pencil-stroke)"}
                       strokeOpacity={active || lensAlive ? 1 : arc.person ? (trust === "ink" ? 0.6 : 1) : 0.5}
                       strokeWidth={active ? 2 : lensAlive ? 1.6 : trust === "ink" ? 0.85 : 1}
-                      strokeDasharray={swatch.dashed || trust === "pencil" ? "3 3" : undefined}
+                      strokeDasharray={arc.person && arc.edgeProposed ? outline.dasharray : swatch.dashed || trust === "pencil" ? "3 3" : undefined}
+                      data-link={arc.person && arc.edgeProposed ? "proposed" : undefined}
                     />
                     {showLabel && (
                       arc.generation === 0 ? (
-                        <text x={cx} y={span === 180 ? cy - 40 : cy - 12} textAnchor="middle" fontSize={13} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
-                          <tspan x={cx}>{clip(arc.person!.given || "Unnamed", 14)}</tspan>
-                          <tspan x={cx} dy={16}>{clip(arc.person!.surname, 14)}</tspan>
-                          <tspan x={cx} dy={15} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
-                        </text>
+                        <FittedLabel arc={arc} cx={cx} cy={cy} x0={cx} y0={span === 180 ? cy - 26 : cy} fontSize={13} />
                       ) : arc.generation === 1 ? (
-                        <text x={label.x} y={label.y} textAnchor="middle" fontSize={fontSize} fontWeight={600} fill="var(--foreground)" className="pointer-events-none font-sans">
-                          <tspan x={label.x}>{text}</tspan>
-                          <tspan x={label.x} dy={14} fontSize={10} fill="var(--muted-foreground)" className="font-mono">{lifespanLabel(arc.person!)}</tspan>
-                        </text>
+                        <FittedLabel arc={arc} cx={cx} cy={cy} x0={label.x} y0={label.y} fontSize={12} />
                       ) : (
                         <text
                           transform={`translate(${label.x} ${label.y}) rotate(${label.rotation})`}
@@ -320,9 +395,9 @@ export function FanChartView({
             </g>
           )}
         </ZoomPanSvg>
-        <div className="grid content-start gap-3">
+        <div className="grid content-start items-start gap-3 sm:grid-cols-2 2xl:grid-cols-1">
           <div className="folio-tray p-3" aria-live="polite">
-            <p className="font-mono text-[11px] text-muted-foreground">Inspector</p>
+            <p className="font-mono text-[11px] text-muted-foreground">{hovered !== null && inspected?.ahnentafel === hovered ? "Pointing at" : "Selected"}</p>
             {inspected?.person ? (
               <div className="mt-1">
                 <p className="font-display text-xl font-semibold text-foreground">{personName(inspected.person)}</p>
@@ -361,6 +436,21 @@ export function FanChartView({
                 );
               })}
             </ul>
+            <p className="mt-3 font-mono text-[11px] text-muted-foreground">Outlines · {linkScopeLabel(includeProposed)}</p>
+            <ul className="mt-1.5 grid gap-1.5 text-sm">
+              <li className="flex items-center gap-2">
+                <svg width="18" height="14" aria-hidden="true" className="shrink-0"><rect x="1" y="1" width="16" height="12" rx="3" fill="none" stroke="var(--pencil-stroke)" strokeDasharray="3 3" /></svg>
+                <span className="min-w-0 flex-1 text-foreground">Not sourced yet</span>
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">{outlineCounts.unsourced}</span>
+              </li>
+              {includeProposed && (
+                <li className="flex items-center gap-2">
+                  <svg width="18" height="14" aria-hidden="true" className="shrink-0"><rect x="1" y="1" width="16" height="12" rx="3" fill="none" stroke="var(--annotation)" strokeWidth="1.5" strokeDasharray="6 2" /></svg>
+                  <span className="min-w-0 flex-1 text-annotation">✎ Proposed link, pending review</span>
+                  <span className="font-mono text-xs tabular-nums text-muted-foreground">{outlineCounts.proposed}</span>
+                </li>
+              )}
+            </ul>
           </div>
         </div>
       </div>
@@ -384,7 +474,7 @@ export function FanChartView({
             const label = sectorLabel(cx, cy, arc.innerRadius, arc.outerRadius, arc.startAngle, arc.endAngle);
             const fontSize = arc.generation <= 1 ? 13 : arc.generation <= 3 ? 10.5 : 8.5;
             const showLabel = arc.person && (arc.generation <= 1 || label.arcLength > fontSize * 1.3);
-            const text = redacted ? "Living" : arcLabel(arc);
+            const text = redacted ? "Living" : arcLabel(arc, fontSize);
             return (
               <g key={`print-${arc.ahnentafel}`}>
                 <path d={path} fill="#fdf9f0" stroke="none" />

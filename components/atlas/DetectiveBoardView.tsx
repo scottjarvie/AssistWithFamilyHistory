@@ -62,6 +62,9 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
           {board.duplicates.map((row) => (
             <article key={`${row.a.id}-${row.b.id}`} className={card(row.a.id)}>
               <p className="font-mono text-[11px] text-muted-foreground">{row.state === "suggested" ? "Suggested by name and birth year" : `Recorded link · ${row.state}`}</p>
+              {row.state === "suggested" && (
+                <p className="text-[11px] text-annotation">A lead to check, not a confirmed duplicate: twins and namesakes match this way too.</p>
+              )}
               <ul className="mt-1 grid gap-1">
                 {[row.a, row.b].map((person) => (
                   <li key={person.id} className="flex flex-wrap items-baseline gap-2">
@@ -81,9 +84,11 @@ export function DetectiveBoardView({ snapshot, selectedId, includeProposed = fal
                 <button type="button" onClick={() => onSelect(row.person.id)} onDoubleClick={() => onFocus(row.person.id)} className="min-h-11 text-left font-medium text-foreground hover:underline">{personName(row.person)}</button>
                 <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(row.person)}</span>
               </p>
-              <ul className="mt-1 flex flex-wrap gap-1">
+              {/* Status tags, not buttons: square corners and a "Missing" label keep them from reading as clickable chips. */}
+              <ul aria-label="Missing records" className="mt-1 flex flex-wrap items-center gap-1">
+                <li aria-hidden="true" className="text-[11px] text-muted-foreground">Missing:</li>
                 {row.gaps.map((gap) => (
-                  <li key={gap} className="rounded-full border border-accent/50 bg-annotation-surface px-2 py-0.5 text-[11px] text-annotation">{gap}</li>
+                  <li key={gap} className="rounded-sm bg-annotation-surface px-1.5 py-0.5 text-[11px] text-annotation">{gap}</li>
                 ))}
               </ul>
               <SafeLink href={personHref(row.person.id)} className="mt-1 inline-flex min-h-11 items-center text-xs font-medium text-primary hover:underline">Open person →</SafeLink>

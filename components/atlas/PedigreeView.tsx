@@ -12,7 +12,7 @@ import {
 } from "@/lib/atlas/chartExport";
 import { buildPedigreeTree, layoutPedigree, type PedigreeLayoutNode } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
-import { Segmented, type AtlasViewProps } from "./AtlasParts";
+import { ChartOptions, Segmented, compactLifespan, linkScopeLabel, type AtlasViewProps } from "./AtlasParts";
 import {
   CHART_PRINT_CSS,
   HEIRLOOM_PROVENANCE,
@@ -23,7 +23,7 @@ import {
   heirloomSubtitle,
   heirloomTitle,
 } from "./ChartExportControls";
-import { LINEAGE_BRANCHES, hasConflict, lineageOf, treeTrust, trustStroke } from "./palette";
+import { LINEAGE_BRANCHES, hasConflict, lineageOf, treeStroke, treeTrust, trustStroke } from "./palette";
 import { ZoomPanSvg } from "./ZoomPanSvg";
 
 const NODE_WIDTH = 200;
@@ -47,7 +47,11 @@ export function treeLegend({ lineage = false }: { lineage?: boolean } = {}): Hel
     },
     {
       mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-pencil-stroke"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" /></svg>,
-      label: "Dashed pencil: not sourced yet, or a proposed link",
+      label: "Grey dashed pencil: person not sourced yet",
+    },
+    {
+      mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="8 3" /></svg>,
+      label: "Rust long dash ✎: proposed link, pending review",
     },
     { mark: <TrustGlyph status="conflict" />, label: "Red pencil ≠: sources disagree" },
   ];
@@ -60,6 +64,20 @@ export function treeLegend({ lineage = false }: { lineage?: boolean } = {}): Hel
     }
   }
   return items;
+}
+
+/** Always-visible key under a tree: what solid, grey-dashed and rust-dashed mean here. */
+export function TreeKeyStrip({ includeProposed }: { includeProposed: boolean }) {
+  const item = "inline-flex items-center gap-1.5";
+  return (
+    <ul aria-label="Line key" data-tree-key="" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground print:hidden">
+      <li className={item}><svg viewBox="0 0 20 4" className="h-1 w-5 text-ink" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" /></svg>Sourced or accepted</li>
+      <li className={item}><svg viewBox="0 0 20 4" className="h-1 w-5 text-pencil-stroke" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Not sourced yet</li>
+      {includeProposed && (
+        <li className={`${item} text-annotation`}><svg viewBox="0 0 20 4" className="h-1 w-5" aria-hidden="true"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="8 3" /></svg>✎ Proposed link, pending review</li>
+      )}
+    </ul>
+  );
 }
 
 function nodeTitle(name: string, lifespan: string, flags: { proposed: boolean; pencil: boolean; conflict: boolean; lineage: string | null; repeated: boolean }) {
@@ -79,10 +97,10 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
   const [generations, setGenerations] = useState(4);
   const [redactLiving, setRedactLiving] = useState(true);
   const tree = useMemo(() => buildPedigreeTree(snapshot, focusId, generations, { includeProposed }), [snapshot, focusId, generations, includeProposed]);
-  const layout = useMemo(() => layoutPedigree(tree, { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT }), [tree]);
-  const pad = 24;
-  // Extra right margin keeps the zoom buttons clear of the outermost generation.
-  const viewBox = { x: -pad, y: -pad, width: layout.width + pad * 2 + 56, height: layout.height + pad * 2 };
+  const layout = useMemo(() => layoutPedigree(tree, { nodeWidth: NODE_WIDTH, nodeHeight: NODE_HEIGHT, columnGap: 32 }), [tree]);
+  const pad = 16;
+  // Zoom controls sit in a bar above the chart, so no margin is reserved for them.
+  const viewBox = { x: -pad, y: -pad, width: layout.width + pad * 2, height: layout.height + pad * 2 };
   const printViewBox = { x: -pad, y: -pad, width: layout.width + pad * 2, height: layout.height + pad * 2 };
   const aspectRatio = fitAspectRatio(viewBox.width, viewBox.height);
   const known = tree.knownByGeneration.reduce((sum, value) => sum + value, 0) - 1;
@@ -139,10 +157,8 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
       <h2 id="pedigree-heading" className="sr-only">Pedigree</h2>
       <div data-tree-controls="pedigree" className="flex flex-wrap items-center gap-2 print:hidden">
         <Segmented label="Generations" value={generations} options={GENERATION_OPTIONS} onChange={setGenerations} />
-        <p className="font-mono text-xs text-muted-foreground">
-          <span className="tabular-nums text-foreground">{Math.max(0, known)}</span> ancestors
-        </p>
-        <div className="ml-auto flex items-center gap-2">
+        <ChartOptions>
+        <div className="flex items-center gap-2 sm:ml-auto">
           <ChartExportControls
             chartLabel="Pedigree chart"
             redactLiving={redactLiving}
@@ -157,13 +173,15 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
             <p>The left bar marks recorded sex (teal male, rust female, grey unknown). The coloured cap marks which grandparent&apos;s line a person belongs to.</p>
           </HelpToggle>
         </div>
+        </ChartOptions>
       </div>
-      <div className="print:hidden">
+      <div className="grid gap-1.5 print:hidden">
         <ZoomPanSvg
           key={`${focusId}:${generations}:${includeProposed ? 1 : 0}`}
           initialViewBox={viewBox}
           aspectRatio={aspectRatio}
           label={`Pedigree of ${personName(focusPerson)}`}
+          controls="bar"
         >
           {() => (
             <g>
@@ -173,13 +191,14 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                 const x2 = to.x;
                 const y2 = to.y + NODE_HEIGHT / 2;
                 const mid = (x1 + x2) / 2;
-                const line = trustStroke(treeTrust(to.person, to.edgeProposed));
+                const line = treeStroke(to.person, to.edgeProposed);
                 return (
                   <path
                     key={`${from.ahnentafel}-${to.ahnentafel}`}
                     d={`M${x1} ${y1}H${mid}V${y2}H${x2}`}
                     fill="none"
                     data-trust={line.kind}
+                    data-link={to.edgeProposed && to.person ? "proposed" : undefined}
                     stroke={line.stroke}
                     strokeOpacity={to.person ? 1 : 0.5}
                     strokeWidth={line.strokeWidth}
@@ -195,14 +214,14 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                   return (
                     <g key={node.ahnentafel} transform={`translate(${node.x} ${node.y})`} aria-hidden="true">
                       <rect width={NODE_WIDTH} height={NODE_HEIGHT} rx={8} fill="transparent" stroke="var(--pencil-stroke)" strokeOpacity={0.5} strokeDasharray="4 3" />
-                      <text x={14} y={NODE_HEIGHT / 2 + 4} fontSize={12} fill="var(--muted-foreground)" className="font-sans">
+                      <text x={14} y={NODE_HEIGHT / 2 + 5} fontSize={14} fill="var(--muted-foreground)" className="font-sans">
                         {node.ahnentafel % 2 === 0 ? "Father" : "Mother"} not recorded
                       </text>
                     </g>
                   );
                 }
                 const trust = treeTrust(person, node.edgeProposed);
-                const outline = trustStroke(trust);
+                const outline = treeStroke(person, node.edgeProposed);
                 const conflict = hasConflict(person);
                 const line = lineageOf(node.ahnentafel);
                 const title = nodeTitle(personName(person), lifespanLabel(person), {
@@ -244,13 +263,15 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                     />
                     {line && <rect x={16} y={-1.25} width={NODE_WIDTH - 32} height={2.5} rx={1.25} fill={line.cssVar} aria-hidden="true" />}
                     <rect width={4} height={NODE_HEIGHT - 16} x={8} y={8} rx={2} fill={person.sex === "male" ? "var(--primary)" : person.sex === "female" ? "var(--annotation)" : "var(--muted-foreground)"} opacity={0.75} />
-                    <text x={20} y={25} fontSize={14} fontWeight={600} fill="var(--foreground)" className="font-sans">
-                      {clip(personName(person), conflict ? 20 : 22)}
+                    <text x={20} y={26} fontSize={15} fontWeight={600} fill="var(--foreground)" className="font-sans">
+                      {clip(personName(person), conflict ? 16 : 18)}
                     </text>
-                    <text x={20} y={44} fontSize={11} fill="var(--muted-foreground)" className="font-mono">
-                      {lifespanLabel(person)}
-                      {person.sourceCount ? ` · ${person.sourceCount} src` : " · no sources"}
-                      {node.repeated ? " · repeat" : ""}
+                    {/* Short years keep the detail line inside the card; the full lifespan is in the title and dossier. */}
+                    <text x={20} y={46} fontSize={12} fill="var(--muted-foreground)" className="font-mono">
+                      {clip(
+                        `${compactLifespan(person)}${person.sourceCount ? ` · ${person.sourceCount} src` : " · no sources"}${node.edgeProposed ? " ✎" : ""}${node.repeated ? " · repeat" : ""}`,
+                        23,
+                      )}
                     </text>
                     {conflict && (
                       <g transform={`translate(${NODE_WIDTH - 22} 6)`} data-conflict-mark="">
@@ -263,6 +284,12 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
             </g>
           )}
         </ZoomPanSvg>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <p data-count-scope={includeProposed ? "proposed" : "accepted"} className="text-xs text-muted-foreground">
+            <span className="font-mono tabular-nums text-foreground">{Math.max(0, known)}</span> {known === 1 ? "ancestor" : "ancestors"} shown · {linkScopeLabel(includeProposed)}
+          </p>
+          <TreeKeyStrip includeProposed={includeProposed} />
+        </div>
       </div>
       <div className="atlas-print-chart hidden print:block" aria-hidden="true" data-heirloom-frame="" data-provenance={HEIRLOOM_PROVENANCE}>
         <div className="mb-3 border-b border-foreground/40 pb-2">
@@ -369,9 +396,10 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                         type="button"
                         onClick={() => onSelect(node.person!.id)}
                         onDoubleClick={() => onFocus(node.person!.id)}
-                        className={`min-h-11 rounded-md border px-3 text-left text-sm ${node.person!.id === selectedId ? "border-primary bg-secondary" : pencil ? "border-dashed border-pencil-stroke bg-card" : "border-ink/60 bg-card"}`}
+                        className={`min-h-11 rounded-md border px-3 text-left text-sm ${node.person!.id === selectedId ? "border-primary bg-secondary" : node.edgeProposed ? "border-dashed border-annotation/70 bg-card" : pencil ? "border-dashed border-pencil-stroke bg-card" : "border-ink/60 bg-card"}`}
                       >
-                        {personName(node.person)} <span className="font-mono text-[11px] text-muted-foreground">{lifespanLabel(node.person!)}</span>
+                        {personName(node.person)} <span className="font-mono text-[11px] text-muted-foreground">{compactLifespan(node.person!)}</span>
+                        {node.edgeProposed && <span aria-hidden="true" className="ml-1 text-annotation">✎</span>}
                         {node.edgeProposed && <span className="sr-only"> · proposed relationship</span>}
                         {hasConflict(node.person) && (
                           <>

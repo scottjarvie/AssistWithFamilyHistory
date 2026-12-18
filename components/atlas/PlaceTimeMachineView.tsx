@@ -146,6 +146,9 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
             <p className="font-display text-3xl font-semibold tabular-nums text-foreground">{machine.window.start}–{machine.window.end}</p>
             <Segmented label="Window" value={width} options={WIDTHS} onChange={setWidth} />
           </div>
+          <p className="text-xs text-muted-foreground">
+            Dated records at this place per decade (peak <span className="font-mono tabular-nums">{peak}</span>); dark bars fall in the window.
+          </p>
           <div className="flex h-12 items-end gap-px rounded-md border border-border bg-card px-1 pt-1" aria-hidden="true">
             {buckets.map((bucket) => {
               const inside = bucket.endYear >= machine.window.start && bucket.startDecade <= machine.window.end;
@@ -154,7 +157,7 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
                   key={bucket.startDecade}
                   className={`flex-1 rounded-t-sm ${inside ? "bg-primary" : "bg-muted-foreground/30"}`}
                   style={{ height: `${Math.max(bucket.count ? 10 : 2, (bucket.count / peak) * 100)}%` }}
-                  title={`${bucket.label}: ${bucket.count}`}
+                  title={`${bucket.label}: ${bucket.count} dated ${bucket.count === 1 ? "record" : "records"}`}
                 />
               );
             })}
@@ -176,7 +179,8 @@ export function PlaceTimeMachineView({ snapshot, focusId, selectedId, initialPla
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="folio-tray p-3">
-          <p className="font-mono text-[11px] text-muted-foreground">People here · {machine.people.length}</p>
+          <p className="font-mono text-[11px] text-muted-foreground">People with a recorded event here · {machine.people.length}</p>
+          <p className="text-[11px] text-muted-foreground">Births, deaths, burials and residences all count; an event here is not proof they lived here.</p>
           {machine.people.length === 0 ? <p className="mt-1 text-sm text-muted-foreground">No one is recorded here in this window.</p> : (
             <ul className="mt-1 grid gap-1">
               {machine.people.map(({ person, touches }) => (

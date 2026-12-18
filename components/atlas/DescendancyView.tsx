@@ -6,9 +6,9 @@ import { HelpToggle, IconTip, TRUST_STATUS_LABELS, TrustGlyph, type TrustStatus 
 import { buildDescendancyTree, buildPedigreeTree, type DescendancyNode } from "@/lib/atlas/family";
 import { lifespanLabel, personName } from "@/lib/atlas/graph";
 import type { AtlasPerson } from "@/lib/atlas/types";
-import { Segmented, type AtlasViewProps } from "./AtlasParts";
+import { Segmented, compactLifespan, linkScopeLabel, type AtlasViewProps } from "./AtlasParts";
 import { hasConflict, treeTrust } from "./palette";
-import { treeLegend } from "./PedigreeView";
+import { TreeKeyStrip, treeLegend } from "./PedigreeView";
 
 const GENERATION_OPTIONS = [2, 3, 4, 5, 6].map((value) => ({ value, label: String(value) }));
 
@@ -55,7 +55,9 @@ function TrustNote({ person, proposed }: { person: AtlasPerson; proposed: boolea
   );
 }
 
-function PersonLine({ node, selectedId, onSelect, onFocus }: { node: DescendancyNode } & Pick<AtlasViewProps, "selectedId" | "onSelect" | "onFocus">) {
+type TreeActions = Pick<AtlasViewProps, "selectedId" | "onSelect" | "onFocus"> & { onMore?: () => void };
+
+function PersonLine({ node, selectedId, onSelect, onFocus, onMore }: { node: DescendancyNode } & TreeActions) {
   const selected = node.person.id === selectedId;
   const pencil = treeTrust(node.person, node.edgeProposed) === "pencil";
   return (
@@ -68,19 +70,26 @@ function PersonLine({ node, selectedId, onSelect, onFocus }: { node: Descendancy
         data-trust={pencil ? "pencil" : "ink"}
         className={`min-h-11 rounded-md px-2 text-left font-medium focus-visible:outline-2 focus-visible:outline-primary ${selected ? "bg-secondary text-foreground ring-1 ring-primary" : "text-foreground hover:bg-muted"}`}
       >
-        <span className={pencil ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(node.person)}</span>
-        <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{lifespanLabel(node.person)}</span>
+        <span className={node.edgeProposed ? "underline decoration-annotation decoration-dashed decoration-2 underline-offset-4" : pencil ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(node.person)}</span>
+        <span className="ml-2 font-mono text-[13px] font-normal text-muted-foreground">{lifespanLabel(node.person)}</span>
         {node.edgeProposed && <span className="sr-only"> · proposed relationship</span>}
       </button>
       <TrustNote person={node.person} proposed={Boolean(node.edgeProposed)} />
       {node.cyclic && <span className="text-xs text-destructive">Cycle stopped</span>}
       {!node.cyclic && node.repeated && <span className="text-xs text-muted-foreground">Appears in another branch</span>}
-      {node.truncated && <span className="text-xs text-annotation">More descendants beyond this view</span>}
+      {node.truncated &&
+        (onMore ? (
+          <button type="button" onClick={onMore} className="min-h-11 rounded-md px-2 text-sm font-medium text-annotation underline-offset-4 hover:bg-muted hover:underline focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-9">
+            More descendants: show one more generation
+          </button>
+        ) : (
+          <span className="text-sm text-annotation">More descendants beyond 6 generations; recentre on this person to continue</span>
+        ))}
     </span>
   );
 }
 
-function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; expanded: Set<string>; toggle: (id: string) => void } & Pick<AtlasViewProps, "selectedId" | "onSelect" | "onFocus">) {
+function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; expanded: Set<string>; toggle: (id: string) => void } & TreeActions) {
   const hasChildren = node.families.some((family) => family.children.length);
   const open = expanded.has(node.person.id);
   const childCount = node.families.reduce((sum, family) => sum + family.children.length, 0);
@@ -105,12 +114,12 @@ function Branch({ node, expanded, toggle, ...props }: { node: DescendancyNode; e
           {node.families.map((family, i) => (
             (family.spouse || family.children.length > 0) && (
               <div key={family.spouse?.id ?? `unknown-${i}`} className={`ml-2 mt-1 border-l pl-3 ${family.spouseProposed ? "border-dashed border-pencil-stroke" : "border-border"}`}>
-                <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <p className="flex flex-wrap items-center gap-2 text-[15px] text-muted-foreground">
                   <Heart className="size-3.5 text-annotation" aria-hidden="true" />
                   {family.spouse ? (
                     <button type="button" onClick={() => props.onSelect(family.spouse!.id)} className="inline-flex min-h-11 items-center gap-1 rounded px-1 text-left text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-fine:min-h-9">
-                      <span className={family.spouseProposed ? "underline decoration-pencil-stroke decoration-dashed decoration-1 underline-offset-4" : undefined}>{personName(family.spouse)}</span>{" "}
-                      <span className="font-mono text-xs text-muted-foreground">{lifespanLabel(family.spouse)}</span>
+                      <span className={family.spouseProposed ? "underline decoration-annotation decoration-dashed decoration-2 underline-offset-4" : undefined}>{personName(family.spouse)}</span>{" "}
+                      <span className="font-mono text-[13px] text-muted-foreground">{lifespanLabel(family.spouse)}</span>
                       {family.spouseProposed && <span className="sr-only"> · proposed relationship</span>}
                     </button>
                   ) : (
@@ -184,12 +193,12 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
           {ancestors.map((node) => (
             <option key={node.ahnentafel} value={node.person!.id}>
               {node.generation === 0 ? "Focus · " : `Generation ${node.generation + 1} · `}
-              {personName(node.person)} ({lifespanLabel(node.person!)})
+              {personName(node.person)} ({compactLifespan(node.person!)})
             </option>
           ))}
         </select>
-        <p className="font-mono text-xs text-muted-foreground">
-          <span className="tabular-nums text-foreground">{tree.totalDescendants}</span> descendants
+        <p data-count-scope={includeProposed ? "proposed" : "accepted"} className="text-xs text-muted-foreground">
+          <span className="font-mono tabular-nums text-foreground">{tree.totalDescendants}</span> {tree.totalDescendants === 1 ? "descendant" : "descendants"} · {linkScopeLabel(includeProposed)}
         </p>
         <div className="ml-auto flex items-center gap-1">
           <button type="button" onClick={() => setExpanded({ key, ids: new Set(allIds) })} className="min-h-11 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary md:min-h-9 pointer-coarse:min-h-11">Expand all</button>
@@ -202,16 +211,29 @@ export function DescendancyView({ snapshot, focusId, selectedId, includeProposed
       </div>
       <div className="overflow-x-auto rounded-lg border border-border-subtle bg-card p-2">
         {tree.root ? (
-          <ul className="grid min-w-[520px] gap-1">
-            <Branch node={tree.root} expanded={expanded} toggle={toggle} selectedId={selectedId} onSelect={onSelect} onFocus={onFocus} />
+          <ul className="grid min-w-[520px] gap-1 text-base">
+            <Branch
+              node={tree.root}
+              expanded={expanded}
+              toggle={toggle}
+              selectedId={selectedId}
+              onSelect={onSelect}
+              onFocus={onFocus}
+              onMore={generations < 6 ? () => setGenerations(generations + 1) : undefined}
+            />
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">Choose a person to see their descendants.</p>
         )}
         {tree.root && tree.totalDescendants === 0 && (
-          <p className="mt-2 px-3 text-sm text-muted-foreground">No children are recorded for {personName(tree.root.person)} yet. Try starting from an ancestor above.</p>
+          <p className="mt-2 px-3 text-sm text-muted-foreground">
+            No children are recorded for {personName(tree.root.person)}
+            {includeProposed ? "" : " through accepted links"} yet.{" "}
+            {includeProposed ? "Try starting from an ancestor above." : "Proposed links are hidden; turn on Proposed at the top to include them, or start from an ancestor above."}
+          </p>
         )}
       </div>
+      <TreeKeyStrip includeProposed={includeProposed} />
     </section>
   );
 }

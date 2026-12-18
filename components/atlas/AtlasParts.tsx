@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Crosshair, Search, UserRound, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Crosshair, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { ArchiveIllustration } from "@/components/design/ArchiveIllustration";
 import { PROOF_STATE_LABELS } from "@/lib/atlas/family";
@@ -47,9 +47,19 @@ export type AtlasViewProps = {
   onFocus: (personId: string) => void;
 };
 
+/** Plain-words meaning of each proof rung, shown on hover and to screen readers. */
+const PROOF_STATE_HINTS: Record<AtlasProofState, string> = {
+  harvested: "Captured from an import or search; not checked against original evidence yet",
+  audited: "Cross-checked against original evidence",
+  accepted: "Confirmed by you as the current working understanding",
+  proof_ready: "Meets the proof standard and is ready to cite",
+  conflicted: "Sources disagree; review the competing claims",
+  unsourced: "No source is attached yet",
+};
+
 export function ProofBadge({ state }: { state: AtlasProofState }) {
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PROOF_TONE[state]}`}>
+    <span title={PROOF_STATE_HINTS[state]} aria-description={PROOF_STATE_HINTS[state]} className={`inline-flex cursor-help items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PROOF_TONE[state]}`}>
       {PROOF_STATE_LABELS[state]}
     </span>
   );
@@ -57,6 +67,50 @@ export function ProofBadge({ state }: { state: AtlasProofState }) {
 
 export function personHref(personId: string) {
   return `/app/people/${encodeURIComponent(personId)}`;
+}
+
+/**
+ * Short years for tight spots (chart labels, chips, relative rows): "1917–unknown"
+ * instead of "1917 · deceased, date unknown". Living people keep "b. 1990" / "Living".
+ */
+export function compactLifespan(
+  person: Pick<AtlasPerson, "birthYear" | "deathYear" | "living"> & Partial<Pick<AtlasPerson, "livingStatusUnknown" | "deathDate">>,
+): string {
+  if (person.living || person.livingStatusUnknown) return lifespanLabel(person);
+  const birth = person.birthYear ?? "unknown";
+  const death = person.deathYear ?? (person.deathDate ? person.deathDate : "unknown");
+  return birth === "unknown" && death === "unknown" ? "Dates unknown" : `${birth}–${death}`;
+}
+
+/** Proposed links change what a count covers; say which links it includes. */
+export function linkScopeLabel(includeProposed: boolean): string {
+  return includeProposed ? "incl. proposed links" : "accepted links only";
+}
+
+/**
+ * Secondary chart controls: inline from `sm` up; folded behind one "Chart options"
+ * button on phones so the chart shows early.
+ */
+export function ChartOptions({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((value) => !value)}
+        className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border-subtle bg-card px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary sm:hidden"
+      >
+        <SlidersHorizontal className="size-4" aria-hidden="true" />
+        {open ? "Hide options" : "Chart options"}
+      </button>
+      <div id={id} className={`${open ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 sm:contents ${className}`}>
+        {children}
+      </div>
+    </>
+  );
 }
 
 /** Segmented choice with 44px targets, used for generations, spans and scopes. */
@@ -97,7 +151,7 @@ export function Segmented<T extends string | number>({
               onChange(options[next].value);
               buttonRefs.current[next]?.focus();
             }}
-            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+            className={`min-h-11 min-w-11 rounded-md px-3 text-sm font-medium transition-colors md:min-h-8 md:min-w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus-visible:outline-2 focus-visible:outline-primary ${
               active ? "bg-card text-foreground shadow-sm ring-1 ring-edge" : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
             }`}
           >
@@ -195,11 +249,11 @@ export function FocusPersonPicker({
       >
         <Crosshair className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span className="sr-only">Focus: </span>
-        <span className="min-w-0 truncate font-medium text-foreground">{focus ? personName(focus) : "Choose a person"}</span>
+        <span className="min-w-0 shrink truncate font-medium text-foreground">{focus ? personName(focus) : "Choose a person"}</span>
         {focus && (
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
             <span aria-hidden="true">· </span>
-            {lifespanLabel(focus)}
+            {compactLifespan(focus)}
           </span>
         )}
         <Search className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -373,18 +427,20 @@ function RelativeButtons({ relatives, onSelect, label }: { relatives: DossierRel
             <button
               type="button"
               onClick={() => onSelect(person.id)}
-              className={`flex min-h-9 w-full items-baseline gap-2 rounded-md border px-2 py-1 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11 ${
+              className={`grid min-h-9 w-full grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 rounded-md border px-2 py-1 text-left text-xs text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11 ${
                 role.needsReview ? "border-dashed border-annotation/70" : "border-edge bg-card"
               }`}
             >
-              <span className={`shrink-0 font-medium ${role.needsReview ? "text-annotation" : "text-muted-foreground"}`}>{role.label}</span>
-              <span className="min-w-0 truncate">{personName(person)}</span>
-              <span className="ml-auto shrink-0 font-mono text-muted-foreground">{lifespanLabel(person)}</span>
-              {role.needsReview && (
-                <span className="shrink-0 font-mono text-[10px] text-annotation">
-                  <span aria-hidden="true">✎ </span>Proposed
-                </span>
-              )}
+              <span className={`font-medium ${role.needsReview ? "text-annotation" : "text-muted-foreground"}`}>{role.label}</span>
+              <span className="min-w-0 break-words font-medium">{personName(person)}</span>
+              <span className="col-start-2 flex flex-wrap gap-x-2 font-mono text-[11px] text-muted-foreground">
+                <span>{lifespanLabel(person)}</span>
+                {role.needsReview && (
+                  <span className="text-annotation">
+                    <span aria-hidden="true">✎ </span>Proposed
+                  </span>
+                )}
+              </span>
             </button>
           </li>
         ))}
@@ -419,7 +475,9 @@ export function PersonDossier({
   const relatives = dossierRelatives(snapshot, person.id);
   const birthPlace = placeLabel(index, person.birthPlaceId, person.birthPlaceName);
   const deathPlace = placeLabel(index, person.deathPlaceId, person.deathPlaceName);
-  const livingTag = person.livingStatusUnknown ? " · Living status unknown" : person.living ? " · Living" : "";
+  const lifespan = lifespanLabel(person);
+  // lifespanLabel already says "Living" / "status unknown" when there are no years; never repeat it.
+  const livingTag = /living|status unknown/i.test(lifespan) ? "" : person.livingStatusUnknown ? " · Living status unknown" : person.living ? " · Living" : "";
   const deathDateUnknown = !person.living && !person.livingStatusUnknown && !person.deathDate && person.deathYear === null;
   const deathRecorded = [person.deathDate ?? (person.deathYear !== null ? String(person.deathYear) : null), deathPlace].filter(Boolean).join(" · ");
   return (
@@ -431,7 +489,7 @@ export function PersonDossier({
         <div className="min-w-0">
           <h2 className="font-display text-xl font-semibold leading-tight text-foreground">{personName(person)}</h2>
           <p className="font-mono text-xs text-muted-foreground">
-            {lifespanLabel(person)}{person.fsId ? ` · ${person.fsId}` : ""}{livingTag}
+            {lifespan}{person.fsId ? ` · ${person.fsId}` : ""}{livingTag}
           </p>
         </div>
       </div>
