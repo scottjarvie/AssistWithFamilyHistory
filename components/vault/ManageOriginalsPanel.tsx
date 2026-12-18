@@ -43,6 +43,7 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
+  const inFlight = useRef(false);
 
   const list = useRef<HTMLUListElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -88,7 +89,8 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   }
 
   function apply(row: Row, operation: Operation) {
-    if (busy) return;
+    if (busy || inFlight.current) return;
+    inFlight.current = true;
     setError("");
     setMessage("");
     start(async () => {
@@ -121,6 +123,8 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
         setPage(await load(filter, sort, null));
       } catch {
         setError("Could not refresh your files. Try again.");
+      } finally {
+        inFlight.current = false;
       }
     });
   }
