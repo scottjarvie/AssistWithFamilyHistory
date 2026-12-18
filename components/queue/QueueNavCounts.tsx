@@ -52,5 +52,6 @@ export function useQueueNavCounts() {
 export function QueueNavCounts(){
  const { counts } = useContext(QueueCountsContext);
  if(!counts)return null;
- return <span className="ml-auto inline-flex gap-2">{counts.needsInput>0&&<span aria-label={`${counts.needsInput} need your input`} className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{counts.needsInput}</span>}<span aria-label={`${counts.suggestions} AI suggestions`} className="text-xs text-muted-foreground">{counts.suggestions}</span></span>;
+ // Scope: Queue requests only. Evidence decisions on the Queue page are counted there, not here.
+ return <span className="ml-auto inline-flex gap-1.5">{counts.needsInput>0&&<span aria-label={`${counts.needsInput} ${counts.needsInput===1?"request needs":"requests need"} your input`} title="Queue requests that need your input" className="rounded-full bg-primary px-2 text-xs font-semibold text-primary-foreground">{counts.needsInput}</span>}{counts.suggestions>0&&<span aria-label={`${counts.suggestions} AI ${counts.suggestions===1?"suggestion":"suggestions"} to review`} title="AI suggestions waiting for you to accept or dismiss" className="rounded-full border border-current px-1.5 text-xs font-semibold">{counts.suggestions}</span>}</span>;
 }

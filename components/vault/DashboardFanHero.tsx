@@ -62,7 +62,11 @@ const personHref = (id: string) => `/app/people/${encodeURIComponent(id)}`;
 function wedgeLabel(arc: FanArc): string {
   const person = arc.person;
   if (!person) return "";
-  if (arc.generation === 1) return clip(`${person.given.charAt(0)}. ${person.surname}`.replace(/^\. /, "").trim() || personName(person), 14);
+  // Parents' wedges hold about ten characters on a phone: drop the initial before clipping the surname.
+  if (arc.generation === 1) {
+    const initialled = `${person.given.charAt(0)}. ${person.surname}`.replace(/^\. /, "").trim();
+    return clip(initialled.length <= 10 ? initialled : person.surname || initialled || personName(person), 10);
+  }
   return clip(person.surname || person.given || "Unnamed", arc.generation === 2 ? 9 : 8);
 }
 

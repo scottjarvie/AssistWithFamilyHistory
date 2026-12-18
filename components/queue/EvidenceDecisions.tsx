@@ -12,6 +12,7 @@ import { autoAcceptReasons } from "@/lib/vault/autoAccept";
 import { relationshipRole } from "@/lib/people/relationshipRole";
 import { PromoteSourcedLinksPanel, emptyPromotionSession, type PromotionSession, type SourcedLinkPromotionActions } from "./PromoteSourcedLinksPanel";
 import { Check, History, RotateCcw } from "./QueueGlyph";
+import { evidenceFileTitle, evidenceSourceTitle, unmaskForDisplay } from "./evidenceLabels";
 
 export type EvidenceDecisionPage = FunctionReturnType<typeof api.queue.listEvidenceDecisions>;
 type Decision = EvidenceDecisionPage["page"][number];
@@ -253,8 +254,9 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
           <p>Conflicts, low-confidence items, merges and publishing are always your call. Every AI acceptance keeps an Undo.</p>
         </HelpToggle>
       </div>
-      <ViewSwitch label="Evidence decision views" options={views} value={view} onChange={value => switchView(value as View)} className="max-w-full flex-wrap" />
+      <ViewSwitch label="Evidence decision views" options={views} value={view} onChange={value => switchView(value as View)} className="max-w-full overflow-x-auto [&>*]:shrink-0 max-sm:[&_[role=radio]]:px-2" />
     </header>
+    <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">Evidence and family links your AI could not settle. Separate from your Queue requests below and from the counts beside Your Queue in the menu.</p>
     <p className="sr-only" aria-live="polite">Showing {viewNames[view]}</p>
 
     {promotionActions && view !== "resolved" ? <PromoteSourcedLinksPanel actions={promotionActions} session={promotionSession} onSessionChange={setPromotionSession}
@@ -294,17 +296,22 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
             {row.choices.length ? <ul className={row.choices.length > 1 ? "grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-2" : "min-w-0 space-y-3"}>
               {row.choices.map(choice => {
                 const role = row.kind === "relationship" ? relationshipChoiceRole(choice) : null;
+                const file = role ? null : evidenceFileTitle(choice.title);
                 return <li key={choice.id} className="min-w-0 space-y-1.5 border-l border-border pl-3">
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                    <p className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">{role ?? choice.title}</p>
+                    <p className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">{role ?? file?.label ?? choice.title}</p>
                     <ConfidenceBadge {...choice}/>
                   </div>
-                  {role ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.title}</p> : choice.detail ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.detail}</p> : null}
+                  {role ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.title}</p> : choice.detail ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{unmaskForDisplay(choice.detail)}</p> : null}
+                  {file?.fileName ? <details className="text-xs text-muted-foreground">
+                    <summary className="disclosure inline-flex min-h-11 cursor-pointer items-center pointer-fine:min-h-0">File name</summary>
+                    <p className="break-all font-mono">{file.fileName}</p>
+                  </details> : null}
                   {choice.sources.length ? <ul className="min-w-0 space-y-1.5 text-sm">
                     {choice.sources.map((source, i) => <li key={i} className="flex min-w-0 gap-2">
                       {ledgerStatus?.undone ? <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-muted-foreground" /> : <TrustGlyph status="sourced" className="mt-0.5 shrink-0" />}
                       <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
-                        <span className="font-medium text-foreground">{source.title}{source.page ? ` · ${source.page}` : ""}</span>
+                        <span className="font-medium text-foreground">{evidenceSourceTitle(source.title)}{source.page ? ` · ${source.page}` : ""}</span>
                         {source.excerpt ? <q className="mt-0.5 block break-words text-muted-foreground [overflow-wrap:anywhere]">{source.excerpt}</q> : null}
                       </span>
                     </li>)}
@@ -312,7 +319,7 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
                   <div className="flex flex-wrap items-center gap-x-3">
                     {choice.href ? <SafeLink href={choice.href} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Open record</SafeLink> : null}
                     {canChoose && !choice.rejected ? <Button size="sm" className="min-h-11" disabled={working !== null} onClick={() => void decide(row, "accept", choice.id)}
-                      aria-label={`Accept ${role ?? choice.title}`}>{row.choices.length > 1 ? "Resolve with this option" : "Accept"}</Button> : null}
+                      aria-label={`Accept ${role ?? file?.label ?? choice.title}`}>{row.choices.length > 1 ? "Resolve with this option" : "Accept"}</Button> : null}
                   </div>
                 </li>;
               })}
