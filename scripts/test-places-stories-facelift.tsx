@@ -447,6 +447,16 @@ test("Wave 3D source hygiene: de-boxed cards, token-only palette, SafeLink, and 
   assert.doesNotMatch(storyWriterSrc, /from "@\/components\/ui\/card"/);
   assert.doesNotMatch(storyWriterSrc, /Context-pack driven/, "decorative kicker removed");
   assert.doesNotMatch(storyWriterSrc, /stone-\d|zinc-\d|light-island/);
+  // Taste 3.2: blocked generation looks unavailable, names the items and links to review; Copy prompt is previewable.
+  assert.match(storyWriterSrc, /disabled=\{generating \|\| Boolean\(generationBlockedReason\)\}/);
+  assert.match(storyWriterSrc, /variant=\{generationBlockedReason \? "outline" : "default"\}/);
+  assert.match(storyWriterSrc, /#record-section-memories/);
+  assert.match(storyWriterSrc, /mediaNeedingReview\.map/);
+  assert.match(storyWriterSrc, /What Copy prompt includes/);
+  assert.doesNotMatch(storyWriterSrc, /without leaving the vault|Back to Person Workspace/);
+  const writing = readFileSync("components/vault/WritingCandidatesView.tsx", "utf8");
+  assert.match(writing, /naturalLabels=\{\{forward:"Showing most ready first ↓",reverse:"Showing least ready first ↑"\}\}/);
+  assert.match(writing, /How readiness order relates to Ready/);
 
   const placeCollectionSrc = readFileSync("components/vault/PlaceCollectionView.tsx", "utf8");
   assert.doesNotMatch(placeCollectionSrc, /eyebrow=/, "decorative kicker removed");
