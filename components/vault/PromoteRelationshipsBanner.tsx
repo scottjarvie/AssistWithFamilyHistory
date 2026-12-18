@@ -158,7 +158,7 @@ export function PromoteRelationshipsBanner({ personId, pendingCount, actions }: 
           <div className="min-w-0 flex-1 basis-64">
             <p className="text-foreground">{plural(pendingCount, "family link is", "family links are")} pending review here.</p>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              Accepting checks proposed links across your vault and only accepts those well supported by sources with no competing claim. Conflicts and unsourced links stay in your Queue.
+              <span className="font-medium text-foreground">Works on your whole vault, not only this person.</span> It accepts proposed links that sources support with no competing claim. Conflicts and unsourced links stay in your Queue, and each run can be undone here.
             </p>
           </div>
           {pendingCount > 0 ? (

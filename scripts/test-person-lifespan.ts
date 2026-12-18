@@ -61,6 +61,8 @@ test("the lifespan line never presents an estimate as an exact year", () => {
 
 test("the dossier header uses the qualifier-preserving lifespan with tabular numerals", () => {
   const header = readFileSync("components/vault/PersonHeader.tsx", "utf8");
-  assert.match(header, /<p className="figure [^"]*">\{lifespanLabel\(\s*person\.birth\?\.date\?\.original[^,]*,\s*person\.death\?\.date\?\.original[^,]*,/);
+  assert.match(header, /const birth = person\.birth\?\.date\?\.original[^;]*;\s*const death = person\.death\?\.date\?\.original[^;]*;/);
+  assert.match(header, /lifespanLabel\(birth, death, person\.living, person\.livingStatusUnknown\)/);
+  assert.match(header, /<p className="figure [^"]*">\{statusLine\.map/);
   assert.doesNotMatch(header, /function lifespan\(/);
 });
