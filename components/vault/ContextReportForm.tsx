@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
-import { Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -289,20 +289,46 @@ export function ContextReportForm({
         />
       </div>
 
+      <div className="space-y-2">
+        <Label htmlFor="context-sources">Sources, one per line</Label>
+        <p id="context-sources-help" className="text-xs text-muted-foreground">Each line becomes a source you can tap to back a claim below.</p>
+        <Textarea
+          id="context-sources"
+          aria-describedby="context-sources-help"
+          value={sources}
+          onChange={(event) => setSources(event.target.value)}
+          className="min-h-24 text-sm leading-6"
+          placeholder="URLs, books, archive references, reports, or notes used for this context."
+        />
+      </div>
+
       <div className="space-y-3 rounded-xl border border-border bg-muted p-4">
         <div>
           <p className="text-sm font-medium text-foreground">Locality Era Brief</p>
           <p className="mt-1 text-xs text-muted-foreground">{LOCALITY_ERA_TEMPLATE_VERSION}</p>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            For each topic: a research summary on the left; on the right, optional wording or a caution Story Writer should follow; then claims, each backed by the sources above. Leave any topic blank.
+          </p>
         </div>
         <div className="grid gap-3">
-          {localityEraBriefCategories.map((entry) => {
+          {localityEraBriefCategories.map((entry, index) => {
             const claims = categoryClaims[entry.category];
             const addClaimId = `${claimControlsId}-add-claim-${entry.category}`;
+            const started = Boolean(categorySummaries[entry.category].trim() || categorySynthesisNotes[entry.category].trim());
             return (
-              <div key={entry.category} className="space-y-3 border-t border-border pt-3 first:border-t-0 first:pt-0">
+              // One topic open at a time by default; the rest fold away until needed.
+              <details key={entry.category} open={index === 0 || undefined} className="group/topic border-t border-border pt-3 first:border-t-0 first:pt-0">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0">{entry.label}</span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                    {claims.length ? `${claims.length} ${claims.length === 1 ? "claim" : "claims"}` : started ? "Started" : "Empty"}
+                    <ChevronDown aria-hidden className="size-4 transition-transform group-open/topic:rotate-180 motion-reduce:transition-none" />
+                  </span>
+                </summary>
+                <div className="mt-3 space-y-3">
                 <div className="grid gap-2 @[36rem]:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor={`context-pack-${entry.category}`}>{entry.label}</Label>
+                    <Label htmlFor={`context-pack-${entry.category}`}><span className="sr-only">{entry.label}: </span>Research summary</Label>
                     <Textarea
                       id={`context-pack-${entry.category}`}
                       value={categorySummaries[entry.category]}
@@ -317,7 +343,7 @@ export function ContextReportForm({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor={`context-pack-${entry.category}-synthesis`}>Story-safe notes</Label>
+                    <Label htmlFor={`context-pack-${entry.category}-synthesis`}>Wording for Story Writer (optional)</Label>
                     <Textarea
                       id={`context-pack-${entry.category}-synthesis`}
                       value={categorySynthesisNotes[entry.category]}
@@ -349,7 +375,7 @@ export function ContextReportForm({
                   </div>
                   {claims.length === 0 ? (
                     <p className="rounded-md border border-dashed border-border bg-card px-3 py-3 text-xs leading-5 text-muted-foreground">
-                      No claims yet. Add a claim to record a specific assertion with its supporting source refs.
+                      No claims yet. Add a claim for one specific statement, then tap the sources that support it.
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -402,7 +428,7 @@ export function ContextReportForm({
                           </div>
                           {parsedSources.length === 0 ? (
                             <p className="text-xs text-muted-foreground">
-                              Add sources below to attach refs to this claim.
+                              Add sources in “Sources, one per line” above, then tap the ones that support this claim.
                             </p>
                           ) : (
                             <div className="flex flex-wrap gap-1.5">
@@ -444,21 +470,11 @@ export function ContextReportForm({
                     </div>
                   )}
                 </div>
-              </div>
+                </div>
+              </details>
             );
           })}
         </div>
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor="context-sources">Sources, one per line</Label>
-        <Textarea
-          id="context-sources"
-          value={sources}
-          onChange={(event) => setSources(event.target.value)}
-          className="min-h-24 text-sm leading-6"
-          placeholder="URLs, books, archive references, reports, or notes used for this context."
-        />
       </div>
 
       <Button onClick={handleSave} disabled={readonlyPreview || saving || !title.trim() || !content.trim()} className="min-h-11">

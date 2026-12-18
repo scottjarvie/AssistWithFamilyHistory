@@ -3,18 +3,19 @@
 import { ConfidenceBadge } from "./ConfidenceBadge";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ShieldCheck, Upload } from "lucide-react";
+import { Bot, ChevronDown, Copyright, FileClock, Globe, Lock, Send, ShieldAlert, ShieldCheck, Upload, Users, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { mediaCardPreview } from "@/lib/media/cardPreview";
+import { memoryCardDetails, readableTimestamp } from "@/lib/media/memoryCardDetails";
 import {
   MEDIA_UPLOAD_ACCEPT_ATTRIBUTE, mediaUploadError,
 } from "@/lib/media/uploadContract";
 
-import { HeritageMediaViewer } from "./HeritageMediaViewer";
+import { HeritageMediaViewer, markLoaded } from "./HeritageMediaViewer";
 import { playable, type HeritageItem } from "@/lib/media/viewerControls";
 
 type MediaItem = HeritageItem & {
@@ -35,8 +36,29 @@ function MediaPreview({ src, title }: { src: string; title: string }) {
   return (
     <div className="overflow-hidden rounded-md border border-border bg-muted">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={title} loading="lazy" onError={() => setFailed(true)} className="h-44 w-full object-cover" />
+      <img ref={markLoaded} src={src} alt={title} loading="lazy" onLoad={(e) => markLoaded(e.currentTarget)} onError={() => setFailed(true)} className="media-preview-img h-44 w-full object-cover" />
     </div>
+  );
+}
+
+const LABELS: Record<string, string> = {
+  private: "Private", family_review: "Family review", publish_candidate: "Publish candidate", public_source: "Public source",
+  unreviewed: "Unreviewed", reviewed: "Reviewed", redacted: "Redacted", rejected: "Rejected",
+  unknown: "Unknown", owned: "Owned", permitted: "Permitted", public_domain: "Public domain", restricted: "Restricted",
+  pending: "Pending", accepted: "Accepted", declined: "Declined",
+};
+const label = (value: string) => LABELS[value] ?? value.replace(/_/g, " ");
+const PRIVACY_ICONS: Record<string, LucideIcon> = { private: Lock, family_review: Users, publish_candidate: Send, public_source: Globe };
+const KIND_ACTION = { image: "Open photo", pdf: "Open PDF", audio: "Play recording" } as const;
+
+/** One labelled status in the closed review summary: icon + what it is + its value. */
+function StatusChip({ icon: Icon, name, value, attention }: { icon: LucideIcon; name: string; value: string; attention?: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${attention ? "border-annotation/50 text-annotation" : "border-border text-muted-foreground"}`}>
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <span>{name}<span className="sr-only">:</span></span>
+      <span className="font-medium text-foreground">{value}</span>
+    </span>
   );
 }
 
@@ -179,7 +201,7 @@ export function MediaPrivacyReviewPanel({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {playable(item) ? <HeritageMediaViewer item={item} siblings={media} person={person}/> : previewSrc ? <MediaPreview key={previewSrc} src={previewSrc} title={item.title} /> : null}
+                  {playable(item) ? <HeritageMediaViewer item={item} siblings={media} person={person} label={KIND_ACTION[playable(item)!.kind as keyof typeof KIND_ACTION] ?? "Open file"} /> : previewSrc ? <MediaPreview key={previewSrc} src={previewSrc} title={item.title} /> : null}
 
                   <div className="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground">
                     {held ? (
@@ -216,78 +238,113 @@ export function MediaPrivacyReviewPanel({
                     </label>
                   </div>
 
-                  {item.description ? <p className="text-sm text-muted-foreground">{item.description}</p> : null}
+                  <MemoryDetails description={item.description} />
 
-                  {item.metadataProposal ? (
-                    <div className="space-y-2 rounded-md border border-annotation/30 bg-annotation-surface p-3 text-sm text-foreground">
-                      <p className="font-medium text-foreground">Proposed metadata evidence</p>
-                      {item.metadataProposal.temporal.cameraCaptureTime ? (
-                        <p>Camera capture time: {item.metadataProposal.temporal.cameraCaptureTime}</p>
-                      ) : null}
-                      {item.metadataProposal.temporal.scanTime ? <p>Scan time: {item.metadataProposal.temporal.scanTime}</p> : null}
-                      {item.metadataProposal.temporal.fileModifiedTime ? <p>File-modified time: {item.metadataProposal.temporal.fileModifiedTime}</p> : null}
-                      <p>Vault upload time: {item.metadataProposal.temporal.uploadTime}</p>
-                      {item.metadataProposal.temporal.inferredHistoricalEventDate ? (
-                        <p>Inferred historical event date: {item.metadataProposal.temporal.inferredHistoricalEventDate}</p>
-                      ) : null}
-                      {item.metadataProposal.location ? (
-                        <p>
-                          Embedded GPS: {item.metadataProposal.location.latitude.toFixed(5)}, {item.metadataProposal.location.longitude.toFixed(5)}.
-                          Default association: this person&apos;s media. Disclosure remains withheld.
-                        </p>
-                      ) : null}
-                      <FieldSelect
-                        label="Metadata proposal"
-                        value={draft.metadataDecision}
-                        options={["pending", "accepted", "declined"]}
-                        onChange={(value) => updateDraft(item._id, { metadataDecision: value as typeof draft.metadataDecision })}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Accepting this proposal does not publish a coordinate or turn a camera/scan time into a historical event date.
+                  <details className="group rounded-md border border-border">
+                    <summary className="block min-h-11 cursor-pointer list-none p-3 [&::-webkit-details-marker]:hidden">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-foreground">Review, privacy &amp; rights</span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
+                          <span className="group-open:hidden">Edit</span>
+                          <span className="hidden group-open:inline">Close</span>
+                          <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                        </span>
+                      </span>
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        <StatusChip icon={draft.reviewStatus === "reviewed" ? ShieldCheck : ShieldAlert} name="Review" value={label(draft.reviewStatus)} attention={draft.reviewStatus === "unreviewed"} />
+                        <StatusChip icon={PRIVACY_ICONS[draft.privacyLevel] ?? Lock} name="Privacy" value={label(draft.privacyLevel)} />
+                        <StatusChip icon={Copyright} name="Rights" value={label(draft.rightsStatus)} attention={draft.rightsStatus === "unknown"} />
+                        <StatusChip icon={Bot} name="AI use" value={draft.aiUseAllowed ? "Allowed" : "Off"} />
+                        {item.metadataProposal ? <StatusChip icon={FileClock} name="File dates" value={label(draft.metadataDecision)} attention={draft.metadataDecision === "pending"} /> : null}
+                      </span>
+                    </summary>
+                    <div className="space-y-4 border-t border-border p-3">
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Stories can use this once it is <b className="text-foreground">Reviewed</b>, marked <b className="text-foreground">Publish candidate</b> or <b className="text-foreground">Public source</b>, and its rights are known and not restricted.
+                        A connected AI can read it once it is Reviewed, has usable rights and <b className="text-foreground">AI use</b> is allowed.
                       </p>
+
+                      {item.metadataProposal ? (
+                        <div className="space-y-2 rounded-md border border-annotation/30 bg-annotation-surface p-3 text-sm text-foreground">
+                          <p className="font-medium text-foreground">Dates and location read from the file</p>
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            These come from the file itself (camera, scanner or upload), not from the record it shows. Accept to keep them as evidence on this item, or decline to set them aside.
+                          </p>
+                          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                            {item.metadataProposal.temporal.cameraCaptureTime ? <TimeRow name="Camera capture time" iso={item.metadataProposal.temporal.cameraCaptureTime} /> : null}
+                            {item.metadataProposal.temporal.scanTime ? <TimeRow name="Scan time" iso={item.metadataProposal.temporal.scanTime} /> : null}
+                            {item.metadataProposal.temporal.fileModifiedTime ? <TimeRow name="File-modified time" iso={item.metadataProposal.temporal.fileModifiedTime} /> : null}
+                            <TimeRow name="Vault upload time" iso={item.metadataProposal.temporal.uploadTime} />
+                            {item.metadataProposal.temporal.inferredHistoricalEventDate ? (
+                              <><dt className="text-muted-foreground">Inferred historical event date</dt><dd>{item.metadataProposal.temporal.inferredHistoricalEventDate}</dd></>
+                            ) : null}
+                          </dl>
+                          {item.metadataProposal.location ? (
+                            <p>
+                              Embedded GPS: {item.metadataProposal.location.latitude.toFixed(5)}, {item.metadataProposal.location.longitude.toFixed(5)}.
+                              Default association: this person&apos;s media. Disclosure remains withheld.
+                            </p>
+                          ) : null}
+                          <FieldSelect
+                            label="Metadata proposal"
+                            value={draft.metadataDecision}
+                            options={["pending", "accepted", "declined"]}
+                            onChange={(value) => updateDraft(item._id, { metadataDecision: value as typeof draft.metadataDecision })}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Accepting this proposal does not publish a coordinate or turn a camera/scan time into a historical event date.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <FieldSelect
+                          label="Review"
+                          value={draft.reviewStatus}
+                          options={["unreviewed", "reviewed", "redacted", "rejected"]}
+                          onChange={(value) => updateDraft(item._id, { reviewStatus: value as typeof draft.reviewStatus })}
+                        />
+                        <FieldSelect
+                          label="Privacy"
+                          value={draft.privacyLevel}
+                          options={["private", "family_review", "publish_candidate", "public_source"]}
+                          onChange={(value) => updateDraft(item._id, { privacyLevel: value as typeof draft.privacyLevel })}
+                        />
+                        <FieldSelect
+                          label="Rights"
+                          value={draft.rightsStatus}
+                          options={["unknown", "owned", "permitted", "public_domain", "restricted"]}
+                          onChange={(value) => updateDraft(item._id, { rightsStatus: value as typeof draft.rightsStatus })}
+                        />
+                        <label className="flex min-h-11 items-center gap-2 self-end rounded-md border border-border px-3 py-2 text-sm text-foreground md:pointer-fine:min-h-0">
+                          <input
+                            type="checkbox"
+                            checked={draft.aiUseAllowed}
+                            onChange={(event) => updateDraft(item._id, { aiUseAllowed: event.target.checked })}
+                          />
+                          AI use allowed
+                        </label>
+                      </div>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        <b className="text-foreground">Rights</b> say who may reuse the file: <i>Owned</i> (you or your family hold it), <i>Permitted</i> (the holder said yes), <i>Public domain</i> (free of copyright), <i>Restricted</i> (do not publish) or <i>Unknown</i> (not checked yet).
+                      </p>
+
+                      <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                        Review note
+                        <Textarea
+                          value={draft.privacyReviewNote}
+                          onChange={(event) => updateDraft(item._id, { privacyReviewNote: event.target.value })}
+                          placeholder="Review note, rights source, consent detail, or publication restriction"
+                          className="min-h-20 font-normal"
+                        />
+                      </label>
+
+                      <Button onClick={() => void saveReview(item)} disabled={savingId === item._id} className="w-full bg-primary hover:bg-primary/90">
+                        <ShieldCheck className="h-4 w-4" />
+                        Save Review
+                      </Button>
                     </div>
-                  ) : null}
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <FieldSelect
-                      label="Privacy"
-                      value={draft.privacyLevel}
-                      options={["private", "family_review", "publish_candidate", "public_source"]}
-                      onChange={(value) => updateDraft(item._id, { privacyLevel: value as typeof draft.privacyLevel })}
-                    />
-                    <FieldSelect
-                      label="Review"
-                      value={draft.reviewStatus}
-                      options={["unreviewed", "reviewed", "redacted", "rejected"]}
-                      onChange={(value) => updateDraft(item._id, { reviewStatus: value as typeof draft.reviewStatus })}
-                    />
-                    <FieldSelect
-                      label="Rights"
-                      value={draft.rightsStatus}
-                      options={["unknown", "owned", "permitted", "public_domain", "restricted"]}
-                      onChange={(value) => updateDraft(item._id, { rightsStatus: value as typeof draft.rightsStatus })}
-                    />
-                    <label className="flex min-h-11 items-center gap-2 rounded-md border border-border px-3 py-2 text-sm text-foreground md:pointer-fine:min-h-0">
-                      <input
-                        type="checkbox"
-                        checked={draft.aiUseAllowed}
-                        onChange={(event) => updateDraft(item._id, { aiUseAllowed: event.target.checked })}
-                      />
-                      AI use allowed
-                    </label>
-                  </div>
-
-                  <Textarea
-                    value={draft.privacyReviewNote}
-                    onChange={(event) => updateDraft(item._id, { privacyReviewNote: event.target.value })}
-                    placeholder="Review note, rights source, consent detail, or publication restriction"
-                    className="min-h-24"
-                  />
-
-                  <Button onClick={() => void saveReview(item)} disabled={savingId === item._id} className="w-full bg-primary hover:bg-primary/90">
-                    <ShieldCheck className="h-4 w-4" />
-                    Save Review
-                  </Button>
+                  </details>
                 </CardContent>
               </Card>
             );
@@ -394,8 +451,51 @@ function MediaUploadCard({
   );
 }
 
+function TimeRow({ name, iso }: { name: string; iso: string }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{name}</dt>
+      <dd><time dateTime={iso} title={iso}>{readableTimestamp(iso)}</time></dd>
+    </>
+  );
+}
+
+/** Contributor, date, place and description in view; link, filename and checksum on demand. */
+function MemoryDetails({ description }: { description?: string }) {
+  const details = memoryCardDetails(description);
+  if (!details.facts.length && !details.text && !details.technical.length) return null;
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      {details.facts.length ? (
+        <dl className="flex flex-wrap gap-x-4 gap-y-1">
+          {details.facts.map((fact) => (
+            <div key={fact.label} className="flex min-w-0 gap-1">
+              <dt>{fact.label}</dt>
+              <dd className="min-w-0 font-medium text-foreground">{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {details.text ? <p>{details.text}</p> : null}
+      {details.technical.length ? (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-primary">Technical details (link, file name, checksum)</summary>
+          <dl className="mt-1 space-y-1.5 text-xs">
+            {details.technical.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd className="break-all font-mono text-foreground">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function FieldSelect({
-  label,
+  label: name,
   value,
   options,
   onChange,
@@ -406,16 +506,16 @@ function FieldSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="space-y-1 text-xs font-medium text-muted-foreground">
-      {label}
+    <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+      {name}
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-11 md:pointer-fine:h-10 w-full rounded-md border border-edge bg-card px-3 text-base md:pointer-fine:text-sm font-normal normal-case tracking-normal text-foreground"
+        className="h-11 md:pointer-fine:h-9 w-full rounded-md border border-edge bg-card px-2.5 text-base md:pointer-fine:text-sm font-normal normal-case tracking-normal text-foreground"
       >
         {options.map((option) => (
           <option key={option} value={option}>
-            {option.replace(/_/g, " ")}
+            {label(option)}
           </option>
         ))}
       </select>

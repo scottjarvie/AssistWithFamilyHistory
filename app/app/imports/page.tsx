@@ -127,9 +127,15 @@ export default function ImportsPage() {
     loadRecentImports();
   }, []);
 
+  // Keep the inline problem in view: on a phone it sits below the paste box.
+  useEffect(() => {
+    if (importError) document.getElementById("capture-import-error")?.scrollIntoView({ block: "nearest" });
+  }, [importError]);
+
   function parseImportJson() {
     if (!importJson.trim()) {
-      toast.error("Paste a FamilySearch capture package first.");
+      // Shown beside the paste box, where the person is looking, rather than as a corner toast.
+      setImportError("Paste a FamilySearch capture package into the box above first, then choose Review package.");
       return null;
     }
 
@@ -440,12 +446,27 @@ export default function ImportsPage() {
             <div className="px-6 pt-6">
               <DialogTitle className="font-display text-2xl font-semibold">Import a FamilySearch capture</DialogTitle>
               <DialogDescription className="mt-2 pr-8">
-              Paste either a v2 capture package or a legacy source capture artifact. The importer will save raw artifacts and merge structured data into the vault.
+                Paste the text the FamilySearch extension copied for you. Review checks it first; nothing is saved until you choose Merge into vault.
               </DialogDescription>
             </div>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto px-6 pb-4">
+            <ol aria-label="How to capture" className="list-decimal space-y-1 pl-5 text-sm text-pencil marker:text-ink">
+              <li>Open the person&apos;s Sources page on FamilySearch.</li>
+              <li>In the extension, choose <span className="font-medium text-ink">Capture Page Data</span>, then <span className="font-medium text-ink">Copy to Clipboard</span>.</li>
+              <li>Paste it below and choose <span className="font-medium text-ink">Review package</span>.</li>
+            </ol>
+            <details className="text-sm text-pencil">
+              <summary className="min-h-11 cursor-pointer py-2 font-medium text-primary">What gets saved when you merge?</summary>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                <li><span className="font-medium text-ink">An untouched copy of the capture</span> (the raw artifact), kept as proof of exactly what the page showed.</li>
+                <li><span className="font-medium text-ink">The facts read from it</span> (structured data): the person, sources, citations and memories, added to your vault for review.</li>
+              </ul>
+              <p className="mt-2">Accepts the current v2 package and older single-source captures.</p>
+            </details>
             <Textarea
+              aria-label="Capture package"
+              aria-describedby={importError ? "capture-import-error" : undefined}
               value={importJson}
               onChange={(event) => {
                 setImportJson(event.target.value);
@@ -454,10 +475,10 @@ export default function ImportsPage() {
                 setPreviewPayload(null);
               }}
               placeholder='{"schemaVersion":"2.0", ...}'
-              className="max-h-[42vh] min-h-[220px] resize-y overflow-y-auto font-mono text-sm"
+              className="max-h-[42vh] min-h-[140px] resize-y sm:min-h-[220px] overflow-y-auto font-mono text-sm"
             />
             {importError ? (
-              <div className="rounded-xl border border-destructive/50 bg-destructive-surface px-4 py-3 text-sm text-destructive">
+              <div id="capture-import-error" role="alert" className="rounded-xl border border-destructive/50 bg-destructive-surface px-4 py-3 text-sm text-destructive">
                 {importError}
               </div>
             ) : null}

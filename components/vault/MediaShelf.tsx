@@ -9,13 +9,14 @@ import { playable, type HeritageItem } from "@/lib/media/viewerControls";
 import { HeritageMediaViewer } from "./HeritageMediaViewer";
 import { LedgerDrawing } from "@/components/design/LedgerDrawing";
 
-export function MediaGallery({ items, person }: { items: HeritageItem[]; person?: string }) {
+export function MediaGallery({ items, person, more = false }: { items: HeritageItem[]; person?: string; more?: boolean }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
   const results = items.filter((i) => {
     const view = playable(i);
     return view && (!kind || kind === view.kind) && i.title.toLowerCase().includes(query.trim().toLowerCase());
   });
+  const viewable = items.filter((i) => playable(i)).length;
   return (
     <>
       <div className="my-3 flex flex-wrap gap-2 text-sm">
@@ -51,6 +52,10 @@ export function MediaGallery({ items, person }: { items: HeritageItem[]; person?
           </button>
         )}
       </div>
+      <p className="mb-2 text-xs text-muted-foreground" aria-live="polite">
+        {kind || query.trim() ? `${results.length} of ${viewable} loaded files match` : `${viewable} ${viewable === 1 ? "file" : "files"} loaded`}
+        {more ? ". Search covers loaded files only; load more to search further." : ""}
+      </p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {results.map((item) => (
           <HeritageMediaViewer key={item._id} item={item} siblings={results} person={person} />
@@ -100,7 +105,7 @@ export function MediaShelf() {
         <span className="min-w-0 flex-1">Vault photos, PDFs & recordings</span>
         <TasteIcon name="expand" size={18} className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
-      {page && <MediaGallery items={page.items} />}
+      {page && <MediaGallery items={page.items} more={!!page.cursor} />}
       {failed && <p role="alert">Files unavailable. Reload if you changed vaults.</p>}
       {(failed || page?.cursor || busy) && (
         <button type="button" className="min-h-11 text-primary underline" disabled={busy} onClick={load}>

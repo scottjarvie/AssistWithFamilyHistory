@@ -94,7 +94,10 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
         <Link href="/app/archive" className={`inline-flex min-h-11 items-center text-sm ${textLink}`}>Archived records</Link>
       </header>
 
-      <CollectionFilters path="/app/library" noun="library shelves" query={q} queryLabel="Search library shelves" placeholder="Search your Library"/>
+      <div className="max-w-xl">
+        <CollectionFilters path="/app/library" noun="library shelves" query={q} queryLabel="Search library shelves" placeholder="Search your Library"/>
+        <p className="mt-1 text-xs text-pencil">Searches the shelves below. Vault photos, PDFs and recordings have their own search further down.</p>
+      </div>
       <nav aria-label="Shelves" className="mt-4 flex min-w-0 gap-1 overflow-x-auto border-b border-border-subtle [scrollbar-width:none]">
         {shelfTabs.map(tab => (
           <ShelfTab key={tab.href} href={tab.href} shelves={shelfIds} fallback={firstShelf} className="-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
@@ -118,7 +121,8 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
             <ul className="divide-y divide-border-subtle border-y border-border-subtle">
               {shelves.research.map((row) => (
                 <li key={`${row.kind}-${row.id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm">
-                  <span className="min-w-0 flex-1 text-ink">{row.title}</span>
+                  {/* Tasks open the Research page filtered to this title; findings open the research log there. */}
+                  <Link className={`min-w-0 flex-1 ${textLink}`} href={row.kind === "task" ? `/app/research?q=${encodeURIComponent(row.title)}` : "/app/research"}>{row.title}</Link>
                   <span className="text-pencil">
                     {row.kind === "task" ? "Task" : "Finding"} · {STATUS_LABELS[row.status] ?? row.status}
                     {row.byAi ? <ProvenanceIcon origin="ai" detail="Added to your research by your AI."/> : null}

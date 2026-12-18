@@ -38,7 +38,7 @@ test("Remove claim deletes one draft per Enter or Space press", async ({ page })
   await page.goto(origin);
   await page.addScriptTag({ content: bundle });
 
-  const category = page.getByText("Scope and time window", { exact: true }).locator("../../..");
+  const category = page.locator("details", { has: page.locator("summary", { hasText: "Scope and time window" }) });
   const addClaim = category.getByRole("button", { name: "Add claim", exact: true });
   const removeClaim = category.getByRole("button", { name: "Remove claim", exact: true });
   const drafts = category.getByPlaceholder("The town economy was shaped by quarrying through the 1880s.");
