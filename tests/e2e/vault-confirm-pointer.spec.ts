@@ -113,3 +113,39 @@ for (const operation of ["delete", "trim"]) {
     });
   }
 }
+
+for (const action of ["delete", "empty", "trim", "move focus"]) {
+  test(`pointer confirmation with blurred button: ${action}`, async ({ page }) => {
+    const outside = page.getByRole("button", { name: "Outside", exact: true });
+    const rows = page.locator("[data-media-id]");
+    if (action === "empty") {
+      await (await openConfirmation(page, "delete")).click();
+      await page.evaluate(() => window.settleFile());
+      await expect(rows).toHaveCount(1);
+    }
+    const confirm = await openConfirmation(page, action === "trim" ? "trim" : "delete");
+    await confirm.click();
+    await expect(confirm).not.toBeFocused();
+    if (action === "move focus") await outside.focus();
+    await page.evaluate(() => window.settleFile());
+    await expect(confirm).toHaveCount(0);
+    if (action === "move focus") {
+      await expect(outside).toBeFocused();
+    } else if (action === "empty") {
+      await expect(page.getByRole("button", { name: "All files" })).toBeFocused();
+    } else {
+      const id = action === "trim" ? "synthetic-0" : "synthetic-1";
+      await expect(page.locator(`[data-media-id="${id}"] [data-operation="delete"]`)).toBeFocused();
+    }
+  });
+}
+
+test("pointer removal of the final draft focuses Add claim in its category", async ({ page }) => {
+  const category = page.getByText("Scope and time window", { exact: true }).locator("../../..");
+  const add = category.getByRole("button", { name: "Add claim" });
+  await add.click();
+  const remove = category.getByRole("button", { name: "Remove claim" });
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(add).toBeFocused();
+});

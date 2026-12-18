@@ -382,10 +382,9 @@ export function ContextReportForm({
                                 variant="ghost"
                                 size="sm"
                                 onClick={(event) => {
-                                  const button = event.currentTarget;
-                                  const ownerDocument = button.ownerDocument;
+                                  const { ownerDocument } = event.currentTarget;
                                   // The last row's button will unmount. Earlier rows keep their indexed button.
-                                  if (index === claims.length - 1 && ownerDocument.activeElement === button) {
+                                  if (index === claims.length - 1) {
                                     ownerDocument.getElementById(addClaimId)?.focus();
                                   }
                                   removeClaim(entry.category, index);
