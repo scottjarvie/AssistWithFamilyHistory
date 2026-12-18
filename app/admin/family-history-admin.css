@@ -27,3 +27,221 @@
 .family-history-admin-usage[data-month="false"] .acc-table:has(td[data-label="30 days"]) tr > :nth-child(4) {
   display: none;
 }
+
+/* ---- Where am I: the open admin section stands out from the rest. ---- */
+.acc-root .acc-tab[aria-current="page"] {
+  background: var(--acc-panel-3);
+  color: var(--acc-text);
+  font-weight: 650;
+}
+
+@media (min-width: 961px) {
+  .acc-root .acc-tab[aria-current="page"]::before {
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+  }
+}
+
+/* Family History's notes under a kit view (what a period, badge or probe means). */
+.family-history-admin-note {
+  margin-top: 4px;
+  max-width: 80ch;
+}
+
+ul.family-history-admin-note {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+ul.family-history-admin-note:empty {
+  display: none;
+}
+
+/* A quieter week is not an alarm: only a rise in a bad number (errors) stays red. */
+.acc-root .acc-delta[data-tone="bad"][data-direction="down"] {
+  border-color: var(--acc-line-strong);
+  background: transparent;
+  color: var(--acc-muted);
+}
+
+/* ---- Health: one short commit, no "Deployed: Never" for an unrecorded time. ---- */
+.family-history-admin-health[data-version-repeats="true"] .acc-dl > :is(dt, dd):nth-of-type(2),
+.family-history-admin-health[data-deployed-known="false"] .acc-dl > :is(dt, dd):nth-of-type(4) {
+  display: none;
+}
+
+/* /mcp is POST-only; its 405 to the GET probe is expected (explained in the note below). */
+.family-history-admin-health[data-mcp-refuses-get="true"] .acc-uptime > li:nth-child(2) > :nth-child(3)::after {
+  content: " · expected";
+}
+
+/* ---- AI: with no calls the rates read "—" and carry no good/bad colour. ---- */
+.family-history-admin-ai[data-no-calls="true"] .acc-tile[data-level] .acc-tile-value {
+  color: var(--acc-muted);
+}
+
+/* ---- Site Story ---- */
+/* The call count sits apart from the tool name, as a small figure of its own. */
+.family-history-admin-site .acc-chip {
+  align-items: center;
+  gap: 6px;
+}
+
+.family-history-admin-site .acc-chip-count {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--acc-panel-3);
+  color: var(--acc-muted);
+  font-family: var(--acc-font, inherit);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Say what the figure on each tool chip counts, right where it is read. */
+.family-history-admin-site .acc-wall > section > .acc-h3:first-of-type::after {
+  content: " · figure = AI calls, last 30 days";
+  color: var(--acc-muted);
+  font-family: var(--acc-font);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* Pages read as a tidy column list instead of a wall of chips. */
+.family-history-admin-site .acc-wall > section .acc-chip-wall:not([aria-label]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 2px 16px;
+}
+
+.family-history-admin-site .acc-wall > section .acc-chip-wall:not([aria-label]) > .acc-chip {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--acc-muted);
+}
+
+/* "Zero Coming: Clean" in plain words (the note under the page says what is checked). */
+.family-history-admin-site .acc-story-band > .acc-tile:nth-child(5) > .acc-tile-label,
+.family-history-admin-site .acc-story-band > .acc-tile:nth-child(5)[data-level="green"] > .acc-tile-value {
+  visibility: hidden;
+  font-size: 0;
+}
+
+.family-history-admin-site .acc-story-band > .acc-tile:nth-child(5) > .acc-tile-label::after {
+  content: "Unbuilt-feature promises";
+  visibility: visible;
+  font-size: 12px;
+}
+
+.family-history-admin-site .acc-story-band > .acc-tile:nth-child(5)[data-level="green"] > .acc-tile-value::after {
+  content: "None found";
+  visibility: visible;
+  font-size: 22px;
+}
+
+/* ---- Usage ---- */
+.acc-root .acc-ranked {
+  margin-top: 4px;
+}
+
+/* ---- Phones and narrow windows ---- */
+@media (max-width: 960px) {
+  /* One sideways row of tabs with a fade at the edge, never a clipped "API Operato". */
+  .acc-root .acc-nav {
+    padding: 6px 0;
+  }
+
+  .acc-root .acc-nav-list {
+    display: flex;
+    flex-direction: row;
+    gap: 4px;
+    padding-inline: 16px 32px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 32px), transparent);
+  }
+
+  .acc-root .acc-nav-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .acc-root .acc-nav-list > li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+
+  .acc-root .acc-tab {
+    padding: 0 14px;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Health lights keep their reading on a phone, in a sideways row. */
+  .acc-root .acc-lights {
+    position: relative;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+
+  .acc-root .acc-light {
+    position: relative; /* keeps the screen-reader text inside the scrolling row */
+    flex: 1 0 auto;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  .acc-root .acc-light .acc-led {
+    margin-top: 5px;
+  }
+
+  .acc-root .acc-light-text {
+    align-items: flex-start;
+  }
+
+  .acc-root .acc-light-detail {
+    display: block;
+  }
+
+  /* Stat tiles two to a row, so the page starts sooner. */
+  .acc-root .acc-tiles,
+  .acc-root .acc-tiles-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .acc-root .acc-tiles > .acc-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .acc-root .acc-tile {
+    padding: 10px 12px;
+  }
+
+  .acc-root .acc-tile-value {
+    font-size: 19px;
+  }
+
+  .family-history-admin-site .acc-story-band > .acc-tile:nth-child(5)[data-level="green"] > .acc-tile-value::after {
+    font-size: 19px;
+  }
+
+  /* Big tool names wrap at underscores, not mid-word. */
+  .family-history-admin-site .acc-chip[data-size] {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+}

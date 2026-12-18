@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { isValidTimestampMs, safeIsoDate } from "@/lib/timestamps";
 import { AdminUsageView } from "./commandCenter/AdminCommandCenter";
 import type { AdminUsageData, AdminUsagePeriod } from "./commandCenter/contract";
+import { withRealQuotas } from "./adminDisplay";
 
 function usageWindow(data: AdminUsageData, days: number): AdminUsageData {
   const start = isValidTimestampMs(data.generatedAt)
@@ -17,10 +18,11 @@ function usageWindow(data: AdminUsageData, days: number): AdminUsageData {
   return { ...data, daily };
 }
 
-export function AdminUsageReport({ data, measured }: {
+export function AdminUsageReport({ data: raw, measured }: {
   data: AdminUsageData;
   measured: { storage: boolean; week: boolean; month: boolean };
 }) {
+  const data = withRealQuotas(raw);
   const router = useRouter();
   const [period, setPeriod] = useState<AdminUsagePeriod>("30d");
   const month = usageWindow(data, 30);
@@ -35,8 +37,11 @@ export function AdminUsageReport({ data, measured }: {
       <AdminUsageView data={month} dataByPeriod={dataByPeriod} period={selected}
         onPeriodChange={setPeriod} onRefresh={() => router.refresh()} />
       <p className="acc-footnote">
-        The selector changes the daily charts. Figures above them use the latest available snapshots.
-        Charts show recorded UTC days. Daily figures are kept for up to 365 days.
+        The period menu changes the daily charts: each bar is one UTC day, oldest on the left, and the label
+        under a chart gives its first day, its busiest day&apos;s total and its last day. Figures above the charts
+        use the latest snapshots. Daily figures are kept for up to 365 days.
+        {" "}The site as a whole has no storage cap, so its total reads &ldquo;stored, no quota&rdquo;. Each account is
+        measured against its own plan allowance, and an unlimited allowance reads &ldquo;no quota&rdquo; too.
         {(!measured.week || !measured.month) && " Record comparisons appear when the earlier snapshot is available."}
         {!measured.storage && " Site storage totals appear when a complete storage snapshot is available."}
       </p>

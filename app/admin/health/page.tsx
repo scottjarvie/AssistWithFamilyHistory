@@ -1,6 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { AdminUnavailable } from "@/components/admin/AdminUnavailable";
-import { AdminHealthView } from "@/components/admin/commandCenter/AdminCommandCenter";
+import { AdminHealthReport } from "@/components/admin/AdminHealthReport";
 import type { AdminDeployment } from "@/components/admin/commandCenter/contract";
 import { adminQuery } from "@/lib/admin/server";
 import { checkAdminUptime } from "@/lib/admin/uptime";
@@ -29,5 +29,5 @@ export default async function AdminHealthPage() {
   };
   const { signals: _signals, ...health } = data;
   void _signals;
-  return <AdminHealthView data={{ ...health, deployment, uptime }} now={data.generatedAt} />;
+  return <AdminHealthReport data={{ ...health, deployment, uptime }} now={data.generatedAt} />;
 }

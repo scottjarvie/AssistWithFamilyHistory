@@ -3,6 +3,7 @@ import { AdminUnavailable } from "@/components/admin/AdminUnavailable";
 import { AdminAiView, AdminEmpty, AdminSection } from "@/components/admin/commandCenter/AdminCommandCenter";
 import { formatCompactNumber } from "@/components/admin/commandCenter/contract";
 import { adminQuery } from "@/lib/admin/server";
+import { withMeasuredRates } from "@/components/admin/adminDisplay";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,9 @@ export default async function AdminAiPage() {
 
   return (
     <>
-      <AdminAiView data={activity} now={activity.generatedAt} />
+      <div className="family-history-admin-ai" data-no-calls={activity.totals.calls7d === 0}>
+        <AdminAiView data={withMeasuredRates(activity)} now={activity.generatedAt} />
+      </div>
       <AdminSection title="AI models reported by clients">
         {reportedModels.length ? (
           <table className="acc-table acc-table-compact">

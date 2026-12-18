@@ -267,11 +267,19 @@ export function UsageLimitsView({ data, busy, onSaveSite, onSavePerson }: Props)
             </div>
           </form>
         ) : null}
-        <p className={styles.siteLine}>
-          {Object.entries(data.site.planStoredBytes ?? {}).map(([plan,cap])=>`${plan}: ${formatBytes(cap)}`).join(" · ")} stored per person · {count(l.uploadsPerHour)} uploads an hour · {count(l.uploadsPerDay)} a day ·
-          {" "}{formatBytes(l.uploadBytesPerDay)} uploaded a day · {formatBytes(l.downloadBytesPerDay)} download budget · {count(l.maxUploadsInFlight)} at once ·
-          {" "}AI batches {count(l.mcpBatchMaxItems)} items / {formatBytes(l.mcpBatchMaxBytes)} per call
-        </p>
+        <dl className={styles.siteLimits} aria-label="Current site limits">
+          {[
+            ...Object.entries(data.site.planStoredBytes ?? {}).map(([plan, cap]) => [`Stored per person, ${plan}`, formatBytes(cap)] as const),
+            ["Uploads an hour", count(l.uploadsPerHour)],
+            ["Uploads a day", count(l.uploadsPerDay)],
+            ["Uploaded a day", formatBytes(l.uploadBytesPerDay)],
+            ["Download budget a day", formatBytes(l.downloadBytesPerDay)],
+            ["Uploads at once", count(l.maxUploadsInFlight)],
+            ["AI batch per call", `${count(l.mcpBatchMaxItems)} items · ${formatBytes(l.mcpBatchMaxBytes)}`],
+          ].map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>
         <p className={styles.hint}>Downloads only ever warn for now.{data.site.saved ? "" : " These are the family defaults; nothing has been changed here yet."}</p>
         <details className={styles.disclosure}>
           <summary className="disclosure">Edit site limits</summary>
