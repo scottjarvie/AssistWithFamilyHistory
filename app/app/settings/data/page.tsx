@@ -4,6 +4,7 @@ import { SafeLink as Link } from "@/components/layout/SafeLink";
 import { SectionGlyph } from "@/components/design";
 import { SettingsRouteNav } from "@/components/settings/SettingsRouteNav";
 import { createPageMetadata } from "@/lib/seo";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_HREF } from "@/lib/site/support";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Your data",
@@ -39,9 +40,10 @@ export default function YourDataPage() {
           >
             Download my export
           </a>
-          <p>
-            Photos and scans are listed in the file as records. Their original files are not inside it.
-          </p>
+          <div role="note" data-export-excludes-originals className="rounded-md border-l-4 border-annotation bg-annotation/10 px-3 py-2">
+            <p><span className="font-semibold">Not included: your original photo and scan files.</span> Photos and scans are listed in the file as records. Their original files are not inside it.</p>
+            <p className="mt-1">To keep your own copy of an original, open it in the <Link className={textLink} href="/app/library">Library</Link> and use its <span className="font-medium">Download</span> button. Originals stay stored in your workspace.</p>
+          </div>
           <p className="text-pencil">A large tree can take a minute to prepare. Keep this tab open until the download finishes.</p>
         </DataSection>
 
@@ -52,6 +54,9 @@ export default function YourDataPage() {
           </p>
           <p>
             How deletion will work, and what it removes, is on <Link className={textLink} href="/delete-account">Deleting your account</Link>.
+          </p>
+          <p>
+            Questions about deleting your account? Email <a className={textLink} href={SUPPORT_EMAIL_HREF}>{SUPPORT_EMAIL}</a>.
           </p>
         </DataSection>
 

@@ -286,6 +286,14 @@ test("StorageLedger prints tabular figures and never NaN or undefined", async ()
   assert.equal(over.percent, 100);
   assert.equal(over.state, "measured");
   assert.equal(html(<StorageLedger storage={null} />), "");
+
+  // A "no cap" sentinel allowance (MAX_SAFE_INTEGER) reads as no limit: no 9007199 GB, no empty meter, no 0 %.
+  const unlimited = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1.1 GB of 9007199 GB used; 9007198 GB left.", usedBytes: 1_100_000_000, capBytes: Number.MAX_SAFE_INTEGER, remainingBytes: Number.MAX_SAFE_INTEGER - 1_100_000_000 }} />));
+  assertCleanMarkup(unlimited, "StorageLedger unlimited");
+  assert.match(unlimited, /data-storage-state="unlimited"/);
+  assert.match(unlimited, /1\.1 GB<\/span> stored · no limit on this account/);
+  assert.ok(!unlimited.includes("9007") && !unlimited.includes("<meter") && !/\d+%/.test(unlimited), "Unlimited storage must not print the sentinel, a meter or a percentage");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER }).rows[2].value, "No limit");
 });
 
 test("DataWaysOut keeps every way out, reader, duration and control", () => {
@@ -317,10 +325,10 @@ test("ProviderSettings keeps the provider, privacy and admin controls on hairlin
   assertAttrs(tag(markup, "button", 'aria-label="Show API key"'), "min-h-11 min-w-11");
   for (const id of ["provider-key", "ai-model", "privacy", "admin-mode"]) {
     assert.match(markup, new RegExp(`<section id="${id}" aria-labelledby="${id}-heading" class="[^"]*border-t border-border-subtle`));
-    assert.match(markup, new RegExp(`href="#${id}"`), `Section nav must reach #${id}`);
   }
-  assert.match(markup, /href="#storage"/, "Storage is linked when the route passes it in");
-  assert.ok(!html(<ProviderSettings />).includes('href="#storage"'), "No storage link without a storage ledger");
+  // The section headers are the table of contents; a jump-link row repeating them was removed (TL32-261).
+  assert.doesNotMatch(markup, /aria-label="Preference sections"/, "No jump-link row duplicating the section headers");
+  assert.ok(readFileSync("components/settings/ProviderSettings.tsx", "utf8").includes('window.addEventListener("hashchange"'), "Deep links like #provider-key still open their section");
   assertAttrs(tag(markup, "a", 'href="/app/settings"'), 'aria-current="page"');
   for (const button of markup.match(/<button[^>]*data-model=[^>]*>/g) ?? []) assert.match(button, /min-h-11/);
   assert.doesNotMatch(markup, /data-slot="card"/, "Settings must not nest cards");
