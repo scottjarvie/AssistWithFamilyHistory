@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useLayoutEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import { preventRepeatedEnter } from "@/components/ui/preventRepeatedEnter";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { AudioLines, FileText, ImageIcon, Video } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
@@ -21,10 +22,6 @@ type Props = {
   load: (filter: Filter, sort: Sort, cursor: string | null) => Promise<OwnerStorageList>;
   updateFile: (mediaId: Id<"media">, operation: Operation) => Promise<{ result?: MediaRemoval; error?: string }>;
 };
-
-function preventRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>) {
-  if (event.key === "Enter" && event.repeat) event.preventDefault();
-}
 
 function Preview({ row }: { row: Row }) {
   const [failedUrl, setFailedUrl] = useState<string>();
