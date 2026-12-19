@@ -14,6 +14,7 @@ import { UtcDate } from "@/components/design/UtcDate";
 import type { api } from "@/convex/_generated/api";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
 import type { CalendarDay } from "@/lib/vault/onThisDay";
+import type { FeaturedStory } from "@/lib/vault/featuredStory";
 import { DashboardFanHero } from "./DashboardFanHero";
 import { OnThisDayCard } from "./OnThisDayCard";
 
@@ -85,6 +86,38 @@ function StudioSection({ id, title, glyph, count, countLabel, summary, href, lin
   );
 }
 
+const plural = (count: number, one: string, many: string) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+
+/**
+ * The family's life story, front and centre. A published story shows its opening;
+ * a draft is named, never quoted, until it has been reviewed and published.
+ */
+export function FeaturedStoryCard({ story }: { story: FeaturedStory }) {
+  const published = story.kind === "published";
+  return (
+    <section aria-labelledby="featured-story-title" className="fh-pedigree-frame relative overflow-hidden bg-card px-5 py-6 sm:px-8 sm:py-8">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <SectionGlyph kind="stories" className="h-3.5 w-3.5 shrink-0" />
+        <span className="font-semibold text-foreground">{published ? "Featured life story" : "Your newest story draft"}</span>
+        <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${published ? "bg-evidence-surface text-evidence" : "bg-annotation-surface text-annotation"}`}>{published ? "Published" : "Draft"}</span>
+        <span className="figure">{plural(story.words, "word", "words")}{story.citations ? ` · ${plural(story.citations, "citation", "citations")}` : ""}</span>
+        {story.updatedAt ? <span>· Updated <UtcDate value={story.updatedAt} /></span> : null}
+      </p>
+      <h2 id="featured-story-title" className="mt-3 max-w-3xl font-serif text-2xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-3xl">{story.title}</h2>
+      {story.person ? <p className="mt-1 text-sm text-muted-foreground">The life of {story.person}</p> : null}
+      {story.excerpt
+        ? <p className="mt-4 line-clamp-5 max-w-[68ch] border-l-2 border-gold pl-4 font-serif text-[17px] leading-8 text-foreground/85 sm:line-clamp-4">{story.excerpt}</p>
+        : <p className="mt-4 max-w-[68ch] text-sm leading-6 text-muted-foreground">Drafts stay private to this workspace. Review it, check its sources and publish it when it is ready to share.</p>}
+      <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Button asChild className="min-h-11"><Link href={`/app/stories/${story.id}`}>{published ? "Read the story" : "Review the draft"} <span aria-hidden="true">→</span></Link></Button>
+        {story.personHref && story.person ? <Link href={story.personHref} className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4">Open {story.person}&rsquo;s dossier</Link> : null}
+        {story.publicHref ? <Link href={story.publicHref} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Public page</Link> : null}
+        {story.otherDrafts ? <Link href="/app/stories?status=draft" className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4">{plural(story.otherDrafts, "draft", "drafts")} waiting for review</Link> : null}
+      </div>
+    </section>
+  );
+}
+
 function EmptyWorkspace({ showFirstAiSetup }: { showFirstAiSetup: boolean }) {
   return (
     <>
@@ -117,12 +150,15 @@ export function DashboardView({
   summary,
   showFirstAiSetup = false,
   snapshot = null,
+  featured = null,
   referenceDate,
 }: {
   summary: DashboardSummary;
   showFirstAiSetup?: boolean;
   /** The vault's Atlas snapshot, or null when it could not be read. */
   snapshot?: AtlasSnapshot | null;
+  /** The featured life story, projected on the server; null hides the card. */
+  featured?: FeaturedStory | null;
   referenceDate?: Date | CalendarDay;
 }) {
   const isEmptyWorkspace = summary.firstStartEligible;
@@ -160,6 +196,8 @@ export function DashboardView({
           ))}
         </ul>
       </nav>
+
+      {featured ? <div className="mt-8"><FeaturedStoryCard story={featured} /></div> : null}
 
       <VisualizationLaunchBar
         context="dashboard"

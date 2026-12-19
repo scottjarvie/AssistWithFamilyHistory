@@ -12,6 +12,7 @@ import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 import type { AtlasSnapshot } from "@/lib/atlas/types";
 import { loadAtlasSnapshot } from "./atlas/loadAtlas";
+import { pickFeaturedStory, type FeaturedStory } from "@/lib/vault/featuredStory";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Workspace",
@@ -41,6 +42,13 @@ export default async function DashboardPage() {
   const snapshotRead: Promise<AtlasSnapshot | null> = loadAtlasSnapshot()
     .then(({ snapshot }) => snapshot)
     .catch(() => null);
+  // The featured life story is projected here, on the server: only a published story's opening
+  // reaches the page. Optional like the snapshot; a failure just leaves the card out.
+  const featuredRead: Promise<FeaturedStory | null> = Promise.all([
+    client.action(api.vaultReads.getStoriesIndex, { vaultOwnerId, status: "published" }),
+    client.action(api.vaultReads.getStoriesIndex, { vaultOwnerId }),
+  ]).then(([published, newest]) => pickFeaturedStory(published.page, newest.page, newest.totalIsExact ? newest.facets?.status?.draft : undefined))
+    .catch(() => null);
   let summary;
 
   try {
@@ -55,12 +63,13 @@ export default async function DashboardPage() {
     );
   }
 
-  const snapshot = summary.firstStartEligible ? null : await snapshotRead;
+  const [snapshot, featured] = summary.firstStartEligible ? [null, null] : await Promise.all([snapshotRead, featuredRead]);
 
   return (
     <DashboardView
       summary={summary}
       snapshot={snapshot}
+      featured={featured}
       showFirstAiSetup={mode === "user" && summary.firstAiSetupEligible === true}
     />
   );
