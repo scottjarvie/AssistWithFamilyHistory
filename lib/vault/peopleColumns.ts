@@ -15,7 +15,17 @@ export type PeopleRowEnrichment = {
   facts?: { claims?: number; events?: number; places?: number };
   proofLevel?: string;
   updatedAt?: number;
+  /**
+   * The person's reviewed portrait photo, by media id. It is loaded through the session-checked
+   * `/api/media/[id]/file` route, so no signed storage URL ever reaches the browser.
+   */
+  portrait?: { mediaId: string; alt?: string };
 };
+
+/** Same-origin, owner-checked thumbnail address for a portrait. */
+export function portraitSrc(portrait?: { mediaId: string }) {
+  return portrait?.mediaId ? `/api/media/${encodeURIComponent(portrait.mediaId)}/file?rendition=tiny` : null;
+}
 export type PeopleRow = PeopleCollectionRow & PeopleRowEnrichment;
 
 const YEAR = /\b(1[0-9]{3}|20[0-9]{2})\b/;
