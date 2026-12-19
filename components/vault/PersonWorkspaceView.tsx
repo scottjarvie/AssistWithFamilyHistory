@@ -18,6 +18,7 @@ import { PromoteRelationshipsBanner, type PromoteRelationshipActions } from "@/c
 import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/PersonStoryCards";
 
 import { FindList } from "@/components/records/FindList";
+import { groupSources, sourceSummaryLine, type SourceSummaryEntry, type SourceSummaryFact } from "@/lib/vault/sourceSummary";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
@@ -189,7 +190,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           </WorkspaceSection>
   );
   const firstConflict = sourceFacts.findIndex(fact => fact.status === "conflict");
-  const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="min-w-0">
+  const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,hint:"Records you import or upload for this person",updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="min-w-0">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
             {workspace.sources.length > 0 && (
               <VisualizationLaunchBar
@@ -210,14 +211,21 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 actionLabel="Import a capture package"
               />
             ) : (
-              <FindList noun="source" rows={(workspace.sources as Array<{
-                source: { _id: string; title: string; type: string; url?: string };
-                citations: Array<{ page?: string; extractedText?: string; editedText?: string }>;
-              }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)}`, content: (
+              <FindList noun="source" rows={groupSources(workspace.sources as unknown as SourceSummaryEntry[], sourceFacts as unknown as SourceSummaryFact[], { showText: workspace.person.living === false && !workspace.person.livingStatusUnknown }).flatMap(group => group.rows.map(({ entry, summary, duplicateOf }, position) => {
+                const line = sourceSummaryLine(summary);
+                const shared = group.rows.length > 1;
+                return { key: String(entry.source._id), text: `${entry.source.title} ${line} ${summary.people.join(" ")} ${statusLabel(entry.source.type)}`, content: (
                 <details className="group">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}{entry.citations.length > 0 && !entry.citations.some(citation => citation.extractedText?.trim() || citation.editedText?.trim()) ? <span className="block text-xs font-normal text-muted-foreground">No text extracted yet</span> : null}</span>
-                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={plural(entry.citations.length, "citation", "citations")} className="shrink-0" />
+                    <span className="min-w-0 flex-1 leading-snug">
+                      <span className="block font-sans font-semibold text-foreground">{shared && line ? line : entry.source.title}</span>
+                      {shared && line ? <span className="block truncate text-xs text-muted-foreground" title={entry.source.title}>Record {position + 1} of {group.rows.length} · {entry.source.title}</span> : line ? <span className="block text-sm text-muted-foreground">{line}</span> : null}
+                      {summary.people.length ? <span className="block text-xs text-muted-foreground">{summary.people.join(" · ")}</span> : null}
+                      {summary.snippet ? <span className="block text-xs italic text-muted-foreground">{summary.snippet}</span> : null}
+                      {duplicateOf !== undefined ? <span title="Same event, year, place and people as an earlier record in this collection. Check whether FamilySearch indexed it twice." className="mt-1 inline-flex whitespace-nowrap rounded-full bg-annotation-surface px-2 py-0.5 text-xs font-medium text-annotation">Possible duplicate of record {duplicateOf + 1}</span> : null}
+                      {!summary.hasContent && entry.citations.length > 0 ? <span className="block text-xs font-normal text-muted-foreground">No text extracted yet</span> : null}
+                    </span>
+                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={plural(entry.citations.length, "citation", "citations")} className="shrink-0 max-sm:hidden" />
                     <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                   </summary>
                   <div className="pb-4">
@@ -262,17 +270,18 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                     </div>
                   </div>
                 </details>
-              ) }))} />
+              ) };
+              }))} />
             )}
           </div>
         </div>},
-{id:"claims",label:"Claims",count:sourceFacts.length,detail:firstConflict>=0?`${sourceFacts.filter(fact=>fact.status==="conflict").length} in conflict`:undefined,updatedAt:latestUpdate(sourceFacts),content:<div className="">
+{id:"claims",label:"Claims",count:sourceFacts.length,hint:workspace.sources.length?"Facts read from these sources, once reviewed":"Facts read from indexed records",detail:firstConflict>=0?`${sourceFacts.filter(fact=>fact.status==="conflict").length} in conflict`:undefined,updatedAt:latestUpdate(sourceFacts),content:<div className="">
           <WorkspaceSection title="Claims from sources">
             <p className="mb-3 max-w-2xl text-sm leading-6 text-muted-foreground">Indexed facts taken from this person&apos;s attached sources, one row per claim. Conflicts counts claims marked as disagreeing with another source; open research questions live under Research. The context pack counts cited statements more broadly, so its number can differ.</p>
             {sourceFacts.length === 0 ? (
               <EmptyWorkspaceState
                 title="No source-backed claims yet"
-                description="Importing a source with indexed fields (a census, a birth or death record) adds claims here for review."
+                description={workspace.sources.length ? `${plural(workspace.sources.length, "source is", "sources are")} attached, but their indexed fields have not been turned into claims yet. Ask your AI to review the sources, or open one in Evidence X-Ray.` : "Importing a source with indexed fields (a census, a birth or death record) adds claims here for review."}
                 actionHref="/app/imports"
                 actionLabel="Import a capture package"
               />
@@ -307,7 +316,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             )}
           </WorkspaceSection>
         </div>},
-{id:"timeline",label:"Timeline",count:workspace.timeline.length,updatedAt:latestUpdate(workspace.timeline),content:<div className="">
+{id:"timeline",label:"Timeline",count:workspace.timeline.length,hint:"Dated events from sources and memories",updatedAt:latestUpdate(workspace.timeline),content:<div className="">
           <WorkspaceSection title="Timeline">
               {(workspace.timeline as TimelineEvent[]).length === 0 ? (
                 <EmptyWorkspaceState
@@ -319,7 +328,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               )}
           </WorkspaceSection>
         </div>},
-{id:"relationships",label:"Relationships",count:workspace.relationships.length + spellingVariantPeople.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
+{id:"relationships",label:"Relationships",hint:"Parents, spouses and children named in records",count:workspace.relationships.length + spellingVariantPeople.length,detail:`${workspace.provisionalRelatives.length} provisional ${workspace.provisionalRelatives.length===1?"relative":"relatives"} kept separately`,updatedAt:latestUpdate(workspace.relationships),content:<div className="">
           <WorkspaceSection title="Family">
             {relationshipActions && !readonlyPreview ? <div className="mb-4"><PromoteRelationshipsBanner personId={routeId} pendingCount={pendingRelatives} actions={relationshipActions}/></div> : null}
             {validRels.length === 0 ? (
@@ -366,7 +375,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             </WorkspaceSection>
           ) : null}
         </div>},
-{id:"places",label:"Places",count:workspace.places.length,updatedAt:latestUpdate(workspace.places),content:<div className="">
+{id:"places",label:"Places",count:workspace.places.length,hint:"Birth, marriage and burial places linked to a place record",updatedAt:latestUpdate(workspace.places),content:<div className="">
             {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).length === 0 ? (
               <EmptyWorkspaceState
                 title="No linked places yet"
@@ -384,7 +393,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               ) }))} />
             )}
         </div>},
-{id:"memories",label:"Memories",count:media.length,updatedAt:latestUpdate(media),content:<div className="space-y-4">
+{id:"memories",label:"Memories",count:media.length,hint:"Photos, letters, journals and recordings",updatedAt:latestUpdate(media),content:<div className="space-y-4">
           {/* The panel always renders, because its upload control is how a
               person puts a scan into the vault at all — including the first
               one, when there is nothing here to import against yet. */}
@@ -398,7 +407,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             />
           ) : null}
         </div>},
-{id:"documents",label:"Documents",count:documentsError?null:documentTab.count,updatedAt:documentTab.updatedAt,content:<div className="">
+{id:"documents",label:"Documents",hint:"Certificates, Bible pages or scans you upload",count:documentsError?null:documentTab.count,updatedAt:documentTab.updatedAt,content:<div className="">
           <WorkspaceSection title={<span className="flex items-center gap-2"><Files className="h-5 w-5 text-muted-foreground" />Documents</span>}>
             <div className="space-y-4">
               <p className="max-w-2xl text-sm leading-6 text-muted-foreground">The Documents count is generated documents for this person (a Person Sheet or Complete Source Transcription). Memory files can also appear here; the Memories tab counts those.</p>
@@ -417,7 +426,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             </div>
           </WorkspaceSection>
         </div>},
-{id:"stories",label:"Stories",count:storyTab.ids.length,updatedAt:storyTab.updatedAt,content:<div className="">
+{id:"stories",label:"Stories",count:storyTab.ids.length,hint:"Drafts from the story writer",updatedAt:storyTab.updatedAt,content:<div className="">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
             <WorkspaceSection title="Story writer" action={<Button asChild className="min-h-11"><SafeLink href={`/app/people/${routeId}/story-writer`}>Open story writer</SafeLink></Button>}>
               <span className="sr-only">Stories for this person</span>
@@ -432,7 +441,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             {storyReadiness}
           </div>
         </div>},
-{id:"research",label:"Research",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
+{id:"research",label:"Research",hint:"Open questions and follow-up tasks",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <WorkspaceSection title="Research tasks">
                 {workspace.researchTasks.length === 0 ? (
