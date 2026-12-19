@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Copy, Loader2, Lock, Save, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Copy, Loader2, Lock, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { TrustMark } from "@/components/design/ProvenanceMark";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -175,23 +175,40 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
     }
   }
 
+  const personHref = `/app/people/${personId}`;
+  const backLink = (name?: string) => (
+    <Link
+      href={personHref}
+      className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      {name ? `Back to ${name}` : "Back to person workspace"}
+    </Link>
+  );
+
   if (loading) {
     return (
+      <div>
+      {backLink()}
       <div className="flex min-h-[320px] items-center justify-center" role="status" aria-live="polite">
         <Loader2 className="h-6 w-6 animate-spin text-annotation" aria-hidden="true" />
         <span className="sr-only">Loading Story Writer…</span>
+      </div>
       </div>
     );
   }
 
   if (error || !contextPack) {
     return (
+      <div>
+      {backLink()}
       <section className="border-l-2 border-destructive bg-destructive-surface/50 px-5 py-4" role="alert">
         <h2 className="text-xl font-semibold text-foreground">Story Writer unavailable</h2>
         <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
           {error || "Could not load the person context pack."}
         </p>
       </section>
+      </div>
     );
   }
 
@@ -232,6 +249,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
       <header className="border-b border-border-subtle pb-6">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
+            {backLink(personName)}
             <h1 className="text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl">
               Story writer
             </h1>

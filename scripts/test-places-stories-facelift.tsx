@@ -453,7 +453,12 @@ test("Wave 3D source hygiene: de-boxed cards, token-only palette, SafeLink, and 
   assert.match(storyWriterSrc, /#record-section-memories/);
   assert.match(storyWriterSrc, /mediaNeedingReview\.map/);
   assert.match(storyWriterSrc, /What Copy prompt includes/);
-  assert.doesNotMatch(storyWriterSrc, /without leaving the vault|Back to Person Workspace/);
+  assert.doesNotMatch(storyWriterSrc, /without leaving the vault/);
+  // An always-present return link to the person: loading, error and ready states all render it.
+  assert.match(storyWriterSrc, /const personHref = `\/app\/people\/\$\{personId\}`;/);
+  assert.match(storyWriterSrc, /href=\{personHref\}/);
+  assert.equal([...storyWriterSrc.matchAll(/\{backLink\(/g)].length, 3, "back link in loading, error and ready states");
+  assert.match(storyWriterSrc, /`Back to \$\{name\}`/);
   const writing = readFileSync("components/vault/WritingCandidatesView.tsx", "utf8");
   assert.match(writing, /naturalLabels=\{\{forward:"Showing most ready first ↓",reverse:"Showing least ready first ↑"\}\}/);
   assert.match(writing, /How readiness order relates to Ready/);
