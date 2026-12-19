@@ -11,14 +11,15 @@ function readable(table: Table | undefined): string {
 }
 
 /** What a typed JSON table will save, in human units, or why it can't be read yet. */
-function preview(text: string): string | null {
+export function policyPreview(text: string): string | null {
   if (!text.trim()) return null;
   try {
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "Not a table yet: use {\"name\": bytes}.";
-    return `Will save: ${Object.entries(parsed as Record<string, unknown>)
-      .map(([name, value]) => `${name} ${value === null ? "removed" : typeof value === "number" ? formatBytes(value) : String(value)}`)
-      .join(" · ") || "nothing"}`;
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    const bad = entries.filter(([, value]) => value !== null && !(typeof value === "number" && Number.isFinite(value) && value >= 0)).map(([name]) => name);
+    if (bad.length) return `Use a number of bytes or null for: ${bad.join(", ")}.`;
+    return `Will save: ${entries.map(([name, value]) => `${name} ${value === null ? "removed" : formatBytes(value as number)}`).join(" · ") || "nothing"}`;
   } catch {
     return "Not valid JSON yet.";
   }
@@ -27,7 +28,7 @@ function preview(text: string): string | null {
 /** Policy tables accept future plan names without a code change. Values are bytes. */
 export function UsagePolicyEditor({ counterId, current }: { counterId?: string; current?: { planStoredBytes?: Table; maxFileBytes?: Table } }) {
   const [plans, setPlans] = useState(""), [caps, setCaps] = useState(""), [reason, setReason] = useState(""), [message, setMessage] = useState("");
-  const plansPreview = preview(plans), capsPreview = preview(caps);
+  const plansPreview = policyPreview(plans), capsPreview = policyPreview(caps);
   return (
     <form className="space-y-4 p-6" onSubmit={async (e) => {
       e.preventDefault();

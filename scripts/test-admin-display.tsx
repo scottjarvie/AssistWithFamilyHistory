@@ -4,7 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AdminHealthReport } from "../components/admin/AdminHealthReport";
 import { friendlyAccountLabel, friendlyRoster, healthNotes, withMeasuredRates, withRealQuotas, withRealUserQuotas } from "../components/admin/adminDisplay";
-import { UsagePolicyEditor } from "../components/v2/admin/UsagePolicyEditor";
+import { UsagePolicyEditor, policyPreview } from "../components/v2/admin/UsagePolicyEditor";
 import type { AdminHealthData, AdminUsageData } from "../components/admin/commandCenter/contract";
 
 const now = Date.UTC(2026, 11, 18);
@@ -41,7 +41,13 @@ test("Health explains the unrecorded deploy time and the /mcp 405", () => {
   assert.match(html, /data-deployed-known="false"/);
   assert.match(html, /data-version-repeats="true"/);
   assert.match(html, /Deploy time isn&#x27;t recorded/);
-  assert.match(html, /answering 405 is expected and counts as up/);
+  assert.match(html, /The route answered; GET is\s+refused because the endpoint takes POST/);
+  assert.doesNotMatch(html, /below 500|proves it is serving/);
+  for (const status of [404, 401, 200, null]) {
+    const uptime = [{ path: "/mcp", status, ok: status !== null, latencyMs: 70, checkedAt: now }];
+    assert.equal(healthNotes(health.deployment, uptime).mcpRefusesGet, false, String(status));
+    assert.doesNotMatch(renderToStaticMarkup(<AdminHealthReport data={{ ...health, uptime }} now={now} />), /expected reply/);
+  }
   const known = renderToStaticMarkup(<AdminHealthReport data={{ ...health, deployment: { ...health.deployment, deployedAt: now - 1000, version: "v1" } }} now={now} />);
   assert.doesNotMatch(known, /Deploy time isn/);
   assert.match(known, /data-version-repeats="false"/);
@@ -53,4 +59,14 @@ test("policy tables read in human units and keep the exact JSON", () => {
   assert.match(html, /web 20 MB/);
   assert.match(html, /Exact values \(JSON, bytes\)/);
   assert.match(html, /&quot;free&quot;: 1000000000/);
+});
+
+test("the typed-table preview formats only byte counts and removals", () => {
+  assert.equal(policyPreview('{"free": 1000000000, "old": null}'), "Will save: free 1 GB · old removed");
+  assert.equal(policyPreview('{"free": "1 GB"}'), "Use a number of bytes or null for: free.");
+  assert.equal(policyPreview('{"free": -5, "pro": 5e10}'), "Use a number of bytes or null for: free.");
+  assert.equal(policyPreview('{"free": 1e999}'), "Use a number of bytes or null for: free.");
+  assert.equal(policyPreview("[1]"), 'Not a table yet: use {"name": bytes}.');
+  assert.equal(policyPreview("{"), "Not valid JSON yet.");
+  assert.equal(policyPreview(""), null);
 });

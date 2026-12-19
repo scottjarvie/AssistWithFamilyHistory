@@ -77,8 +77,8 @@ export function healthNotes(deployment: AdminDeployment, uptime: readonly AdminU
   return {
     deployedKnown: typeof deployment.deployedAt === "number" && Number.isFinite(deployment.deployedAt),
     versionRepeatsCommit: Boolean(deployment.version && commitShort && deployment.version === commitShort),
-    /** /mcp takes POST from AI apps; a plain GET answers 401 or 405, which still proves it is serving. */
-    mcpRefusesGet: Boolean(mcp?.ok && (mcp.status === 401 || mcp.status === 405)),
+    /** /mcp takes POST; a 405 to the probe's GET means the route answered and refused the method. */
+    mcpRefusesGet: mcp?.status === 405,
     mcpStatus: mcp?.status ?? null,
   };
 }

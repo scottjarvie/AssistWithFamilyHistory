@@ -5,7 +5,7 @@ import { healthNotes } from "./adminDisplay";
 /**
  * The shared Health view with Family History's plain words: one short commit instead of a
  * repeated Version, no "Deployed: Never" when the time simply isn't recorded, and why /mcp
- * answers 405 to the probe. The rows are hidden by family-history-admin.css from these flags.
+ * answers 405 to the probe's GET. The rows are hidden by family-history-admin.css from these flags.
  */
 export function AdminHealthReport({ data, now }: { data: AdminHealthData; now?: number }) {
   const notes = healthNotes(data.deployment, data.uptime);
@@ -19,8 +19,8 @@ export function AdminHealthReport({ data, now }: { data: AdminHealthData; now?: 
         )}
         {notes.mcpRefusesGet ? (
           <li>
-            Uptime: <code>/mcp</code> answering {notes.mcpStatus} is expected and counts as up. The probe sends a plain
-            GET; AI apps talk to <code>/mcp</code> with POST, so any answer below 500 proves it is serving.
+            Uptime: <code>/mcp</code> answering 405 is the expected reply to the probe. The route answered; GET is
+            refused because the endpoint takes POST. This does not test a POST.
           </li>
         ) : null}
       </ul>
