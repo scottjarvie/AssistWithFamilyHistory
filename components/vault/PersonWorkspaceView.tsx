@@ -20,6 +20,7 @@ import { storyOpening } from "@/lib/stories/excerpt";
 import { FindList } from "@/components/records/FindList";
 import { projectSourceRows } from "@/lib/vault/sourceSummary";
 import { groupClaims } from "@/lib/vault/claimGroups";
+import { eventSourceCounts, migrationPath, placeRoleGroups, type LifeEvent, type LifeFact, type LifePlace } from "@/lib/vault/lifePlaces";
 type ClaimRow = { _id: string; sourceId?: string; importKey?: string; factType: string; label: string; value: string; date?: string; place?: string; confidence: "high" | "medium" | "low"; confidenceScore?: number; confidenceBasis?: string; status: string; conflictReason?: string };
 import { PersonSourcesList } from "@/components/vault/PersonSourcesList";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
@@ -192,6 +193,21 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   )}
           </WorkspaceSection>
   );
+  const lifeEvents = workspace.timeline as LifeEvent[];
+  const lifePath = migrationPath(lifeEvents);
+  const placeGroups = placeRoleGroups(lifeEvents, workspace.places as LifePlace[]);
+  const placeTotal = new Set(placeGroups.flatMap(group => group.places.map(place => place.key))).size;
+  const placeRow = (place: (typeof placeGroups)[number]["places"][number], role?: string) => place.placeId ? <SafeLink href={`/app/places/${place.placeId}`} className="group flex min-h-11 items-center gap-3 py-2">
+      <span className="min-w-0 flex-1 font-medium text-foreground group-hover:underline">{place.label}</span>
+      {role ? <span className="shrink-0 text-xs text-muted-foreground">{role}</span> : null}
+      {place.years.length ? <span className="figure shrink-0 text-xs text-muted-foreground">{place.years.join(", ")}</span> : null}
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </SafeLink> : <div className="flex min-h-11 items-center gap-3 py-2">
+      <span className="min-w-0 flex-1 text-foreground">{place.label}</span>
+      {role ? <span className="shrink-0 text-xs text-muted-foreground">{role}</span> : null}
+      {place.years.length ? <span className="figure shrink-0 text-xs text-muted-foreground">{place.years.join(", ")}</span> : null}
+      <span title="Written on the record but not linked to a place record yet" className="shrink-0 rounded-full border border-dashed border-pencil px-2 py-0.5 text-[11px] text-muted-foreground">Not linked</span>
+    </div>;
   const firstConflict = sourceFacts.findIndex(fact => fact.status === "conflict");
   const sections:RecordSection[] = [{id:"sources",label:"Sources",count:workspace.sources.length,hint:"Records you import or upload for this person",updatedAt:latestUpdate(workspace.sources.map(row=>row.source)),content:<div className="min-w-0">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -282,7 +298,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   description="Imported sources usually create timeline moments automatically. If this stays empty, review the sources and place mentions for missing event clues."
                 />
               ) : (
-                <><p className="mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">Undated events show a dash and a grey dot instead of a year, and they do not count toward gaps. When 15 years or more pass between two dated events, the timeline marks a research gap there.</p><LifeTimeline events={workspace.timeline as TimelineEvent[]} /></>
+                <><p className="mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">Undated events show a dash and a grey dot instead of a year, and they do not count toward gaps. When 15 years or more pass between two dated events, the timeline marks a research gap there.</p><LifeTimeline events={workspace.timeline as TimelineEvent[]} birth={workspace.person.birth?.date} sourceCounts={eventSourceCounts(workspace.timeline as LifeEvent[], sourceFacts as unknown as LifeFact[])} /></>
               )}
           </WorkspaceSection>
         </div>},
@@ -333,8 +349,17 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             </WorkspaceSection>
           ) : null}
         </div>},
-{id:"places",label:"Places",count:workspace.places.length,hint:"Birth, marriage and burial places linked to a place record",updatedAt:latestUpdate(workspace.places),content:<div className="">
-            {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).length === 0 ? (
+{id:"places",label:"Places",count:placeTotal,detail:placeTotal?`${workspace.places.length} linked to place records`:undefined,hint:"Birth, marriage and burial places linked to a place record",updatedAt:latestUpdate(workspace.places),content:<div className="">
+            {lifePath.length > 1 ? <div className="mb-5">
+              <h3 className="font-sans text-sm font-semibold text-foreground">Life path</h3>
+              <ol aria-label="Places in life order" className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm">
+                {lifePath.map((stop, index) => <li key={`${stop.place}-${stop.year}`} className="inline-flex items-center gap-1.5">
+                  {index > 0 ? <span aria-hidden="true" className="text-muted-foreground">→</span> : null}
+                  <span className="inline-flex items-baseline gap-1.5 rounded-full border border-border bg-card px-2.5 py-1"><span className="text-foreground">{stop.place}</span><span className="figure text-xs text-muted-foreground">{stop.year}</span></span>
+                </li>)}
+              </ol>
+            </div> : null}
+            {placeGroups.length === 0 ? (
               <EmptyWorkspaceState
                 title="No linked places yet"
                 description="This tab lists place records linked to this person. Birthplaces and other places shown in the sidebar are text from the record until a source or memory mention links them to a place record. Open Places to find or review a place, then link it from a source."
@@ -342,13 +367,16 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 actionLabel="Open Places"
               />
             ) : (
-              <FindList noun="place" rows={(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => ({ key: place._id, text: `${place.fullName ?? ""} ${place.name ?? ""}`, content: (
-                <SafeLink href={`/app/places/${place._id}`} className="group flex min-h-11 items-center gap-3 py-2">
-                  <span className="min-w-0 flex-1 font-medium text-foreground group-hover:underline">{place.fullName || place.name || "Unknown place"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{statusLabel(place.type || "place")}</span>
-                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                </SafeLink>
-              ) }))} />
+              <div className="space-y-5">
+                {/* Past eight places, one "Find a place" list (FindList's threshold) with each row's role; otherwise grouped by role. */}
+                {placeGroups.reduce((total, group) => total + group.places.length, 0) > 8 ? <FindList noun="place" rows={placeGroups.flatMap(group => group.places.map(place => ({ key: `${group.id}-${place.key}`, text: `${place.label} ${place.names.join(" ")} ${group.label} ${place.years.join(" ")}`, content: placeRow(place, group.label) })))} /> : placeGroups.map(group => <section key={group.id} aria-labelledby={`places-${group.id}`}>
+                  <h3 id={`places-${group.id}`} className="border-b border-border pb-1.5 font-sans text-sm font-semibold text-foreground">{group.label}</h3>
+                  <ul className="divide-y divide-border-subtle">
+                    {group.places.map(place => <li key={place.key}>{placeRow(place)}</li>)}
+                  </ul>
+                </section>)}
+                {!(workspace.places as unknown[]).length ? <p className="text-sm text-muted-foreground">None of these places is linked to a place record yet. <SafeLink href="/app/places" className="text-primary underline underline-offset-2">Open Places</SafeLink> to find one and link it.</p> : null}
+              </div>
             )}
         </div>},
 {id:"memories",label:"Memories",count:media.length,hint:"Photos, letters, journals and recordings",updatedAt:latestUpdate(media),content:<div className="space-y-4">
