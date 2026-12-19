@@ -17,15 +17,21 @@
  */
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { shouldClaimProPass, type ProPassClaimAttempt } from "@/lib/proPasses/claimGate";
+import { readAttempt, shouldClaimProPass, type ProPassClaimAttempt } from "@/lib/proPasses/claimGate";
 
 let lastAttempt: ProPassClaimAttempt | null = null;
 let inFlight = false;
 
 function tryClaim(accountId: string) {
   const now = Date.now();
-  if (!shouldClaimProPass({ accountId, last: lastAttempt, inFlight, now })) return;
+  const key = "awf.pass-check." + accountId;
+  let last = lastAttempt;
+  try {
+    last = readAttempt(sessionStorage.getItem(key), accountId, now) ?? last;
+  } catch { /* Storage may be disabled. Keep the in-memory throttle. */ }
+  if (!shouldClaimProPass({ accountId, last, inFlight, now })) return;
   lastAttempt = { accountId, at: now };
+  try { sessionStorage.setItem(key, String(now)); } catch { /* Memory only. */ }
   inFlight = true;
   void fetch("/api/usage-limits/claim-pro-pass", { method: "POST", cache: "no-store" })
     .catch(() => undefined) // The next navigation or return to the tab tries again.

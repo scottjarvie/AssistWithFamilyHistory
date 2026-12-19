@@ -1,7 +1,7 @@
 "use client";
 import { EvidenceDecisions, type EvidenceDecisionPage } from "./EvidenceDecisions";
 import type { SourcedLinkPromotionActions } from "./PromoteSourcedLinksPanel";
-import { promoteSourcedFamilyLinks, undoSourcedFamilyLinkPromotions } from "@/app/app/queue/actions";
+import { previewSourcedFamilyLinks, promoteSourcedFamilyLinks, undoSourcedFamilyLinkPromotions } from "@/app/app/queue/actions";
 import {queueIdentity} from "@/lib/queue/identity";
 import {QueueReview,QueueOrigin} from "./QueueReview";
 
@@ -96,7 +96,7 @@ import type { loadInitialWebsiteQueue } from "@/lib/queue/websiteReads";
 import {QUEUE_SORTS,normalizeQueueFilters,previewQueueFacets,queueMatchesView,type QueueFilterInput,type QueueFilters} from "@/lib/queue/viewFilters";
 import {queueSnapshot,initialQueueSnapshot,subscribeQueueURL,navigateQueue,closeQueueSelection} from "@/lib/queue/navigation";
 
-const promotionActions: SourcedLinkPromotionActions = { promote: promoteSourcedFamilyLinks, undo: undoSourcedFamilyLinkPromotions };
+const promotionActions: SourcedLinkPromotionActions = { preview: previewSourcedFamilyLinks, promote: promoteSourcedFamilyLinks, undo: undoSourcedFamilyLinkPromotions };
 
 type QueueProblem = {
   title: string;

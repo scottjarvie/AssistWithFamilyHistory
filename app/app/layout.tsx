@@ -22,6 +22,8 @@ import { AppFamilyRow } from "@/components/layout/FamilyRow";
 import { AppTopBar } from "@/components/layout/AppTopBar";
 import { QueueNavCountsProvider } from "@/components/queue/QueueNavCounts";
 import { VaultOwnerProvider } from "@/components/layout/VaultOwnerContext";
+import { cookies } from "next/headers";
+import { VAULT_PREVIEW_COOKIE } from "@/lib/vault/constants";
 import { GuestVaultMigrationGate } from "@/components/layout/GuestVaultMigrationGate";
 import { ProPassClaimGate } from "@/components/layout/ProPassClaimGate";
 import { SafeLink } from "@/components/layout/SafeLink";
@@ -66,7 +68,7 @@ export default async function AppLayout({
           ClerkProvider), and guest->signed-in migration is meaningless without
           auth. Mounting it unconditionally crashed env-less prerenders (CI build)
           and would crash any Clerk-disabled deploy at runtime. */}
-      {isClerkEnabled() && !localPublicAuthEnabled() && <GuestVaultMigrationGate />}
+      {isClerkEnabled() && !localPublicAuthEnabled() && (await cookies()).has(VAULT_PREVIEW_COOKIE) && <GuestVaultMigrationGate />}
       {/* Binds a friend or tester Pro pass given by email to this account. */}
       {accessContext.mode === "user" && <ProPassClaimGate accountId={accessContext.vaultOwnerId} />}
       <main className="min-h-screen min-w-0 overflow-x-clip flex flex-col md:ml-64">

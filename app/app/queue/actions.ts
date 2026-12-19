@@ -1,4 +1,5 @@
 "use server";
+import { previewBatch } from "@/lib/queue/decisionPreview";
 import { revalidatePath } from "next/cache";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -9,6 +10,13 @@ import { getVaultAccessContext } from "@/lib/vault/server";
 const PROMOTION_PAGE_SIZE = 8;
 /** One click reviews at most this many proposed-link pages (8 links each), so a large vault never times out. */
 const MAX_PAGES_PER_CLICK = 25;
+
+export async function previewSourcedFamilyLinks(cursor: string | null) {
+  const { vaultOwnerId } = await getVaultAccessContext();
+  const client = await getAuthedConvexClient();
+  return previewBatch(cursor, MAX_PAGES_PER_CLICK, next =>
+    client.action(api.atlasReads.getPromotableProposedRelationshipPage, { vaultOwnerId, cursor: next }));
+}
 
 export type SourcedLinkPromotionResult = {
   promotedCount: number;
