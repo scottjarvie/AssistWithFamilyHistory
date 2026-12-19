@@ -70,3 +70,32 @@ export function getStoryTitle(personName: string, mode: StoryWriterMode) {
   const modeTitle = STORY_WRITER_MODES[mode].title;
   return `${personName} — ${modeTitle}`;
 }
+
+/**
+ * What Story Writer tells the person when in-app generation is blocked.
+ * While media or memory review is outstanding, nothing points the copied
+ * prompt (which carries the whole context pack) at an outside AI tool.
+ */
+export function getStoryWriterGuidance({ living, reviewCount }: { living: boolean; reviewCount: number }) {
+  const reviewOutstanding = reviewCount > 0;
+  const reviewPhrase = `${reviewCount}${reviewCount >= 12 ? "+" : ""} media or memory ${
+    reviewCount === 1 ? "item needs" : "items need"
+  } review`;
+  const generationBlockedReason =
+    living && reviewOutstanding
+      ? `this person is marked living, and ${reviewPhrase}`
+      : living
+        ? "this person is marked living"
+        : reviewOutstanding
+          ? reviewPhrase
+          : null;
+  const manualHint = !living
+    ? null
+    : reviewOutstanding
+      ? "Write the draft yourself for now. Don't paste a copied prompt into an outside AI until the review is done, because it would carry those items."
+      : "Write the draft yourself or with a copied prompt.";
+  const copyGuidance = reviewOutstanding
+    ? "While review is outstanding, write the draft yourself and save it here. Finish the review in Memories before you paste a copied prompt into any AI tool."
+    : "If you don't want to use in-app generation, copy the prompt, run it in your preferred AI tool, then paste the result here and save it back into the vault.";
+  return { reviewOutstanding, generationBlockedReason, manualHint, copyGuidance };
+}

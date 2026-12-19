@@ -164,12 +164,25 @@ test("CopyPrompt shows the whole prompt, a 44 px copy button and a live status",
   assertCleanMarkup(markup, "CopyPrompt");
   assert.ok(markup.includes(text));
   assert.match(markup, /<pre[^>]*class="[^"]*bg-surface-2[^"]*text-ink/);
-  // Corner copy icon (Laws 18 and 30): named for the prompt, 44 px from the kit's icon button.
-  assert.match(markup, /<button[^>]*aria-label="Copy prompt"/);
-  assert.match(markup, /class="awk-iconbtn/);
+  // Labelled copy button (icon + word), 44 px, named for the prompt; readable sans text, not tiny mono.
+  assert.match(markup, /<button[^>]*class="[^"]*min-h-11[^"]*"[^>]*aria-label="Copy prompt"[^>]*>[\s\S]*?Copy prompt<\/button>/);
+  assert.match(markup, /<pre[^>]*class="[^"]*font-sans/);
+  assert.doesNotMatch(markup, /font-mono/);
+  assert.match(markup, /aria-pressed="false"[^>]*>[\s\S]*?Larger text/);
   assert.match(markup, /role="status"/);
   const source = readFileSync("app/app/library/CopyPrompt.tsx", "utf8");
   assert.ok(source.includes("navigator.clipboard.writeText(text)") && source.includes("Copy the selected prompt."), "Clipboard fallback must stay");
+});
+
+test("playbook scope reads the tools in plain words", async () => {
+  const { promptScope, joinPlain } = await import("../app/app/library/promptScope");
+  const scope = promptScope(["family_history_get_context", "family_history_save_story_work"], "1. Read.\n2. Write.");
+  assert.deepEqual(scope, { reads: ["one person's records"], saves: ["a private story draft"], steps: 2 });
+  assert.deepEqual(promptScope(["family_history_get_context"], "x").saves, []);
+  assert.equal(joinPlain(["a", "b", "c"]), "a, b and c");
+  const source = readFileSync("app/app/library/page.tsx", "utf8");
+  assert.ok(source.includes("tools={prompt.tools}") && source.includes("tools={skill.tools}"));
+  assert.doesNotMatch(source, /md:grid-cols-2">\s*\{GENEALOGY_SKILLS/, "an open skill must not leave a gap beside it");
 });
 
 test("InstructionsEditor keeps every field, limit and the save action", async () => {
