@@ -14,8 +14,9 @@ me, and **how well researched** are they.
 | Line: "Gen 4 · 2× great-grandmother" | on once data exists | needs `relation` |
 | Research state: 5-step bar and label | on | yes |
 | Sources, Memories, Stories (drafts included) | on | yes |
+| Claims | on once data exists (column version 5) | needs `facts.claims` |
 | FamilySearch ID | optional | yes |
-| Claims, Timeline events, Places count | optional, offered once data exists | needs `facts` |
+| Timeline events, Places count | optional, offered once data exists | needs `facts` |
 | Proof level | optional, offered once data exists | needs `proofLevel` |
 | Documents, Imports, Last import (UTC) | optional (legacy, rarely filled) | yes |
 | Last updated (UTC) | optional, offered once data exists | needs `updatedAt` |
@@ -49,6 +50,7 @@ optional, so they can ship one at a time:
 | `facts.claims`, `facts.events`, `facts.places` | counts of sourceFacts, personEvents and distinct places | |
 | `proofLevel` | the person's proof standing | |
 | `updatedAt` | `person.updatedAt` | |
+| `portrait` `{mediaId, alt?}` | the person's reviewed portrait memory | Never a signed URL: the row loads `/api/media/[id]/file?rendition=tiny`, which checks the session. Leave it out for living or unreviewed people. |
 
 Server sorting (`peopleSort` in `convex/peopleExplorer.ts`) still covers only
 the original keys, so the new columns are not sortable until a sort key is

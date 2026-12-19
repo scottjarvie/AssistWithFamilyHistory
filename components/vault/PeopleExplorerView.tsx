@@ -8,7 +8,7 @@ import { FolioIcon } from "@/components/icons/FolioIcon";
 import { Button } from "@/components/ui/button";
 import { CollectionFilters } from "@/components/collections/CollectionFilters";
 import { CollectionWorkspace, type CollectionColumn } from "@/components/collections/CollectionWorkspace";
-import { RESEARCH_STATES, compactLifespan, familySearchId, hasPlaces, lifespanSortValue, lifespanText, placesText, researchLabel, researchStep, type PeopleRow } from "@/lib/vault/peopleColumns";
+import { RESEARCH_STATES, compactLifespan, familySearchId, hasPlaces, portraitSrc, lifespanSortValue, lifespanText, placesText, researchLabel, researchStep, type PeopleRow } from "@/lib/vault/peopleColumns";
 import type { ListGap } from "@/lib/collections/serverList";
 
 export type PeopleExplorerRow = PeopleRow;
@@ -29,7 +29,7 @@ const plural = (one: string, many: string) => (n?: number) => n === 1 ? one : ma
  * `introducedVersion`: the version a column first appeared in; older saved views gain it once.
  */
 /** The newest introducedVersion or optionalSince below; saved views record it. */
-const COLUMN_VERSION = 4;
+const COLUMN_VERSION = 5;
 const columns: (CollectionColumn<PeopleExplorerRow> & { when?: (row: PeopleExplorerRow) => boolean })[] = [
   { key: "name", label: "Name", sortOnly: true, render: (p) => p.displayName, sortValue: (p) => p.displayName },
   { key: "lifespan", introducedVersion: 2, label: "Lifespan", compactLabel: "", compactRender: compactLifespan, render: lifespanText, sortValue: lifespanSortValue },
@@ -39,8 +39,8 @@ const columns: (CollectionColumn<PeopleExplorerRow> & { when?: (row: PeopleExplo
   { key: "sources", numeric: true, compactLabel: p => plural("source", "sources")(p.stats.sources), label: "Sources", render: (p) => p.stats.sources, sortValue: (p) => p.stats.sources },
   { key: "memories", numeric: true, width: 104, compactLabel: p => plural("memory", "memories")(p.stats.memories), label: "Memories", render: (p) => p.stats.memories, sortValue: (p) => p.stats.memories },
   { key: "stories", numeric: true, compactLabel: p => plural("story", "stories")(p.stats.stories), label: "Stories, drafts included", headerLabel: "Stories", render: (p) => p.stats.stories, sortValue: (p) => p.stats.stories },
+  { key: "claims", introducedVersion: 5, when: p => p.facts?.claims !== undefined, numeric: true, label: "Claims", compactLabel: p => plural("claim", "claims")(p.facts?.claims), render: p => count(p.facts?.claims) },
   { key: "fsId", introducedVersion: 3, optionalSince: 3, label: "FamilySearch ID", headerLabel: "FS ID", compactLabel: "", render: p => familySearchId(p) ?? "—", compactRender: p => familySearchId(p) ?? null },
-  { key: "claims", introducedVersion: 3, optionalSince: 3, when: p => p.facts?.claims !== undefined, numeric: true, label: "Claims", compactLabel: p => plural("claim", "claims")(p.facts?.claims), render: p => count(p.facts?.claims) },
   { key: "events", introducedVersion: 3, optionalSince: 3, when: p => p.facts?.events !== undefined, numeric: true, label: "Timeline events", headerLabel: "Events", compactLabel: p => plural("event", "events")(p.facts?.events), render: p => count(p.facts?.events) },
   { key: "placeCount", introducedVersion: 3, optionalSince: 3, when: p => p.facts?.places !== undefined, numeric: true, label: "Places count", headerLabel: "Places", compactLabel: p => plural("place", "places")(p.facts?.places), render: p => count(p.facts?.places) },
   { key: "proof", introducedVersion: 3, optionalSince: 3, when: p => Boolean(p.proofLevel), label: "Proof level", compactLabel: "proof", render: p => p.proofLevel ?? "—" },
@@ -85,6 +85,11 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
         { key: "living", label: "Living status", value: livingStatus },
         { key: "state", label: "Research state", value: (p) => p.researchStatus.replace(/_/g, " ") },
       ]}
+      // The best photo of the person when the backend sends one; otherwise the archive mark.
+      // eslint-disable-next-line @next/next/no-img-element -- signed private media URL; next/image cannot optimise it
+      imageSlot={(p) => { const src = portraitSrc(p.portrait); return src ? <img src={src} alt="" loading="lazy" className="size-full rounded-sm object-cover" onError={e => { e.currentTarget.hidden = true; }} /> : null; }}
+      // Names wrap on phones instead of being cut to "TEST · Eliza…".
+      fullIdentity
       rowKey={(p) => String(p._id)} rowTitle={(p) => p.displayName} rowHref={(p) => `/app/people/${p.routeId}`}
       renderIdentity={(p) => { const pid = familySearchId(p); return <><span className="block font-sans text-lg font-semibold leading-tight text-foreground [overflow-wrap:anywhere]">{p.displayName}</span><span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">{pid && <span className="rounded border border-border px-1.5 font-mono text-[11px] leading-5" title="FamilySearch ID"><span className="sr-only">FamilySearch ID </span>{pid}</span>}<span className={`inline-flex items-center gap-1 ${p.living && !p.livingStatusUnknown ? "text-annotation" : ""}`}><span aria-hidden="true" className={`size-1.5 rounded-full ${p.living && !p.livingStatusUnknown ? "bg-annotation" : p.livingStatusUnknown ? "border border-muted-foreground" : "bg-muted-foreground/60"}`}/>{livingStatus(p)}</span></span></>; }}
       // Only someone with no source at all still needs the "starting statement" reminder.
