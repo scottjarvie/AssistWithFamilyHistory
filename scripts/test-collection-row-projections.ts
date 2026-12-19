@@ -14,6 +14,23 @@ test("Older saved People views retain lifespan/state moved out of identity, whil
  assert.deepEqual(resolveCollectionColumns(columns),["lifespan","state","sources","documents"]);
 });
 
+test("Optional columns start off, are switched off once in older saved views, and stay on when picked again",()=>{
+ const columns=[{key:"lifespan"},{key:"sources"},{key:"imports",optionalSince:3},{key:"places",introducedVersion:3,optionalSince:3}];
+ assert.deepEqual(resolveCollectionColumns(columns),["lifespan","sources"]);
+ assert.deepEqual(resolveCollectionColumns(columns,["lifespan","sources","imports"],2),["lifespan","sources"]);
+ assert.deepEqual(resolveCollectionColumns(columns,["sources","imports"],3),["sources","imports"]);
+ assert.deepEqual(resolveCollectionColumns(columns,["sources"],2),["sources"]);
+});
+
+test("A trimmed older view keeps the optional columns it still picks; filters never erase saved picks",()=>{
+ const columns=[{key:"lifespan"},{key:"sources"},{key:"memories"},{key:"documents",optionalSince:3},{key:"places",introducedVersion:4},{key:"claims",introducedVersion:5}];
+ // The user hid Memories but kept Documents: that is a real choice, so Documents stays.
+ assert.deepEqual(resolveCollectionColumns(columns,["lifespan","sources","documents"],2),["lifespan","sources","documents","places","claims"]);
+ // A view saved at 4 that hid Places keeps it hidden, and gains Claims once.
+ assert.deepEqual(resolveCollectionColumns(columns,["lifespan","sources","memories"],4),["lifespan","sources","memories","claims"]);
+ assert.deepEqual(resolveCollectionColumns(columns,["lifespan","sources","memories"],5),["lifespan","sources","memories"]);
+});
+
 test("Every new collection projects visible fields without notes, evidence internals or storage references",()=>{
  const extra={notes:"PRIVATE_note",vaultOwnerId:"PRIVATE_owner",metadata:"PRIVATE_meta",artifactPaths:"PRIVATE_path",creationProvenance:{actorKind:"chosen_ai",actorId:"PRIVATE_actor",operationId:"PRIVATE_op",method:"mcp",recordedAt:10}};
  const place=projectPlaceRow({_id:"place",fullName:"Synthetic Town",type:"city",stats:{events:2,citations:3,media:4},...extra} as unknown as Parameters<typeof projectPlaceRow>[0]);

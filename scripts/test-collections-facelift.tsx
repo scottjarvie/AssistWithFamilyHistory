@@ -175,3 +175,24 @@ test("an unfinished search says so instead of claiming nothing matches", () => {
   assert.doesNotMatch(finished, /Nothing found in the part searched so far/);
   assert.match(finished, /No stories match/i);
 });
+
+test("People columns: saved date text fills lifespan, sourced people lose the starting-statement note, legacy columns start off", () => {
+  const eliza: PeopleExplorerRow = {
+    _id: "eliza", routeId: "TEST-ELZ1", displayName: "TEST Eliza Spurdle", living: false, researchStatus: "thorough",
+    stats: { sources: 59, documents: 0, memories: 4, stories: 1, imports: 0 }, latestImport: null,
+    creationProvenance: { evidenceStatus: "unsourced" },
+    birth: { date: { original: "14 September 1823" }, place: "Bettiscombe, Dorset, England" },
+    death: { date: { original: "14 January 1909", recorded: true }, place: "Salt Lake City, Salt Lake, Utah, United States" },
+  };
+  const markup = html(<PeopleExplorerView people={[eliza]} firstStartEligible={false} loadMoreHref={null} preferenceKey="test.people.columns" />);
+  const text = textContent(markup);
+  assert.match(text, /1823–1909/);
+  assert.doesNotMatch(text, /Dates unknown/);
+  assert.match(text, /Bettiscombe, Dorset → Salt Lake City, Salt Lake/);
+  assert.match(text, /TEST-ELZ1/);
+  assert.doesNotMatch(text, /Starting statement needs a source/);
+  assert.doesNotMatch(text, /Never imported/);
+  // Columns with no data in any loaded row are not offered at all.
+  const bare = textContent(html(<PeopleExplorerView people={people} firstStartEligible={false} loadMoreHref={null} preferenceKey="test.people.bare" />));
+  assert.doesNotMatch(bare, /Timeline events|Proof level|\bLine\b/);
+});
