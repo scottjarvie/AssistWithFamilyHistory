@@ -17,7 +17,7 @@ export async function previewBatch(cursor: string | null, pages: number, read: (
 type Memory = Parameters<typeof mediaCardPreview>[0] & {
   mediaState?: string;
   familySearchUrl?: string;
-  externalOriginal?: {canonicalUrl: string};
+  externalOriginal?: {canonicalUrl?: string};
 };
 
 export function memoryLinks(item: Memory): { memoryHref?: string; thumbnail?: string } {
