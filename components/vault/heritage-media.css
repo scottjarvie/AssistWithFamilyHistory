@@ -19,6 +19,21 @@
   height: 9rem;
   object-fit: cover;
 }
+.exhibit-trigger img:not([data-loaded="true"]),
+.media-preview-img:not([data-loaded="true"]) {
+  background: linear-gradient(90deg, var(--muted) 30%, var(--secondary) 50%, var(--muted) 70%) 0 0 / 300% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .exhibit-trigger img:not([data-loaded="true"]),
+  .media-preview-img:not([data-loaded="true"]) {
+    animation: exhibit-shimmer 1.4s linear infinite;
+  }
+}
+@keyframes exhibit-shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
 .exhibit-trigger svg {
   width: 2.25rem;
   height: 2.25rem;
@@ -43,6 +58,16 @@ html:has(.heritage-viewer[open]) {
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
+}
+.heritage-viewer[data-expanded="true"] {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+}
+.heritage-viewer[data-expanded="true"] .exhibit-stage {
+  height: calc(100dvh - 11.5rem);
 }
 .heritage-viewer::backdrop {
   background: rgb(12 14 11 / 0.87);
@@ -74,27 +99,37 @@ html:has(.heritage-viewer[open]) {
   color: #f7f1df;
 }
 .photo-scroll {
+  display: grid;
+  grid-template: 100% / 100%;
   width: 100%;
   height: 100%;
   overflow: auto;
   touch-action: pan-y pinch-zoom;
 }
+.photo-scroll > * {
+  grid-area: 1 / 1;
+}
 .photo-scroll img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform-origin: top left;
+}
+.exhibit-loading {
+  place-self: center;
+  font-size: 0.875rem;
+  opacity: 0.8;
+}
+.photo-scroll:has(img[data-loaded="true"]) .exhibit-loading {
+  display: none;
 }
 .photo-scroll[data-zoom="true"] {
   touch-action: auto;
 }
+/* 2× grows the picture's box instead of transforming it, so the scroll area
+   matches the picture and the viewer can centre it. */
 .photo-scroll[data-zoom="true"] img {
-  transform: scale(2);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .photo-scroll img {
-    transition: transform 0.18s ease-out;
-  }
+  width: 200%;
+  height: 200%;
 }
 .exhibit-stage[data-kind="audio"] {
   height: auto;

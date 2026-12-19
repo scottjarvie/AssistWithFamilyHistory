@@ -15,6 +15,15 @@ import { PlaceLocatorMap } from "./PlaceLocatorMap";
 
 export type { PlaceWorkspace };
 
+const FINISHED: Record<PlaceSection, string> = {
+  people: "everyone linked to this place is listed above.",
+  events: "every event at this place is listed above.",
+  sources: "every linked source is listed above.",
+  context: "every saved context entry is listed above.",
+  research: "all research activity for this place is listed above.",
+  media: "every accepted media link is listed above.",
+};
+
 function FirstPlaceSectionPage({
   section,
   load,
@@ -84,6 +93,21 @@ export function PlaceWorkspaceView({
   const [error, setError] = useState("");
   const [mentions, setMentions] = useState<Awaited<ReturnType<typeof loadPlaceMentions>> | null>(null);
   const [mentionBusy, setMentionBusy] = useState(false);
+  // The context-report disclosure stays mounted (an unsaved draft survives);
+  // the aside link only unfolds it, now or as soon as the Research panel mounts.
+  const reportDetails = useRef<HTMLDetailsElement | null>(null);
+  const reportRequested = useRef(false);
+  const attachReport = useCallback((el: HTMLDetailsElement | null) => {
+    reportDetails.current = el;
+    if (el && reportRequested.current) {
+      el.open = true;
+      reportRequested.current = false;
+    }
+  }, []);
+  const requestReport = () => {
+    if (reportDetails.current) reportDetails.current.open = true;
+    else reportRequested.current = true;
+  };
   const alive = useRef(true);
 
   useEffect(() => {
@@ -142,8 +166,16 @@ export function PlaceWorkspaceView({
     }
   };
 
+  // When the last batch arrives the button goes away; say so, so an empty
+  // final batch never reads as "keep going" with nothing to press.
   const loadMoreButton = (section: PlaceSection) =>
-    pages[section]?.isDone === false ? (
+    pages[section]?.isDone ? (
+      pages[section].page.length ? (
+        <p role="status" className="mt-4 text-xs text-muted-foreground">
+          Finished checking: {FINISHED[section]}
+        </p>
+      ) : null
+    ) : pages[section]?.isDone === false ? (
       <button
         type="button"
         className="mt-4 inline-flex min-h-11 items-center rounded-md border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
@@ -224,7 +256,7 @@ export function PlaceWorkspaceView({
   const people = (
     <WorkspaceSection
       title="Linked people"
-      description={`${peopleRows.length} loaded. These are loaded people, not a place-wide total. Birth/death matches are followed by event participants; Load more continues through both.`}
+      description={`${peopleRows.length} loaded so far, not a place-wide total. Births and deaths here come first, then people named in events here.`}
     >
       {peopleRows.length > 0 ? (
         <ul className="divide-y divide-border-subtle border-t border-border-subtle">
@@ -244,7 +276,9 @@ export function PlaceWorkspaceView({
         </ul>
       ) : (
         <p className="border-t border-border-subtle pt-4 text-sm text-muted-foreground">
-          No people in this loaded batch. Continue to check event participants.
+          {pages.people?.isDone
+            ? "No person in your vault has a birth, death or event linked to this place yet. People may still have lived here; link their events to see them."
+            : "No people in this batch yet. Load more to keep checking event participants."}
         </p>
       )}
       {loadMoreButton("people")}
@@ -337,20 +371,7 @@ export function PlaceWorkspaceView({
 
   const research = (
     <div className="space-y-8">
-      <WorkspaceSection title="Add context report">
-        <div className="border-t border-border-subtle pt-4">
-          <ContextReportForm
-            placeId={String(place._id)}
-            placeName={place.fullName || place.name}
-            startYear={header.firstYear ?? undefined}
-            endYear={header.lastYear ?? undefined}
-            readonlyPreview={readonlyPreview}
-          />
-        </div>
-      </WorkspaceSection>
-
       <WorkspaceSection
-        className="border-t border-border-subtle pt-6"
         title="Place research activity"
         description={`${header.totals.research} entries in this place · ${researchRows.length} loaded`}
       >
@@ -383,6 +404,35 @@ export function PlaceWorkspaceView({
         )}
         {loadMoreButton("research")}
       </WorkspaceSection>
+      {/* On demand: the long form stays folded until asked for. The aside's
+          "Add context report" link unfolds this same element, keeping any draft. */}
+      <details
+        id="place-context-report"
+        className="group border-t border-border-subtle pt-4"
+        ref={attachReport}
+      >
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+          <span>
+            <span className="block text-xl font-semibold text-foreground">Add context report</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">
+              Write up local history for this place, with sources, claims and story cautions.
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground">
+            <span className="group-open:hidden">Open form</span>
+            <span className="hidden group-open:inline">Hide form</span>
+          </span>
+        </summary>
+        <div className="pt-4">
+          <ContextReportForm
+            placeId={String(place._id)}
+            placeName={place.fullName || place.name}
+            startYear={header.firstYear ?? undefined}
+            endYear={header.lastYear ?? undefined}
+            readonlyPreview={readonlyPreview}
+          />
+        </div>
+      </details>
     </div>
   );
 
@@ -561,6 +611,12 @@ export function PlaceWorkspaceView({
           <SafeAnchor
             className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline"
             href="#record-section-research"
+            // RecordSections swallows record-link clicks in the capture phase,
+            // so ask for the form on press (pointer or Enter) instead.
+            onPointerDown={requestReport}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") requestReport();
+            }}
           >
             Add context report
           </SafeAnchor>
