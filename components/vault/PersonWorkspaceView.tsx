@@ -23,6 +23,7 @@ import { groupClaims } from "@/lib/vault/claimGroups";
 import { eventSourceCounts, migrationPath, placeRoleGroups, type LifeEvent, type LifeFact, type LifePlace } from "@/lib/vault/lifePlaces";
 type ClaimRow = { _id: string; sourceId?: string; importKey?: string; factType: string; label: string; value: string; date?: string; place?: string; confidence: "high" | "medium" | "low"; confidenceScore?: number; confidenceBasis?: string; status: string; conflictReason?: string };
 import { PersonSourcesList } from "@/components/vault/PersonSourcesList";
+import { ResearchBoard, type BoardLogEntry, type BoardTask } from "@/components/vault/ResearchBoard";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
@@ -427,29 +428,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             {storyReadiness}
           </div>
         </div>},
-{id:"research",label:"Research",hint:"Open questions and follow-up tasks",count:workspace.researchTasks.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...contextItems]),content:<div className="">
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <WorkspaceSection title="Research tasks">
-                {workspace.researchTasks.length === 0 ? (
-                  <EmptyWorkspaceState
-                    title="No research tasks yet"
-                    description="Imports and AI analysis will start creating follow-up tasks here as the vault spots unresolved questions and story opportunities."
-                  />
-                ) : (
-                  <ul className="divide-y divide-border border-y border-border">{workspace.researchTasks.map((task) => (
-                    <li key={String(task._id)} className="py-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="font-medium text-foreground">{task.title}</p>
-                        <Badge variant="secondary">{statusLabel(task.priority)}</Badge>
-                      </div>
-                      <p className="mt-1 text-sm text-muted-foreground">{task.description || task.type}</p>
-                    </li>
-                  ))}</ul>
-                )}
-            </WorkspaceSection>
-
-            <div className="self-start border-t border-border pt-3"><h2 className="text-2xl">Research log</h2><SafeAnchor href="#record-stream-research" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open research log and import stream</SafeAnchor></div>
-          </div>
+{id:"research",label:"Research",hint:"Open questions and follow-up tasks",count:workspace.researchTasks.length + workspace.researchLog.length + contextItems.length,detail:`${workspace.researchTasks.length} ${workspace.researchTasks.length===1?"task":"tasks"} · ${workspace.researchLog.length} ${workspace.researchLog.length===1?"log entry":"log entries"} · ${contextItems.length} ${contextItems.length===1?"context item":"context items"} · ${workspace.researchChecks.filter(check=>check.status==="missing"||check.status==="needs_review").length} checks need attention`,updatedAt:latestUpdate([...workspace.researchTasks,...workspace.researchLog,...contextItems]),content:<div className="">
+          <ResearchBoard tasks={workspace.researchTasks as unknown as BoardTask[]} log={workspace.researchLog as unknown as BoardLogEntry[]} />
 
           <WorkspaceSection className="mt-10" title="Research checks">
               <fieldset className="min-w-0" disabled={readonlyPreview}>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: research mutations are disabled.</p>}<ResearchChecksPanel
