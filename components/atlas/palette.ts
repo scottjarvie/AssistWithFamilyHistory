@@ -151,5 +151,18 @@ export function trustStroke(kind: TreeTrust, options: { forExport?: boolean } = 
   return { kind, stroke: options.forExport ? "#74766f" : "var(--pencil-stroke)", strokeWidth: 1, dasharray: "4 3" };
 }
 
+/**
+ * A proposed (pending-review) link: rust annotation, long dashes. Kept distinct from
+ * the grey dashed pencil of an unsourced person, so the two states never read alike.
+ */
+export function proposedStroke(options: { forExport?: boolean } = {}): TrustStroke {
+  return { kind: "pencil", stroke: options.forExport ? "#91502e" : "var(--annotation)", strokeWidth: 1.5, dasharray: "8 3" };
+}
+
+/** Outline for a tree node or connector: proposed links win over the person's own trust. */
+export function treeStroke(person: TrustPerson | null | undefined, edgeProposed = false, options: { forExport?: boolean } = {}): TrustStroke {
+  return edgeProposed && person ? proposedStroke(options) : trustStroke(treeTrust(person, edgeProposed), options);
+}
+
 /** Red-pencil colour for the conflict mark. */
 export const RED_PENCIL = { cssVar: "var(--red-pencil)", hex: "#a8322a" } as const;

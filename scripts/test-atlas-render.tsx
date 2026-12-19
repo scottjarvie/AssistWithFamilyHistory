@@ -769,7 +769,8 @@ test("the Atlas header is a compact 2-row shell: title row, one lens strip with 
   assert.match(markup, /aria-label="About Pedigree and the Atlas key"/);
   assert.match(markup, /<p>Ancestor tree you can zoom, pan and recentre\.<\/p>/);
   assert.match(markup, /Solid ink: sourced, established/);
-  assert.match(markup, /Dashed pencil: unsourced or proposed/);
+  assert.match(markup, /Grey dashed pencil: unsourced/);
+  assert.match(markup, /Rust long dash ✎: proposed link, pending review/);
   assert.match(markup, /Conflicting claims/);
   assert.match(markup, /Hearsay or family tradition/);
   for (const label of ["People", "Accepted links", "Unreviewed links", "Proposed links", "Events", "Sources"]) {

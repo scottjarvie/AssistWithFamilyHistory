@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import {
   BarChart3,
+  ChevronRight,
   Clock,
   FileSearch,
   FileText,
@@ -100,7 +101,8 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
 /** The Ink & Pencil key shared by every Atlas view. */
 const INK_AND_PENCIL_LEGEND: HelpLegendItem[] = [
   { mark: <svg viewBox="0 0 20 4" className="h-1 w-5"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" /></svg>, label: "Solid ink: sourced, established" },
-  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>, label: "Dashed pencil: unsourced or proposed" },
+  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-pencil-stroke"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>, label: "Grey dashed pencil: unsourced" },
+  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="8 3" /></svg>, label: "Rust long dash ✎: proposed link, pending review" },
   { mark: <span className="font-mono font-semibold text-destructive">≠</span>, label: "Conflicting claims" },
   { mark: <span className="font-display text-base leading-none text-muted-foreground">“”</span>, label: "Hearsay or family tradition" },
 ];
@@ -296,6 +298,32 @@ export function VisualAtlas({
     return () => window.removeEventListener("popstate", onPop);
   }, [lensBounds]);
   const stripRef = useRef<HTMLDivElement>(null);
+  const dossierRef = useRef<HTMLDivElement>(null);
+  const [dossierScroll, setDossierScroll] = useState(0);
+  useEffect(() => {
+    if (!dossierScroll) return;
+    const panel = dossierRef.current;
+    if (!panel || panel.getBoundingClientRect().top < window.innerHeight - 80) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panel.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }, [dossierScroll]);
+  const [stripEdges, setStripEdges] = useState({ start: false, end: false });
+  // Fade the strip's cut edge so a phone reader can tell more views sit sideways.
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const read = () => {
+      const max = strip.scrollWidth - strip.clientWidth;
+      setStripEdges({ start: strip.scrollLeft > 2, end: max - strip.scrollLeft > 2 });
+    };
+    read();
+    strip.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("resize", read);
+    return () => {
+      strip.removeEventListener("scroll", read);
+      window.removeEventListener("resize", read);
+    };
+  }, []);
 
   // Keep the active lens visible inside the sideways strip without scrolling the page.
   useEffect(() => {
@@ -340,6 +368,8 @@ export function VisualAtlas({
 
   const setSelectedId = (nextSelectedId: string | null) => {
     setNav({ ...current, propKey, selectedId: nextSelectedId });
+    // Full-width boards stack the dossier underneath; bring it up when it opened out of sight.
+    if (nextSelectedId && (view === "detective" || view === "xray" || view === "map")) setDossierScroll((n) => n + 1);
   };
   const toggleLab = () => {
     setNav({ ...current, propKey, labOpen: !current.labOpen });
@@ -586,6 +616,7 @@ export function VisualAtlas({
 
         {/* Row 2: one sideways lens strip — eight views, then the Lab toggle. */}
         <nav aria-label="Atlas views" data-atlas-chrome-row="lenses" className="grid min-w-0 gap-1.5">
+          <div className="relative min-w-0">
           <div
             ref={stripRef}
             data-atlas-lens-strip=""
@@ -631,6 +662,11 @@ export function VisualAtlas({
               <span className="font-mono text-[11px]">{LAB_ATLAS_VIEWS.length}</span>
             </button>
           </div>
+            <span aria-hidden="true" data-strip-fade="start" className={`pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-lg bg-gradient-to-r from-background to-transparent transition-opacity ${stripEdges.start ? "opacity-100" : "opacity-0"}`} />
+            <span aria-hidden="true" data-strip-fade="end" className={`pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end rounded-r-lg bg-gradient-to-l from-background via-background/80 to-transparent pr-0.5 text-muted-foreground transition-opacity ${stripEdges.end ? "opacity-100" : "opacity-0"}`}>
+              <ChevronRight className="size-4" />
+            </span>
+          </div>
           {labOpen && (
             <div
               id="atlas-lab-views"
@@ -668,7 +704,7 @@ export function VisualAtlas({
 
         {/* Row 3 on phones (beside the lenses on wide screens): the in-place Focus chip. */}
         <div data-atlas-chrome-row="focus" className="flex min-w-0 lg:justify-end">
-          <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} className="w-full sm:w-auto sm:max-w-md lg:w-80" />
+          <FocusPersonPicker snapshot={snapshot} focusId={focusId} onFocus={focus} className="w-full sm:w-auto sm:max-w-md lg:w-[22rem]" />
         </div>
       </header>
 
@@ -744,7 +780,7 @@ export function VisualAtlas({
             </div>
           )}
         </div>
-        <div className={`${fullWidth ? "max-w-xl" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>
+        <div ref={dossierRef} className={`${fullWidth ? "max-w-xl scroll-mt-4" : "xl:sticky xl:top-4 xl:self-start"} print:hidden`}>
           <PersonDossier snapshot={snapshot} personId={selectedId} focusId={focusId} onSelect={setSelectedId} onFocus={focus} />
         </div>
       </div>

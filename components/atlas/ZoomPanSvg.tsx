@@ -100,6 +100,7 @@ export function ZoomPanSvg({
   aspectRatio,
   children,
   toolbar,
+  controls = "overlay",
 }: {
   initialViewBox: ViewBox;
   label: string;
@@ -110,6 +111,8 @@ export function ZoomPanSvg({
   aspectRatio?: number;
   children: (zoom: number) => ReactNode;
   toolbar?: ReactNode;
+  /** "overlay" floats the zoom buttons over the canvas (maps); "bar" gives them their own strip so they never cover chart nodes. */
+  controls?: "overlay" | "bar";
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [viewBox, setViewBoxState] = useState<ViewBox>(initialViewBox);
@@ -340,7 +343,19 @@ export function ZoomPanSvg({
 
   return (
     <div className={`relative overflow-hidden rounded-lg border border-border-subtle bg-card ${className}`}>
-      <div className="absolute right-2 top-2 z-10 flex flex-col items-center gap-0.5 rounded-lg border border-border-subtle bg-card/90 p-0.5 shadow-sm backdrop-blur-sm print:hidden">
+      <div
+        data-zoom-controls={controls}
+        className={
+          controls === "bar"
+            ? "flex items-center justify-end gap-1 border-b border-border-subtle px-1.5 py-1 print:hidden"
+            : "absolute right-2 top-2 z-10 flex flex-col items-center gap-0.5 rounded-lg border border-border-subtle bg-card/90 p-0.5 shadow-sm backdrop-blur-sm print:hidden"
+        }
+      >
+        {controls === "bar" && (
+          <p data-zoom-badge="" className="mr-auto px-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+            Zoom {Math.round(zoom * 100)}%
+          </p>
+        )}
         <button type="button" onClick={() => zoomBy(1.3)} aria-label="Zoom in" className={CONTROL}>
           <Plus className="size-4" aria-hidden="true" />
         </button>
@@ -370,13 +385,13 @@ export function ZoomPanSvg({
       >
         {children(zoom)}
       </svg>
-      <p
+      {controls === "overlay" && <p
         data-zoom-badge=""
         className="pointer-events-none absolute bottom-2 left-2 rounded-sm bg-card/80 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground print:hidden"
       >
         <span className="sr-only">Zoom </span>
         {Math.round(zoom * 100)}%
-      </p>
+      </p>}
     </div>
   );
 }

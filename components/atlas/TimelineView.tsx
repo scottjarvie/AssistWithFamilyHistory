@@ -25,7 +25,7 @@ import {
 import type { AtlasEvent, AtlasPerson, AtlasSnapshot } from "@/lib/atlas/types";
 import { cn } from "@/lib/utils";
 import { evaluateYearLens, yearLensPersonPhrase } from "@/lib/atlas/yearLens";
-import { personHref, type AtlasViewProps } from "./AtlasParts";
+import { compactLifespan, personHref, type AtlasViewProps } from "./AtlasParts";
 
 export type TimelineScope = "family" | "ancestors" | "descendants";
 
@@ -967,12 +967,20 @@ export function TimelineView({
           else, to draw the timeline.
         </div>
       ) : (
+        <div className="relative min-w-0">
+        {/* Narrow screens scroll the lifespan track sideways; the fade and hint say so. */}
+        <p className="mb-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground xl:hidden">
+          Swipe the chart sideways for every decade <span aria-hidden="true">→</span>
+        </p>
+        <span aria-hidden="true" className="pointer-events-none absolute bottom-px right-px top-6 z-10 w-8 rounded-r-lg bg-gradient-to-l from-card to-transparent xl:hidden" />
         <div className="min-w-0 overflow-x-auto rounded-lg border border-border bg-card">
-          <div className="min-w-[820px] px-4 py-3">
-            <div className="grid grid-cols-[11.5rem_1fr] gap-3">
+          <div className="min-w-[820px] px-4 py-3 xl:min-w-[640px]">
+            <div className="grid grid-cols-[12.5rem_1fr] gap-3">
+              {/* The range names the lives drawn, not the padded axis (which rounds out to whole decades). */}
               <p className="self-center font-mono text-[11px] tabular-nums text-muted-foreground">
-                {timeline.rows.length} {timeline.rows.length === 1 ? "life" : "lives"} · {timeline.startYear}–
-                {timeline.endYear}
+                {timeline.rows.length} {timeline.rows.length === 1 ? "life" : "lives"} ·{" "}
+                {Math.min(...timeline.rows.map((row) => row.startYear as number))}–
+                {Math.max(...timeline.rows.map((row) => row.endYear as number))}
               </p>
               <div className="relative h-6 border-b border-border">
                 {timeline.ticks.map((year) => (
@@ -1056,7 +1064,7 @@ export function TimelineView({
                       key={row.person.id}
                       data-year-lens={yearLens ? (lensAlive ? "alive" : "dim") : undefined}
                       className={cn(
-                        "grid grid-cols-[11.5rem_1fr] items-center gap-3",
+                        "grid grid-cols-[12.5rem_1fr] items-center gap-3",
                         lensAlive && "rounded-md bg-secondary/60 ring-1 ring-edge",
                       )}
                     >
@@ -1075,13 +1083,14 @@ export function TimelineView({
                         <span className="flex items-center gap-1 truncate">
                           <span className="truncate">{row.name}</span>
                           {isProposed && (
-                            <span className="shrink-0 font-mono text-[10px] font-normal text-annotation">
-                              <span aria-hidden="true">✎ </span>proposed
+                            <span className="shrink-0 font-mono text-[11px] font-normal text-annotation" title="Proposed link, pending review">
+                              <span aria-hidden="true">✎</span>
+                              <span className="sr-only">proposed</span>
                             </span>
                           )}
                         </span>
                         <span className="block truncate font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
-                          {lifespanLabel(row.person)}
+                          {compactLifespan(row.person)}
                         </span>
                         {yearLens && <span className="sr-only">, {yearLensPersonPhrase(row.person, yearLens.year, Boolean(lensAlive))}</span>}
                       </button>
@@ -1229,6 +1238,7 @@ export function TimelineView({
               </ol>
             </div>
           </div>
+        </div>
         </div>
       )}
 
@@ -1395,7 +1405,7 @@ export function TimelineView({
                 : "No dated events are recorded for the people shown."}
             </p>
           ) : (
-            <ul className="mt-2 grid max-h-60 gap-1 overflow-y-auto">
+            <ul className="mt-2 grid max-h-60 grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto">
               {allEvents.slice(0, 60).map(({ personId, personName: who, mark }) => {
                 const atlasEvent = index.events.get(mark.eventId);
                 const kind = classifyTimelineEventKind(atlasEvent?.type, mark.label);
@@ -1418,12 +1428,12 @@ export function TimelineView({
                             : "border-dashed border-pencil-stroke bg-card text-foreground hover:bg-muted",
                       )}
                     >
-                      <span className="flex min-w-0 items-center gap-2 truncate">
+                      <span className="flex min-w-0 items-center gap-2 py-1">
                         <TimelineEventIcon
                           kind={kind}
                           className={cn("size-3.5 shrink-0", mark.sourced ? "text-ink" : "text-pencil")}
                         />
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 break-words">
                           <span className="font-mono text-xs tabular-nums text-muted-foreground">{mark.year}</span>{" "}
                           <span className="font-medium">{mark.label}</span> · {who}
                         </span>

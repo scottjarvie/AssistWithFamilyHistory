@@ -708,6 +708,10 @@ export function FamilySheetPage({
 
   const focus = sheet.focus.person;
   const focusRedacted = redactLiving && isPrivacyGatedPerson(focus);
+  // An established-only sheet names what it leaves out, so "none recorded" never hides pending links.
+  const pendingLinkCount = sheet.includesProposed
+    ? 0
+    : snapshot.relationships.filter((row) => row.reviewStatus === "proposed" && (row.person1 === focus.id || row.person2 === focus.id)).length;
 
   const allSheetPeople: AtlasPerson[] = [
     focus,
@@ -837,7 +841,9 @@ export function FamilySheetPage({
             </p>
           </div>
           <p className="print-muted mt-1.5 font-mono text-[11px] text-muted-foreground">
-            {sheet.includesProposed ? "Includes proposed links" : "Established family links"}
+            {sheet.includesProposed
+              ? "Includes proposed links"
+              : `Established family links only${pendingLinkCount ? ` · ${pendingLinkCount} proposed ${pendingLinkCount === 1 ? "link" : "links"} not shown` : ""}`}
             {redactLiving && livingCount > 0
               ? ` · ${livingCount} living ${livingCount === 1 ? "relative" : "relatives"} redacted`
               : ""}
@@ -941,7 +947,9 @@ export function FamilySheetPage({
             <p className="print-muted mt-3 text-sm text-muted-foreground">
               {snapshot.limits.relationships.capped || snapshot.limits.persons.capped
                 ? "No spouse or children appear in this partial snapshot (loaded records were capped)."
-                : "No spouse or children are recorded."}
+                : pendingLinkCount
+                  ? `No established spouse or children. ${pendingLinkCount} proposed ${pendingLinkCount === 1 ? "link is" : "links are"} pending review and left off this sheet.`
+                  : "No spouse or children are recorded."}
             </p>
           )}
 

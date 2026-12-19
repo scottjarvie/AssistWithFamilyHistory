@@ -8,9 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PedigreeView, fitAspectRatio } from "../components/atlas/PedigreeView";
+import { PedigreeView, fitAspectRatio, pedigreeDetailLine } from "../components/atlas/PedigreeView";
 import { FanChartView } from "../components/atlas/FanChartView";
 import { DescendancyView, childCountLabel } from "../components/atlas/DescendancyView";
+import { PersonDossier, compactLifespan } from "../components/atlas/AtlasParts";
 import {
   LINEAGE_BRANCHES,
   PROOF_TONE,
@@ -132,7 +133,8 @@ test("each tree keeps one sr-only h2, a single control bar and a closed `?` inst
     assert.doesNotMatch(shown, /<p class="text-sm text-muted-foreground">/, `${view.id} has no instructional paragraph`);
     // The help panel carries the Ink & Pencil key.
     assert.match(markup, /Solid ink: sourced or accepted/);
-    assert.match(markup, /Dashed pencil: not sourced yet, or a proposed link/);
+    assert.match(markup, /Grey dashed pencil: person not sourced yet/);
+    assert.match(markup, /Rust long dash ✎: proposed link, pending review/);
     assert.match(markup, /Red pencil ≠: sources disagree/);
   }
   assert.match(views[0].markup, /Father&#x27;s father&#x27;s line/, "pedigree help names the four lineage hues");
@@ -185,7 +187,8 @@ test("proposed links stay truthful for screen readers without a visible pill", (
   const pedigree = renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="kid" selectedId="kid" includeProposed onSelect={noop} onFocus={noop} />);
   const dale = nodeFor(pedigree, "Dale Moss");
   assert.match(dale, /data-trust="pencil"/);
-  assert.match(dale, /stroke-dasharray="4 3"/);
+  // Proposed links get their own rust long dash, distinct from the grey unsourced pencil.
+  assert.match(dale, /stroke="var\(--annotation\)"[^>]*stroke-dasharray="8 3"/);
   assert.match(dale, /<title>Dale Moss, [^<]*· proposed relationship/);
   assert.match(pedigree, /· proposed/);
 
@@ -304,4 +307,58 @@ test("Wave 2B audit regressions: print evidence redaction, sparse stage min-heig
   );
   assert.match(descMary, /min-h-11[^>]*><span[^>]*>Tom Reed</);
   assert.match(descMary, /Tom Reed[\s\S]*?data-conflict-mark=""/);
+});
+
+test("tree counts name their link scope; short years and living tags never repeat", () => {
+  const snap = proposedSnapshot();
+  const hidden = visible(renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="kid" selectedId="kid" onSelect={noop} onFocus={noop} />));
+  assert.match(hidden, /ancestors? shown · accepted links only/);
+  const text = (markup: string) => markup.replace(/<[^>]+>/g, "");
+  const shown = visible(renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="kid" selectedId="kid" includeProposed onSelect={noop} onFocus={noop} />));
+  assert.match(text(shown), /2 ancestors shown · incl\. proposed links/);
+  const descendants = visible(renderToStaticMarkup(<DescendancyView snapshot={snap} focusId="dad" selectedId="dad" onSelect={noop} onFocus={noop} />));
+  assert.match(text(descendants), /0 descendants · accepted links only/);
+
+  assert.equal(compactLifespan({ birthYear: 1917, deathYear: null, living: false }), "1917–unknown");
+  assert.equal(compactLifespan({ birthYear: null, deathYear: null, living: false }), "Dates unknown");
+  const living = { ...snap, people: snap.people.map((row) => (row.id === "kid" ? { ...row, living: true, birthYear: null, deathYear: null, deathDate: null } : row)) };
+  const dossier = visible(renderToStaticMarkup(<PersonDossier snapshot={living} personId="kid" focusId="kid" onSelect={noop} onFocus={noop} />));
+  assert.doesNotMatch(dossier, /Living · Living/);
+});
+
+test("pedigree detail line keeps the repeat marker and proposed pencil, shortening only years and sources", () => {
+  const ancestor = { birthYear: 1917, deathYear: 1977, living: false, sourceCount: 0 };
+  const repeated = pedigreeDetailLine(ancestor, { proposed: false, repeated: true });
+  assert.match(repeated, /· repeat$/);
+  assert.match(repeated, /^1917–1977/);
+  assert.ok(repeated.length <= 23, repeated);
+  const both = pedigreeDetailLine(ancestor, { proposed: true, repeated: true });
+  assert.match(both, / ✎ · repeat$/);
+  assert.match(both, /^1917–1977/);
+  assert.ok(both.length <= 23, both);
+  assert.equal(pedigreeDetailLine({ ...ancestor, sourceCount: 3 }, { proposed: false, repeated: false }), "1917–1977 · 3 src");
+
+  // Rendered: a repeated, unsourced, proposed ancestor shows the repeat indicator on its card.
+  const snap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("kid", "Kit", "Moss", { birthYear: 1950, deathYear: 2000 }),
+        person("dad", "Dale", "Moss", { sex: "male", birthYear: 1920, deathYear: 1990 }),
+        person("mom", "Mae", "Moss", { sex: "female", birthYear: 1922, deathYear: 1995 }),
+        person("gp", "Gus", "Moss", { sex: "male", birthYear: 1917, deathYear: 1977 }),
+      ],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "dad", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2", type: "ParentChild", person1: "mom", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r3", type: "ParentChild", person1: "gp", person2: "dad", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        { id: "r4", type: "ParentChild", person1: "gp", person2: "mom", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      ],
+    },
+    {},
+    1,
+  );
+  const markup = renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="kid" selectedId="kid" includeProposed onSelect={noop} onFocus={noop} />);
+  assert.match(markup, /1917–1977 ✎ · repeat<\/text>/);
+  assert.doesNotMatch(markup, /data-trust[^>]*>[^<]*1917–1977 · no sources · re…/);
 });
