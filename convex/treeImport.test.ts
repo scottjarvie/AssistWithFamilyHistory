@@ -1136,3 +1136,58 @@ test.each([0, 75, 90])("tree batches always include compact storage and warn at 
   if (usedBytes === 0) expect(result.storageWarning).toBeUndefined();
   else expect(result.storageWarning).toMatchObject({ level: usedBytes === 90 ? "critical" : "warning", percentUsed: usedBytes });
 });
+
+test("AI tree dates, re-import, owner protection, batch refusal and correction history", async () => {
+  const {t,send,identity} = await setup();
+  const deceased = {...person(42), living:false, birth:{date:"14 September 1823",place:"Synthetic parish"},death:{date:"1909"}};
+  const input = {importKey:"vital-date-test",batchIndex:0,people:[deceased,{...person(43),living:true}]};
+  await send(input);
+  const [row,living] = await t.run(ctx=>ctx.db.query("persons").collect());
+  expect(row.birth?.date).toMatchObject({year:1823,month:9,day:14,formal:"+1823-09-14"});
+  await t.run(ctx=>ctx.db.patch(row._id,{birth:{...row.birth,date:{original:"14 September 1823"}}}));
+  await send({...input,batchIndex:1,people:[{...deceased,birth:{date:"1824"}}]});
+  const current = (await t.run(ctx=>ctx.db.get(row._id)))!;
+  expect(current.birth?.date).toMatchObject({year:1823,month:9,day:14});
+  const save = (id:typeof row._id,at:number,key:string) => t.mutation(internal.mcpFamilyHistory.savePerson,{
+    ...identity,operationId:key,requestHash:key,input:{mode:"update",personId:id,expectedUpdatedAt:at,birth:{date:{original:"January 1824"}}}
+  });
+  await save(row._id,current.updatedAt,"correct-imported-vital");
+  const updated = (await t.run(ctx=>ctx.db.get(row._id)))!;
+  expect(updated.birth).toMatchObject({date:{year:1824,month:1,formal:"+1824-01"},place:{original:"Synthetic parish"}});
+  expect(await t.run(ctx=>ctx.db.query("personHistory").order("desc").first())).toMatchObject({source:"mcp",grantId:identity.grantId,fields:["birth"]});
+  await expect(save(living._id,living.updatedAt,"protect-living-person")).rejects.toThrow(/FORBIDDEN/);
+  const batch = await t.mutation(internal.mcpFamilyHistory.saveRecords,{...identity,operationId:"batch-living-import",requestHash:"hash-living-import",
+    input:{summary:"Synthetic check",people:[{mode:"update",personId:living._id,expectedUpdatedAt:living.updatedAt,sex:"female"}]}});
+  expect(batch.results.people[0].reason).toMatch(/^FORBIDDEN:/);
+  await t.run(ctx=>ctx.db.insert("personHistory",{vaultOwnerId:owner,personId:row._id,sequence:3,at:Date.now(),operation:"edit",source:"website",fields:["birth"]}));
+  await expect(save(row._id,updated.updatedAt,"protect-owner-correction")).rejects.toThrow(/FORBIDDEN/);
+});
+
+test("date backfill previews before applying and is idempotent within one owner",async()=>{
+  const {t}=await setup();
+  const ids=await t.run(async ctx=>Promise.all([owner,"other"].map(vaultOwnerId=>ctx.db.insert("persons",{
+    vaultOwnerId,...person(80),sex:"unknown",living:false,researchStatus:"basic",birth:{date:{original:"about 1820"}},createdAt:1,updatedAt:1
+  }))));
+  const run=(apply=false)=>t.mutation(internal.treeImport.backfillVitalDates,{vaultOwnerId:owner,cursor:null,apply});
+  expect(await run()).toMatchObject({eligible:1,changed:0});
+  expect((await t.run(ctx=>ctx.db.get(ids[0])))?.birth?.date?.year).toBeUndefined();
+  expect(await run(true)).toMatchObject({changed:1});
+  expect(await run(true)).toMatchObject({changed:0});
+  expect((await t.run(ctx=>ctx.db.get(ids[1])))?.birth?.date?.year).toBeUndefined();
+});
+
+test("wrapped batch errors preserve forbidden without echoing the wrapper",async()=>{
+  const {failureOf}=await import("./mcpFamilyHistory");
+  const failure=failureOf(new Error(String.raw`Uncaught MCP_FAMILY_HISTORY_ERROR:{\"code\":\"FORBIDDEN\",\"message\":\"private\"} at child`),0);
+  expect(failure.reason).toMatch(/^FORBIDDEN:/);
+  expect(failure.reason).not.toContain("private");
+});
+
+test("a parish register import suggests a correction without changing the supplied type",async()=>{
+  const {send,t}=await setup();
+  const result=await send({importKey:"source-hint-check",batchIndex:0,sources:[
+    {importKey:"synthetic-parish",title:"Synthetic Parish Registers, 1800-1900",type:"land"}
+  ]});
+  expect(result.results[0]).toMatchObject({status:"created",suggestedSourceType:"church_record"});
+  expect((await t.run(ctx=>ctx.db.query("sources").first()))?.type).toBe("land");
+});

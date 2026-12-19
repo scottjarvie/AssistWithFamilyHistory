@@ -362,7 +362,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save person",
     description:
-      "Replay-safely create one person or optimistically correct an existing one. Name, sex, living and dates can be corrected only on a person an AI created; for a person the owner entered or imported, propose the change as a candidate source fact. For more than a couple of people, prefer family_history_save_records.",
+      "Replay-safely create one person or optimistically correct an existing one. An AI can correct a person it created. On AI imports, correct identity and vitals only for confirmed deceased people. Preserve owner edits and living status. For protected fields propose a candidate source fact. For more than a couple of people, prefer family_history_save_records.",
     implementedBy: "convex/mcpFamilyHistory.savePerson",
     sunsetNote: ALIAS_SUNSET,
   },

@@ -1,3 +1,4 @@
+import { fillVital, sourceTypeHint } from "../lib/vault/vitalDate";
 import { modelLabel } from "../lib/mcp/reportedModel";
 import { EXTERNAL_ORIGINAL_ARCHIVE_MIN_BYTES, EXTERNAL_ORIGINAL_RESERVATION_BYTES, PERSONAL_MEDIA_SOURCE_TYPES } from "../lib/media/evidenceStandard";
 import { deceasedDateUnknownLabel, qualifiedYear } from "../lib/vault/lifespan";
@@ -966,8 +967,8 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
       duplicateCandidatePids: input.duplicateCandidatePids && mergeDuplicateCandidatePids([], input.duplicateCandidatePids),
       sex: input.sex,
       living: input.living,
-      birth: input.birth,
-      death: input.death,
+      birth: fillVital(input.birth),
+      death: fillVital(input.death),
       fsId: typeof input.fsId === "string" && input.fsId.trim() ? input.fsId.trim().toUpperCase() : undefined,
       researchStatus: input.researchStatus ?? "basic",
       researchPriority: input.researchPriority,
@@ -999,14 +1000,24 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   }
   const row = await ownedGrantedPerson(ctx, owner, input.personId, await ctx.db.get(grantId));
   assertFresh(row, input.expectedUpdatedAt, "Person");
-  // A person the owner entered or imported carries their conclusions about who
-  // this is. An AI proposes a different name, sex, living state or date as a
-  // candidate source fact; it does not rewrite the person's record.
-  const identityChanges = PERSON_IDENTITY_FIELDS.filter((field) => input[field] !== undefined);
-  if (identityChanges.length > 0 && (row.creationProvenance?.actorKind !== "chosen_ai" || row.creationProvenance.method === "import")) {
+  const identityChanges = PERSON_IDENTITY_FIELDS.filter(field => input[field] !== undefined);
+  const imported = row.creationProvenance?.method === "import";
+  let protectedIdentity = row.creationProvenance?.actorKind !== "chosen_ai";
+  if (identityChanges.length && imported && !protectedIdentity) {
+    // Imports may enrich a confirmed death, never establish it or reverse it.
+    protectedIdentity = !isKnownDeceased(row, owner) || input.living === true ||
+      row.proofProvenance?.actorKind === "human" || row.proofLevel === "accepted" || row.proofLevel === "proof_ready";
+    if (!protectedIdentity) {
+      const edits = await ctx.db.query("personHistory").withIndex("by_person_sequence", q => q.eq("personId", row._id)).take(64);
+      // Older entries roll off. Fail closed if the first edit is no longer available.
+      protectedIdentity = (edits[0]?.sequence ?? 1) > 1 || edits.some(edit => edit.source === "website" &&
+        identityChanges.some(field => edit.fields.includes(field)));
+    }
+  }
+  if (identityChanges.length && protectedIdentity) {
     machineError(
       "FORBIDDEN",
-      `Only the person can change ${identityChanges.join(", ")} on a person they entered or imported.`,
+      `Only the person can change ${identityChanges.join(", ")} on this protected record.`,
       "Propose the correction as a candidate source fact with family_history_save_source_evidence, or record it as a research finding. Research status, priority, notes, tags, spelling variants and harvested/audited proof level can still be updated.",
     );
   }
@@ -1029,6 +1040,9 @@ async function savePersonRecord(ctx: MutationCtx, owner: string, input: any, pro
   const patch = pickDefined(input, [
     "name", "alternateNames", "sex", "living", "birth", "death", "researchStatus", "researchPriority", "notes", "tags",
   ]);
+  for (const field of ["birth", "death"] as const) {
+    if (patch[field] !== undefined) patch[field] = fillVital({...row[field], ...patch[field]});
+  }
   if (patch.notes !== undefined) patch.notes = cleanText(patch.notes, "person notes", FAMILY_HISTORY_MCP_LIMITS.notes);
   if (input.duplicateCandidatePids !== undefined) patch.duplicateCandidatePids = mergeDuplicateCandidatePids(row.duplicateCandidatePids ?? [], input.duplicateCandidatePids);
   if (input.spellingVariants !== undefined) patch.spellingVariants = cleanSpellingVariants(input.spellingVariants);
@@ -1497,7 +1511,8 @@ async function saveSourceEvidenceRecord(ctx: MutationCtx, owner: string, input: 
     const row = await ctx.db.get(id);
     if (row) await assessRelationship(ctx, owner, row, actor);
   }
-  return { sourceId, citationId, sourceCreated, sourceReused, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
+  const hint = sourceTypeHint(sourceInput.title, sourceInput.type);
+  return { ...(hint && { suggestedSourceType: hint }), sourceId, citationId, sourceCreated, sourceReused, citationCreated, linkIds, factIds, contentIds, personaIds, updatedAt: now };
 }
 
 async function saveResearchRecord(
@@ -2913,11 +2928,12 @@ type BatchItemResult = {
   citationId?: string;
   status: "created" | "updated" | "skipped" | "failed";
   sourceReused?: boolean;
+  suggestedSourceType?: string;
   reason?: string;
   whatToDo?: string;
 };
 
-function failureOf(error: unknown, index: number, createKey?: string): BatchItemResult {
+export function failureOf(error: unknown, index: number, createKey?: string): BatchItemResult {
   const raw = error instanceof Error ? error.message : String(error);
   const marker = "MCP_FAMILY_HISTORY_ERROR:";
   const at = raw.indexOf(marker);
@@ -2939,7 +2955,12 @@ function failureOf(error: unknown, index: number, createKey?: string): BatchItem
         whatToDo: parsed.recovery ?? "Correct this row and send it again on its own.",
       };
     } catch {
-      /* fall through to the stable shape below */
+      // A nested mutation can escape or truncate the serialized error. Never
+      // echo the wrapper, stack or input back to the caller.
+      if (/^\s*\{\s*"code"\s*:\s*"FORBIDDEN"/.test(raw.slice(at + marker.length).replaceAll('\\"', '"'))) {
+        return { index, createKey, status: "failed", reason: "FORBIDDEN: this change requires owner review.",
+          whatToDo: "Propose a source fact or ask the owner to review the record." };
+      }
     }
   }
   return {
@@ -3081,6 +3102,7 @@ async function saveOneBatchItem(
       const sourceKey = typeof item?.source?.createKey === "string" ? item.source.createKey : undefined;
       if (sourceKey) maps.sources.set(sourceKey, String(saved.sourceId));
       return {
+        ...(saved.suggestedSourceType && { suggestedSourceType: saved.suggestedSourceType }),
         id: saved.citationId, sourceId: saved.sourceId, citationId: saved.citationId, sourceReused: saved.sourceReused,
         status: saved.sourceCreated || saved.citationCreated ? "created" : "updated",
       };

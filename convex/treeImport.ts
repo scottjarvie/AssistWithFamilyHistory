@@ -1,3 +1,4 @@
+import { fillVital, sourceTypeHint } from "../lib/vault/vitalDate";
 import { modelLabel } from "../lib/mcp/reportedModel";
 import { sourceIdentityFields } from "../lib/vault/sourceIdentity";
 import { hasPersonName, mergeDuplicateCandidatePids } from "../lib/mcp/personNames";
@@ -234,9 +235,9 @@ async function processRows(
     ]);
     if (birthPlace.error || deathPlace.error) return failed("UNRESOLVED_PLACE");
     const vitalPlaceResolution = { birth: birthPlace, death: deathPlace };
-    const resolvedVital = {
-      birth: importVital(input.birth, birthPlace.place),
-      death: importVital(input.death, deathPlace.place),
+    const resolvedVital: Pick<Person, "birth" | "death"> = {
+      birth: fillVital(importVital(input.birth, birthPlace.place)),
+      death: fillVital(importVital(input.death, deathPlace.place)),
     };
     const matches = await findPeople(fsId);
     if (matches.length > 1) return failed("AMBIGUOUS_PERSON_ID");
@@ -311,6 +312,12 @@ async function processRows(
         if (normalizedCoverage && !sameCaptureCoverage(row.captureCoverage, normalizedCoverage)) {
           patch.captureCoverage = normalizedCoverage;
         }
+      }
+      // Re-parse the retained text, never the incoming replacement.
+      for (const key of ["birth", "death"] as const) {
+        const fact = patch[key] ?? row[key];
+        const parsed = fillVital(fact);
+        if (parsed !== fact) patch[key] = parsed;
       }
       const code = nameDiffers && !nameCanChange && !gedcomKey ? "PERSON_NAME_DIFFERS" : undefined;
       const recordRef = write ? { recordId: String(row._id) } : {};
@@ -547,6 +554,8 @@ function batchResponse(input: TreeImportBatch, rows: Row[], outcomes: Outcome[],
         ...(row.kind !== "relationship" && recordId ? { recordId } : {}),
         kind: row.kind,
         index: offsets[row.kind]++,
+        ...(row.kind === "source" && sourceTypeHint(row.input.title, row.input.type)
+          ? { suggestedSourceType: "church_record" } : {}),
         ...(row.kind === "person" ? { fsId: row.input.fsId, ...(recordId ? { personId: recordId } : {}) } : {}),
       };
     }),
@@ -1246,5 +1255,27 @@ export const importGedcom = internalAction({
       });
       throw error;
     }
+  },
+});
+
+/** Operator only. Finish the count pass with apply=false first, then restart at null
+ * with apply=true after approval. No scheduled work or automatic deployment hook. */
+export const backfillVitalDates = internalMutation({
+  args: { vaultOwnerId: v.string(), cursor: v.union(v.string(), v.null()), apply: v.optional(v.boolean()) },
+  handler: async (ctx, {vaultOwnerId, cursor, apply}) => {
+    const batch = await ctx.db.query("persons").withIndex("by_owner", q => q.eq("vaultOwnerId", vaultOwnerId))
+      .paginate({cursor, numItems: 8, maximumBytesRead: 250000});
+    let eligible = 0, changed = 0;
+    for (const person of batch.page) {
+      if (person.archivedAt !== undefined) continue;
+      const birth = fillVital(person.birth), death = fillVital(person.death);
+      if (birth === person.birth && death === person.death) continue;
+      eligible++;
+      if (apply) {
+        await ctx.db.patch(person._id, {birth, death, updatedAt: Math.max(Date.now(), person.updatedAt + 1)});
+        changed++;
+      }
+    }
+    return {eligible, changed, isDone: batch.isDone, continueCursor: batch.continueCursor};
   },
 });
