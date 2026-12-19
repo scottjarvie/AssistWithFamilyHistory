@@ -47,13 +47,21 @@ export function dashboardLedger(summary: DashboardSummary, snapshot: AtlasSnapsh
   ];
 }
 
-function lifeYears(person: { birth?: { date?: { year?: number } }; death?: { date?: { year?: number } } }) {
-  return `${person.birth?.date?.year || "?"}–${person.death?.date?.year || "?"}`;
+/** Plain life dates: "1850–1921", "Born 1850", "Died 1921", or "Dates not recorded" (never "?–?"). */
+export function lifeYears(person: { birth?: { date?: { year?: number } }; death?: { date?: { year?: number } } }) {
+  const born = person.birth?.date?.year, died = person.death?.date?.year;
+  if (born && died) return `${born}–${died}`;
+  if (born) return `Born ${born}`;
+  if (died) return `Died ${died}`;
+  return "Dates not recorded";
 }
 
 function statusLabel(value: string | null | undefined) {
   return (value ?? "").replace(/_/g, " ").trim();
 }
+
+/** Research task states in plain words. */
+const taskStatusLabels: Record<string, string> = { todo: "To do", in_progress: "In progress", blocked: "Blocked", done: "Done" };
 
 /** A studio section under a Ledger-line header (Taste Law 31): glyph, title, count pill, rule, named way in. */
 function StudioSection({ id, title, glyph, count, countLabel, summary, href, linkLabel, className = "", children }: {
@@ -127,7 +135,7 @@ export function DashboardView({
         <div className="min-w-0">
           <h1 className="font-sans text-4xl font-semibold leading-[1.08] tracking-tight text-foreground sm:text-5xl">Your family <em>workspace</em></h1>
           <HomeCapture/>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="mt-5 grid gap-2 sm:flex sm:flex-wrap">
             <Button asChild className="min-h-11"><Link href="/app/people">Find a person <span aria-hidden="true">→</span></Link></Button>
             <Button asChild variant="outline" className="min-h-11"><Link href="/app/operations">Work Research Queue</Link></Button>
             <Button asChild variant="outline" className="min-h-11"><Link href="/app/stories">Open Story Studio</Link></Button>
@@ -163,13 +171,14 @@ export function DashboardView({
       </div>
 
       <div className="mt-8 grid gap-x-10 gap-y-8 lg:grid-cols-3">
-        <StudioSection id="recent-people-title" title="Recently touched" glyph="people" count={summary.counts.people} countLabel="people" href="/app/people" linkLabel="All people" className="lg:col-span-2">
+        <StudioSection id="recent-people-title" title="Recently touched" glyph="people" href="/app/people" linkLabel={`All ${figure(summary.counts.people)} people`} className="lg:col-span-2"
+          summary={summary.recentPeople.length ? `The ${summary.recentPeople.length === 1 ? "person" : `${summary.recentPeople.length} people`} you changed most recently, newest first.` : undefined}>
           {summary.recentPeople.length ? <ul className="divide-y divide-border">
             {summary.recentPeople.map((person) => <li key={String(person._id)}>
               <Link href={`/app/people/${person.routeId}`} className="flex min-h-14 items-center gap-3 py-2.5 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary">
                 <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                   <p className="font-medium text-foreground">{person.displayName}</p>
-                  <p className="mt-0.5 text-sm text-muted-foreground"><span className="font-mono text-xs tabular-nums">{lifeYears(person)}</span>{statusLabel(person.researchStatus) ? <span className="capitalize"> · {statusLabel(person.researchStatus)}</span> : null}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground"><span className="tabular-nums">{lifeYears(person)}</span>{statusLabel(person.researchStatus) ? <span> · Research: {statusLabel(person.researchStatus)}</span> : null}</p>
                 </div><span aria-hidden="true" className="text-primary">→</span>
               </Link>
             </li>)}
@@ -177,13 +186,18 @@ export function DashboardView({
         </StudioSection>
 
         <StudioSection id="research-tray-title" title="Research priorities" glyph="research" count={summary.counts.openTasks || undefined} countLabel="open tasks" href="/app/operations" linkLabel="Research Queue">
-          {priorities.length ? <ul className="divide-y divide-border">{priorities.map(person => <li key={String(person._id)}><Link href={`/app/people/${person.routeId}`} className="block py-2.5 hover:bg-muted/50"><span className="block break-words font-medium text-foreground">{person.displayName}</span><span className="text-sm text-muted-foreground">Assigned priority <span className="tabular-nums">{person.researchPriority}</span></span></Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No assigned person priorities yet.</p>}
-          <ul className="divide-y divide-border">{summary.waitingTasks.map(task=><li key={String(task._id)} className="py-2.5 text-sm"><Link className="text-primary underline-offset-4 hover:underline" href={task.person?`/app/people/${task.person.routeId}`:"/app/research"}>{task.title}</Link><span className="ml-2 text-muted-foreground">{statusLabel(task.status)}</span></li>)}</ul>
+          <h3 className="text-xs font-semibold text-muted-foreground">Priority people</h3>
+          {priorities.length ? <ul className="divide-y divide-border">{priorities.map(person => <li key={String(person._id)}><Link href={`/app/people/${person.routeId}`} className="block py-2.5 hover:bg-muted/50"><span className="block break-words font-medium text-foreground">{person.displayName}</span><span className="text-sm text-muted-foreground">Assigned priority <span className="tabular-nums">{person.researchPriority}</span></span></Link></li>)}</ul> : <p className="py-1.5 text-sm text-muted-foreground">No assigned person priorities yet.</p>}
+          {summary.waitingTasks.length ? <>
+            <h3 className="mt-4 border-t border-border pt-3 text-xs font-semibold text-muted-foreground">Open research tasks</h3>
+            <ul className="divide-y divide-border">{summary.waitingTasks.map(task=><li key={String(task._id)} className="flex min-w-0 items-start justify-between gap-3 py-2.5 text-sm"><Link className="min-w-0 break-words text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline" href={task.person?`/app/people/${task.person.routeId}`:"/app/research"}>{task.title}</Link><span className="shrink-0 rounded-full border border-border px-2 text-xs text-muted-foreground">{taskStatusLabels[task.status] ?? statusLabel(task.status)}</span></li>)}</ul>
+          </> : null}
           <Link href="/app/research" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Open tasks and research log</Link>
           {summary.counts.provisionalRelatives > 0 && <p className="mt-2 border-l border-pencil-stroke pl-3 text-sm leading-6 text-muted-foreground"><span className="font-medium tabular-nums text-foreground">{summary.counts.provisionalRelatives}</span> provisional relatives await review in Research Queue. Connections remain provisional until reviewed.</p>}
         </StudioSection>
 
-        <StudioSection id="recent-imports-title" title="Recent imports" glyph="imports" count={summary.counts.imports} countLabel="imports stored" className="lg:col-span-2" href="/app/imports" linkLabel="Imports workspace">
+        <StudioSection id="recent-imports-title" title="Recent imports" glyph="imports" count={summary.counts.imports} countLabel="FamilySearch captures stored" className="lg:col-span-2" href="/app/imports" linkLabel="Imports workspace"
+          summary="FamilySearch captures you merged. GEDCOM files add people directly and are not counted here.">
           {summary.recentImports.length ? <ul className="divide-y divide-border">{summary.recentImports.map((run) => <li key={String(run._id)}>
             <Link href={run.personRouteId ? `/app/people/${run.personRouteId}` : "/app/imports"} className="flex items-start justify-between gap-2 py-2.5 hover:bg-muted/50">
               <div className="min-w-0 break-words [overflow-wrap:anywhere]"><p className="font-medium text-foreground">{run.personName}</p><p className="mt-1 text-sm text-muted-foreground">{run.pageTypes.join(" + ")} import · <UtcDate value={run.importedAt} withTime/></p></div>
