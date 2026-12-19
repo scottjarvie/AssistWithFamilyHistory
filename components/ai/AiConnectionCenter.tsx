@@ -776,16 +776,20 @@ export function AiConnectionCenter({
   }
 
   function renderConnectionEditor(connection:ConnectionRow) {
+    const restoresFull = !connection.inheritedLimits && (connection.status === "active" || connection.status === "paused");
     const controls = <div className="space-y-3 p-3">
       {connection.inheritedLimits && <p className="text-sm text-muted-foreground">Started with the limits of your most limited AI. Restore gives this connection access back.</p>}
 
       {connection.limitedBy === "ai" && connection.limitedAt && <p>Narrowed by your AI on {formatDateTime(connection.limitedAt)}</p>}
+      {(connection.status === "active" || connection.status === "paused") && <p data-connection-state={connection.status} className="text-sm"><span className="font-semibold text-foreground">{connection.status === "paused" ? "Paused now." : "Working now."}</span> <span className="text-muted-foreground">{connection.status === "paused" ? "It can read and change nothing. Resume turns it back on with the same limits." : "Pause stops every request until you resume. Nothing is lost."}</span></p>}
       <div className="flex flex-wrap gap-2">
         {connection.status === "active" && <Button disabled={busyId === connection.id} variant="outline" onClick={() => send(connection.id, {action:"pause"}, "Paused.")}>Pause</Button>}
         {connection.status === "paused" && <Button variant="outline" disabled={busyId === connection.id} onClick={() => requestRevoke(connection)}>Revoke…</Button>}
         {connection.status === "paused" && <Button disabled={busyId === connection.id} onClick={() => send(connection.id, {action:"resume"}, "Resumed with the same limits.")}>Resume</Button>}
-        <Button disabled={busyId === connection.id} variant="outline" onClick={() => send(connection.id, {action:"restore"}, "Restored. Chosen end dates are preserved.")}>Restore</Button>
+        <Button disabled={busyId === connection.id} variant="outline" onClick={() => send(connection.id, {action:"restore"}, "Restored. Chosen end dates are preserved.")}>{restoresFull ? "Restore full access" : "Restore"}</Button>
       </div>
+      {restoresFull ? <p className="text-sm leading-6 text-muted-foreground">Restore full access undoes any narrowing: every permission and the whole workspace come back. A pause or end date you chose stays as it is.</p>
+        : connection.status === "revoked" || connection.status === "denied" ? <p className="text-sm leading-6 text-muted-foreground">Restore turns this connection back on with the access it had before.</p> : null}
       <details><summary className="disclosure">Connection history</summary><ol className="space-y-2 py-3">{connection.history?.map((entry, index) => <li key={`${entry.revision}-${index}`} className="text-sm">{formatDateTime(entry.at)} · {entry.actor === "ai" ? "by your AI" : entry.actor === "person" ? "by you" : "by the system"} · {entry.sentence}</li>)}</ol></details>
     </div>;
     return <>{controls}{renderLegacyConnectionEditor(connection)}</>;

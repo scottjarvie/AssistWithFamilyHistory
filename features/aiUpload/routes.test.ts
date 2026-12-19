@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
 import { anyApi } from "convex/server";
+import { rollBuckets } from "../../convex/lib/usageLimits/core";
 import schema from "../../convex/schema";
 import { seedGrant } from "../../lib/mcp/testSupport";
 import { EVIDENCE_PART_BYTES, EVIDENCE_RELAY_BODY_BYTES } from "../../lib/media/evidenceStandard";
@@ -694,7 +695,11 @@ test("evidence listing continues beyond 24 results and refuses living, original 
   expect(new Set([...projected.items, ...projectedEnd.items].map(item => item.id)).size).toBe(28);
 });
 
-test("cancellation during a provider PUT blocks attachment and keeps its reservation until cleanup", async () => {
+test.each([
+  { start: "2026-12-16T12:00:00Z", crossesMidnight: false },
+  { start: "2026-12-16T23:59:00Z", crossesMidnight: true },
+])("cancellation during a provider PUT blocks attachment and keeps its reservation until cleanup from $start", async ({ start, crossesMidnight }) => {
+  vi.setSystemTime(new Date(start));
   const f = await fixture();
   const started = await f.begin();
   let release!: () => void;
@@ -708,11 +713,19 @@ test("cancellation during a provider PUT blocks attachment and keeps its reserva
   release();
   expect((await transfer).status).toBe(410);
   await expect(f.finish(started)).rejects.toThrow("UPLOAD_EXPIRED");
-  expect((await f.rows()).counters[0]).toMatchObject({ inFlight: 1, storedBytes: 0 });
+  const pending = (await f.rows()).counters[0];
+  expect(pending).toMatchObject({ dayUploads: 1, inFlight: 1, reservedBytes: f.bytes.length, storedBytes: 0 });
+  if (crossesMidnight) {
+    vi.setSystemTime(new Date("2026-12-17T00:00:00Z"));
+    // Buckets roll lazily on read. Cleanup below performs the next persisted write.
+    expect(rollBuckets((await f.rows()).counters[0], Date.now())).toMatchObject({
+      dayKey: "2026-12-17", dayUploads: 0, inFlight: 1, reservedBytes: f.bytes.length, storedBytes: 0,
+    });
+  }
   expect(provider.objects.size).toBe(1);
   vi.setSystemTime(started.upload.expiresAt + 5 * 60_000 + 1);
   await f.t.action(api.mediaEvidenceStorage.cleanupMcpEvidenceUpload, { uploadRef: started.uploadRef });
-  expect((await f.rows()).counters[0]).toMatchObject({ inFlight: 0, dayUploads: 1, storedBytes: 0 });
+  expect((await f.rows()).counters[0]).toMatchObject({ inFlight: 0, reservedBytes: 0, dayUploads: crossesMidnight ? 0 : 1, storedBytes: 0 });
   expect(provider.objects.size).toBe(0);
 });
 

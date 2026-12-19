@@ -127,7 +127,7 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
     <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
       <SettingsRouteNav active="provider"/>
       <header className="mb-2 max-w-3xl">
-        <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Settings</h1>
+        <h1 className="font-display text-4xl font-semibold leading-tight text-ink sm:text-5xl">Preferences</h1>
         <nav aria-label="Preference sections" className="mt-3 flex flex-wrap gap-x-1 text-sm">{[...(storage?[["#storage","Storage"]]:[]),["#provider-key","Provider key"],["#ai-model","AI model"],["#privacy","Privacy"],["#admin-mode","Admin Mode"],["#your-data","Your data"]].map(([href,label])=><a key={href} href={href} className="inline-flex min-h-11 items-center px-2 text-primary underline decoration-primary/40 underline-offset-4 first:pl-0 hover:decoration-primary">{label}</a>)}</nav>
       </header>
 
@@ -237,35 +237,38 @@ export function ProviderSettings({ storage, vaultOwnerId }: { storage?: ReactNod
 
       {/* Privacy Settings */}
       <PreferenceSection id="privacy" icon={<Shield className="size-5 text-primary" />} title="Privacy"
+        badge={<span className="rounded-full border border-annotation/50 px-2 py-0.5 text-xs font-medium text-annotation">This browser only</span>}
         description="Control how sensitive information is handled">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <Label className="font-semibold text-ink">
-              Auto-redact sensitive information
-            </Label>
-            <p className="mt-1 text-sm leading-6 text-pencil">
-              Save your auto-redaction preference in this browser. Processing uses its own explicit redacted/original review controls; this saved preference is not currently read by those routes.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => saveSettings({ ...settings, autoRedact: !settings.autoRedact })}
-            aria-label={settings.autoRedact ? "Disable auto-redact" : "Enable auto-redact"}
-            aria-checked={settings.autoRedact}
-            role="switch"
-            className="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          >
-            <span
-              aria-hidden="true"
-              className={`relative h-6 w-12 rounded-full transition-colors ${
-                settings.autoRedact ? "bg-primary" : "bg-border"
-              }`}
+        <div className="max-w-3xl">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <Label className="font-semibold text-ink">Auto-redact sensitive information</Label>
+              <p className="mt-1 text-sm leading-6 text-pencil">Save your auto-redaction preference in this browser.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => saveSettings({ ...settings, autoRedact: !settings.autoRedact })}
+              aria-label={settings.autoRedact ? "Disable auto-redact" : "Enable auto-redact"}
+              aria-checked={settings.autoRedact}
+              role="switch"
+              className="relative flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
-              <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
-                settings.autoRedact ? "translate-x-6" : "translate-x-0"
-              }`} />
-            </span>
-          </button>
+              <span
+                aria-hidden="true"
+                className={`relative h-6 w-12 rounded-full transition-colors ${
+                  settings.autoRedact ? "bg-primary" : "bg-border"
+                }`}
+              >
+                <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
+                  settings.autoRedact ? "translate-x-6" : "translate-x-0"
+                }`} />
+              </span>
+            </button>
+          </div>
+          <div role="note" data-redaction-caveat className="mt-3 flex gap-2 rounded-md border-l-4 border-annotation bg-annotation/10 px-3 py-2 text-sm leading-6 text-ink">
+            <AlertTriangle className="mt-1 size-4 shrink-0 text-annotation" />
+            <p><span className="font-semibold">This switch does not redact anything by itself.</span> Processing uses its own explicit redacted/original review controls; this saved preference is not currently read by those routes. Choose redacted or original in each review.</p>
+          </div>
         </div>
       </PreferenceSection>
 

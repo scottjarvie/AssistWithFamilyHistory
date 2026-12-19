@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Copy, Loader2, Save, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Copy, Loader2, Lock, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { TrustMark } from "@/components/design/ProvenanceMark";
 import { SafeLink as Link } from "@/components/layout/SafeLink";
@@ -15,6 +15,7 @@ import {
   STORY_WRITER_SYSTEM_PROMPT,
   buildStoryWriterPrompt,
   getStoryTitle,
+  getStoryWriterGuidance,
   type StoryWriterMode,
 } from "@/lib/ai/storyWriter";
 import { ContextPackResponseSchema, type ContextPackResponse } from "@/lib/context/contextPackResponse";
@@ -58,6 +59,11 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
     loadContextPack();
   }, [personId]);
 
+  function buildFullPrompt(pack: ContextPackResponse) {
+    const prompt = buildStoryWriterPrompt(mode, pack.structured.person.displayName);
+    return `${STORY_WRITER_SYSTEM_PROMPT}\n\n${prompt}\n\nCONTEXT PACK:\n${pack.markdown}`;
+  }
+
   function getSettings() {
     if (typeof window === "undefined") return { openRouterApiKey: "", selectedModel: undefined };
     return loadProviderSettings(vaultOwnerId);
@@ -66,15 +72,14 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
   async function handleCopyPrompt() {
     if (!contextPack) return;
 
-    const prompt = buildStoryWriterPrompt(mode, contextPack.structured.person.displayName);
-    const fullPrompt = `${STORY_WRITER_SYSTEM_PROMPT}\n\n${prompt}\n\nCONTEXT PACK:\n${contextPack.markdown}`;
+    const fullPrompt = buildFullPrompt(contextPack);
 
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error("Clipboard API unavailable");
       }
       await navigator.clipboard.writeText(fullPrompt);
-      toast.success("Story Writer prompt copied");
+      toast.success("Story writer prompt copied");
     } catch {
       toast.error("Clipboard unavailable. Select and copy the generated prompt manually from a supported browser.");
     }
@@ -171,23 +176,40 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
     }
   }
 
+  const personHref = `/app/people/${personId}`;
+  const backLink = (name?: string) => (
+    <Link
+      href={personHref}
+      className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      {name ? `Back to ${name}` : "Back to person workspace"}
+    </Link>
+  );
+
   if (loading) {
     return (
+      <div>
+      {backLink()}
       <div className="flex min-h-[320px] items-center justify-center" role="status" aria-live="polite">
         <Loader2 className="h-6 w-6 animate-spin text-annotation" aria-hidden="true" />
         <span className="sr-only">Loading Story Writer…</span>
+      </div>
       </div>
     );
   }
 
   if (error || !contextPack) {
     return (
+      <div>
+      {backLink()}
       <section className="border-l-2 border-destructive bg-destructive-surface/50 px-5 py-4" role="alert">
         <h2 className="text-xl font-semibold text-foreground">Story Writer unavailable</h2>
         <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
           {error || "Could not load the person context pack."}
         </p>
       </section>
+      </div>
     );
   }
 
@@ -198,6 +220,15 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
       ?.map((entry) => entry.title)
       .slice(0, 3)
       .join("; ") || "None";
+  const mediaNeedingReview = contextPack.structured.storyClaimReadiness?.mediaNeedingPrivacyReview ?? [];
+  const isLiving = Boolean(contextPack.structured.person.living);
+  // Mirrors the checks in handleGenerate, so the button shows what a click would refuse.
+  const { reviewOutstanding, generationBlockedReason, manualHint, copyGuidance } = getStoryWriterGuidance({
+    living: isLiving,
+    reviewCount: mediaNeedingReview.length,
+  });
+  const reviewHref = `/app/people/${personId}#record-section-memories`;
+  const stats = contextPack.structured.stats;
   const privacyWarnings = [
     contextPack.structured.person.living
       ? "This person is marked living. Use manual review; in-app AI generation is blocked."
@@ -218,18 +249,14 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
       <header className="border-b border-border-subtle pb-6">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
-            <Link
-              href={`/app/people/${personId}`}
-              className="mb-2 inline-flex min-h-11 items-center text-sm text-muted-foreground transition-colors hover:text-foreground"
-            >
-              ← Back to Person Workspace
-            </Link>
+            {backLink(personName)}
             <h1 className="text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl">
               Story writer
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground sm:text-base">
               Turn {personName}&apos;s context pack into a short story, a longer narrative draft, or
-              research-gap notes without leaving the vault.
+              research-gap notes. Drafts are saved in your vault. Nothing goes to an AI until you
+              choose Generate in app or paste a copied prompt into your own AI tool.
             </p>
           </div>
 
@@ -262,7 +289,8 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           <h2 className="text-lg font-semibold text-foreground">AI privacy review</h2>
         </div>
         <p className="mt-1.5 text-sm leading-6 text-annotation">
-          {getAiPrivacyDisclosure("original_reviewed")}
+          {getAiPrivacyDisclosure("original_reviewed")} That happens only when you choose Generate in
+          app. Copy prompt puts the same text on your clipboard, and you decide where to paste it.
         </p>
         {privacyWarnings.length > 0 ? (
           <ul className="mt-3 divide-y divide-annotation/20 border-t border-annotation/20 text-sm text-annotation">
@@ -272,6 +300,34 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               </li>
             ))}
           </ul>
+        ) : null}
+        {mediaNeedingReview.length > 0 ? (
+          <div className="mt-1 border-t border-annotation/20 pt-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h3 className="text-sm font-semibold text-foreground">
+                Needs review before AI use{" "}
+                <span className="figure font-normal text-annotation">
+                  {mediaNeedingReview.length}
+                  {mediaNeedingReview.length >= 12 ? "+" : ""}
+                </span>
+              </h3>
+              <Link href={reviewHref} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary">
+                Review in Memories
+                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+            <ul className="mt-1 space-y-1 text-sm leading-6">
+              {mediaNeedingReview.map((item, index) => (
+                <li key={`${item.title}-${index}`} className="flex flex-wrap gap-x-2">
+                  <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{item.title || "Untitled item"}</span>
+                  <span className="text-annotation">{describeMediaReview(item)}</span>
+                </li>
+              ))}
+            </ul>
+            {mediaNeedingReview.length >= 12 ? (
+              <p className="mt-1 text-sm text-annotation">Showing the first 12. Memories lists them all.</p>
+            ) : null}
+          </div>
         ) : null}
       </section>
 
@@ -286,7 +342,10 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
         </div>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
           Research packs provide background setting only. Person-specific claims still need
-          source-backed facts or citations before publication.
+          source-backed facts or citations before publication.{" "}
+          <Link href="/app/library#resources" className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary">
+            Find research packs in your Library
+          </Link>
         </p>
       </section>
 
@@ -324,8 +383,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           </div>
 
           <p className="border-l-2 border-dashed border-border-strong pl-4 text-sm leading-6 text-muted-foreground">
-            If you don&apos;t want to use in-app generation, copy the prompt, run it in your
-            preferred AI tool, then paste the result here and save it back into the vault.
+            {copyGuidance}
           </p>
         </section>
 
@@ -344,17 +402,25 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 border-y border-border-subtle py-3">
-            <Button onClick={handleGenerate} disabled={generating} className="min-h-11">
+            <Button
+              onClick={handleGenerate}
+              disabled={generating || Boolean(generationBlockedReason)}
+              variant={generationBlockedReason ? "outline" : "default"}
+              aria-describedby={generationBlockedReason ? "generate-blocked" : undefined}
+              className="min-h-11"
+            >
               {generating ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : generationBlockedReason ? (
+                <Lock className="mr-2 h-4 w-4" aria-hidden="true" />
               ) : (
                 <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
               )}
-              Generate In App
+              Generate in app
             </Button>
             <Button onClick={handleCopyPrompt} variant="outline" className="min-h-11">
               <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
-              Copy Prompt
+              Copy prompt
             </Button>
             <Button
               onClick={handleSave}
@@ -367,7 +433,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
               ) : (
                 <Save className="mr-2 h-4 w-4" aria-hidden="true" />
               )}
-              Save Draft
+              Save draft
             </Button>
             {savedStoryId ? (
               <Button
@@ -375,12 +441,39 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
                 className="min-h-11 bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 <Link href={`/app/stories/${savedStoryId}`}>
-                  Review Saved Story
+                  Review saved story
                   <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                 </Link>
               </Button>
             ) : null}
           </div>
+
+          {generationBlockedReason ? (
+            <GenerateBlockedNote
+              reason={generationBlockedReason}
+              manualHint={manualHint}
+              reviewHref={reviewOutstanding ? reviewHref : null}
+            />
+          ) : null}
+
+          <details className="group text-sm leading-6 text-muted-foreground">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-medium text-foreground [&::-webkit-details-marker]:hidden">
+              <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+              What Copy prompt includes
+            </summary>
+            <div className="space-y-2 pb-2 pl-6">
+              <p>
+                The story-writer instructions, the {STORY_WRITER_MODES[mode].title} request, and{" "}
+                {personName}&apos;s full context pack: {stats.sources} sources, {stats.memories}{" "}
+                memories, {stats.places} places and {researchPackCount} research{" "}
+                {researchPackCount === 1 ? "pack" : "packs"}. Anything you paste it into can read
+                all of it.
+              </p>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-l-2 border-border-strong bg-surface-1 px-3 py-2 font-sans text-sm leading-6 text-foreground">
+                {buildFullPrompt(contextPack)}
+              </pre>
+            </div>
+          </details>
 
           <Textarea
             value={draft}
@@ -395,4 +488,41 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
       </div>
     </div>
   );
+}
+
+/** Why Generate in app is off, plus what to do instead: write by hand, review in Memories, or both. */
+export function GenerateBlockedNote({
+  reason,
+  manualHint,
+  reviewHref,
+}: {
+  reason: string;
+  manualHint: string | null;
+  reviewHref: string | null;
+}) {
+  return (
+    <p id="generate-blocked" className="flex gap-2 text-sm leading-6 text-annotation">
+      <Lock className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        Generate in app is unavailable: {reason}. {manualHint}
+        {manualHint && reviewHref ? " " : null}
+        {reviewHref ? (
+          <Link href={reviewHref} className="font-semibold underline underline-offset-4">
+            Review them in Memories
+          </Link>
+        ) : null}
+      </span>
+    </p>
+  );
+}
+
+/** "Private · unreviewed · rights unknown · AI use off" in plain words. */
+function describeMediaReview(item: { privacyLevel: string; reviewStatus: string; rightsStatus: string; aiUseAllowed: boolean }) {
+  const words = (value: string) => value.replace(/_/g, " ");
+  return [
+    words(item.privacyLevel).replace(/^./, (c) => c.toUpperCase()),
+    words(item.reviewStatus),
+    `rights ${words(item.rightsStatus)}`,
+    item.aiUseAllowed ? "AI use on" : "AI use off",
+  ].join(" · ");
 }
