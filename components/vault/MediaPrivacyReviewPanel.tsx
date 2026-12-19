@@ -45,7 +45,7 @@ const LABELS: Record<string, string> = {
   private: "Private", family_review: "Family review", publish_candidate: "Publish candidate", public_source: "Public source",
   unreviewed: "Unreviewed", reviewed: "Reviewed", redacted: "Redacted", rejected: "Rejected",
   unknown: "Unknown", owned: "Owned", permitted: "Permitted", public_domain: "Public domain", restricted: "Restricted",
-  pending: "Pending", accepted: "Accepted", declined: "Declined",
+  pending: "Pending", accepted: "Accepted", declined: "Declined", ai_accepted: "Accepted by AI",
 };
 const label = (value: string) => LABELS[value] ?? value.replace(/_/g, " ");
 const PRIVACY_ICONS: Record<string, LucideIcon> = { private: Lock, family_review: Users, publish_candidate: Send, public_source: Globe };
@@ -175,6 +175,20 @@ export function MediaPrivacyReviewPanel({
         <div className="grid gap-4 @[42rem]:grid-cols-2 @[72rem]:grid-cols-3">
           {media.map((item) => {
             const draft = drafts[item._id];
+            const saved = {
+              privacyLevel: item.privacyLevel ?? "private",
+              reviewStatus: item.reviewStatus ?? "unreviewed",
+              rightsStatus: item.rightsStatus ?? "unknown",
+              aiUseAllowed: item.aiUseAllowed === true,
+              metadataDecision: item.metadataProposal?.decision ?? "pending",
+            };
+            const unsaved =
+              draft.privacyLevel !== saved.privacyLevel ||
+              draft.reviewStatus !== (saved.reviewStatus === "ai_accepted" ? "unreviewed" : saved.reviewStatus) ||
+              draft.rightsStatus !== saved.rightsStatus ||
+              draft.aiUseAllowed !== saved.aiUseAllowed ||
+              draft.metadataDecision !== saved.metadataDecision ||
+              draft.privacyReviewNote !== (item.privacyReviewNote ?? "");
             const publicEligible =
               draft.reviewStatus === "reviewed" &&
               (draft.privacyLevel === "publish_candidate" || draft.privacyLevel === "public_source") &&
@@ -251,11 +265,13 @@ export function MediaPrivacyReviewPanel({
                         </span>
                       </span>
                       <span className="mt-2 flex flex-wrap gap-1.5">
-                        <StatusChip icon={draft.reviewStatus === "reviewed" ? ShieldCheck : ShieldAlert} name="Review" value={label(draft.reviewStatus)} attention={draft.reviewStatus === "unreviewed"} />
-                        <StatusChip icon={PRIVACY_ICONS[draft.privacyLevel] ?? Lock} name="Privacy" value={label(draft.privacyLevel)} />
-                        <StatusChip icon={Copyright} name="Rights" value={label(draft.rightsStatus)} attention={draft.rightsStatus === "unknown"} />
-                        <StatusChip icon={Bot} name="AI use" value={draft.aiUseAllowed ? "Allowed" : "Off"} />
-                        {item.metadataProposal ? <StatusChip icon={FileClock} name="File dates" value={label(draft.metadataDecision)} attention={draft.metadataDecision === "pending"} /> : null}
+                        {/* Chips show what is saved, never an unsaved edit: access only changes on Save. */}
+                        <StatusChip icon={saved.reviewStatus === "reviewed" ? ShieldCheck : ShieldAlert} name="Review" value={label(saved.reviewStatus)} attention={saved.reviewStatus === "unreviewed"} />
+                        <StatusChip icon={PRIVACY_ICONS[saved.privacyLevel] ?? Lock} name="Privacy" value={label(saved.privacyLevel)} />
+                        <StatusChip icon={Copyright} name="Rights" value={label(saved.rightsStatus)} attention={saved.rightsStatus === "unknown"} />
+                        <StatusChip icon={Bot} name="AI use" value={saved.aiUseAllowed ? "Allowed" : "Off"} />
+                        {item.metadataProposal ? <StatusChip icon={FileClock} name="File dates" value={label(saved.metadataDecision)} attention={saved.metadataDecision === "pending"} /> : null}
+                        {unsaved ? <span className="inline-flex items-center rounded-full border border-annotation/50 bg-annotation-surface px-2 py-0.5 text-xs font-medium text-annotation">Unsaved changes</span> : null}
                       </span>
                     </summary>
                     <div className="space-y-4 border-t border-border p-3">

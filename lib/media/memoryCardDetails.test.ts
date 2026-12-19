@@ -30,6 +30,15 @@ describe("memory card details", () => {
     expect(details.text).toBeUndefined();
   });
 
+  test("keeps free text with repeated or stray labels verbatim", () => {
+    const repeated = "Date: 1904. Date: 1906. Place: Ogden.";
+    expect(memoryCardDetails(repeated)).toEqual({ facts: [], text: repeated, technical: [] });
+    const embedded = `FamilySearch Memory https://x.test/1 attached to A. Contributor: a. Date: 1904. Place: Ogden. FS description: Moved on. Place: Provo. Original upload filename: a.jpg. sha256 ${HEX}.`;
+    expect(memoryCardDetails(embedded)).toEqual({ facts: [], text: embedded, technical: [] });
+    const notImport = `Notes. Contributor: a. Date: 1904. Place: Ogden. FS description: x. Original upload filename: a.jpg. sha256 ${HEX}.`;
+    expect(memoryCardDetails(notImport).text).toBe(notImport);
+  });
+
   test("keeps ordinary descriptions as written", () => {
     expect(memoryCardDetails("Grandma at the farm, 1952.")).toEqual({ facts: [], text: "Grandma at the farm, 1952.", technical: [] });
     expect(memoryCardDetails(undefined)).toEqual({ facts: [], technical: [] });

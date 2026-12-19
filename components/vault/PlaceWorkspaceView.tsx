@@ -93,7 +93,21 @@ export function PlaceWorkspaceView({
   const [error, setError] = useState("");
   const [mentions, setMentions] = useState<Awaited<ReturnType<typeof loadPlaceMentions>> | null>(null);
   const [mentionBusy, setMentionBusy] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
+  // The context-report disclosure stays mounted (an unsaved draft survives);
+  // the aside link only unfolds it, now or as soon as the Research panel mounts.
+  const reportDetails = useRef<HTMLDetailsElement | null>(null);
+  const reportRequested = useRef(false);
+  const attachReport = useCallback((el: HTMLDetailsElement | null) => {
+    reportDetails.current = el;
+    if (el && reportRequested.current) {
+      el.open = true;
+      reportRequested.current = false;
+    }
+  }, []);
+  const requestReport = () => {
+    if (reportDetails.current) reportDetails.current.open = true;
+    else reportRequested.current = true;
+  };
   const alive = useRef(true);
 
   useEffect(() => {
@@ -391,12 +405,11 @@ export function PlaceWorkspaceView({
         {loadMoreButton("research")}
       </WorkspaceSection>
       {/* On demand: the long form stays folded until asked for. The aside's
-          "Add context report" link remounts it already open. */}
+          "Add context report" link unfolds this same element, keeping any draft. */}
       <details
-        key={reportOpen ? "requested" : "folded"}
         id="place-context-report"
         className="group border-t border-border-subtle pt-4"
-        open={reportOpen || undefined}
+        ref={attachReport}
       >
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
           <span>
@@ -600,9 +613,9 @@ export function PlaceWorkspaceView({
             href="#record-section-research"
             // RecordSections swallows record-link clicks in the capture phase,
             // so ask for the form on press (pointer or Enter) instead.
-            onPointerDown={() => setReportOpen(true)}
+            onPointerDown={requestReport}
             onKeyDown={(event) => {
-              if (event.key === "Enter") setReportOpen(true);
+              if (event.key === "Enter") requestReport();
             }}
           >
             Add context report

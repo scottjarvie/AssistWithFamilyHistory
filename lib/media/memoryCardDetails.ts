@@ -21,13 +21,14 @@ export function memoryCardDetails(description: string | undefined): MemoryCardDe
   const raw = description?.trim() ?? "";
   if (!raw) return { facts: [], technical: [] };
   const parts = raw.split(new RegExp(`\\b(${LABELS.join("|")}): `));
-  if (parts.length < 3) {
-    // Not an import sentence: only a bare checksum/URL trail moves out of sight.
-    const hash = raw.match(/^(.*?)\s*\bsha256[:\s]+([0-9a-f]{64})\.?\s*$/is);
-    return hash
-      ? { facts: [], text: hash[1] || undefined, technical: [{ label: "Checksum (SHA-256)", value: hash[2] }] }
-      : { facts: [], text: raw, technical: [] };
-  }
+  const labels = parts.filter((_, i) => i % 2 === 1);
+  // Only the exact import sentence is split: it starts "FamilySearch Memory"
+  // and names each label once, in order. Anything else (a repeated or stray
+  // "Date:" / "Place:") is shown verbatim, so no value is ever dropped.
+  const isImport = /^FamilySearch Memory\b/.test(raw)
+    && labels.length === LABELS.length
+    && labels.every((label, i) => label === LABELS[i]);
+  if (!isImport) return { facts: [], text: raw, technical: [] };
   const tidy = (value: string) => value.trim().replace(/\.$/, "").trim();
   const found = new Map<string, string>();
   for (let i = 1; i < parts.length; i += 2) found.set(parts[i], tidy(parts[i + 1] ?? ""));
