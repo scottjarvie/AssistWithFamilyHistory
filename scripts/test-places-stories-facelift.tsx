@@ -16,6 +16,8 @@ import { Prose } from "../components/prose/Prose";
 import { ProseChunk, preloadProse, proseChunk } from "../components/prose/ProseChunk";
 import { browserChunk } from "../components/ui/browserChunk";
 import AppError from "../app/app/error";
+import { GenerateBlockedNote } from "../components/vault/StoryWriterStudio";
+import { getStoryWriterGuidance } from "../lib/ai/storyWriter";
 
 const mockRouter = {
   back: () => {},
@@ -595,4 +597,47 @@ test("Try again reloads the page when a part of it did not download, and re-rend
   assert.equal(chunkError.name, "ChunkLoadError");
   assert.deepEqual(pressTryAgain(chunkError), { reloads: 1, resets: 0 }, "a chunk that did not download needs fresh HTML, not a re-render");
   assert.deepEqual(pressTryAgain(new Error("The vault did not answer.")), { reloads: 0, resets: 1 }, "other errors re-render the segment");
+});
+
+test("Story Writer blocked guidance: living + review shown together, no outside-AI direction while review is open", () => {
+  const reviewHref = "/app/people/p1#record-section-memories";
+  const note = (living: boolean, reviewCount: number) => {
+    const g = getStoryWriterGuidance({ living, reviewCount });
+    assert.ok(g.generationBlockedReason);
+    return {
+      g,
+      markup: renderWithRouter(
+        <GenerateBlockedNote
+          reason={g.generationBlockedReason}
+          manualHint={g.manualHint}
+          reviewHref={g.reviewOutstanding ? reviewHref : null}
+        />,
+      ),
+    };
+  };
+  const outsideAi = /run it in your preferred AI tool|Write the draft yourself or with a copied prompt/;
+
+  // Combined: both blockers named, manual drafting plus the Memories review link, no outside-AI call to action.
+  const both = note(true, 1);
+  assert.match(both.markup, /this person is marked living, and 1 media or memory item needs review/);
+  assert.match(both.markup, /Write the draft yourself for now/);
+  assert.match(both.markup, /Review them in Memories/);
+  assert.match(both.markup, /href="\/app\/people\/p1#record-section-memories"/);
+  assert.doesNotMatch(both.markup, outsideAi);
+  assert.doesNotMatch(both.g.copyGuidance, outsideAi);
+  assert.match(both.g.copyGuidance, /Finish the review in Memories before you paste a copied prompt into any AI tool/);
+
+  // Living alone: the existing copied-prompt path is unchanged.
+  const living = note(true, 0);
+  assert.match(living.markup, /Generate in app is unavailable: this person is marked living\. Write the draft yourself or with a copied prompt\./);
+  assert.doesNotMatch(living.markup, /Review them in Memories/);
+  assert.match(living.g.copyGuidance, /run it in your preferred AI tool/);
+
+  // Review alone: names the items and links to Memories, unchanged.
+  const review = note(false, 12);
+  assert.match(review.markup, /Generate in app is unavailable: 12\+ media or memory items need review\./);
+  assert.match(review.markup, /Review them in Memories/);
+  assert.doesNotMatch(review.markup, outsideAi);
+
+  assert.equal(getStoryWriterGuidance({ living: false, reviewCount: 0 }).generationBlockedReason, null);
 });

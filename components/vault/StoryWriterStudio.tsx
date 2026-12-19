@@ -15,6 +15,7 @@ import {
   STORY_WRITER_SYSTEM_PROMPT,
   buildStoryWriterPrompt,
   getStoryTitle,
+  getStoryWriterGuidance,
   type StoryWriterMode,
 } from "@/lib/ai/storyWriter";
 import { ContextPackResponseSchema, type ContextPackResponse } from "@/lib/context/contextPackResponse";
@@ -222,11 +223,10 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
   const mediaNeedingReview = contextPack.structured.storyClaimReadiness?.mediaNeedingPrivacyReview ?? [];
   const isLiving = Boolean(contextPack.structured.person.living);
   // Mirrors the checks in handleGenerate, so the button shows what a click would refuse.
-  const generationBlockedReason = isLiving
-    ? "this person is marked living"
-    : mediaNeedingReview.length > 0
-      ? `${mediaNeedingReview.length}${mediaNeedingReview.length >= 12 ? "+" : ""} media or memory ${mediaNeedingReview.length === 1 ? "item needs" : "items need"} review`
-      : null;
+  const { reviewOutstanding, generationBlockedReason, manualHint, copyGuidance } = getStoryWriterGuidance({
+    living: isLiving,
+    reviewCount: mediaNeedingReview.length,
+  });
   const reviewHref = `/app/people/${personId}#record-section-memories`;
   const stats = contextPack.structured.stats;
   const privacyWarnings = [
@@ -383,8 +383,7 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           </div>
 
           <p className="border-l-2 border-dashed border-border-strong pl-4 text-sm leading-6 text-muted-foreground">
-            If you don&apos;t want to use in-app generation, copy the prompt, run it in your
-            preferred AI tool, then paste the result here and save it back into the vault.
+            {copyGuidance}
           </p>
         </section>
 
@@ -450,19 +449,11 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
           </div>
 
           {generationBlockedReason ? (
-            <p id="generate-blocked" className="flex gap-2 text-sm leading-6 text-annotation">
-              <Lock className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                Generate in app is unavailable: {generationBlockedReason}.{" "}
-                {isLiving ? (
-                  "Write the draft yourself or with a copied prompt."
-                ) : (
-                  <Link href={reviewHref} className="font-semibold underline underline-offset-4">
-                    Review them in Memories
-                  </Link>
-                )}
-              </span>
-            </p>
+            <GenerateBlockedNote
+              reason={generationBlockedReason}
+              manualHint={manualHint}
+              reviewHref={reviewOutstanding ? reviewHref : null}
+            />
           ) : null}
 
           <details className="group text-sm leading-6 text-muted-foreground">
@@ -496,6 +487,32 @@ export function StoryWriterStudio({ personId }: { personId: string }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Why Generate in app is off, plus what to do instead: write by hand, review in Memories, or both. */
+export function GenerateBlockedNote({
+  reason,
+  manualHint,
+  reviewHref,
+}: {
+  reason: string;
+  manualHint: string | null;
+  reviewHref: string | null;
+}) {
+  return (
+    <p id="generate-blocked" className="flex gap-2 text-sm leading-6 text-annotation">
+      <Lock className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>
+        Generate in app is unavailable: {reason}. {manualHint}
+        {manualHint && reviewHref ? " " : null}
+        {reviewHref ? (
+          <Link href={reviewHref} className="font-semibold underline underline-offset-4">
+            Review them in Memories
+          </Link>
+        ) : null}
+      </span>
+    </p>
   );
 }
 
