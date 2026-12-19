@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PedigreeView, fitAspectRatio } from "../components/atlas/PedigreeView";
+import { PedigreeView, fitAspectRatio, pedigreeDetailLine } from "../components/atlas/PedigreeView";
 import { FanChartView } from "../components/atlas/FanChartView";
 import { DescendancyView, childCountLabel } from "../components/atlas/DescendancyView";
 import { PersonDossier, compactLifespan } from "../components/atlas/AtlasParts";
@@ -324,4 +324,41 @@ test("tree counts name their link scope; short years and living tags never repea
   const living = { ...snap, people: snap.people.map((row) => (row.id === "kid" ? { ...row, living: true, birthYear: null, deathYear: null, deathDate: null } : row)) };
   const dossier = visible(renderToStaticMarkup(<PersonDossier snapshot={living} personId="kid" focusId="kid" onSelect={noop} onFocus={noop} />));
   assert.doesNotMatch(dossier, /Living · Living/);
+});
+
+test("pedigree detail line keeps the repeat marker and proposed pencil, shortening only years and sources", () => {
+  const ancestor = { birthYear: 1917, deathYear: 1977, living: false, sourceCount: 0 };
+  const repeated = pedigreeDetailLine(ancestor, { proposed: false, repeated: true });
+  assert.match(repeated, /· repeat$/);
+  assert.match(repeated, /^1917–1977/);
+  assert.ok(repeated.length <= 23, repeated);
+  const both = pedigreeDetailLine(ancestor, { proposed: true, repeated: true });
+  assert.match(both, / ✎ · repeat$/);
+  assert.match(both, /^1917–1977/);
+  assert.ok(both.length <= 23, both);
+  assert.equal(pedigreeDetailLine({ ...ancestor, sourceCount: 3 }, { proposed: false, repeated: false }), "1917–1977 · 3 src");
+
+  // Rendered: a repeated, unsourced, proposed ancestor shows the repeat indicator on its card.
+  const snap = assembleAtlasSnapshot(
+    {
+      ...emptySlices(),
+      persons: [
+        person("kid", "Kit", "Moss", { birthYear: 1950, deathYear: 2000 }),
+        person("dad", "Dale", "Moss", { sex: "male", birthYear: 1920, deathYear: 1990 }),
+        person("mom", "Mae", "Moss", { sex: "female", birthYear: 1922, deathYear: 1995 }),
+        person("gp", "Gus", "Moss", { sex: "male", birthYear: 1917, deathYear: 1977 }),
+      ],
+      relationships: [
+        { id: "r1", type: "ParentChild", person1: "dad", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r2", type: "ParentChild", person1: "mom", person2: "kid", childRelationType: null, reviewStatus: "accepted", facts: [] },
+        { id: "r3", type: "ParentChild", person1: "gp", person2: "dad", childRelationType: null, reviewStatus: "proposed", facts: [] },
+        { id: "r4", type: "ParentChild", person1: "gp", person2: "mom", childRelationType: null, reviewStatus: "proposed", facts: [] },
+      ],
+    },
+    {},
+    1,
+  );
+  const markup = renderToStaticMarkup(<PedigreeView snapshot={snap} focusId="kid" selectedId="kid" includeProposed onSelect={noop} onFocus={noop} />);
+  assert.match(markup, /1917–1977 ✎ · repeat<\/text>/);
+  assert.doesNotMatch(markup, /data-trust[^>]*>[^<]*1917–1977 · no sources · re…/);
 });

@@ -101,7 +101,7 @@ const TABLE_LABELS: Record<AtlasTable, string> = {
 /** The Ink & Pencil key shared by every Atlas view. */
 const INK_AND_PENCIL_LEGEND: HelpLegendItem[] = [
   { mark: <svg viewBox="0 0 20 4" className="h-1 w-5"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" /></svg>, label: "Solid ink: sourced, established" },
-  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>, label: "Grey dashed pencil: unsourced" },
+  { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-pencil-stroke"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>, label: "Grey dashed pencil: unsourced" },
   { mark: <svg viewBox="0 0 20 4" className="h-1 w-5 text-annotation"><line x1="0" y1="2" x2="20" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="8 3" /></svg>, label: "Rust long dash ✎: proposed link, pending review" },
   { mark: <span className="font-mono font-semibold text-destructive">≠</span>, label: "Conflicting claims" },
   { mark: <span className="font-display text-base leading-none text-muted-foreground">“”</span>, label: "Hearsay or family tradition" },

@@ -66,6 +66,26 @@ export function treeLegend({ lineage = false }: { lineage?: boolean } = {}): Hel
   return items;
 }
 
+/** Characters of 12px mono that fit the detail line of a pedigree card. */
+const DETAIL_LINE_CHARS = 23;
+
+/**
+ * Detail line for a pedigree card: years and sources shorten to fit, but the
+ * proposed pencil and the repeat marker are always kept whole.
+ */
+export function pedigreeDetailLine(
+  person: Parameters<typeof compactLifespan>[0] & { sourceCount: number },
+  flags: { proposed: boolean; repeated: boolean },
+): string {
+  const suffix = `${flags.proposed ? " ✎" : ""}${flags.repeated ? " · repeat" : ""}`;
+  const budget = DETAIL_LINE_CHARS - suffix.length;
+  const years = compactLifespan(person);
+  const sources = person.sourceCount ? `${person.sourceCount} src` : "no sources";
+  const shortSources = person.sourceCount ? `${person.sourceCount} src` : "no src";
+  const core = [`${years} · ${sources}`, `${years} · ${shortSources}`, years].find((text) => text.length <= budget) ?? clip(years, budget);
+  return `${core}${suffix}`;
+}
+
 /** Always-visible key under a tree: what solid, grey-dashed and rust-dashed mean here. */
 export function TreeKeyStrip({ includeProposed }: { includeProposed: boolean }) {
   const item = "inline-flex items-center gap-1.5";
@@ -268,10 +288,7 @@ export function PedigreeView({ snapshot, focusId, selectedId, includeProposed = 
                     </text>
                     {/* Short years keep the detail line inside the card; the full lifespan is in the title and dossier. */}
                     <text x={20} y={46} fontSize={12} fill="var(--muted-foreground)" className="font-mono">
-                      {clip(
-                        `${compactLifespan(person)}${person.sourceCount ? ` · ${person.sourceCount} src` : " · no sources"}${node.edgeProposed ? " ✎" : ""}${node.repeated ? " · repeat" : ""}`,
-                        23,
-                      )}
+                      {pedigreeDetailLine(person, { proposed: Boolean(node.edgeProposed), repeated: Boolean(node.repeated) })}
                     </text>
                     {conflict && (
                       <g transform={`translate(${NODE_WIDTH - 22} 6)`} data-conflict-mark="">
