@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useLayoutEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import { preventRepeatedEnter } from "@/components/ui/preventRepeatedEnter";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { AudioLines, FileText, ImageIcon, Video } from "lucide-react";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
@@ -21,10 +22,6 @@ type Props = {
   load: (filter: Filter, sort: Sort, cursor: string | null) => Promise<OwnerStorageList>;
   updateFile: (mediaId: Id<"media">, operation: Operation) => Promise<{ result?: MediaRemoval; error?: string }>;
 };
-
-function preventRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>) {
-  if (event.key === "Enter" && event.repeat) event.preventDefault();
-}
 
 function Preview({ row }: { row: Row }) {
   const [failedUrl, setFailedUrl] = useState<string>();
@@ -46,11 +43,12 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
+  const inFlight = useRef(false);
 
   const list = useRef<HTMLUListElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef<{ ids: Row["mediaId"][]; operation: Operation } | null>(null);
+  const restoreFocus = useRef<{ ids: Row["mediaId"][]; operation: Operation; initialFocus?: Element | null } | null>(null);
 
   useLayoutEffect(() => {
     if (confirm) confirmButton.current?.focus();
@@ -60,7 +58,8 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
     if (busy || confirm) return;
     const target = restoreFocus.current;
     restoreFocus.current = null;
-    if (!target || document.activeElement !== document.body) return;
+    if (!target) return;
+    if (document.activeElement !== document.body && document.activeElement !== target.initialFocus) return;
 
     for (const id of target.ids) {
       const row = list.current?.querySelector(`[data-media-id="${CSS.escape(id)}"]`);
@@ -91,7 +90,10 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
   }
 
   function apply(row: Row, operation: Operation) {
-    if (busy) return;
+    if (busy || inFlight.current) return;
+    inFlight.current = true;
+    // Pointer activation can leave focus on the body or on a previous control.
+    const initialFocus = document.activeElement;
     setError("");
     setMessage("");
     start(async () => {
@@ -101,12 +103,13 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
           setError(error ?? "Could not update this file. Try again.");
           return;
         }
-        if (document.activeElement === confirmButton.current) {
+        if (document.activeElement === initialFocus) {
           const ids = page?.rows.map(item => item.mediaId) ?? [];
           const index = ids.indexOf(row.mediaId);
           restoreFocus.current = {
             ids: [...ids.slice(operation === "delete" ? index + 1 : index), ...ids.slice(0, index).reverse()],
             operation: "delete",
+            initialFocus,
           };
         }
         setConfirm(null);
@@ -124,6 +127,8 @@ export function ManageOriginalsPanel({ initial, load, updateFile }: Props) {
         setPage(await load(filter, sort, null));
       } catch {
         setError("Could not refresh your files. Try again.");
+      } finally {
+        inFlight.current = false;
       }
     });
   }

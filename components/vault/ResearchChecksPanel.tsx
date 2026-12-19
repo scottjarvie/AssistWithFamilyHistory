@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { TrustMark, UtcDate, type TrustStatus } from "@/components/design";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { ChevronRight } from "lucide-react";
 
 type CheckRecord = {
   checkKey: string;
@@ -120,22 +121,33 @@ export function ResearchChecksPanel({
           const trust = checkTrust(check.status);
           const confidence = typeof check.confidence === "number" && Number.isFinite(check.confidence) ? Math.round(check.confidence * 100) : null;
           return (
-            <li key={check.checkKey} className="grid min-w-0 gap-3 py-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1.15fr)_minmax(0,1fr)_auto] lg:items-start">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  {trust ? <TrustMark status={trust} label={`${label}: ${CHECK_STATUS_LABELS[check.status]}`} /> : null}
-                  <h3 className="font-sans text-base font-semibold capitalize text-foreground">{label}</h3>
-                </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  <span className="capitalize">{check.applicability.replace(/_/g, " ")}</span>{check.summary ? ` · ${check.summary}` : ""}
-                </p>
-                <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
-                  <span>Source: {formatCompletionSource(check.completionSource)}</span>
-                  <span>Reviewed: {check.lastReviewedAt ? <UtcDate value={check.lastReviewedAt} /> : "not recorded"}</span>
-                  {confidence !== null ? <span>Confidence: {confidence}%</span> : null}
-                  {stale ? <span className="border-l-2 border-pencil-stroke pl-1.5 text-pencil">Stale review</span> : null}
-                </p>
-              </div>
+            <li key={check.checkKey} className="py-1">
+              <details className="group/check">
+              <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-start gap-x-4 gap-y-1 py-2 [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1 basis-64">
+                  <span className="flex items-center gap-2">
+                    {trust ? <TrustMark status={trust} label={`${label}: ${CHECK_STATUS_LABELS[check.status]}`} /> : null}
+                    <h3 className="font-sans text-base font-semibold capitalize text-foreground">{label}</h3>
+                  </span>
+                  <span className="mt-0.5 block text-sm text-muted-foreground">
+                    {APPLICABILITY_LABELS[check.applicability]}{check.summary ? ` · ${check.summary}` : ""}
+                  </span>
+                  <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
+                    <span>Set by: {formatCompletionSource(check.completionSource)}</span>
+                    <span>Reviewed: {check.lastReviewedAt ? <UtcDate value={check.lastReviewedAt} /> : "not yet"}</span>
+                    {confidence !== null ? <span>Confidence: {confidence}%</span> : null}
+                    {stale ? <span className="border-l-2 border-pencil-stroke pl-1.5 text-pencil">Stale review</span> : null}
+                  </span>
+                  {check.notes ? <span className="mt-1 block truncate text-xs text-foreground">Note: {check.notes}</span> : null}
+                </span>
+                <span className="flex shrink-0 items-center gap-2 text-xs">
+                  <span className={cn("rounded-full border px-2.5 py-1 font-medium", CHECK_STATUS_OPTIONS.find(option => option.value === check.status)?.activeClass)}>
+                    {CHECK_STATUS_OPTIONS.find(option => option.value === check.status)?.label}{(!check.completionSource || check.completionSource === "inferred") && check.status !== "not_applicable" ? " · inferred" : ""}
+                  </span>
+                  <span className="inline-flex min-h-11 items-center gap-1 text-sm text-primary">Edit<ChevronRight aria-hidden="true" className="size-4 transition-transform group-open/check:rotate-90 motion-reduce:transition-none" /></span>
+                </span>
+              </summary>
+              <div className="grid min-w-0 gap-3 pb-3 pt-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto] lg:items-start">
               <div
                 role="radiogroup"
                 aria-label={`Status for ${label}`}
@@ -204,12 +216,15 @@ export function ResearchChecksPanel({
               />
               <Button
                 className="min-h-11"
-                aria-label={`Save ${label}`}
+                aria-label={`Save status and note for ${label}`}
                 onClick={() => startTransition(() => void saveCheck(check))}
                 disabled={savingKey === check.checkKey}
               >
-                Save
+                Save status and note
               </Button>
+              </div>
+              </details>
+              {check.checkKey === "place_context" && (check.status === "missing" || check.status === "needs_review") ? <a href="#record-section-places" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-2">Find place context for this person</a> : null}
             </li>
           );
         })}
@@ -279,6 +294,13 @@ const CHECK_STATUS_OPTIONS: ReadonlyArray<{
   },
 ];
 
+const APPLICABILITY_LABELS: Record<CheckRecord["applicability"], string> = {
+  required: "Required",
+  recommended: "Recommended",
+  not_applicable: "Not needed for this person",
+  unknown: "Not yet known if needed",
+};
+
 const CHECK_STATUS_LABELS: Record<CheckRecord["status"], string> = {
   missing: "missing",
   in_progress: "in progress",
@@ -300,5 +322,8 @@ function isStaleCheck(check: CheckRecord) {
 }
 
 function formatCompletionSource(source: CheckRecord["completionSource"]) {
-  return source ? source.replace(/_/g, " ") : "inferred";
+  if (!source || source === "inferred") return "automatic inference";
+  if (source === "user") return "you";
+  if (source === "ai_agent") return "your AI";
+  return source.replace(/_/g, " ");
 }
