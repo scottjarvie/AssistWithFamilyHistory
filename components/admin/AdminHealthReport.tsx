@@ -15,7 +15,10 @@ export function AdminHealthReport({ data, now }: { data: AdminHealthData; now?: 
       <AdminHealthView data={data} now={now} />
       <ul className="acc-footnote family-history-admin-note">
         {notes.deployedKnown ? null : (
-          <li>Deploy time isn&apos;t recorded on this site yet. The commit on the Deployment card is the code that is live now.</li>
+          <li>
+            Deploy time isn&apos;t recorded on this site yet.
+            {data.deployment.commit && " The commit on the Deployment card is the code that is live now."}
+          </li>
         )}
         {notes.mcpRefusesGet ? (
           <li>

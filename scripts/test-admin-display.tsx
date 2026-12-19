@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { AdminUsageReport } from "../components/admin/AdminUsageReport";
 import { AdminHealthReport } from "../components/admin/AdminHealthReport";
 import { friendlyAccountLabel, friendlyRoster, healthNotes, withMeasuredRates, withRealQuotas, withRealUserQuotas } from "../components/admin/adminDisplay";
 import { UsagePolicyEditor, policyPreview } from "../components/v2/admin/UsagePolicyEditor";
@@ -23,8 +25,20 @@ test("admin roster and account labels use plain words, not config names", () => 
 });
 
 test("the unlimited allowance reads as no quota everywhere", () => {
-  const usage = withRealQuotas({ storage: { convexBytes: 0, b2Bytes: 1, quotaBytes: null, dedupeSavedBytes: 0 }, topAccounts: [{ id: "x", label: "Account user_…aUZr", storedBytes: 1.1e9, quotaBytes: Number.MAX_SAFE_INTEGER, recordCount: 1 }] } as unknown as AdminUsageData);
+  const data: AdminUsageData = {
+    generatedAt: now, recordsByType: [], daily: [], failingUploads: [],
+    storage: { convexBytes: 0, b2Bytes: 1, quotaBytes: null, dedupeSavedBytes: 0 },
+    topAccounts: [{ id: "x", label: "Account user_…aUZr", storedBytes: 1.1e9, quotaBytes: Number.MAX_SAFE_INTEGER, recordCount: 1 }],
+  };
+  const usage = withRealQuotas(data);
   assert.equal(usage.topAccounts[0].quotaBytes, null);
+  const html = renderToStaticMarkup(
+    <AppRouterContext.Provider value={{} as AppRouterInstance}>
+      <AdminUsageReport data={data} measured={{ storage: true, week: true, month: true }} />
+    </AppRouterContext.Provider>,
+  );
+  assert.match(html, /aria-label="Account ending aUZr: 1\.1 GB stored, no quota"/);
+  assert.doesNotMatch(html, /\bPB\b/);
   assert.deepEqual(withRealUserQuotas([{ quotaBytes: Number.MAX_SAFE_INTEGER }, { quotaBytes: 1e9 }]).map((u) => u.quotaBytes), [null, 1e9]);
 });
 
@@ -41,6 +55,12 @@ test("Health explains the unrecorded deploy time and the /mcp 405", () => {
   assert.match(html, /data-deployed-known="false"/);
   assert.match(html, /data-version-repeats="true"/);
   assert.match(html, /Deploy time isn&#x27;t recorded/);
+  assert.match(html, /The commit on the Deployment card is the code that is live now/);
+  const missing = renderToStaticMarkup(
+    <AdminHealthReport data={{ ...health, deployment: { ...health.deployment, commit: null, version: null } }} now={now} />,
+  );
+  assert.match(missing, /Deploy time isn&#x27;t recorded on this site yet\.<\/li>/);
+  assert.doesNotMatch(missing, /commit on the Deployment card/i);
   assert.match(html, /The route answered; GET is\s+refused because the endpoint takes POST/);
   assert.doesNotMatch(html, /below 500|proves it is serving/);
   for (const status of [404, 401, 200, null]) {
