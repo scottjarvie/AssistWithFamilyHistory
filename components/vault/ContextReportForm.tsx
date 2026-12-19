@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState, type KeyboardEvent } from "react";
+import { preventRepeatedEnter } from "@/components/ui/preventRepeatedEnter";
+import { useId, useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -47,10 +48,6 @@ function emptyStringsByCategory(): Record<ResearchPackCategory, string> {
   return Object.fromEntries(
     localityEraBriefCategories.map((entry) => [entry.category, ""])
   ) as Record<ResearchPackCategory, string>;
-}
-
-function preventRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>) {
-  if (event.key === "Enter" && event.repeat) event.preventDefault();
 }
 
 export function ContextReportForm({
@@ -385,11 +382,10 @@ export function ContextReportForm({
                                 variant="ghost"
                                 size="sm"
                                 onClick={(event) => {
-                                  const button = event.currentTarget;
-                                  const document = button.ownerDocument;
+                                  const { ownerDocument } = event.currentTarget;
                                   // The last row's button will unmount. Earlier rows keep their indexed button.
-                                  if (index === claims.length - 1 && document.activeElement === button) {
-                                    document.getElementById(addClaimId)?.focus();
+                                  if (index === claims.length - 1) {
+                                    ownerDocument.getElementById(addClaimId)?.focus();
                                   }
                                   removeClaim(entry.category, index);
                                 }}
