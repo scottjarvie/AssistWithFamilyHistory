@@ -214,11 +214,11 @@ const opFilters = { q: "", type: "", storyStatus: "", storyWorkflow: "", staleOn
 test("Operations renders bold headings, no kicker, pencil cues instead of amber, and keeps every filter", () => {
   const markup = html(<OperationsView rows={opRows} filters={opFilters} preferenceKey="test.ops" loadMoreHref={null} handoffHref="/api/handoff" mode="user"
     summary={{ visibleRows: 2, provisionalRows: 1, missingRequired: 1, missingRecommended: 0, staleChecks: 1, averageCompletion: Number.NaN }} />);
-  assert.match(markup, /<h1[^>]*>Operations<\/h1>/);
+  assert.match(markup, /<h1[^>]*>Research Queue<\/h1>/, "the H1 matches the navigation label");
   assert.doesNotMatch(markup, /Research operations<\/p>/, "no eyebrow kicker above the headline");
   assert.match(markup, /<h2[^>]*font-display[^>]*>Working this queue<\/h2>/);
   for (const facet of ["Entry type", "Story readiness", "Missing check", "Freshness", "Server sort"]) assert.match(markup, new RegExp(facet), `missing ${facet}`);
-  for (const view of ["All research", "Provisional relatives", "Stale checks", "Ready to review"]) assert.match(markup, new RegExp(`>${view}<`));
+  for (const view of ["All research", "Provisional relatives", "Stale checks", "Stories ready to review"]) assert.match(markup, new RegExp(`>${view}<`));
   assert.match(markup, /Export agent handoff/);
   assertCalm(markup, "OperationsView");
 });

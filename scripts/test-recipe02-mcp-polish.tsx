@@ -119,7 +119,7 @@ test("Peek is read-only context with the full title, every field, actions, AI st
     const peek = markup.match(/<div id="collection-peek-r1"[\s\S]*?Open full page[\s\S]*?<\/a><\/div>/)?.[0] ?? "";
     assert.ok(peek, `${view} renders a Peek`);
     assert.match(peek, /role="region" aria-label="Peek — Margaretha Wilhelmina Johanna van der Westhuizen-Smith" hidden=""/);
-    assert.match(peek, /<p class="collection-peek-title">Margaretha Wilhelmina Johanna van der Westhuizen-Smith<\/p>/);
+    assert.match(peek, /<p class="collection-peek-title sr-only">Margaretha Wilhelmina Johanna van der Westhuizen-Smith<\/p>/);
     for (const field of ["Born–died", "Birthplace", "Relationship", "Source notes"]) assert.match(peek, new RegExp(`<dt>${field}</dt>`));
     assert.match(peek, /without any character cutoff at all\./);
     assert.match(peek, /How this got here: AI[^"]*"/);

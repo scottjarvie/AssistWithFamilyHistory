@@ -314,7 +314,7 @@ test("one purposeful count per collection: the loaded-row count appears once", (
   assert.match(workspace, /loaded \? "loaded " : ""/);
   const operations = readFileSync("components/operations/OperationsView.tsx", "utf8");
   assert.doesNotMatch(operations, /rows\.length\} loaded|"Loaded rows"/);
-  assert.match(operations, /summaryScope==="vault"\?\[\["Vault rows",summary\.visibleRows\]/, "the whole-vault total is a separate figure and stays");
+  assert.match(operations, /summaryScope==="vault"\?\[\["Vault rows",summary\.visibleRows,/, "the whole-vault total is a separate figure and stays");
   for (const file of ["components/vault/PlaceCollectionView.tsx", "components/vault/WritingCandidatesView.tsx", "components/audit/AuditWorkspace.tsx"]) {
     assert.doesNotMatch(readFileSync(file, "utf8"), /\.length\} (?:loaded|readiness candidates are loaded)/, file);
   }
