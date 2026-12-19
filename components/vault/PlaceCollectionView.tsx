@@ -7,6 +7,7 @@ import { CollectionWorkspace, type CollectionColumn } from "@/components/collect
 import { MapIllustration } from "@/components/design/MapIllustration";
 import type { ListGap } from "@/lib/collections/serverList";
 import type { PlaceCollectionRow } from "@/lib/vault/collectionRows";
+import { countryGroup, groupOrder, leadingCountries, NO_COUNTRY, NO_REGION, placeHierarchy, regionGroup } from "@/lib/vault/placeHierarchy";
 
 function formatPlaceKind(kind: string): string {
   const clean = kind.replace(/_/g, " ").trim();
@@ -40,6 +41,17 @@ const columns: CollectionColumn<PlaceCollectionRow>[] = [
 
 export const placeSortKeys = columns.map((column) => column.key);
 
+/** The place in bold, then where it sits ("Dorset · England"), so a long list scans by jurisdiction. Kind has its own column. */
+function PlaceIdentity({ row }: { row: PlaceCollectionRow }) {
+  const { locality, within } = placeHierarchy(row.name);
+  return (
+    <span className="block min-w-0">
+      <span className="block font-semibold text-foreground [overflow-wrap:anywhere]">{locality}</span>
+      {within.length ? <span className="block truncate text-sm text-muted-foreground" title={within.join(", ")}>{within.join(" · ")}</span> : null}
+    </span>
+  );
+}
+
 export function PlaceCollectionView({
   places,
   query = "",
@@ -69,6 +81,8 @@ export function PlaceCollectionView({
   query?: string;
   preferenceKey: string;
 }) {
+  // Shortcuts into a vault-wide search, picked from the places loaded so far; the search itself covers every place.
+  const countries = leadingCountries(places);
   return (
     <CollectionPage
       title="Places"
@@ -98,16 +112,22 @@ export function PlaceCollectionView({
         naturalLabels={{ forward: "Stored order", reverse: "Reverse stored order" }}
         loadMoreHref={null}
         onLoadMore={onLoadMore}
-        groups={[{ key: "kind", label: "Place kind", value: (row) => formatPlaceKind(row.kind) }]}
+        groups={[
+          { key: "country", label: "Country", value: (row) => countryGroup(row.name, row.kind), order: groupOrder(NO_COUNTRY) },
+          { key: "region", label: "Region", value: (row) => regionGroup(row.name, row.kind), order: groupOrder(NO_REGION) },
+          { key: "kind", label: "Place kind", value: (row) => formatPlaceKind(row.kind) },
+        ]}
+        defaultGroup="country"
+        builtInViews={countries.length > 1 || query.trim() ? [
+          { label: "All places", href: "/app/places", active: !query.trim() },
+          ...countries.map((country) => ({ label: country, href: `/app/places?q=${encodeURIComponent(country)}`, active: query.trim().toLowerCase() === country.toLowerCase() })),
+        ] : []}
         imageSlot={() => <MapIllustration />}
         rowKey={(row) => row.id}
         rowTitle={(row) => row.name}
         rowHref={(row) => `/app/places/${row.id}`}
-        renderIdentity={(row) => (
-          <span className="block font-semibold text-foreground [overflow-wrap:anywhere]">
-            {row.name}
-          </span>
-        )}
+        fullIdentity
+        renderIdentity={(row) => <PlaceIdentity row={row} />}
         searchControls={
           <CollectionFilters path="/app/places" noun="places" query={query} queryLabel="Search places" placeholder="Town, county, state, parish or country" searchLabel="Search" />
         }
