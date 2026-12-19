@@ -15,6 +15,7 @@ import { GedcomImportCard } from "../app/app/imports/GedcomImportCard";
 import { CopyPrompt } from "../app/app/library/CopyPrompt";
 import { SETTINGS_ROUTES, SettingsRouteNav } from "../components/settings/SettingsRouteNav";
 import { DATA_WAYS_OUT, DataWaysOut } from "../components/settings/DataWaysOut";
+import { formatBytes } from "../convex/lib/usageLimits/core";
 import { ProviderSettings } from "../components/settings/ProviderSettings";
 import { AVAILABLE_MODELS } from "../lib/ai/types";
 
@@ -163,12 +164,25 @@ test("CopyPrompt shows the whole prompt, a 44 px copy button and a live status",
   assertCleanMarkup(markup, "CopyPrompt");
   assert.ok(markup.includes(text));
   assert.match(markup, /<pre[^>]*class="[^"]*bg-surface-2[^"]*text-ink/);
-  // Corner copy icon (Laws 18 and 30): named for the prompt, 44 px from the kit's icon button.
-  assert.match(markup, /<button[^>]*aria-label="Copy prompt"/);
-  assert.match(markup, /class="awk-iconbtn/);
+  // Labelled copy button (icon + word), 44 px, named for the prompt; readable sans text, not tiny mono.
+  assert.match(markup, /<button[^>]*class="[^"]*min-h-11[^"]*"[^>]*aria-label="Copy prompt"[^>]*>[\s\S]*?Copy prompt<\/button>/);
+  assert.match(markup, /<pre[^>]*class="[^"]*font-sans/);
+  assert.doesNotMatch(markup, /font-mono/);
+  assert.match(markup, /aria-pressed="false"[^>]*>[\s\S]*?Larger text/);
   assert.match(markup, /role="status"/);
   const source = readFileSync("app/app/library/CopyPrompt.tsx", "utf8");
   assert.ok(source.includes("navigator.clipboard.writeText(text)") && source.includes("Copy the selected prompt."), "Clipboard fallback must stay");
+});
+
+test("playbook scope reads the tools in plain words", async () => {
+  const { promptScope, joinPlain } = await import("../app/app/library/promptScope");
+  const scope = promptScope(["family_history_get_context", "family_history_save_story_work"], "1. Read.\n2. Write.");
+  assert.deepEqual(scope, { reads: ["one person's records"], saves: ["a private story draft"], steps: 2 });
+  assert.deepEqual(promptScope(["family_history_get_context"], "x").saves, []);
+  assert.equal(joinPlain(["a", "b", "c"]), "a, b and c");
+  const source = readFileSync("app/app/library/page.tsx", "utf8");
+  assert.ok(source.includes("tools={prompt.tools}") && source.includes("tools={skill.tools}"));
+  assert.doesNotMatch(source, /md:grid-cols-2">\s*\{GENEALOGY_SKILLS/, "an open skill must not leave a gap beside it");
 });
 
 test("InstructionsEditor keeps every field, limit and the save action", async () => {
@@ -286,6 +300,23 @@ test("StorageLedger prints tabular figures and never NaN or undefined", async ()
   assert.equal(over.percent, 100);
   assert.equal(over.state, "measured");
   assert.equal(html(<StorageLedger storage={null} />), "");
+
+  // A "no cap" sentinel allowance (MAX_SAFE_INTEGER) reads as no limit: no 9007199 GB, no empty meter, no 0 %.
+  const unlimited = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1.1 GB of 9007199 GB used; 9007198 GB left.", usedBytes: 1_100_000_000, capBytes: Number.MAX_SAFE_INTEGER, remainingBytes: Number.MAX_SAFE_INTEGER - 1_100_000_000 }} />));
+  assertCleanMarkup(unlimited, "StorageLedger unlimited");
+  assert.match(unlimited, /data-storage-state="unlimited"/);
+  assert.match(unlimited, /1\.1 GB<\/span> stored · no limit on this account/);
+  assert.ok(!unlimited.includes("9007") && !unlimited.includes("<meter") && !/\d+%/.test(unlimited), "Unlimited storage must not print the sentinel, a meter or a percentage");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER }).rows[2].value, "No limit");
+  // Only the exact sentinel is "no limit": a large but real allowance (1 PB) with one byte left stays measured.
+  const petabyte = storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 });
+  assert.equal(petabyte.state, "measured");
+  assert.equal(petabyte.rows[1].value, formatBytes(1));
+  assert.notEqual(petabyte.rows[2].value, "No limit");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER - 1 }).state, "measured");
+  const bigReal = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1 PB allowance", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 }} />));
+  assert.match(bigReal, /<meter/, "A large but real allowance keeps its meter");
+  assert.doesNotMatch(bigReal, /no limit on this account/);
 });
 
 test("DataWaysOut keeps every way out, reader, duration and control", () => {

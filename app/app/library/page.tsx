@@ -131,7 +131,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
 
         <ShelfPanel id="prompts" {...panel}><Shelf id="prompts" glyph="draft" title="AI playbooks"
           help={<HelpToggle label="How playbooks work" title="Playbooks">
-            <p>Open a playbook, copy it, and paste it into your AI chat. Nothing runs until you send it.</p>
+            <p>Open a playbook to see what it reads, what it saves and what you review, then copy it and paste it into your AI chat. Nothing runs until you send it.</p>
           </HelpToggle>}>
           <p className="text-pencil">Copy one into <Link className={textLink} href="/ai">your AI</Link>.</p>
           <ul className="mt-3 divide-y divide-border-subtle border-y border-border-subtle">
@@ -145,7 +145,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
                       <span className="block text-sm font-normal text-pencil">{prompt.useWhen}</span>
                     </span>
                   </summary>
-                  <div className="pb-4 pl-7"><CopyPrompt text={prompt.text} name={`prompt: ${prompt.title}`} /></div>
+                  <div className="pb-4 pl-7"><CopyPrompt text={prompt.text} name={`prompt: ${prompt.title}`} tools={prompt.tools} /></div>
                 </details>
               </li>
             ))}
@@ -153,7 +153,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
         </Shelf></ShelfPanel>
 
         <ShelfPanel id="skills" {...panel}><Shelf id="skills" glyph="review" title="Genealogical research skills">
-          <ul className="grid gap-x-8 border-t border-border-subtle md:grid-cols-2">
+          <ul className="border-t border-border-subtle">
             {GENEALOGY_SKILLS.map(skill => (
               <li key={skill.id} className="min-w-0 border-b border-border-subtle">
                 <details className="group">
@@ -165,7 +165,7 @@ export default async function LibraryPage({searchParams}:{searchParams:Promise<{
                     </span>
                   </summary>
                   <div className="pb-4 pl-7">
-                    <CopyPrompt text={skill.text} name={`skill: ${skill.title}`} />
+                    <CopyPrompt text={skill.text} name={`skill: ${skill.title}`} tools={skill.tools} />
                     {skill.id === "gps-auditor" && (
                       <SafeAnchor className={`mt-3 inline-flex min-h-11 items-center text-sm ${textLink}`} href="https://bcgcertification.org/ethics-standards">BCG ethics and standards</SafeAnchor>
                     )}

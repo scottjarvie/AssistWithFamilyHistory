@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type Dispatch, type SetStateAction } from "react";
-import { HelpToggle, TrustGlyph, TrustMark } from "@/components/design";
+import { TrustGlyph, TrustMark } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import type { SourcedLinkPromotionResult, SourcedLinkUndoResult } from "@/app/app/queue/actions";
 
@@ -191,15 +191,18 @@ export function PromoteSourcedLinksPanel({ actions, initialLedger = [], onChange
         <div className="flex items-center gap-2">
           <TrustMark status="sourced" label="Sourced family links" />
           <h3 id="promote-sourced-links" className="font-display text-xl font-semibold text-foreground">Accept sourced family links</h3>
-          <HelpToggle label="What gets accepted" title="What this accepts">
-            <p>Only proposed parent, child and partner links that already cite confident, linked sources.</p>
-            <p>Competing claims, unsourced or low-confidence links, possible merges and publishing always wait for you.</p>
-            <p>Each click is recorded below with its own Undo for this visit.</p>
-          </HelpToggle>
         </div>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           One click accepts proposed links your sources already support. Links with <span className="whitespace-nowrap"><TrustGlyph status="conflict" className="mr-0.5 inline size-3.5 align-[-2px]" />competing claims</span> or <span className="whitespace-nowrap"><TrustGlyph status="unsourced" className="mr-0.5 inline size-3.5 align-[-2px]" />no source yet</span> stay here for your decision.
         </p>
+        <details className="mt-1 text-sm">
+          <summary className="disclosure inline-flex min-h-11 cursor-pointer items-center font-medium text-primary pointer-fine:min-h-0">What gets accepted</summary>
+          <div className="mt-1 space-y-1.5 border-l border-border-subtle pl-3 leading-6 text-muted-foreground">
+            <p>Only proposed parent, child and partner links that already cite confident, linked sources.</p>
+            <p>Competing claims, unsourced or low-confidence links, possible merges and publishing always wait for you.</p>
+            <p>Each click is recorded below with its own Undo for this visit.</p>
+          </div>
+        </details>
       </div>
       <Button className="min-h-11 shrink-0" disabled={disabled} onClick={() => void promote()}>
         {busy === "promote" ? "Accepting…" : cursor ? "Continue accepting sourced links" : "Accept sourced links"}

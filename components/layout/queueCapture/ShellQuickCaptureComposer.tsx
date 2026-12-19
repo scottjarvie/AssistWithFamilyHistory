@@ -13,6 +13,7 @@ import { MEDIA_UPLOAD_ACCEPT_ATTRIBUTE } from "@/lib/media/uploadContract";
 import { LedgerDrawing } from "@/components/design/LedgerDrawing";
 import { useVaultOwnerId } from "../VaultOwnerContext";
 import { RecordPicker, type RecordRef } from "./RecordPicker";
+import { SafeLink as Link } from "../SafeLink";
 
 const noSubscription = () => () => undefined;
 
@@ -48,6 +49,9 @@ export function HomeCapture() {
   return owner ? (
     <div className="mt-5">
       <Capture owner={owner} />
+      <p className="capture-hint">
+        Notes and files go to <Link href="/app/queue">Your Queue</Link> for your AI.
+      </p>
     </div>
   ) : null;
 }
@@ -114,6 +118,9 @@ export function ShellQuickCaptureComposer({
               Close
             </button>
           </header>
+          <p className="capture-hint">
+            Saves to <Link href="/app/queue">Your Queue</Link> as a request for your AI. Photos and files stay private in your vault.
+          </p>
           {owner && <Capture owner={owner} close={close} />}
         </div>
       </dialog>
@@ -252,7 +259,12 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
   const valid = !!(text.trim() || file || voice);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (locked || !valid) return;
+    if (locked) return;
+    if (!valid) {
+      say("Type a note, or attach a photo or file, before saving.");
+      form.current?.querySelector("textarea")?.focus();
+      return;
+    }
     setBusy(true);
     say("Saving…");
     const key = (operation.current ??= crypto.randomUUID());
@@ -315,8 +327,9 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
         onSubmit={submit}
         data-recording={!!phase}
         data-dragging={dragging}
-        onFocus={() => expand(true)}
-        onClick={() => expand(true)}
+        // Pressing Save must not grow the sheet under the pointer, or the click lands elsewhere.
+        onFocus={(e) => { if (!(e.target as HTMLElement).closest(".send")) expand(true); }}
+        onClick={(e) => { if (!(e.target as HTMLElement).closest(".send")) expand(true); }}
         onDragEnter={(e) => {
           if (captureDrop(e.dataTransfer.types) !== "native") {
             e.preventDefault();
@@ -352,7 +365,7 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
         <div className="flex items-center gap-1">
           <textarea
             aria-label="What would you like your AI to do?"
-            placeholder="Leave a note or drop a file…"
+            placeholder="Add a note or a file…"
             rows={open ? 3 : 1}
             maxLength={4000}
             value={text}
@@ -370,7 +383,7 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
           >
             <Camera />
           </button>
-          <button className="send" aria-label="Save to Queue" type="submit" disabled={!valid || locked}>
+          <button className="send" aria-label="Save to Queue" type="submit" disabled={locked} aria-disabled={!valid || undefined}>
             <ArrowUp />
           </button>
         </div>
@@ -497,8 +510,11 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
       </form>
       {close && (
         <section className="mt-4">
-          <h3>Watch my queue</h3>
-          <div className="queue2-row">
+          <h3 id="queue-watch-title">Watch my queue</h3>
+          <p id="queue-watch-hint" className="capture-hint">
+            One connected AI checks your Queue every 15 to 60 seconds and tells you in its chat when something changes. It stops by itself when the time is up, or when you choose Stop watch here.
+          </p>
+          <div className="queue2-row" role="group" aria-labelledby="queue-watch-title" aria-describedby="queue-watch-hint">
             {QUEUE2_WATCH_MINUTES.map((minutes) => (
               <button
                 type="button"
@@ -522,7 +538,7 @@ function Capture({ owner, close }: { owner: string; close?: () => void }) {
                   });
                 }}
               >
-                {minutes} min
+                Watch {minutes} min
               </button>
             ))}
           </div>

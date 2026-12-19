@@ -38,6 +38,7 @@ import { QueueOrigin } from "../components/queue/QueueReview";
 import type { QueueItemRecord } from "../lib/queue/presentation";
 import type { SourcedLinkPromotionResult } from "../app/app/queue/actions";
 import { QueueOverview } from "../components/queue/QueueOverview";
+import { evidenceFileTitle, evidenceSourceTitle, unmaskForDisplay } from "../components/queue/evidenceLabels";
 import { OperationsView } from "../components/operations/OperationsView";
 import { ResearchOverviewView } from "../components/vault/ResearchOverviewView";
 import type { OperationCollectionRow, OperationFilters } from "../lib/vault/operationsRows";
@@ -82,7 +83,7 @@ test("promotion panel offers one calm click and explains what stays human-gated"
   assert.match(markup, /competing claims/);
   assert.match(markup, /no source yet/);
   assert.match(markup, /data-trust-mark="sourced"/);
-  assert.match(markup, /aria-label="What gets accepted"/);
+  assert.match(markup, /<summary[^>]*>What gets accepted<\/summary>/, "the panel's help is a worded disclosure, not a second identical ?");
   assertCalm(markup, "PromoteSourcedLinksPanel");
   assertTouchTargets(markup, "PromoteSourcedLinksPanel");
 });
@@ -158,6 +159,10 @@ const decisions = {
   }, {
     id: "d3", state: "open", kind: "claim", reason: "low_confidence", updatedAt: 8, proposedChange: "Birth: 1880", canUndo: false, history: [],
     choices: [{ id: "c1", title: "Birth · 1880", detail: "Ann Lee", updatedAt: 4, rejected: false, sources: [] }],
+  }, {
+    id: "d4", state: "open", kind: "media", reason: "low_confidence", updatedAt: 7, proposedChange: undefined, canUndo: false, history: [],
+    choices: [{ id: "m1", title: "FamilySearch memory file: 199915013_AB02AE21-874E-4482-B6DE-FA4691DC56ED.jpg", updatedAt: 5, rejected: false,
+      sources: [{ title: "FS Memory 228143586: [masked]s visit Callendar House" }, { title: "FS Memory 199915013: No title" }], href: "/app/people/p1" }],
   }],
 } as unknown as EvidenceDecisionPage;
 
@@ -175,6 +180,11 @@ test("Decisions we need from you renders hairline rows, real roles and every hum
     assert.match(markup, new RegExp(`>${action}<`), `missing ${action}`);
   }
   assert.match(markup, />Accept sourced links</, "promotion panel sits beside the decisions");
+  assert.match(markup, />FamilySearch memory photo</, "camera and UUID file names get a friendly label");
+  assert.match(markup, /<summary[^>]*>File name<\/summary><p[^>]*>199915013_AB02AE21-874E-4482-B6DE-FA4691DC56ED\.jpg</, "the file name stays one click away");
+  assert.match(markup, /FamilySearch memory 228143586: \(name hidden\)’s visit Callendar House/);
+  assert.match(markup, /FamilySearch memory 199915013 \(untitled\)/);
+  assert.doesNotMatch(markup, /\[masked\]|No title/);
   assert.match(markup, /<ol aria-label="Needs your decision" class="divide-y divide-border-subtle">/, "rows sit on hairlines");
   assert.doesNotMatch(markup, /<(?:li|article)[^>]*class="[^"]*rounded-lg border/, "rows are hairlines, not boxed cards");
   assertCalm(markup, "EvidenceDecisions");
@@ -431,4 +441,13 @@ test("long unbroken source URLs wrap at 390px and the From link keeps a 44px coa
   assert.match(link, /md:pointer-fine:min-h-0/, "only desktop fine pointers relax the 44px height");
   assert.doesNotMatch(link, /\bsm:min-h-0\b/, "never shrinks just because the screen is 640px+");
   assert.match(link, /\[overflow-wrap:anywhere\]/);
+});
+
+test("evidence labels tidy capture artifacts for display only", () => {
+  assert.equal(unmaskForDisplay("[masked]s visit Callendar House"), "(name hidden)’s visit Callendar House");
+  assert.equal(unmaskForDisplay("Letter to [masked] in 1901"), "Letter to (name hidden) in 1901");
+  assert.deepEqual(evidenceFileTitle("FamilySearch memory file: 228143586_IMG_1123.jpg"), { label: "FamilySearch memory photo", fileName: "228143586_IMG_1123.jpg" });
+  assert.deepEqual(evidenceFileTitle("Census scan: page-4.pdf"), { label: "Census scan document", fileName: "page-4.pdf" });
+  assert.deepEqual(evidenceFileTitle("Birth · 1880"), { label: "Birth · 1880", fileName: null });
+  assert.equal(evidenceSourceTitle("FS Memory 1: No title"), "FamilySearch memory 1 (untitled)");
 });
