@@ -256,8 +256,8 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
       <div className="mt-4 flex flex-wrap items-center gap-1">
         <Button asChild className="min-h-11"><SafeLink href={`/app/people/${encodedRoute}/ai`}>Run AI analysis</SafeLink></Button>
         <span className="sr-only">Context pack:</span>
-        <IconTip label="Download context pack (Markdown)"><SafeAnchor download href={`/api/people/${encodedRoute}/context-pack?format=markdown`} aria-label="Download context pack (Markdown)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileText aria-hidden="true" className="size-4"/><span className="hidden xl:inline">Context pack</span></SafeAnchor></IconTip>
-        <IconTip label="Download context pack (structured JSON)"><SafeAnchor download href={`/api/people/${encodedRoute}/context-pack`} aria-label="Download context pack (structured JSON)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileJson aria-hidden="true" className="size-4"/><span className="hidden xl:inline">JSON</span></SafeAnchor></IconTip>
+        <IconTip label="Download context pack (Markdown)"><SafeAnchor href={`/api/people/${encodedRoute}/context-pack?format=markdown`} aria-label="Download context pack (Markdown)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileText aria-hidden="true" className="size-4"/><span className="hidden xl:inline">Context pack</span></SafeAnchor></IconTip>
+        <IconTip label="Download context pack (structured JSON)"><SafeAnchor href={`/api/people/${encodedRoute}/context-pack`} aria-label="Download context pack (structured JSON)" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted"><FileJson aria-hidden="true" className="size-4"/><span className="hidden xl:inline">JSON</span></SafeAnchor></IconTip>
       </div>
     </section>
   </>;

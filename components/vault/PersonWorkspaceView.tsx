@@ -492,7 +492,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 ] : []),
                 { href: `/app/people/${routeId}/story-writer`, label: "Open story writer" },
                 { href: `/api/people/${routeId}/context-pack?format=markdown`, label: "Download context pack (Markdown)" },
-              ].map((action) => <li key={action.label}><SafeAnchor href={action.href} download={action.href.startsWith("/api/") ? "" : undefined} className="flex min-h-11 items-center text-sm text-primary hover:underline">{action.label}</SafeAnchor></li>)}
+              ].map((action) => <li key={action.label}><SafeAnchor href={action.href} className="flex min-h-11 items-center text-sm text-primary hover:underline">{action.label}</SafeAnchor></li>)}
             </ul>
             {!hasStoredRuns ? <p className="pb-3 text-sm text-muted-foreground">Raw evidence, the dossier and AI analysis open up after a FamilySearch import.</p> : null}
           </details>
