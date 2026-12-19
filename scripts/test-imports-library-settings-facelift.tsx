@@ -15,6 +15,7 @@ import { GedcomImportCard } from "../app/app/imports/GedcomImportCard";
 import { CopyPrompt } from "../app/app/library/CopyPrompt";
 import { SETTINGS_ROUTES, SettingsRouteNav } from "../components/settings/SettingsRouteNav";
 import { DATA_WAYS_OUT, DataWaysOut } from "../components/settings/DataWaysOut";
+import { formatBytes } from "../convex/lib/usageLimits/core";
 import { ProviderSettings } from "../components/settings/ProviderSettings";
 import { AVAILABLE_MODELS } from "../lib/ai/types";
 
@@ -286,6 +287,23 @@ test("StorageLedger prints tabular figures and never NaN or undefined", async ()
   assert.equal(over.percent, 100);
   assert.equal(over.state, "measured");
   assert.equal(html(<StorageLedger storage={null} />), "");
+
+  // A "no cap" sentinel allowance (MAX_SAFE_INTEGER) reads as no limit: no 9007199 GB, no empty meter, no 0 %.
+  const unlimited = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1.1 GB of 9007199 GB used; 9007198 GB left.", usedBytes: 1_100_000_000, capBytes: Number.MAX_SAFE_INTEGER, remainingBytes: Number.MAX_SAFE_INTEGER - 1_100_000_000 }} />));
+  assertCleanMarkup(unlimited, "StorageLedger unlimited");
+  assert.match(unlimited, /data-storage-state="unlimited"/);
+  assert.match(unlimited, /1\.1 GB<\/span> stored · no limit on this account/);
+  assert.ok(!unlimited.includes("9007") && !unlimited.includes("<meter") && !/\d+%/.test(unlimited), "Unlimited storage must not print the sentinel, a meter or a percentage");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER }).rows[2].value, "No limit");
+  // Only the exact sentinel is "no limit": a large but real allowance (1 PB) with one byte left stays measured.
+  const petabyte = storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 });
+  assert.equal(petabyte.state, "measured");
+  assert.equal(petabyte.rows[1].value, formatBytes(1));
+  assert.notEqual(petabyte.rows[2].value, "No limit");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER - 1 }).state, "measured");
+  const bigReal = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1 PB allowance", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 }} />));
+  assert.match(bigReal, /<meter/, "A large but real allowance keeps its meter");
+  assert.doesNotMatch(bigReal, /no limit on this account/);
 });
 
 test("DataWaysOut keeps every way out, reader, duration and control", () => {
