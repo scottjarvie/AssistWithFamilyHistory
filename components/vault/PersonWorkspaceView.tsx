@@ -20,6 +20,7 @@ import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/P
 import { FindList } from "@/components/records/FindList";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
+import { SourceSummary, IndexedDetails, type IndexField } from "./SourceSummary";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
 import { ChevronRight, ScanSearch } from "lucide-react";
 import type { DocumentRecord } from "@/components/DocumentsViewer";
@@ -212,11 +213,12 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             ) : (
               <FindList noun="source" rows={(workspace.sources as Array<{
                 source: { _id: string; title: string; type: string; url?: string };
+                indexed?: IndexField[];
                 citations: Array<{ page?: string; extractedText?: string; editedText?: string }>;
-              }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)}`, content: (
+              }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)} ${entry.indexed?.map(field => field.value).join(" ") ?? ""}`, content: (
                 <details className="group">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}{entry.citations.length > 0 && !entry.citations.some(citation => citation.extractedText?.trim() || citation.editedText?.trim()) ? <span className="block text-xs font-normal text-muted-foreground">No text extracted yet</span> : null}</span>
+                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}<SourceSummary citations={entry.citations} indexed={entry.indexed}/></span>
                     <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={plural(entry.citations.length, "citation", "citations")} className="shrink-0" />
                     <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                   </summary>
@@ -233,6 +235,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                       ) : null}
                     </div>
                     <div className="mt-3 space-y-3 text-sm">
+                      {entry.indexed?.length ? <IndexedDetails fields={entry.indexed}/> : null}
                       {entry.citations.map((citation, index) => {
                         const verbatimText = citation.extractedText?.trim();
                         if (verbatimText) {
@@ -247,6 +250,9 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                           );
                         }
                         const editedText = citation.editedText?.trim();
+                        if (!editedText && entry.indexed?.length) {
+                          return citation.page ? <p key={index} className="text-muted-foreground">Folio #{index + 1} · {citation.page}</p> : null;
+                        }
                         return (
                           <div key={`${String(entry.source._id)}-${index}`} className="rounded-md border border-border bg-card p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5 text-muted-foreground">

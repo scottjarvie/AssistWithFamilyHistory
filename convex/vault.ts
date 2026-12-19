@@ -1092,12 +1092,30 @@ export const getPersonWorkspace = internalQuery({
   },
 });
 
+// Website-only projection. The full workspace is also used by MCP, so never
+// attach private index entries to the shared snapshot or its source objects.
+async function sourceIndexDetails(ctx: QueryCtx, owner: string, sourceId: Id<"sources">) {
+  const contents = ctx.db.query("sourceContents").withIndex("by_source", q => q.eq("sourceId", sourceId))
+    .order("desc").filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.eq(q.field("kind"), "indexed_fields")));
+  for await (const content of contents) {
+    // A derived extract must not bypass its original media review.
+    if (content.fromMediaId || content.importKey?.startsWith("media-text:")) continue;
+    const fields = (content.fields ?? []).flatMap(({label, value}) => {
+      const key = label.trim().replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_ -]+/g, " ");
+      if (!/^(?:(?:event|birth|death|marriage|baptism|burial|christening|residence|record) )?(?:type|date|place|location|year)$|^(?:event|father|mother|parents?|spouse|husband|wife)(?:['’]s)?(?: name)?$/i.test(key) || !value.trim()) return [];
+      const clean = value.trim();
+      return [{label:key, value:clean.length > 240 ? clean.slice(0,239) + "…" : clean}];
+    });
+    if (fields.length) return fields.slice(0, 12);
+  }
+  return [];
+}
+
 export const getPersonOverview = internalQuery({
   args: { vaultOwnerId: v.string(), personIdentifier: v.string() },
   handler: async (ctx, args) => {
-    const workspace = await assemblePersonWorkspaceScoped(
-      ctx, normalizeVaultOwnerId(args.vaultOwnerId), args.personIdentifier
-    );
+    const owner = normalizeVaultOwnerId(args.vaultOwnerId);
+    const workspace = await assemblePersonWorkspaceScoped(ctx, owner, args.personIdentifier);
     if (!workspace) return null;
     const { person, stats, operations, importRuns, researchLog, researchChecks,
       contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
@@ -1109,7 +1127,11 @@ export const getPersonOverview = internalQuery({
     // for these two tabs, and reuse the workspace's exact order and readiness.
     return {
       person, stats, operations, importRuns, researchLog, researchChecks,
-      contextCoverage, sources, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
+      sources: !isKnownDeceased(person, owner) ? sources : await Promise.all(sources.map(async entry => {
+        const indexed = await sourceIndexDetails(ctx, owner, entry.source._id);
+        return indexed.length ? {...entry, indexed} : entry;
+      })),
+      contextCoverage, sourceFacts, timeline, relationships, provisionalRelatives, spellingVariantPeople,
       places, researchTasks,
       // The scoped loader has already checked owner and person membership.
       media: media.map(sanitizeMediaForClient).map(({ personIds, ...card }) => {
