@@ -14,7 +14,8 @@ import { ContextItemsPanel } from "@/components/vault/ContextItemsPanel";
 import { PersonHeader, describeRelatives, type RelationshipRow, type Relative, type VitalSourceFact } from "@/components/vault/PersonHeader";
 import { RelationshipJunctionRow } from "@/components/design";
 import { PromoteRelationshipsBanner, type PromoteRelationshipActions } from "@/components/vault/PromoteRelationshipsBanner";
-import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/PersonStoryCards";
+import { DeferredPersonStoryCards, PersonStoryCards, PersonStoryExcerpt } from "@/components/vault/PersonStoryCards";
+import { storyOpening } from "@/lib/stories/excerpt";
 
 import { FindList } from "@/components/records/FindList";
 import { projectSourceRows } from "@/lib/vault/sourceSummary";
@@ -79,6 +80,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
       summary: check.summary,
     }));
   const latestStoryId = storyTab.ids[0];
+  // A story's opening loads on the Overview only for people confirmed deceased; others keep it behind the Stories tab.
+  const storyExcerptAllowed = workspace.person.living === false && !workspace.person.livingStatusUnknown;
   const sourceFacts = workspace.sourceFacts ?? [];
   const contextItems = workspace.contextItems ?? [];
   const media = workspace.media ?? [];
@@ -433,7 +436,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel media={media} person={personName} personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"research"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader coverageBasis={coverageBasis} showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"research"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true},{fragment:"record-story",section:"stories",prefix:true}]} aside={<PersonHeader coverageBasis={coverageBasis} showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
     {candidates.length > 0 ? (
       <WorkspaceSection title="Duplicate candidates">
         <ul aria-label="Candidate FamilySearch IDs" className="flex flex-wrap gap-2">
@@ -441,6 +444,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
         </ul>
       </WorkspaceSection>
     ) : null}
+    {storyExcerptAllowed && (storyTab.ids.length || previewStories.length) ? <PersonStoryExcerpt key={`${storyTab.updatedAt}:${latestStoryId}`} personId={workspace.person._id} storyId={latestStoryId} owner={documentsOwner} preview={documentsOwner || !previewStories[0] ? undefined : storyOpening(previewStories[0])} /> : null}
     {priorities}{importNotice}<EvidenceStream entries={stream} preview={3} description={null}/>
           <details className="group border-y border-border">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold [&::-webkit-details-marker]:hidden">

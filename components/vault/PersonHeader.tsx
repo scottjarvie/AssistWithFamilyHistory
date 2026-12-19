@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import { FindList } from "@/components/records/FindList";
 import { PersonHistory } from "@/components/vault/PersonHistory";
+import { PortraitImage } from "@/components/vault/PortraitImage";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
@@ -11,9 +12,12 @@ import type { api } from "@/convex/_generated/api";
 import { relatedPositionInRow, relationshipRole, type RelationshipRole } from "@/lib/people/relationshipRole";
 import { ChevronRight, FileJson, FileText } from "lucide-react";
 import { TrustGlyph } from "@/components/design/ProvenanceMark";
+import { CopyIdButton } from "@/components/vault/CopyIdButton";
+import { PersonFamilyStrip } from "@/components/vault/PersonFamilyStrip";
 
 type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonWorkspace>>;
 type Person = PersonWorkspace["person"];
+const FS_PID=/^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/;
 const plural = (count:number,one:string,many:string) => `${count} ${count===1?one:many}`;
 
 /** The source-fact fields the dossier reads. `originalText` is already withheld server-side for living or unknown people. */
@@ -202,20 +206,29 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
   const conflictMarked=vitals.some(vital=>vital.date?.status==="conflict"||vital.place?.status==="conflict");
   const pending=relatives.filter(relative=>relative.role.needsReview).length;
   const encodedRoute=encodeURIComponent(routeId);
+  // Optional until the backend sends it; never a grey placeholder. A media id, loaded through the
+  // session-checked media route, so no signed storage URL reaches the browser.
+  const portrait=(person as Person&{portrait?:{mediaId?:string;alt?:string}|null}).portrait;
+  const shortPlace=(place?:string)=>place?.split(",").map(part=>part.trim()).filter(Boolean).slice(0,2).join(", ");
+  const birthPlace=shortPlace(person.birth?.place?.original),deathPlace=shortPlace(person.death?.place?.original);
+  const lifePlaces=redacted?"":birthPlace&&deathPlace&&birthPlace!==deathPlace?`${birthPlace} → ${deathPlace}`:birthPlace?`Born in ${birthPlace}`:deathPlace?`Died in ${deathPlace}`:"";
   return <>
     <SafeLink href="/app/people" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="m7 3-5 5 5 5 M2 8h12"/></svg>Back to People</SafeLink>
     <section aria-label={`${person.displayName}, person dossier`} className="fh-pedigree-frame min-w-0 p-4">
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-3">
+        {!redacted && portrait?.mediaId ? <PortraitImage mediaId={portrait.mediaId} alt={portrait.alt ?? `Portrait of ${person.displayName}`} /> : null}
         <h1 className="min-w-0 flex-1 font-sans text-4xl font-semibold leading-[1.1] tracking-tight [overflow-wrap:anywhere]">{person.displayName}</h1>
         {showHistory && <PersonHistory key={person._id} personId={person._id} />}
       </div>
       {!redacted && person.name?.inferred === true ? <p className="mt-1 text-xs text-muted-foreground">Inferred name</p> : null}
       <p className="figure mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{statusLine.map((part,index)=><span key={part} className="contents">{index>0?<span aria-hidden="true">·</span>:null}<span>{part}</span></span>)}</p>
+      {lifePlaces ? <p className="mt-0.5 text-sm text-foreground/85">{lifePlaces}</p> : null}
       {person.fsId || origin ? <p className="-mx-1 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
-        {person.fsId ? <span className="px-1"><span className="sr-only">FamilySearch ID </span><span className="fh-folio-mark font-medium">{person.fsId}</span></span> : null}
+        {person.fsId ? <span className="inline-flex items-center px-1"><span className="sr-only">FamilySearch ID </span>{FS_PID.test(person.fsId) ? <SafeAnchor href={`https://www.familysearch.org/tree/person/details/${encodeURIComponent(person.fsId)}`} target="_blank" rel="noreferrer" title="Open on FamilySearch" className="fh-folio-mark font-medium hover:underline">{person.fsId}<span className="sr-only"> (opens FamilySearch in a new tab)</span></SafeAnchor> : <span className="fh-folio-mark font-medium">{person.fsId}</span>}<CopyIdButton value={person.fsId} label="FamilySearch ID" /></span> : null}
         {origin ? <span className="inline-flex items-center"><ProvenanceIcon origin={origin} detail={provenanceDetail(person, sources.length)} className="-my-1" /><span aria-hidden="true">{PROVENANCE_WORD[origin]}</span></span> : null}
       </p> : null}
 
+      {!redacted ? <PersonFamilyStrip relatives={relatives} /> : null}
       <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital} deceased={deceased} living={person.living===true&&!person.livingStatusUnknown}/>)}</dl>
       {conflictMarked ? <p className="flex items-start gap-1.5 py-2 text-xs leading-5 text-muted-foreground"><TrustGlyph status="conflict" className="mt-0.5 size-3.5 shrink-0" /><span><span className="font-medium text-foreground">Competing claims:</span> sources disagree on a marked value. Select it to compare the values and their sources.</span></p> : null}
 

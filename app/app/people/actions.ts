@@ -4,6 +4,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getAuthedConvexClient } from "@/lib/convex/server";
 import { getVaultAccessContext } from "@/lib/vault/server";
+import { storyOpening } from "@/lib/stories/excerpt";
 export async function loadPeoplePage(input: Omit<FunctionArgs<typeof api.vaultReads.getPeopleExplorerPage>, "vaultOwnerId"> & {expectedOwner: string}) {
   const {vaultOwnerId} = await getVaultAccessContext();
   if (input.expectedOwner !== vaultOwnerId) throw new Error("The active tree changed. Reload People to continue.");
@@ -32,6 +33,13 @@ export async function loadPersonStoryPage(personId: Id<"persons">, storyIds: Id<
   if (expectedOwner !== vaultOwnerId) throw new Error("The active tree changed. Reload this person to continue.");
   const client = await getAuthedConvexClient({ requireAuthentication: true });
   return client.action(api.vaultReads.getPersonStoryPage, { vaultOwnerId, personId, storyIds });
+}
+
+/** The newest story's opening for the person Overview: the excerpt is cut on the server, so the draft body never reaches the page. */
+export async function loadPersonStoryOpening(personId: Id<"persons">, storyId: Id<"stories">, expectedOwner: string) {
+  const page = await loadPersonStoryPage(personId, [storyId], expectedOwner);
+  const story = page?.[0];
+  return story ? storyOpening(story) : null;
 }
 
 export async function addPersonByHand(expectedOwner: string, form: FormData) {
