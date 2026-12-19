@@ -354,3 +354,13 @@ test("the status line never shows a raw '?' or repeats Living", () => {
   assert.doesNotMatch(living, /\?–|Living · Living|Unknown death/);
   assert.match(living, /None \(living\)/);
 });
+
+test("Sources distinguishes indexed records, citation extracts and empty citations", async () => {
+  const { SourceSummary } = await import("../components/vault/SourceSummary");
+  const indexed = [{label:"Event Type",value:"Baptism"},{label:"Event Date",value:"1 May 1810"},{label:"Event Place",value:"Test parish"}];
+  const markup = html(<SourceSummary citations={[{}]} indexed={indexed}/>);
+  for (const value of ["Baptism","1 May 1810","Test parish"]) assert.ok(markup.includes(value));
+  assert.doesNotMatch(markup,/No text extracted yet/);
+  assert.match(html(<SourceSummary citations={[{}]}/>),/No text extracted yet/);
+  assert.doesNotMatch(html(<SourceSummary citations={[{editedText:"A summary"}]}/>),/No text extracted yet/);
+});
