@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Fact } from "../components/design";
 import {
   PersonHeader,
+  personStatusLine,
   buildVital,
   describeRelatives,
   mayQuoteSources,
@@ -335,7 +336,21 @@ test("inferred names and undated deaths are labeled without exposing an inferred
   const person = { ...deceased, death: undefined, name: { given: "", surname: "Fixture", inferred: true } };
   const markup = header(person);
   assert.match(markup, /Inferred name/);
-  assert.match(markup, /Deceased, date unknown/);
+  // The status line says "deceased, date unknown" once; the Died row only adds "Date unknown".
+  assert.match(markup, /1852 · deceased, date unknown/);
+  assert.equal(markup.match(/deceased, date unknown/gi)?.length, 1);
+  assert.match(markup, /<dt[^>]*>Died<\/dt><dd[^>]*><span class="text-muted-foreground">Date unknown<\/span>/);
   assert.doesNotMatch(header(person, { redacted: true }), /Inferred name/);
-  assert.doesNotMatch(header({ ...person, livingStatusUnknown: true }), /Deceased, date unknown/);
+  assert.doesNotMatch(header({ ...person, livingStatusUnknown: true }), /deceased, date unknown/i);
+});
+
+test("the status line never shows a raw '?' or repeats Living", () => {
+  assert.deepEqual(personStatusLine({ living: true, birth: { date: { original: "1950" } } } as never), ["Living · born 1950"]);
+  assert.deepEqual(personStatusLine({ living: true } as never), ["Living · birth year unknown"]);
+  assert.deepEqual(personStatusLine({ living: false, birth: { date: { original: "1852" } }, death: { date: { original: "1921" } } } as never), ["1852–1921", "Deceased"]);
+  assert.deepEqual(personStatusLine({ living: false, death: { date: { original: "1921" } } } as never), ["unknown–1921", "Deceased"]);
+  assert.deepEqual(personStatusLine({ living: false, livingStatusUnknown: true } as never), ["Birth year unknown", "Living status unknown"]);
+  const living = header({ living: true, birth: { date: { original: "1950" } } }, { sourceFacts: [] });
+  assert.doesNotMatch(living, /\?–|Living · Living|Unknown death/);
+  assert.match(living, /None \(living\)/);
 });

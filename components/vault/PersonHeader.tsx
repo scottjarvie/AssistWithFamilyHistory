@@ -6,10 +6,11 @@ import type { FunctionReturnType } from "convex/server";
 import { SafeAnchor, SafeLink } from "@/components/layout/SafeLink";
 import { Fact, formatFactDate, IconTip, ProvenanceIcon, RelationshipJunctionRow, TrustMark, UtcDate, type FactCitation, type FactDateValue, type FactProps, type ProvenanceOrigin, type TrustStatus } from "@/components/design";
 import { Button } from "@/components/ui/button";
-import { lifespanLabel } from "@/lib/vault/lifespan";
+import { lifespanLabel, qualifiedYear } from "@/lib/vault/lifespan";
 import type { api } from "@/convex/_generated/api";
 import { relatedPositionInRow, relationshipRole, type RelationshipRole } from "@/lib/people/relationshipRole";
 import { ChevronRight, FileJson, FileText } from "lucide-react";
+import { TrustGlyph } from "@/components/design/ProvenanceMark";
 
 type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonWorkspace>>;
 type Person = PersonWorkspace["person"];
@@ -132,6 +133,9 @@ export function RoleLabel({ relative }: { relative: Relative }) {
 }
 
 type Provenance = Person["creationProvenance"];
+/** The word beside the "How this got here" icon (matches its tooltip), so the icon never sits alone. */
+const PROVENANCE_WORD: Record<ProvenanceOrigin, string> = { familysearch: "From FamilySearch", gedcom: "From a GEDCOM file", manual: "Entered by hand", ai: "AI-assisted", capture: "Captured from a web page", import: "Imported" };
+
 /** How the person entered the vault, for the quiet "How this got here" icon. */
 export function personOrigin(person: { fsId?: string; gedcomImportKey?: string; creationProvenance?: Provenance }): ProvenanceOrigin | null {
   const provenance = person.creationProvenance;
@@ -154,8 +158,20 @@ function provenanceDetail(person: { fsId?: string; creationProvenance?: Provenan
   </>;
 }
 
-function VitalRow({ vital, deceased }: { vital: Vital; deceased: boolean }) {
-  const missing = vital.kind === "birth" ? "Unknown birth" : vital.kind === "death" ? (deceased ? "Deceased, date unknown" : "Unknown death") : "Not recorded";
+/** The line under the name: one status word, never a raw "?" (e.g. "Living · born 1950", "1852–1921 · Deceased"). */
+export function personStatusLine(person: Pick<Person,"living"|"livingStatusUnknown"|"birth"|"death">): string[] {
+  const birth = person.birth?.date?.original || person.birth?.date?.year?.toString();
+  const death = person.death?.date?.original || person.death?.date?.year?.toString();
+  const year = qualifiedYear(birth);
+  if (person.livingStatusUnknown) return [`${year ? `Born ${year}` : "Birth year unknown"}${qualifiedYear(death) ? ` · died ${qualifiedYear(death)}` : ""}`, "Living status unknown"];
+  if (person.living) return [year ? `Living · born ${year}` : "Living · birth year unknown"];
+  const label = lifespanLabel(birth, death, person.living, person.livingStatusUnknown).replace(/^\?(?=[–\s])/, "unknown").replace(/\?$/, "unknown");
+  return /deceased, date unknown/i.test(label) ? [label] : [label, "Deceased"];
+}
+
+function VitalRow({ vital, deceased, living }: { vital: Vital; deceased: boolean; living: boolean }) {
+  // The status line above already says "deceased" or "living", so the Died row only adds what is new.
+  const missing = vital.kind === "birth" ? "Birth date unknown" : vital.kind === "death" ? (deceased ? "Date unknown" : living ? "None (living)" : "Not recorded") : "Not recorded";
   return <div className="flex min-w-0 flex-col gap-0.5 py-2">
     <dt className="text-xs text-muted-foreground">{vital.label}</dt>
     <dd className="min-w-0 text-sm font-medium">{vital.date ? <Fact {...vital.date} workspace /> : <span className="text-muted-foreground">{missing}</span>}</dd>
@@ -165,12 +181,13 @@ function VitalRow({ vital, deceased }: { vital: Vital; deceased: boolean }) {
 }
 
 /** The identity dossier. Canonical details are never represented as proven source claims. */
-export function PersonHeader({person,stats,operations,routeId,redacted=false,researchTaskCount=0,sourceFacts=[],sources=[],relatives=[],showHistory=false,includeProposedAtlas=false}:{
+export function PersonHeader({person,stats,operations,routeId,redacted=false,researchTaskCount=0,sourceFacts=[],sources=[],relatives=[],showHistory=false,includeProposedAtlas=false,coverageBasis}:{
   person:Person;stats:PersonWorkspace["stats"];operations:Pick<PersonWorkspace["operations"],"completionPercent"|"requiredMissingCount"|"recommendedMissingCount"|"staleChecksCount">;routeId:string;redacted?:boolean;showHistory?:boolean;includeProposedAtlas?:boolean;researchTaskCount?:number;
+  /** Research checks behind the coverage percent: complete out of those that apply. */
+  coverageBasis?:{complete:number;total:number};
   sourceFacts?:readonly VitalSourceFact[];sources?:readonly VitalSource[];relatives?:readonly Relative[];
 }) {
   const deceased = person.living === false && !person.livingStatusUnknown;
-  const deathDateUnknown = deceased && !person.death?.date?.original?.trim() && person.death?.date?.year == null;
   const critical=operations.requiredMissingCount;
   const vitals=(["birth","death","burial"] as const).map(kind=>buildVital(kind,person,sourceFacts,sources)).filter((vital):vital is Vital=>vital!==null);
   const claims=sourceFacts.filter(fact=>fact.status!=="rejected");
@@ -180,6 +197,8 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
     ["Imports",stats.imports,"record-stream-imports"],["Context",stats.contextReports,"record-context"],["Research tasks",researchTaskCount,"record-section-research"],
   ] as const;
   const origin=personOrigin(person);
+  const statusLine=personStatusLine(person);
+  const conflictMarked=vitals.some(vital=>vital.date?.status==="conflict"||vital.place?.status==="conflict");
   const pending=relatives.filter(relative=>relative.role.needsReview).length;
   const encodedRoute=encodeURIComponent(routeId);
   return <>
@@ -190,18 +209,14 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
         {showHistory && <PersonHistory key={person._id} personId={person._id} />}
       </div>
       {!redacted && person.name?.inferred === true ? <p className="mt-1 text-xs text-muted-foreground">Inferred name</p> : null}
-      <p className="figure mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{lifespanLabel(
-        person.birth?.date?.original || person.birth?.date?.year?.toString(),
-        person.death?.date?.original || person.death?.date?.year?.toString(),
-        person.living, person.livingStatusUnknown,
-      )}
-        {!deathDateUnknown ? <><span aria-hidden="true">·</span>
-          <span>{person.livingStatusUnknown ? "Living status unknown" : person.living ? "Living" : "Deceased"}</span></> : null}
-        {person.fsId ? <><span aria-hidden="true">·</span><span className="fh-folio-mark text-xs font-medium">{person.fsId}</span></> : null}
-        {origin ? <ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /> : null}
-      </p>
+      <p className="figure mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{statusLine.map((part,index)=><span key={part} className="contents">{index>0?<span aria-hidden="true">·</span>:null}<span>{part}</span></span>)}</p>
+      {person.fsId || origin ? <p className="-mx-1 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+        {person.fsId ? <span className="px-1"><span className="sr-only">FamilySearch ID </span><span className="fh-folio-mark font-medium">{person.fsId}</span></span> : null}
+        {origin ? <span className="inline-flex items-center"><ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /><span aria-hidden="true">{PROVENANCE_WORD[origin]}</span></span> : null}
+      </p> : null}
 
-      <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital} deceased={deceased}/>)}</dl>
+      <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital} deceased={deceased} living={person.living===true&&!person.livingStatusUnknown}/>)}</dl>
+      {conflictMarked ? <p className="flex items-start gap-1.5 py-2 text-xs leading-5 text-muted-foreground"><TrustGlyph status="conflict" className="mt-0.5 size-3.5 shrink-0" /><span><span className="font-medium text-foreground">Competing claims:</span> sources disagree on a marked value. Select it to compare the values and their sources.</span></p> : null}
 
       <details className="group border-b border-border">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
@@ -211,7 +226,8 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
         <div className="pb-3 text-xs leading-5 text-muted-foreground">
           <p className="text-foreground">{critical?`${plural(critical,"critical gap","critical gaps")} to close`:"No critical gaps"}</p>
           <p className="figure">{plural(operations.recommendedMissingCount,"recommended gap","recommended gaps")} · {plural(operations.staleChecksCount,"stale check","stale checks")}</p>
-          <p className="mt-1">Inferred automatically from this person&apos;s sources, events and checks.</p>
+          {coverageBasis ? <p className="figure mt-1">{operations.completionPercent}% = {coverageBasis.complete} of {plural(coverageBasis.total,"research check","research checks")} complete. Checks marked not applicable are left out.</p> : null}
+          <p className="mt-1">Checks are inferred automatically from this person&apos;s sources, events and memories until you review them. Family links are reviewed separately, under Family.</p>
           <SafeAnchor href="#record-section-research" className="inline-flex min-h-11 items-center text-primary underline underline-offset-2">Open research checks</SafeAnchor>
         </div>
       </details>
@@ -221,7 +237,7 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
 
       {relatives.length>0&&<details className="group border-b border-border">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
-          <span><span className="font-semibold">Family</span><span className="text-muted-foreground"> · </span><span className="figure">{relatives.length}</span>{pending>0&&<span className="text-annotation"> · {pending} to review</span>}</span>
+          <span><span className="font-semibold">Family</span><span className="text-muted-foreground"> · </span><span className="figure">{relatives.length}</span>{pending>0&&<span className="text-annotation">{pending===relatives.length?", all to review":` · ${pending} to review`}</span>}</span>
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
         </summary>
         <div className="pb-3">
@@ -230,9 +246,9 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
         </div>
       </details>}
 
-      <div className="mt-4"><VisualizationLaunchBar
+      {/* Every Atlas view stays one tap away inside a single disclosure instead of eight buttons. */}
+      <div className="mt-2 border-b border-border"><VisualizationLaunchBar
         context="person"
-        variant="compact"
         personId={String(person._id)}
         personName={person.displayName}
         includeProposed={includeProposedAtlas}

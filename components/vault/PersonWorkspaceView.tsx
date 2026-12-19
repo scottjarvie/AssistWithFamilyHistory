@@ -80,20 +80,28 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
   const contextItems = workspace.contextItems ?? [];
   const media = workspace.media ?? [];
   const personName = [workspace.person.name.given, workspace.person.name.surname].filter(Boolean).join(" ");
+  const countedChecks = workspace.researchChecks.filter(check => check.applicability !== "not_applicable" && check.status !== "not_applicable");
+  const coverageBasis = { complete: countedChecks.filter(check => check.status === "complete").length, total: countedChecks.length };
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   const firstFactByKind=new Map<string,number>();
   sourceFacts.forEach((fact,index)=>{if(!firstFactByKind.has(fact.factType))firstFactByKind.set(fact.factType,index);});
 
   const stream: EvidenceStreamEntry[] = [
     ...workspace.importRuns.map(run => ({id:`import-${run._id}`,kind:"imports",date:run.importedAt,dateLabel:"Imported",content:<><p className="text-sm font-semibold">{run.pageTypes.join(" + ")} <Badge variant="secondary" className={run.mergeStatus === "partial" ? "bg-annotation-surface text-annotation" : ""}>{run.mergeStatus}</Badge></p>{run.warnings.length > 0 && <p className="mt-2 text-sm text-annotation">{run.warnings.length} warning(s) still need review.</p>}</>})),
-    ...workspace.researchLog.map(entry => ({id:`log-${entry._id}`,kind:entry.activityType,date:entry.updatedAt,dateLabel:"Updated",authorKind:entry.creationProvenance?.actorKind||null,method:entry.creationProvenance?.method||null,modelHint:entry.model||null,content:<><p className="text-sm font-medium">{entry.summary}</p>{entry.details && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p>}</>})),
+    ...workspace.researchLog.map(entry => ({id:`log-${entry._id}`,kind:entry.activityType,date:entry.updatedAt,dateLabel:"Updated",authorKind:entry.creationProvenance?.actorKind||null,method:entry.creationProvenance?.method||null,modelHint:entry.model||null,content:<><p className="text-sm font-medium">{entry.summary}</p>{entry.details ? entry.details.length > 220 ? <details className="group mt-1"><summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-primary [&::-webkit-details-marker]:hidden">Full note<ChevronRight aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" /></summary><p className="whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p></details> : <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{entry.details}</p> : null}</>})),
   ];
-  const importNotice = !hasStoredRuns ? <div className="border-t border-border pt-3"><h3 className="text-lg">No imports yet</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture.</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
+  const hasRecords = workspace.sources.length > 0 || media.length > 0;
+  const importNotice = !hasStoredRuns ? <div className="border-t border-border pt-3"><h3 className="text-lg">{hasRecords ? "No FamilySearch capture runs yet" : "No imports yet"}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{hasRecords ? <>Imports here means FamilySearch capture runs. The {[workspace.sources.length ? plural(workspace.sources.length, "source", "sources") : "", media.length ? plural(media.length, "memory", "memories") : ""].filter(Boolean).join(" and ")} already on this record came another way, such as a family-tree file, an upload or your AI. Import a capture to add FamilySearch pages, or add a journal, letter or photo.</> : "Add a journal, letter, old photo, or other record for this person. You can also import a FamilySearch capture."}</p><SafeLink href="/app/imports" className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline">Open Imports</SafeLink></div> : null;
   const priorityRow = (action: string) => <li key={action} className="py-2 text-sm leading-6 text-foreground">{action}</li>;
   const priorities = <WorkspaceSection title="What to do next" tone={workspace.operations.nextActions.length ? "attention" : undefined}>
               {workspace.operations.nextActions.length === 0 ? (
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Nothing is missing or waiting for review.
-                </p>
+                <div className="text-sm leading-6 text-muted-foreground">
+                  <p>Every research check is complete or not needed.</p>
+                  {pendingRelatives > 0 || workspace.researchTasks.length > 0 ? <p>This list covers research checks only. Still open elsewhere:</p> : null}
+                  {pendingRelatives > 0 ? <SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-annotation underline underline-offset-2">{plural(pendingRelatives, "family link", "family links")} to review</SafeAnchor> : null}
+                  {pendingRelatives > 0 && workspace.researchTasks.length > 0 ? <span aria-hidden="true" className="mx-2">·</span> : null}
+                  {workspace.researchTasks.length > 0 ? <SafeAnchor href="#record-section-research" className="inline-flex min-h-11 items-center text-primary underline underline-offset-2">{plural(workspace.researchTasks.length, "research task", "research tasks")}</SafeAnchor> : null}
+                </div>
               ) : (
                 <>
                   <ol className="divide-y divide-border border-y border-border">{workspace.operations.nextActions.slice(0, 3).map(priorityRow)}</ol>
@@ -106,18 +114,20 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                       <ol start={4} className="divide-y divide-border border-y border-border">{workspace.operations.nextActions.slice(3).map(priorityRow)}</ol>
                     </details>
                   ) : null}
+                  {pendingRelatives > 0 ? <p className="mt-2 text-sm text-muted-foreground">From research checks. Family links are reviewed separately: <SafeAnchor href="#record-section-relationships" className="inline-flex min-h-11 items-center text-annotation underline underline-offset-2">{plural(pendingRelatives, "link", "links")} to review</SafeAnchor></p> : null}
                 </>
               )}
   </WorkspaceSection>;
   const storyReadiness = (
           <WorkspaceSection title="Story readiness">
-                <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}</li>)}</ul>
+                <p className="mb-3 max-w-2xl text-sm leading-6 text-muted-foreground">Inferred from the records attached to this person until you review the matching research checks. These are not saved stories, and attached evidence does not settle a date.</p>
+                <ul className="divide-y divide-border border-y border-border">{storyReadinessChecks.map(check=><li key={check.key} className="py-3"><div className="flex items-center gap-2">{check.status==="complete"?<CheckCircle2 className="h-4 w-4 shrink-0 text-evidence"/>:check.status==="not_applicable"?<CircleMinus className="h-4 w-4 shrink-0 text-muted-foreground"/>:<CircleAlert className="h-4 w-4 shrink-0 text-annotation"/>}<p className="text-sm font-medium">{check.label}</p><span className={`ml-auto text-right text-xs ${check.status==="complete"?"text-evidence":check.status==="not_applicable"?"text-muted-foreground":"text-annotation"}`}>{statusLabel(check.status)}</span></div>{check.summary&&<p className="mt-1 pl-6 text-sm leading-6 text-muted-foreground">{check.summary}</p>}{check.key==="place_context"&&(check.status==="missing"||check.status==="needs_review")?<SafeAnchor href="#record-section-places" className="ml-6 inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-2">Find place context</SafeAnchor>:null}</li>)}</ul>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <Button asChild className="min-h-11">
-                    <SafeLink href={`/app/people/${routeId}/story-writer`}>Draft from context pack</SafeLink>
+                    <SafeLink href={`/app/people/${routeId}/story-writer`}>Draft in story writer</SafeLink>
                   </Button>
                   <Button asChild variant="outline" className="min-h-11">
-                    <SafeLink href="/app/stories">Open story studio</SafeLink>
+                    <SafeLink href="/app/stories">All stories (Story Studio)</SafeLink>
                   </Button>
                   {latestStoryId ? (
                     <Button asChild variant="outline" className="min-h-11">
@@ -206,19 +216,18 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
               }>).map((entry) => ({ key: String(entry.source._id), text: `${entry.source.title} ${statusLabel(entry.source.type)}`, content: (
                 <details className="group">
                   <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}</span>
-                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={`${entry.citations.length} ${entry.citations.length === 1 ? "cit." : "cits."}`} className="shrink-0" />
+                    <span className="min-w-0 flex-1 font-sans font-semibold leading-snug text-foreground">{entry.source.title}{entry.citations.length > 0 && !entry.citations.some(citation => citation.extractedText?.trim() || citation.editedText?.trim()) ? <span className="block text-xs font-normal text-muted-foreground">No text extracted yet</span> : null}</span>
+                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={plural(entry.citations.length, "citation", "citations")} className="shrink-0" />
                     <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                   </summary>
                   <div className="pb-4">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <SourcePin status="supported" label="Source record" animate />
                       <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
                         <ScanSearch aria-hidden="true" className="size-4" />Evidence X-Ray
                       </SafeLink>
                       {entry.source.url ? (
                         <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
-                          Open source
+                          {sourceSiteLabel(entry.source.url)}<span className="sr-only"> (opens in a new tab)</span>
                           <ArrowRight className="h-4 w-4" />
                         </SafeAnchor>
                       ) : null}
@@ -259,6 +268,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
         </div>},
 {id:"claims",label:"Claims",count:sourceFacts.length,detail:firstConflict>=0?`${sourceFacts.filter(fact=>fact.status==="conflict").length} in conflict`:undefined,updatedAt:latestUpdate(sourceFacts),content:<div className="">
           <WorkspaceSection title="Claims from sources">
+            <p className="mb-3 max-w-2xl text-sm leading-6 text-muted-foreground">Indexed facts taken from this person&apos;s attached sources, one row per claim. Conflicts counts claims marked as disagreeing with another source; open research questions live under Research. The context pack counts cited statements more broadly, so its number can differ.</p>
             {sourceFacts.length === 0 ? (
               <EmptyWorkspaceState
                 title="No source-backed claims yet"
@@ -305,7 +315,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   description="Imported sources usually create timeline moments automatically. If this stays empty, review the sources and place mentions for missing event clues."
                 />
               ) : (
-                <LifeTimeline events={workspace.timeline as TimelineEvent[]} />
+                <><p className="mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">Undated events show a dash and a grey dot instead of a year, and they do not count toward gaps. When 15 years or more pass between two dated events, the timeline marks a research gap there.</p><LifeTimeline events={workspace.timeline as TimelineEvent[]} /></>
               )}
           </WorkspaceSection>
         </div>},
@@ -360,7 +370,9 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).length === 0 ? (
               <EmptyWorkspaceState
                 title="No linked places yet"
-                description="Place mentions from sources and memories become the context graph for migration, churches, residence, and historical research."
+                description="This tab lists place records linked to this person. Birthplaces and other places shown in the sidebar are text from the record until a source or memory mention links them to a place record. Open Places to find or review a place, then link it from a source."
+                actionHref="/app/places"
+                actionLabel="Open Places"
               />
             ) : (
               <FindList noun="place" rows={(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => ({ key: place._id, text: `${place.fullName ?? ""} ${place.name ?? ""}`, content: (
@@ -389,6 +401,8 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
 {id:"documents",label:"Documents",count:documentsError?null:documentTab.count,updatedAt:documentTab.updatedAt,content:<div className="">
           <WorkspaceSection title={<span className="flex items-center gap-2"><Files className="h-5 w-5 text-muted-foreground" />Documents</span>}>
             <div className="space-y-4">
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">The Documents count is generated documents for this person (a Person Sheet or Complete Source Transcription). Memory files can also appear here; the Memories tab counts those.</p>
+              {!hasStoredRuns ? <p className="max-w-2xl text-xs leading-5 text-muted-foreground">The raw evidence document needs a stored FamilySearch capture run. Without one it offers the context pack and story writer instead.</p> : null}
               <div className="flex flex-wrap gap-3">
                 <Button asChild variant="outline" className="min-h-11">
                   <SafeLink href={`/app/people/${personId}/raw`}>Raw evidence document</SafeLink>
@@ -455,7 +469,7 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             <div>{readonlyPreview && <p className="mb-2 text-xs text-annotation">Synthetic preview: drafts can be typed; context mutations are disabled.</p>}<ContextItemsPanel media={media} person={personName} personIdentifier={routeId} contextItems={contextItems} readonlyPreview={readonlyPreview}/></div>
           </div>
         </div>}];
-  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"research"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
+  return <div className="min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8"><RecordSections aliases={[{fragment:"record-context",section:"research"},{fragment:"record-source-facts",section:"claims",prefix:true},{fragment:"record-claims",section:"claims",prefix:true}]} aside={<PersonHeader coverageBasis={coverageBasis} showHistory={!readonlyPreview} includeProposedAtlas={includeProposedAtlas} person={workspace.person} stats={workspace.stats} operations={workspace.operations} researchTaskCount={workspace.researchTasks.length} sourceFacts={sourceFacts satisfies readonly VitalSourceFact[]} sources={workspace.sources} relatives={relatives} routeId={routeId}/>} sections={sections} overview={<div className="space-y-10">
     {candidates.length > 0 ? (
       <WorkspaceSection title="Duplicate candidates">
         <ul aria-label="Candidate FamilySearch IDs" className="flex flex-wrap gap-2">
@@ -477,12 +491,21 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                   { href: `/app/people/${routeId}/ai`, label: "Run AI analysis" },
                 ] : []),
                 { href: `/app/people/${routeId}/story-writer`, label: "Open story writer" },
-                { href: `/api/people/${routeId}/context-pack?format=markdown`, label: "Export context pack" },
+                { href: `/api/people/${routeId}/context-pack?format=markdown`, label: "Download context pack (Markdown)" },
               ].map((action) => <li key={action.label}><SafeAnchor href={action.href} className="flex min-h-11 items-center text-sm text-primary hover:underline">{action.label}</SafeAnchor></li>)}
             </ul>
             {!hasStoredRuns ? <p className="pb-3 text-sm text-muted-foreground">Raw evidence, the dossier and AI analysis open up after a FamilySearch import.</p> : null}
           </details>
         </div>}/></div>;
+}
+
+/** Names the external site a source link opens, e.g. "Open on FamilySearch". */
+function sourceSiteLabel(url: string) {
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return "Open source"; }
+  if (/(^|\.)familysearch\.org$/.test(host)) return "Open on FamilySearch";
+  if (/(^|\.)findagrave\.com$/.test(host)) return "Open on Find a Grave";
+  return host ? `Open on ${host}` : "Open source";
 }
 
 function EmptyWorkspaceState({
