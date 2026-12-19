@@ -11,12 +11,13 @@
  * three-gate predicates before they can ship.
  */
 import { cn } from "@/lib/utils";
+import { ageAt, eventSortKey } from "@/lib/vault/lifePlaces";
 
 export interface TimelineEvent {
   _id: string;
   type: string;
   customType?: string;
-  date?: { original?: string; year?: number };
+  date?: { original?: string; year?: number; month?: number; approximate?: boolean };
   place?: { fullName?: string; name?: string; original?: string };
   description?: string;
 }
@@ -29,7 +30,9 @@ type Row =
   | { kind: "gap"; fromYear: number; toYear: number };
 
 function eventYear(event: TimelineEvent): number | null {
-  return typeof event.date?.year === "number" ? event.date.year : null;
+  if (typeof event.date?.year === "number") return event.date.year;
+  const match = event.date?.original?.match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+  return match ? Number(match[1]) : null;
 }
 
 function placeLabel(event: TimelineEvent): string | null {
@@ -39,7 +42,12 @@ function placeLabel(event: TimelineEvent): string | null {
 function buildRows(events: TimelineEvent[]): Row[] {
   const rows: Row[] = [];
   let previousYear: number | null = null;
-  for (const event of events) {
+  // Order by year (stored, else from the date text), then month and day when written, so text-only
+  // dates sit in life order and gaps are measured between neighbours. Undated events stay first.
+  const ordered = events.map((event, index) => ({ event, index, key: eventSortKey(event.date) }))
+    .sort((a, b) => (a.key === b.key ? 0 : a.key - b.key) || a.index - b.index)
+    .map(row => row.event);
+  for (const event of ordered) {
     const year = eventYear(event);
     if (previousYear !== null && year !== null && year - previousYear >= GAP_YEARS) {
       rows.push({ kind: "gap", fromYear: previousYear, toYear: year });
@@ -50,7 +58,12 @@ function buildRows(events: TimelineEvent[]): Row[] {
   return rows;
 }
 
-export function LifeTimeline({ events }: { events: TimelineEvent[] }) {
+/**
+ * `birth` adds an age badge to each later event: "Age 28" when both dates are
+ * written in full, "About 28" when only years are known. `sourceCounts` (by event
+ * id) adds how many sources carry a matching claim.
+ */
+export function LifeTimeline({ events, birth, sourceCounts = {} }: { events: TimelineEvent[]; birth?: { year?: number; original?: string }; sourceCounts?: Record<string, number> }) {
   if (events.length === 0) return null;
   const rows = buildRows(events);
 
@@ -72,6 +85,8 @@ export function LifeTimeline({ events }: { events: TimelineEvent[] }) {
         const year = eventYear(event);
         const place = placeLabel(event);
         const label = (event.customType || event.type).replace(/_/g, " ");
+        const age = /^(birth|baptism|christening)$/.test(event.type) ? undefined : ageAt(birth, { year: year ?? undefined, original: event.date?.original, approximate: event.date?.approximate });
+        const sources = sourceCounts[String(event._id)] ?? 0;
 
         return (
           <li key={String(event._id)} className="mb-6">
@@ -86,6 +101,8 @@ export function LifeTimeline({ events }: { events: TimelineEvent[] }) {
                 {year ?? "—"}
               </span>
               <p className="font-medium capitalize text-foreground">{label}</p>
+              {age && (age.exact || age.age > 0) ? <span title={age.exact ? undefined : "Worked out from the years, so it may be a year out"} className="figure inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">{age.exact ? "Age" : "About"} {age.age}</span> : null}
+              {sources ? <span title="Sources with a claim of the same kind, year and town. Events are not linked to sources directly yet." className="figure inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">{sources} matching {sources === 1 ? "source" : "sources"}</span> : null}
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {event.date?.original || "Undated"}
