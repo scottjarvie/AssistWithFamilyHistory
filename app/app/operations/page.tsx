@@ -14,7 +14,7 @@ import { api } from "@/convex/_generated/api";
 import { getVaultAccessContext } from "@/lib/vault/server";
 
 export const metadata: Metadata = createPageMetadata({
-  title: "Operations",
+  title: "Research Queue",
   description: "Run research operations across every person and provisional relative in your vault.",
   path: "/app/operations",
 });

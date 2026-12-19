@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { IconAction, IconTip, findFilterOptions } from "@/components/design";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
@@ -62,19 +62,19 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
   const activeCount = (hasQuery ? 1 : 0) + active.filter(facet => facet.kind !== "order").length;
   const filtersLabel = activeCount > 0 ? `Filters — ${activeCount} active` : "Filters";
 
-  return <div className="collection-search mb-2 grid min-w-0 gap-2 md:grid-cols-[minmax(16rem,1fr)_minmax(0,1fr)]">
-    <form role="search" aria-label={`Find ${noun}`} className="flex min-w-0 gap-2" action={path} method="get">
+  return <div className="collection-search mb-2 grid min-w-0 items-start gap-2">
+    <form role="search" aria-label={`Find ${noun}`} className="flex min-w-0 max-w-xl items-start gap-2" action={path} method="get">
       <Input ref={searchInput} name="q" defaultValue={query} aria-label={queryLabel} placeholder={placeholder} className={`${touchHeight} min-w-0 flex-1 bg-card`} />
       {Object.entries(values).map(([key, value]) => value ? <input key={key} type="hidden" name={key} value={value} /> : null)}
       <IconAction type="submit" icon={<Search/>} label={searchLabel} tone="primary"/>
       {pickers.length > 0 && <IconTip label={filtersLabel} className="md:hidden"><Button
         type="button" aria-label={filtersLabel} variant="outline" data-narrowed={pickers.some(f=>f.kind!=="order" && !!values[f.key])} aria-expanded={mobileExpanded} aria-controls={`${id}-categories`}
         onClick={() => setMobileExpanded(!mobileExpanded)} className="min-h-11 min-w-11 shrink-0 gap-1.5 px-2.5 md:hidden data-[narrowed=true]:ring-2 data-[narrowed=true]:ring-primary"
-      ><SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only">Filters</span>{activeCount > 0 && <span data-active-count="" aria-hidden="true" className="figure inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold leading-none text-primary-foreground">{activeCount}</span>}</Button></IconTip>}
+      ><ListFilter aria-hidden="true" className="size-4 shrink-0" /><span className="max-sm:sr-only">Filters</span>{activeCount > 0 && <span data-active-count="" aria-hidden="true" className="figure inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-xs font-semibold leading-none text-primary-foreground">{activeCount}</span>}</Button></IconTip>}
     </form>
 
     {(pickers.length > 0 || active.length > 0 || anyActive) && <div role="group" className={`collection-filter-bar min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 ${mobileExpanded||anyActive?"flex":"hidden md:flex"}`} aria-label="Active filters and ordering">
-      <div ref={activeRail} className={`flex flex-1 basis-[18rem] ${rail}`}>
+      <div ref={activeRail} className={`flex flex-1 basis-[18rem] ${rail} md:flex-initial md:basis-auto md:flex-wrap md:overflow-visible`}>
         {hasQuery && <SafeLink href={href({ q: "" })} className={`${pill} ${selected}`} aria-label={`Search ${query} — remove search filter`} title={query}>
           <span className="shrink-0 text-muted-foreground">Search</span>{" "}<span className="min-w-0 truncate">{query}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
         </SafeLink>}
@@ -108,7 +108,7 @@ export function CollectionFilters({ path, noun, query, queryLabel, placeholder, 
     </div>}
 
     {open && <div ref={optionRail} id={`${id}-options`} role="group" aria-label={`${open.label} options`}
-      className={`${mobileExpanded ? "flex" : "hidden md:flex"} ${rail} col-span-full border-l border-border pl-2`}
+      className={`${mobileExpanded ? "flex" : "hidden md:flex"} ${rail} col-span-full border-l border-border pl-2 md:flex-wrap md:overflow-visible`}
       onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.preventDefault();

@@ -53,7 +53,8 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   rowHref: (row: Row) => string | null;
   renderIdentity: (row: Row) => ReactNode;
   renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
-  renderActions?: (row: Row) => ReactNode;
+  /** Receives the chosen columns, so previews can follow Options → Columns. */
+  renderActions?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
   /** Only an explicit opt-in (the Queue) puts row actions inside Peek; every other Peek stays read-only. */
   actionsInPeek?: boolean;
   /** Identities holding their own controls (the Queue) show in full instead of a clamped title. */
@@ -122,15 +123,17 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
     </button>
   );
   /** Read-only context: every chosen field in full, details, actions and the way to the full page. */
-  const peek = (row: Row, key: string, open: boolean, fields: CollectionColumn<Row>[]) => {
+  const peek = (row: Row, key: string, open: boolean, fields: CollectionColumn<Row>[], grid = false) => {
     const href = rowHref(row);
     const provenance = rowProvenance?.(row);
     const shownFields = fields.map(column => ({ column, content: column.render(row) }))
       .filter(({ content }) => content !== null && content !== undefined && content !== "");
     return <div id={peekId(key)} role="region" aria-label={`Peek — ${rowTitle(row)}`} hidden={!open} data-peek className="collection-peek">
-      <p className="collection-peek-title">{rowTitle(row)}</p>
-      {shownFields.length > 0 && <dl className="collection-peek-fields">
-        {shownFields.map(({ column, content }) => <div key={column.key} className="min-w-0">
+      {/* List titles clamp, so the full name stays readable here. Grid cards and full identities
+          show the whole name just above, so it is only announced. */}
+      <p className={grid || fullIdentity ? "collection-peek-title sr-only" : "collection-peek-title"}>{rowTitle(row)}</p>
+      {shownFields.length > 0 && <dl className={`collection-peek-fields ${grid ? "!mt-0 !grid-cols-1 !gap-y-2" : "!mt-0"}`}>
+        {shownFields.map(({ column, content }) => <div key={column.key} className={grid ? "grid min-w-0 grid-cols-[minmax(5.5rem,38%)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-border-subtle pb-2 last:border-b-0 [&_dt]:!text-[13px]" : "min-w-0"}>
           <dt>{column.label}</dt>
           <dd className={column.numeric ? "figure" : ""}>{content}</dd>
         </div>)}
@@ -140,7 +143,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
         <ProvenanceIcon origin="ai" timestamp={provenance.timestamp} detail={provenance.detail} />
         <span>{provenance.label}</span>
       </p>}
-      {actionsInPeek && renderActions?.(row)}
+      {actionsInPeek && renderActions?.(row, visibleColumnKeys)}
       {href && <SafeLink href={href} className="collection-peek-open">Open full page<span aria-hidden="true"> →</span></SafeLink>}
     </div>;
   };
@@ -178,7 +181,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
         {grouped.map(([name, rows]) => <tbody key={name}>
           {name && <tr className="border-t border-border bg-secondary/50">
             <th scope="rowgroup" colSpan={columns.length + 2}>
-              <h2 className="font-sans text-sm font-semibold">{name}<span className="figure ml-2 text-xs font-normal text-muted-foreground">{rows.length}</span></h2>
+              <h2 className="font-sans text-sm font-semibold">{name}<span className="figure ml-2 text-xs font-normal text-muted-foreground">{rows.length} shown</span></h2>
             </th>
           </tr>}
           {rows.map(row => <tr data-row={rowKey(row)} key={rowKey(row)} className="border-t border-border align-top transition-colors hover:bg-muted/40">
@@ -189,7 +192,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
                 <div className="min-w-0 flex-1">
                   <RecordLink href={rowHref(row)}>{renderIdentity(row)}</RecordLink>
                   {renderDetail?.(row, visibleColumnKeys)}
-                  {renderActions?.(row)}
+                  {renderActions?.(row, visibleColumnKeys)}
                 </div>
               </div>
             </th>
@@ -202,7 +205,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
       </table>
     </div>}
     {view !== "table" && grouped.map(([name, rows]) => <section key={name} aria-label={name || "Loaded records"} className={view === "auto" ? "sm:hidden" : ""}>
-      {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="figure text-xs font-normal text-muted-foreground">{rows.length}</span></h2>}
+      {name && <h2 className="mb-2 flex items-center gap-2 font-sans text-sm font-semibold">{name}<span className="figure text-xs font-normal text-muted-foreground">{rows.length} shown</span></h2>}
       {view !== "grid" ? <ul className="collection-rows divide-y divide-border border-y border-border">
         {rows.map(row => {
           const key = rowKey(row);
@@ -212,7 +215,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
               <div className="collection-row-icon" aria-hidden="true">{picture(row)}</div>
               <div className="collection-row-text">
                 <div className="collection-row-title-line">
-                  <RecordLink href={rowHref(row)} className={fullIdentity ? "collection-row-identity" : "collection-row-title"}>{renderIdentity(row)}</RecordLink>
+                  <RecordLink href={rowHref(row)} className={fullIdentity ? "collection-row-identity" : "collection-row-title ![-webkit-line-clamp:2] ![line-clamp:2]"}>{renderIdentity(row)}</RecordLink>
                   {primary && <span className="collection-row-primary figure" title={primary.label}>
                     {primary.compactRender ? primary.compactRender(row) : primary.render(row)}
                     {labelFor(primary, row) && <span className="collection-row-primary-label"> {labelFor(primary, row)}</span>}
@@ -225,11 +228,11 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
                 {chevron(row, key, open)}
               </div>
             </div>
-            {!actionsInPeek && renderActions && <div className="collection-row-actions">{renderActions(row)}</div>}
+            {!actionsInPeek && renderActions && <div className="collection-row-actions">{renderActions(row, visibleColumnKeys)}</div>}
             {peek(row, key, open, columns)}
           </li>;
         })}
-      </ul> : <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      </ul> : <ul className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
         {rows.map(row => {
           const key = rowKey(row);
           const open = peekKey === key;
@@ -241,8 +244,8 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
               {renderIdentity(row)}
             </RecordLink>
             {facts(row, columns.slice(0, 2))}
-            {!actionsInPeek && renderActions?.(row)}
-            {peek(row, key, open, columns)}
+            {!actionsInPeek && renderActions?.(row, visibleColumnKeys)}
+            {peek(row, key, open, columns, true)}
           </li>;
         })}
       </ul>}

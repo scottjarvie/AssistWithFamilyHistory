@@ -76,7 +76,7 @@ export function PeopleExplorerView({ people, total = people.length, totalIsExact
           <span>Starting statement needs a source</span>
         </p>
       ) : null}
-      searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Name, FamilySearch ID, or years" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:stateOptions}]}/>}
+      searchControls={<CollectionFilters path="/app/people" noun="people" query={query || ""} queryLabel="Search people" placeholder="Search name or ID" values={{status:status || ""}} facets={[{key:"status",label:"Research state",options:stateOptions}]}/>}
       emptyState={busy ? null : filtered ? (
         <div className="flex flex-wrap items-center gap-x-4 rounded-lg border border-dashed border-border bg-card px-4 py-2">
           <p className="text-sm text-muted-foreground">No people match this view.</p>

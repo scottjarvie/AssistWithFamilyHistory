@@ -159,6 +159,8 @@ export function OperationRowActions({
     ]
   );
 
+  const handoffHint = "Copies a Markdown research brief for your AI: this row's missing checks, next actions and evidence counts. Nothing is saved or sent.";
+
   async function copyHandoff() {
     try {
       if (!navigator.clipboard?.writeText) {
@@ -298,15 +300,18 @@ export function OperationRowActions({
     return (
       <>
         <div className="grid min-w-0 grid-cols-1 gap-2 [&_button]:h-auto [&_button]:min-h-11 [&_button]:max-w-full [&_button]:whitespace-normal [&_a]:h-auto [&_a]:min-h-11 [&_a]:max-w-full [&_a]:whitespace-normal">
-          <Button size="sm" variant="outline" onClick={() => void copyHandoff()} disabled={busy}>
+          <p className="mt-1 text-xs font-semibold text-muted-foreground">Open or copy</p>
+          <Button size="sm" variant="outline" onClick={() => void copyHandoff()} disabled={busy} title={handoffHint}>
             <Copy className="mr-2 h-4 w-4" />
-            Handoff
+            Copy handoff
           </Button>
+          <p className="-mt-1 text-xs leading-5 text-muted-foreground">Copies a research brief for your AI. Nothing is saved.</p>
           {anchorPersonIdentifier ? (
             <Button asChild size="sm" variant="outline">
               <Link href={`/app/people/${anchorPersonIdentifier}`}>Open Anchor</Link>
             </Button>
           ) : null}
+          <p className="mt-1 text-xs font-semibold text-muted-foreground mt-2 border-t border-border-subtle pt-2">Change this relative <span className="font-normal">· each asks to confirm</span></p>
           <Button size="sm" variant="outline" onClick={() => setPromoteDialogOpen(true)} disabled={busy}>
             Promote
           </Button>
@@ -464,10 +469,12 @@ export function OperationRowActions({
   return (
     <>
       <div className="grid min-w-0 grid-cols-1 gap-2 [&_button]:h-auto [&_button]:min-h-11 [&_button]:max-w-full [&_button]:whitespace-normal [&_a]:h-auto [&_a]:min-h-11 [&_a]:max-w-full [&_a]:whitespace-normal">
-        <Button size="sm" variant="outline" onClick={() => void copyHandoff()} disabled={isPending}>
+        <p className="mt-1 text-xs font-semibold text-muted-foreground">Open or copy</p>
+        <Button size="sm" variant="outline" onClick={() => void copyHandoff()} disabled={isPending} title={handoffHint}>
           <Copy className="mr-2 h-4 w-4" />
-          Handoff
+          Copy handoff
         </Button>
+        <p className="-mt-1 text-xs leading-5 text-muted-foreground">Copies a research brief for your AI. Nothing is saved.</p>
         {personIdentifier ? (
           <Button asChild size="sm" variant="outline">
             <Link href={`/app/people/${personIdentifier}`}>Open Person</Link>
@@ -481,6 +488,7 @@ export function OperationRowActions({
         {personIdentifier&&readonlyPreview&&<Button size="sm" variant="outline" disabled>Context Pack</Button>}
         {missingCritical.length > 0 ? (
           <>
+            <p className="mt-2 border-t border-border-subtle pt-2 text-xs text-muted-foreground"><span className="font-semibold">Change status</span> · records the {missingCritical[0].replace(/_/g," ")} check for this person</p>
             <Button size="sm" className="h-auto min-h-11 whitespace-normal text-left" onClick={() => updateCheck("complete")} disabled={readonlyPreview || isPending}>
               Mark {missingCritical[0].replace(/_/g," ")} done
             </Button>
