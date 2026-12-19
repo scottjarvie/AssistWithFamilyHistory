@@ -147,9 +147,10 @@ export function personOrigin(person: { fsId?: string; gedcomImportKey?: string; 
   return null;
 }
 
-function provenanceDetail(person: { fsId?: string; creationProvenance?: Provenance }) {
+function provenanceDetail(person: { fsId?: string; creationProvenance?: Provenance }, sourceCount = 0) {
   const provenance = person.creationProvenance;
-  const unsourced = provenance?.evidenceStatus === "unsourced";
+  // The creation flag is never cleared, so a person with attached sources is not "unsourced" any more.
+  const unsourced = provenance?.evidenceStatus === "unsourced" && sourceCount === 0;
   if (!provenance && !person.fsId) return undefined;
   return <>
     {unsourced ? <span className="block">Starting statement, not sourced yet. {provenance?.method === "manual_first_start" ? "Added privately by you as part of the first family connection. " : ""}It is not treated as evidence until a source is linked and reviewed.</span> : null}
@@ -212,7 +213,7 @@ export function PersonHeader({person,stats,operations,routeId,redacted=false,res
       <p className="figure mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">{statusLine.map((part,index)=><span key={part} className="contents">{index>0?<span aria-hidden="true">·</span>:null}<span>{part}</span></span>)}</p>
       {person.fsId || origin ? <p className="-mx-1 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         {person.fsId ? <span className="px-1"><span className="sr-only">FamilySearch ID </span><span className="fh-folio-mark font-medium">{person.fsId}</span></span> : null}
-        {origin ? <span className="inline-flex items-center"><ProvenanceIcon origin={origin} detail={provenanceDetail(person)} className="-my-1" /><span aria-hidden="true">{PROVENANCE_WORD[origin]}</span></span> : null}
+        {origin ? <span className="inline-flex items-center"><ProvenanceIcon origin={origin} detail={provenanceDetail(person, sources.length)} className="-my-1" /><span aria-hidden="true">{PROVENANCE_WORD[origin]}</span></span> : null}
       </p> : null}
 
       <dl className="mt-4 divide-y divide-border border-y border-border">{vitals.map(vital=><VitalRow key={vital.kind} vital={vital} deceased={deceased} living={person.living===true&&!person.livingStatusUnknown}/>)}</dl>
