@@ -21,12 +21,14 @@ const header = (markup: string) => markup.match(/<header\b[^>]*>[\s\S]*?<\/heade
 
 const stories: StoryCollectionRow[] = [
   {
-    id: "jane-draft", title: "Jane’s journey", content: "An account of the Atlantic crossing.", person: "Jane Smith",
+    id: "jane-draft", title: "Jane’s journey", person: "Jane Smith",
+    excerpt: "An account of the Atlantic crossing.", longer: true, words: 10, citations: 1, personHref: "/app/people/jane",
     kind: "biography", workflow: "needs_genealogy_evidence", status: "draft",
     sources: 0, places: 1, context: 0, ready: 29, warnings: 2, publicHref: null,
   },
   {
-    id: "maria-story", title: "Maria’s home", content: "Letters from the new farm.", person: "Maria Jones",
+    id: "maria-story", title: "Maria’s home", person: "Maria Jones",
+    excerpt: "Letters from the new farm.", longer: false, words: 5, citations: 0, personHref: null,
     kind: "biography", workflow: "published", status: "published",
     sources: 3, places: 1, context: 1, ready: 100, warnings: 0, publicHref: "/stories/maria",
   },
@@ -151,7 +153,7 @@ test("collection presentation retains table, list, grid, sorting, selection, col
 
 test("People and Stories render sparse projected rows with quiet trust cues and working destinations", () => {
   const explorer = html(<PeopleExplorerView people={people} firstStartEligible={false} loadMoreHref={null} />);
-  const studio = html(<StoriesCollectionView stories={stories} preferenceKey="test.stories" />);
+  const studio = html(<StoriesCollectionView stories={stories} preferenceKey="test.stories" loadFullText={async () => "TEST · whole"} />);
   for (const markup of [explorer, studio]) {
     assert.doesNotMatch(markup, /\b(?:undefined|NaN|Harvested|Proposed)\b/);
     assert.match(markup, /data-trust-mark="unsourced"/);
@@ -160,6 +162,11 @@ test("People and Stories render sparse projected rows with quiet trust cues and 
   assert.match(explorer, /Starting statement needs a source/);
   assert.match(studio, /2 publish warnings before sharing/);
   assert.match(studio, /Read full preview/);
+  // The library reads as prose: no Markdown marks, a word count, and a way to the person's dossier.
+  assert.doesNotMatch(studio, /\*\*Atlantic\*\*|\[\^1\]/);
+  assert.match(studio, /10 words · 1 citation/);
+  assert.match(studio, /href="\/app\/people\/jane">Open Jane Smith(?:&#x27;|’|')s dossier/);
+  assert.equal((studio.match(/Read full preview/g) ?? []).length, 1);
   assert.match(studio, /href="\/app\/stories\/jane-draft">Review story/);
   assert.match(studio, /href="\/stories\/maria">Open published story/);
 });

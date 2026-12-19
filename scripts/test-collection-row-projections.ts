@@ -19,7 +19,7 @@ test("Every new collection projects visible fields without notes, evidence inter
  const place=projectPlaceRow({_id:"place",fullName:"Synthetic Town",type:"city",stats:{events:2,citations:3,media:4},...extra} as unknown as Parameters<typeof projectPlaceRow>[0]);
  assert.deepEqual(place,{id:"place",name:"Synthetic Town",kind:"city",events:2,citations:3,media:4});
  const story=projectStoryRow({_id:"story",title:"Synthetic story",content:"Displayed narrative",type:"biography",status:"draft",storyWorkflow:"ready_to_review",person:{displayName:"Synthetic Person",...extra},readiness:{completionPercent:80,...extra},evidenceCount:2,placeCount:3,contextReportCount:4,publishWarnings:["PRIVATE_warning"],...extra} as unknown as Parameters<typeof projectStoryRow>[0]);
- assert.equal(story.content,"Displayed narrative");assert.equal(story.publicHref,null);assert.equal(story.warnings,1);
+ assert.equal("content" in story,false);assert.equal(story.longer,true);assert.equal(story.excerpt,"");assert.equal(story.words,2);assert.doesNotMatch(JSON.stringify(story),/PRIVATE_/);assert.equal(story.publicHref,null);assert.equal(story.warnings,1);
  const candidate=projectWritingCandidate({_id:"person",routeId:"synthetic",displayName:"Synthetic Person",lifespan:"1900 to 1980",storyWorkflow:"ready_to_draft",sourceCount:8,contextReportCount:2,completionPercent:75,...extra} as unknown as Parameters<typeof projectWritingCandidate>[0]);
  const task=projectResearchTask({_id:"task",title:"Look for a record",description:"Displayed task description",type:"record_search",priority:"high",status:"todo",aiSuggested:true,updatedAt:10,person:null,...extra} as unknown as Parameters<typeof projectResearchTask>[0]);
  const log=projectResearchLog({_id:"log",summary:"Displayed activity",activityType:"context_research",updatedAt:10,person:null,model:"Self-reported model",...extra} as unknown as Parameters<typeof projectResearchLog>[0]);
@@ -103,4 +103,15 @@ test("Operations handoff and page queries preserve workflow plus every other fac
  assert.deepEqual(operationQueryArguments(operationFiltersFromURL(url)),expected);
  assert.deepEqual(operationQueryArguments(normalizeOperationFilters({q:"Synthetic",type:"person",storyStatus:"has_story",storyWorkflow:["ready_to_review","published"],staleOnly:"true",missingCheck:"birth_record",sortBy:"sourceCount",sortDirection:"asc"})),expected);
  assert.deepEqual(operationQueryArguments(normalizeOperationFilters({type:"untrusted",storyStatus:"untrusted",storyWorkflow:"untrusted",sortBy:"untrusted",sortDirection:"untrusted"})),{search:undefined,rowType:undefined,storyStatus:undefined,storyWorkflow:undefined,staleOnly:undefined,missingCheck:undefined,sortBy:"missingCritical",sortDirection:"desc"});
+});
+
+test("a story row carries a published story's cleaned opening, and no draft text, comments or footnotes", () => {
+  const content = "TEST · Opening sentence.\n<!-- PRIVATE_comment -->\n\n[^1]: PRIVATE_note\n    PRIVATE_continuation\n\nTEST · Second paragraph that runs on. ".repeat(1) + "TEST · more words ".repeat(40);
+  const row = projectStoryRow({_id:"s2",title:"TEST · Story",content,type:"biography",status:"draft",storyWorkflow:"ready_to_review",person:{displayName:"TEST · Person"},readiness:{completionPercent:50},evidenceCount:0,placeCount:0,contextReportCount:0,publishWarnings:[]} as unknown as Parameters<typeof projectStoryRow>[0]);
+  assert.doesNotMatch(JSON.stringify(row), /PRIVATE_|Opening sentence/);
+  assert.equal(row.excerpt, "");
+  assert.equal(row.longer, true);
+  const published = projectStoryRow({_id:"s3",title:"TEST · Story",content,type:"biography",status:"published",storyWorkflow:"published",person:{displayName:"TEST · Person"},readiness:{completionPercent:100},evidenceCount:0,placeCount:0,contextReportCount:0,publishWarnings:[]} as unknown as Parameters<typeof projectStoryRow>[0]);
+  assert.doesNotMatch(JSON.stringify(published), /PRIVATE_/);
+  assert.match(published.excerpt, /^TEST · Opening sentence\. TEST · Second paragraph/);
 });

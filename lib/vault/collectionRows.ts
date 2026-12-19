@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { publicStoryPath } from "@/lib/stories/slug";
+import { storyExcerpt, storyPlainText, storyStats } from "@/lib/stories/excerpt";
 
 import type {PlaceRow as Place} from "@/convex/placePages";
 type Story = FunctionReturnType<typeof api.vaultReads.getStoriesIndex>["page"][number];
@@ -14,9 +15,18 @@ export function projectPlaceRow(p: Place) {
 export type PlaceCollectionRow = ReturnType<typeof projectPlaceRow>;
 
 export function projectStoryRow(s: Story) {
+  const { words, citations } = storyStats(s.content), plain = storyPlainText(s.content);
+  // Only a published story, which has passed publish review, sends its opening with the list.
+  // A draft's text loads only when the owner asks to read it.
+  const excerpt = s.status === "published" ? storyExcerpt(s.content, 320) : "";
   return {
-    id: String(s._id), title: s.title, content: s.content, kind: s.type, status: s.status, workflow: s.storyWorkflow,
-    person: s.person?.displayName || "Unlinked story", sources: s.evidenceCount, places: s.placeCount,
+    id: String(s._id), title: s.title, kind: s.type, status: s.status, workflow: s.storyWorkflow,
+    /** A published story's opening as plain text, cut at a sentence; empty for drafts. */
+    excerpt, longer: plain.length > excerpt.length, words, citations,
+    person: s.person?.displayName || "Unlinked story",
+    /** The person's dossier, or null for a story not linked to anyone. */
+    personHref: s.person ? `/app/people/${encodeURIComponent(s.person.routeId || String(s.person._id))}` : null,
+    sources: s.evidenceCount, places: s.placeCount,
     context: s.contextReportCount, ready: s.readiness?.completionPercent ?? 0, warnings: s.publishWarnings.length,
     publicHref: s.status === "published" ? publicStoryPath(s.publicSlug ?? String(s._id)) : null,
   };
