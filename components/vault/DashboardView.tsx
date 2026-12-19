@@ -178,6 +178,7 @@ export function DashboardView({
               <Link href={`/app/people/${person.routeId}`} className="flex min-h-14 items-center gap-3 py-2.5 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary">
                 <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
                   <p className="font-medium text-foreground">{person.displayName}</p>
+                  <p className="text-xs text-muted-foreground">Updated <UtcDate value={person.updatedAt} withTime /></p>
                   <p className="mt-0.5 text-sm text-muted-foreground"><span className="tabular-nums">{lifeYears(person)}</span>{statusLabel(person.researchStatus) ? <span> · Research: {statusLabel(person.researchStatus)}</span> : null}</p>
                 </div><span aria-hidden="true" className="text-primary">→</span>
               </Link>

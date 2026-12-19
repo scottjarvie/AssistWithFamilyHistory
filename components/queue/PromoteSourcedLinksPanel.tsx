@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { SourcedLinkPromotionResult, SourcedLinkUndoResult } from "@/app/app/queue/actions";
 
 export type SourcedLinkPromotionActions = {
+  preview?: (cursor: string | null) => Promise<{count: number; hasMore: boolean}>;
   promote: (input: { cursor?: string | null }) => Promise<SourcedLinkPromotionResult>;
   undo: (input: { decisionIds: string[] }) => Promise<SourcedLinkUndoResult>;
 };
@@ -37,7 +38,7 @@ export type PromotionLedgerEntry = {
 export type PromotionSession = {
   ledger: PromotionLedgerEntry[];
   cursor: string | null;
-  busy: "promote" | number | null;
+  busy: "promote" | "preview" | number | null;
   status: string;
   error: string;
 };
@@ -131,6 +132,20 @@ export function PromoteSourcedLinksPanel({ actions, initialLedger = [], onChange
   const { ledger, cursor, busy, status, error } = session;
   const disabled = !actions || busy !== null;
 
+  async function preview() {
+    if (!actions?.preview || busy !== null) return;
+    patch({busy: "preview", error: "", status: ""});
+    try {
+      const { count, hasMore } = await actions.preview(cursor);
+      const scope = hasMore ? "More proposals remain after this batch. " : "";
+      patch({status: `Across your vault, ${plural(count, "link")} eligible in the next batch. ${scope}Nothing changed. Eligibility is checked again when you accept.`});
+    } catch {
+      patch({error: "Could not preview the next batch. Nothing changed. Try again."});
+    } finally {
+      patch({busy: null});
+    }
+  }
+
   async function promote() {
     if (!actions || busy !== null) return;
     patch({ busy: "promote", error: "", status: "" });
@@ -200,13 +215,18 @@ export function PromoteSourcedLinksPanel({ actions, initialLedger = [], onChange
           <div className="mt-1 space-y-1.5 border-l border-border-subtle pl-3 leading-6 text-muted-foreground">
             <p>Only proposed parent, child and partner links that already cite confident, linked sources.</p>
             <p>Competing claims, unsourced or low-confidence links, possible merges and publishing always wait for you.</p>
-            <p>Each click is recorded below with its own Undo for this visit.</p>
+            <p>Each acceptance is recorded below with its own Undo for this visit.</p>
           </div>
         </details>
       </div>
-      <Button className="min-h-11 shrink-0" disabled={disabled} onClick={() => void promote()}>
-        {busy === "promote" ? "Accepting…" : cursor ? "Continue accepting sourced links" : "Accept sourced links"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {actions?.preview && <Button variant="outline" className="min-h-11" disabled={disabled} onClick={() => void preview()}>
+          {busy === "preview" ? "Checking…" : "Preview count"}
+        </Button>}
+        <Button className="min-h-11 shrink-0" disabled={disabled} onClick={() => void promote()}>
+          {busy === "promote" ? "Accepting…" : cursor ? "Continue accepting sourced links" : "Accept sourced links"}
+        </Button>
+      </div>
     </div>
     {status ? <p role="status" className="mt-3 text-sm text-foreground">{status}</p> : null}
     {error ? <p role="alert" className="mt-3 text-sm text-red-pencil">{error}</p> : null}

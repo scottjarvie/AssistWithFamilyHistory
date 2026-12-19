@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../searchServer";
 import { authorizeOwnedReferenceMutation } from "../access";
 import { confidenceDetails, effectiveConfidence } from "../../lib/vault/confidence";
+import { memoryLinks } from "../../lib/queue/decisionPreview";
 import { ownedActive } from "./evidenceDecisions";
 
 type Decision = Doc<"evidenceDecisions">;
@@ -18,6 +19,8 @@ type Choice = {
   updatedAt: number;
   rejected: boolean;
   href?: string;
+  thumbnail?: string;
+  memoryHref?: string;
 };
 
 function loadRecord(ctx: QueryCtx, id: TargetId) {
@@ -73,6 +76,7 @@ async function describe(ctx: QueryCtx, owner: string, row: RecordForDecision): P
     result.title = personName(row);
     result.href = personHref(row);
   } else if ("personIds" in row) {
+    Object.assign(result, memoryLinks(row));
     result.title = row.title;
     const [person, source] = await Promise.all([
       row.personIds[0] ? ctx.db.get(row.personIds[0]) : null,

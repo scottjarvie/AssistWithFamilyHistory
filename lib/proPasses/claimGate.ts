@@ -20,3 +20,8 @@ export function shouldClaimProPass(input: {
   if (!input.last || input.last.accountId !== input.accountId) return true;
   return input.now - input.last.at >= PRO_PASS_CLAIM_RETRY_MS;
 }
+
+export function readAttempt(raw: string | null, accountId: string, now: number): ProPassClaimAttempt | null {
+  const at = Number(raw);
+  return Number.isSafeInteger(at) && at > 0 && at <= now ? {accountId, at} : null;
+}

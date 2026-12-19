@@ -7,6 +7,7 @@ import { HelpToggle, ProvenanceIcon, TrustGlyph, TrustMark, ViewSwitch, type Tru
 import { UtcDate } from "@/components/design/UtcDate";
 import { SafeLink } from "@/components/layout/SafeLink";
 import { Button } from "@/components/ui/button";
+import { confidenceReason } from "@/lib/queue/decisionPreview";
 import { ConfidenceBadge } from "@/components/vault/ConfidenceBadge";
 import { autoAcceptReasons } from "@/lib/vault/autoAccept";
 import { relationshipRole } from "@/lib/people/relationshipRole";
@@ -297,11 +298,17 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
               {row.choices.map(choice => {
                 const role = row.kind === "relationship" ? relationshipChoiceRole(choice) : null;
                 const file = role ? null : evidenceFileTitle(choice.title);
-                return <li key={choice.id} className="min-w-0 space-y-1.5 border-l border-border pl-3">
+                return <li key={choice.id} className="flow-root min-w-0 space-y-1.5 border-l border-border pl-3">
+                  {choice.thumbnail && <div className="float-right mb-2 ml-3">
+                    {/* Owner-checked route. The optimizer cannot forward the viewer's session. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={choice.thumbnail} alt="" width={96} height={96} loading="lazy" className="size-20 rounded object-contain sm:size-24" />
+                  </div>}
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                     <p className="min-w-0 break-words font-semibold text-foreground [overflow-wrap:anywhere]">{role ?? file?.label ?? choice.title}</p>
                     <ConfidenceBadge {...choice}/>
                   </div>
+                  {row.reason === "low_confidence" && <p className="break-words text-sm text-muted-foreground">{unmaskForDisplay(confidenceReason(choice))}</p>}
                   {role ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{choice.title}</p> : choice.detail ? <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{unmaskForDisplay(choice.detail)}</p> : null}
                   {file?.fileName ? <details className="text-xs text-muted-foreground">
                     <summary className="disclosure inline-flex min-h-11 cursor-pointer items-center pointer-fine:min-h-0">File name</summary>
@@ -317,6 +324,7 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
                     </li>)}
                   </ul> : actionable ? <p className="flex items-center gap-1.5 text-sm text-pencil"><TrustGlyph status="unsourced" />No linked source yet</p> : null}
                   <div className="flex flex-wrap items-center gap-x-3">
+                    {choice.memoryHref && <a href={choice.memoryHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">{choice.memoryHref.startsWith("/") ? "Open memory" : "Open memory on FamilySearch"} ↗</a>}
                     {choice.href ? <SafeLink href={choice.href} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Open record</SafeLink> : null}
                     {canChoose && !choice.rejected ? <Button size="sm" className="min-h-11" disabled={working !== null} onClick={() => void decide(row, "accept", choice.id)}
                       aria-label={`Accept ${role ?? (file ? `${file.label}${file.fileName ? ` (${file.fileName})` : ""}` : choice.title)}`}>{row.choices.length > 1 ? "Resolve with this option" : "Accept"}</Button> : null}
