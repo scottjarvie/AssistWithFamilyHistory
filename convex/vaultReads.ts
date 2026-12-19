@@ -264,10 +264,22 @@ export const getStoryReadinessPage = action({
   if(!await ctx.runQuery(internal.personScores.status,{})) {
    const offset=args.cursor?.startsWith("legacy:")?Number(args.cursor.slice(7)):0;
    if(!Number.isSafeInteger(offset)||offset<0)throw new Error("Invalid cursor");
-   const page=await ctx.runQuery(vaultInternal.getStoryReadinessCandidates,{vaultOwnerId,storyWorkflow:args.storyWorkflow,limit:offset+25});
+   const page=await ctx.runQuery(vaultInternal.getStoryReadinessCandidates,{vaultOwnerId,storyWorkflow:args.storyWorkflow,search:args.search,limit:offset+25});
    return {page:page.slice(offset,offset+24),continueCursor:`legacy:${offset+24}`,isDone:page.length<=offset+24};
   }
-  return ctx.runQuery(internal.personScores.readinessPage,{...args,cursor:args.cursor?.startsWith("legacy:")?null:args.cursor,vaultOwnerId});
+  let cursor = args.cursor?.startsWith("legacy:") ? null : args.cursor ?? null;
+  const page: ReadinessPage["page"] = [];
+  // Bound sparse searches like scanOperations. A continuation resumes at the
+  // last scanned candidate, even when this chunk contains no matches.
+  for (let calls = 0; calls < 40; calls++) {
+    const chunk: ReadinessPage = await ctx.runQuery(internal.personScores.readinessPage, {
+      ...args, vaultOwnerId, cursor, limit: 24 - page.length,
+    });
+    page.push(...chunk.page);
+    cursor = chunk.continueCursor;
+    if (chunk.isDone || page.length === 24 || !args.search?.trim()) return {...chunk, page};
+  }
+  return {page, continueCursor: cursor ?? "", isDone: false};
  }
 });
 
