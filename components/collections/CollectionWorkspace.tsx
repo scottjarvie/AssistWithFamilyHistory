@@ -87,7 +87,9 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
   const shownView = view === "auto" ? (narrow ? "list" : "table") : view;
   const availableColumns = columns.filter((c) => !c.sortOnly);
   const visibleKeys = resolveCollectionColumns(availableColumns, settings.columns, settings.columnVersion);
-  const visibleColumns = availableColumns.filter((column) => visibleKeys.includes(column.key));
+  // Columns with no data in the loaded rows keep their saved preference but are not drawn or offered.
+  const visibleColumns = availableColumns.filter((column) => column.available !== false && visibleKeys.includes(column.key));
+  const offeredColumns = availableColumns.filter((column) => column.available !== false);
   const group = groups.find((option) => option.key === (settings.group ?? defaultGroup));
   const sort = columns.find((column) => column.key === settings.sort && column.sortValue);
   const allSaved = Array.isArray(settings.saved) ? settings.saved.filter((v) => v && typeof v.id === "string" && typeof v.name === "string") : [];
@@ -198,8 +200,8 @@ export function CollectionWorkspace<Row>({ rows, columns, groups = [], rowKey, r
         <Button variant="outline" className="mt-2 min-h-11 w-full" aria-pressed={Boolean(settings.descending)} onClick={()=>update({descending:!settings.descending})}><span className="sr-only">Reverse sort direction: </span>{directionLabel}</Button>
         <label className="mt-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" ref={(node) => { if(node) node.indeterminate = !allSelected && rows.some(row => selectedKeys.has(rowKey(row))); }} checked={allSelected} onChange={()=>setSelected(allSelected?[]:rows.map(rowKey))}/>Select all loaded</label>
         <div className="flex flex-wrap gap-2"><Button className="min-h-11" variant="outline" onClick={openSave}>{newViewLabel}</Button><Button className="min-h-11" variant="ghost" onClick={openManage}>Manage views</Button></div>
-        <details className="mt-2"><summary className="disclosure flex min-h-11 items-center text-sm font-semibold">Columns · identity always visible</summary><fieldset><legend className="sr-only">Columns to show</legend>{availableColumns.map((column) => <label key={column.key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={visibleKeys.includes(column.key)} onChange={() => update({ columns: visibleKeys.includes(column.key) ? visibleKeys.filter((key) => key !== column.key) : [...visibleKeys, column.key] })} />{column.label}</label>)}</fieldset>
-        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: availableColumns.map((c) => c.key) })}>Show all columns</Button></details>
+        <details className="mt-2"><summary className="disclosure flex min-h-11 items-center text-sm font-semibold">Columns · identity always visible</summary><fieldset><legend className="sr-only">Columns to show</legend>{offeredColumns.map((column) => <label key={column.key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={visibleKeys.includes(column.key)} onChange={() => update({ columns: visibleKeys.includes(column.key) ? visibleKeys.filter((key) => key !== column.key) : [...visibleKeys, column.key] })} />{column.label}</label>)}</fieldset>
+        <Button className="mt-2 min-h-11" variant="outline" onClick={() => update({ columns: [...new Set([...visibleKeys, ...offeredColumns.map((c) => c.key)])] })}>Show all columns</Button></details>
       </div></details>
     </div>
     {selected.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground"><span role="status">{selected.length} selected</span><Button variant="outline" className="min-h-11" aria-pressed={onlySelected} onClick={() => setOnlySelected(!onlySelected)}>{onlySelected ? "Show all loaded" : "Show selected"}</Button><Button variant="ghost" className="min-h-11" onClick={() => { setSelected([]); setOnlySelected(false); }}>Clear selection</Button></div>}
