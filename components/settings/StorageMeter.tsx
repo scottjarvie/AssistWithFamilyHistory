@@ -1,5 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { formatBytes, type AiStorage } from "@/convex/lib/usageLimits/core";
+import { ADMIN_UNBOUNDED_BYTES } from "@/convex/lib/usageLimits/proGates";
 import { getAuthedConvexClient } from "@/lib/convex/server";
 
 async function readStorage() {
@@ -14,11 +15,11 @@ const LEDGER_SECTION = "grid scroll-mt-24 gap-3 border-t border-border-subtle py
 const finite = (value: number | undefined): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
 
 /**
- * Display-only: an allowance this large (1 PB or more, e.g. the
- * Number.MAX_SAFE_INTEGER "no cap" sentinel) is shown as "no limit" instead of
- * a meaningless 9007199 GB figure. Server limits are untouched.
+ * Display-only: the server's exact "no cap" sentinel (ADMIN_UNBOUNDED_BYTES,
+ * Number.MAX_SAFE_INTEGER) is shown as "no limit" instead of a meaningless
+ * 9007199 GB figure. Any other finite allowance, however large, stays measured.
  */
-export const NO_LIMIT_BYTES = 1e15;
+export const NO_LIMIT_BYTES = ADMIN_UNBOUNDED_BYTES;
 
 /**
  * Ledger figures for a storage summary; never yields NaN or undefined text.
@@ -30,7 +31,7 @@ export function storageLedgerFigures(storage: AiStorage) {
   const used = storage.ready ? finite(storage.usedBytes) : null;
   const rawCap = storage.ready ? finite(storage.capBytes) : null;
   const cap = rawCap !== null && rawCap > 0 ? rawCap : null;
-  const state: "counting" | "no-allowance" | "unlimited" | "measured" = used === null ? "counting" : cap === null ? "no-allowance" : cap >= NO_LIMIT_BYTES ? "unlimited" : "measured";
+  const state: "counting" | "no-allowance" | "unlimited" | "measured" = used === null ? "counting" : cap === null ? "no-allowance" : cap === NO_LIMIT_BYTES ? "unlimited" : "measured";
   const remaining = state === "measured" ? finite(storage.remainingBytes) ?? Math.max(cap! - used!, 0) : null;
   const percent = state === "measured" ? Math.min(100, Math.round((used! / cap!) * 100)) : null;
   const unknown = state === "counting" ? "Counting" : state === "unlimited" ? "No limit" : "Unavailable";

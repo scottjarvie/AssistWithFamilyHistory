@@ -15,6 +15,7 @@ import { GedcomImportCard } from "../app/app/imports/GedcomImportCard";
 import { CopyPrompt } from "../app/app/library/CopyPrompt";
 import { SETTINGS_ROUTES, SettingsRouteNav } from "../components/settings/SettingsRouteNav";
 import { DATA_WAYS_OUT, DataWaysOut } from "../components/settings/DataWaysOut";
+import { formatBytes } from "../convex/lib/usageLimits/core";
 import { ProviderSettings } from "../components/settings/ProviderSettings";
 import { AVAILABLE_MODELS } from "../lib/ai/types";
 
@@ -294,6 +295,15 @@ test("StorageLedger prints tabular figures and never NaN or undefined", async ()
   assert.match(unlimited, /1\.1 GB<\/span> stored · no limit on this account/);
   assert.ok(!unlimited.includes("9007") && !unlimited.includes("<meter") && !/\d+%/.test(unlimited), "Unlimited storage must not print the sentinel, a meter or a percentage");
   assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER }).rows[2].value, "No limit");
+  // Only the exact sentinel is "no limit": a large but real allowance (1 PB) with one byte left stays measured.
+  const petabyte = storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 });
+  assert.equal(petabyte.state, "measured");
+  assert.equal(petabyte.rows[1].value, formatBytes(1));
+  assert.notEqual(petabyte.rows[2].value, "No limit");
+  assert.equal(storageLedgerFigures({ ready: true, plan: null, line: "", usedBytes: 1, capBytes: Number.MAX_SAFE_INTEGER - 1 }).state, "measured");
+  const bigReal = decode(html(<StorageLedger storage={{ ready: true, plan: null, line: "1 PB allowance", usedBytes: 999_999_999_999_999, capBytes: 1_000_000_000_000_000, remainingBytes: 1 }} />));
+  assert.match(bigReal, /<meter/, "A large but real allowance keeps its meter");
+  assert.doesNotMatch(bigReal, /no limit on this account/);
 });
 
 test("DataWaysOut keeps every way out, reader, duration and control", () => {
@@ -325,10 +335,10 @@ test("ProviderSettings keeps the provider, privacy and admin controls on hairlin
   assertAttrs(tag(markup, "button", 'aria-label="Show API key"'), "min-h-11 min-w-11");
   for (const id of ["provider-key", "ai-model", "privacy", "admin-mode"]) {
     assert.match(markup, new RegExp(`<section id="${id}" aria-labelledby="${id}-heading" class="[^"]*border-t border-border-subtle`));
+    assert.match(markup, new RegExp(`href="#${id}"`), `Section nav must reach #${id}`);
   }
-  // The section headers are the table of contents; a jump-link row repeating them was removed (TL32-261).
-  assert.doesNotMatch(markup, /aria-label="Preference sections"/, "No jump-link row duplicating the section headers");
-  assert.ok(readFileSync("components/settings/ProviderSettings.tsx", "utf8").includes('window.addEventListener("hashchange"'), "Deep links like #provider-key still open their section");
+  assert.match(markup, /href="#storage"/, "Storage is linked when the route passes it in");
+  assert.ok(!html(<ProviderSettings />).includes('href="#storage"'), "No storage link without a storage ledger");
   assertAttrs(tag(markup, "a", 'href="/app/settings"'), 'aria-current="page"');
   for (const button of markup.match(/<button[^>]*data-model=[^>]*>/g) ?? []) assert.match(button, /min-h-11/);
   assert.doesNotMatch(markup, /data-slot="card"/, "Settings must not nest cards");
