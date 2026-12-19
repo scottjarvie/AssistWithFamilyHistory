@@ -58,6 +58,7 @@ const tests = [
   "test-storage-management-render.tsx",
   "test-timestamp-guards.tsx",
   "test-signature-flare.tsx",
+  "test-admin-display.tsx",
   "local-development.test.mjs",
 ];
 

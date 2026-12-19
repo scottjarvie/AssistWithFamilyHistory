@@ -1,6 +1,6 @@
 "use client";
 /**
- * The operator's "Give 1-Year Friend & Tester Pro Pass" card, driven through
+ * The operator's "Give a Friend & Tester Pro Pass" card (the length is picked in the form), driven through
  * /api/usage-limits/pro-passes (Family History has no browser Convex client).
  *
  * Paging follows the server's cursors only (never an endCursor range, which
@@ -187,7 +187,7 @@ export function FriendProPasses() {
       ) : null}
       {/* After a failed first load the error above says so; the panel would only say "Loading". */}
       {state.loadFailed ? null : <ProPassAdminPanel
-        title="Give 1-Year Friend & Tester Pro Pass"
+        title="Give a Friend & Tester Pro Pass"
         passes={rows}
         hasMore={Boolean(last && !last.isDone)}
         loadingMore={state.loadingFrom !== null}
