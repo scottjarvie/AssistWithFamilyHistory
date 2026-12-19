@@ -50,19 +50,38 @@ const columns: CollectionColumn<StoryCollectionRow>[] = [
 
 export const storySortKeys = columns.map(column => column.key);
 
-function NarrativePreview({ content }: { content: string }) {
+/** The story's opening as readable prose (no Markdown marks or footnote numbers), with the whole text one click away. */
+function NarrativePreview({ id, excerpt, longer, loadFullText }: { id: string; excerpt: string; longer: boolean; loadFullText?: (id: string) => Promise<string | null> }) {
   const [expanded, setExpanded] = useState(false);
+  const [whole, setWhole] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const toggle = async () => {
+    if (expanded) return setExpanded(false);
+    if (whole === null && loadFullText) {
+      setState("loading");
+      try {
+        const text = await loadFullText(id);
+        if (text === null) return setState("failed");
+        setWhole(text);
+      } catch { return setState("failed"); }
+      setState("idle");
+    }
+    setExpanded(true);
+  };
   return <div className="mt-2">
-    <p className={`${expanded ? "" : "line-clamp-4"} whitespace-pre-wrap text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]`}>{content}</p>
-    <button type="button" className={`${touchHeight} text-left text-sm text-primary underline underline-offset-4`}
-      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? "Collapse preview" : "Read full preview"}
-    </button>
+    {expanded && whole ? <p className="max-w-[68ch] font-serif text-[15px] leading-7 text-foreground/85 [overflow-wrap:anywhere]">{whole}</p>
+      : excerpt ? <p className="max-w-[68ch] font-serif text-[15px] leading-7 text-foreground/85 [overflow-wrap:anywhere]">{excerpt}</p>
+      : <p className="text-sm text-muted-foreground">Drafts stay out of the list until you open them.</p>}
+    {longer && loadFullText && <button type="button" className={`${touchHeight} text-left text-sm text-primary underline underline-offset-4`}
+      aria-expanded={expanded} aria-busy={state === "loading"} disabled={state === "loading"} onClick={toggle}>
+      {state === "loading" ? "Loading the story…" : expanded ? "Collapse preview" : excerpt ? "Read full preview" : "Read the draft here"}
+    </button>}
+    {state === "failed" && <p role="alert" className="text-sm text-muted-foreground">Could not load this story. Open it to read the whole text.</p>}
   </div>;
 }
 
 /** Pages of a list the server searched, filtered, sorted and counted across every story. */
-export function StoriesCollectionView({ stories, total = stories.length, totalIsExact = true, incomplete, hasMore, collectionTotal = total, facetCounts, busy = false, onLoadMore, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey }: {
+export function StoriesCollectionView({ stories, total = stories.length, totalIsExact = true, incomplete, hasMore, collectionTotal = total, facetCounts, busy = false, onLoadMore, query = "", status: requestedStatus = "", workflow: requestedWorkflow = "", preferenceKey, loadFullText }: {
   stories: StoryCollectionRow[];
   /** Stories matching the search and filters. */
   total?: number;
@@ -78,6 +97,8 @@ export function StoriesCollectionView({ stories, total = stories.length, totalIs
   status?: string;
   workflow?: string;
   preferenceKey: string;
+  /** Loads one story's whole text as plain prose, only when someone asks to read it. */
+  loadFullText?: (id: string) => Promise<string | null>;
 }) {
   const status = ["draft","review","published"].includes(requestedStatus) ? requestedStatus : "";
   const workflow = workflows.some(([key]) => key === requestedWorkflow) ? requestedWorkflow : "";
@@ -97,7 +118,7 @@ export function StoriesCollectionView({ stories, total = stories.length, totalIs
     <CollectionWorkspace
       heading={{
         title: "Story Studio",
-        description: "Open a story to review its evidence and decide whether to share it.",
+        description: "Your family's life stories. Read the drafts, check their evidence, and decide which to share.",
         action: <IconAction tone="primary" icon={<Plus/>} href="/app/story-writer" label="Open Story Writer"/>,
       }}
       countScope={{ singular: "story", total, totalIsExact, incomplete, more: hasMore, matching: Boolean(query.trim() || status || workflow), busy }} sortedByServer
@@ -114,19 +135,29 @@ export function StoriesCollectionView({ stories, total = stories.length, totalIs
         { key: "workflow", label: "Research workflow", value: row => workflows.find(([key]) => key === row.workflow)?.[1] || row.workflow },
       ]}
       rowKey={row => row.id} rowTitle={row => row.title} rowHref={row => `/app/stories/${row.id}`}
-      renderIdentity={row => <span className="block font-display text-lg font-bold leading-tight [overflow-wrap:anywhere]">{row.title}</span>}
+      fullIdentity
+      renderIdentity={row => <>
+        <span className="block font-serif text-lg font-semibold leading-snug text-foreground sm:text-xl [overflow-wrap:anywhere]">{row.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted-foreground">
+          <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${row.status === "published" ? "bg-evidence-surface text-evidence" : "bg-annotation-surface text-annotation"}`}>{statusLabel(row.status)}</span>
+          <span className="figure">{row.words.toLocaleString("en-US")} {row.words === 1 ? "word" : "words"}{row.citations ? ` · ${row.citations} ${row.citations === 1 ? "citation" : "citations"}` : ""}</span>
+        </span>
+        {/* The opening is a visual skim; the link is named by the title, status and length. */}
+        {row.excerpt ? <span aria-hidden="true" className="mt-1.5 line-clamp-2 max-w-[72ch] font-serif text-[15px] font-normal leading-6 text-foreground/80">{row.excerpt}</span> : null}
+      </>}
       renderDetail={row => <>
         {row.sources === 0 && <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
           <TrustMark status="unsourced" label="No linked sources" tip={false} className="shrink-0" />
           <span>No linked sources</span>
         </p>}
-        <NarrativePreview content={row.content} />
+        <NarrativePreview id={row.id} excerpt={row.excerpt} longer={row.longer} loadFullText={loadFullText} />
         {row.warnings > 0 && <p className="my-2 border-l border-border-strong pl-2 text-sm text-muted-foreground">
           {row.warnings} publish warning{row.warnings === 1 ? "" : "s"} before sharing.
         </p>}
       </>}
       renderActions={row => <div className="mt-2 flex flex-wrap gap-2">
         <Button asChild variant="outline" className={actionSize}><SafeLink href={`/app/stories/${row.id}`}>Review story</SafeLink></Button>
+        {row.personHref && <Button asChild variant="ghost" className={actionSize}><SafeLink href={row.personHref}>Open {row.person}&apos;s dossier</SafeLink></Button>}
         {row.publicHref && <Button asChild variant="outline" className={actionSize}>
           <SafeLink href={row.publicHref} target="_blank" rel="noopener noreferrer">Open published story ↗</SafeLink>
         </Button>}
