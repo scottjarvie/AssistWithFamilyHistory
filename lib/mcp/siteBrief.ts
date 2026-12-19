@@ -11,10 +11,11 @@ export const PLACE_REFERENCE_GUIDANCE =
 
 /** Public orientation shared by MCP discovery and the AI guides. */
 export const SITE_BRIEF = [
-  "Assist With Family History is a private workspace for family history evidence, research, and stories.",
+  "A private family history workspace for evidence, research and stories.",
   `Connect at ${MCP_CONNECTION_URL} over Streamable HTTP with OAuth.`,
-  "Use tools/list for available tools and family_history_connection for current access. Start with family_history_get_brief if listed.",
-  "Keep original source evidence separate from claims. Supported, deceased-only evidence can be accepted automatically with a reversible decision history.",
+  "Check tools/list and family_history_connection for access. Start with family_history_get_brief if listed.",
+  "Separate evidence from claims. Auto-acceptance is reversible and requires supported, deceased-only evidence.",
+  "Correct identity and vitals on confirmed deceased AI imports only. Preserve owner edits and living status.",
   "AI media access follows review, permission, and rights rules. Eligible cleaned images can be read back only by the uploading connection. Publishing requires permission and privacy checks.",
   STORY_PUBLICATION_SUMMARY,
 ].join(" ");

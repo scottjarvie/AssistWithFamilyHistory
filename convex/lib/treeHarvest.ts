@@ -61,7 +61,7 @@ export function importDate(original?: string) {
 export const importPlace = (original?: string, placeId?: Id<"places">): ResolvedPlace | undefined =>
   original ? { original, ...(placeId ? { placeId } : {}) } : undefined;
 export const importVital = (vital?: { date?: string; place?: string }, resolvedPlace?: ResolvedPlace) =>
-  vital ? { date: importDate(vital.date), place: resolvedPlace ?? importPlace(vital.place) } : undefined;
+  vital ? { date: vital.date ? {original: vital.date} : undefined, place: resolvedPlace ?? importPlace(vital.place) } : undefined;
 
 export function harvestProvenance(write: HarvestWriter, now: number, model?: string, whyLeading?: string): ProofProvenance {
   return {

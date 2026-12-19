@@ -305,7 +305,7 @@ exports[`registered Convex function names, kinds, visibility and HTTP routes 1`]
   "storyFacts internal query": "read",
   "storyList internal query": "matchBodies, records, scan",
   "treeImport internal action": "importBatch, importGedcom",
-  "treeImport internal mutation": "applyBatchChunk, applyGedcomChunk, claimOrStageGedcom, cleanupExpiredGedcomParts, completeGedcomImport, failGedcomImport",
+  "treeImport internal mutation": "applyBatchChunk, applyGedcomChunk, backfillVitalDates, claimOrStageGedcom, cleanupExpiredGedcomParts, completeGedcomImport, failGedcomImport",
   "treeImport internal query": "getImport, previewBatch, resolvePersonIdsStep",
   "trustBoundary internal mutation": "recordShadowDenial",
   "trustBoundary public query": "getShadowLogSummary",
