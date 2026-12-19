@@ -1068,6 +1068,31 @@ export async function readLegacyPeopleExplorer(ctx: QueryCtx, args: {vaultOwnerI
     return args.limit ? sorted.slice(0, args.limit) : sorted;
   }
 
+// Direct connections are private workspace context, not facts for exports.
+async function privatePersonWorkspace(ctx: QueryCtx, owner: string, identifier: string) {
+  const workspace = await assemblePersonWorkspaceScoped(ctx, owner, identifier);
+  if (!workspace) return null;
+  const links = await ctx.db.query("connections").withIndex("by_from_to", q =>
+    q.eq("from.kind", "person").eq("from.id", workspace.person._id).eq("to.kind", "place"))
+    .filter(q => q.and(q.eq(q.field("vaultOwnerId"), owner), q.neq(q.field("state"), "rejected")))
+    .collect();
+  const existing = new Set<string>(workspace.places.map(place => place._id));
+  const states = new Map<Id<"places">, "accepted" | "proposed">();
+  for (const link of links) {
+    const id = ctx.db.normalizeId("places", link.to.id);
+    if (!id || existing.has(id) || link.state === "rejected" || states.get(id) === "accepted") continue;
+    states.set(id, link.state);
+  }
+  const places: (Doc<"places"> & { connectionState?: "accepted" | "proposed" })[] = [...workspace.places];
+  for (const [id, connectionState] of states) {
+    const place = await ctx.db.get(id);
+    if (place && matchesVaultOwner(place.vaultOwnerId, owner) && place.archivedAt === undefined) {
+      places.push({ ...place, connectionState });
+    }
+  }
+  return { ...workspace, places, stats: { ...workspace.stats, places: places.length } };
+}
+
 export const getPersonWorkspace = internalQuery({
   args: {
     vaultOwnerId: v.string(),
@@ -1076,7 +1101,7 @@ export const getPersonWorkspace = internalQuery({
   },
   handler: async (ctx, args) => {
     // GEN-92: per-person loader — fetches only this person's related rows.
-    const workspace = await assemblePersonWorkspaceScoped(
+    const workspace = await privatePersonWorkspace(
       ctx,
       normalizeVaultOwnerId(args.vaultOwnerId),
       args.personIdentifier
@@ -1095,7 +1120,7 @@ export const getPersonWorkspace = internalQuery({
 export const getPersonOverview = internalQuery({
   args: { vaultOwnerId: v.string(), personIdentifier: v.string() },
   handler: async (ctx, args) => {
-    const workspace = await assemblePersonWorkspaceScoped(
+    const workspace = await privatePersonWorkspace(
       ctx, normalizeVaultOwnerId(args.vaultOwnerId), args.personIdentifier
     );
     if (!workspace) return null;

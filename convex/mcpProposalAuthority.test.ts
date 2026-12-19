@@ -159,3 +159,91 @@ describe("proposals-only research authority", () => {
     expect(await t.run(async (ctx) => ctx.db.get(created.person.id as Id<"persons">))).toMatchObject({ name: { given: "Aileen" } });
   });
 });
+
+async function importedFixture() {
+  const t = convexTest(schema, modules);
+  const grantId = await seedGrant(t, { vaultOwnerId: OWNER });
+  const personId = await ownerEnteredPerson(t);
+  const ids = await t.run(async ctx => {
+    await ctx.db.patch(personId, { living: false });
+    const fields = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+    const eventId = await ctx.db.insert("events", {
+      ...fields, type: "birth", place: { original: "Bath" }, notes: "Original",
+      importKey: "fs:birth", proofLevel: "harvested", searchText: "birth   Bath ",
+    });
+    await ctx.db.insert("personEvents", { vaultOwnerId: OWNER, personId, eventId, role: "primary", createdAt: 1 });
+    const place = { ...fields, type: "city" as const, name: "Bath", fullName: "Bath, Somerset" };
+    const placeId = await ctx.db.insert("places", place);
+    const foreignId = await ctx.db.insert("places", { ...place, vaultOwnerId: "another-owner" });
+    return { eventId, placeId, foreignId };
+  });
+  const place = { original: "Bath", placeId: ids.placeId };
+  let index = 0;
+  const link = (patch = {}) => {
+    const operationId = "link-place-" + ++index;
+    return t.mutation(internal.mcpFamilyHistory.saveEvent, {
+      principal, grantId, operationId, requestHash: operationId,
+      input: { mode: "update", eventId: ids.eventId, expectedUpdatedAt: 1, place, ...patch },
+    });
+  };
+  return { t, personId, link, place, ...ids };
+}
+
+test("imported event permits only the missing place ID, with no role or evidence changes", async () => {
+  const { t, personId, eventId, foreignId, link, place } = await importedFixture();
+  const read = () => t.run(ctx => ctx.db.get(eventId));
+  const before = await read();
+  for (const patch of [
+    { type: "death" }, { customType: "test" }, { date: { original: "1800" } },
+    { endDate: { original: "1800" } }, { notes: "changed" }, { description: "changed" },
+    { personRoles: [{ personId, role: "witness" }] }, { place: { ...place, original: "York" } },
+    { proofLevel: "accepted" }, { importKey: "new" },
+  ]) await expect(link(patch)).rejects.toThrow(/FORBIDDEN/);
+  await expect(link({ place: { ...place, placeId: foreignId } })).rejects.toThrow();
+  await expect(link({ expectedUpdatedAt: 0 })).rejects.toThrow();
+  expect(await read()).toEqual(before);
+  await link();
+  const after = await read();
+  expect(after).toEqual({ ...before, place, updatedAt: expect.any(Number) });
+  await expect(link({ expectedUpdatedAt: after!.updatedAt })).rejects.toThrow(/FORBIDDEN/);
+});
+
+test("protected events, human entries and living people stay locked", async () => {
+  const { t, eventId, personId, link, placeId } = await importedFixture();
+  await t.run(ctx => ctx.db.patch(eventId, { proofLevel: "accepted" }));
+  await expect(link()).rejects.toThrow(/FORBIDDEN/);
+  await t.run(ctx => ctx.db.patch(eventId, { proofLevel: undefined, importKey: undefined }));
+  await expect(link()).rejects.toThrow(/FORBIDDEN/);
+  await t.run(async ctx => {
+    await ctx.db.patch(eventId, { importKey: "fs:birth" });
+    await ctx.db.patch(personId, { living: true });
+  });
+  await expect(link()).rejects.toThrow(/FORBIDDEN/);
+  await t.run(async ctx => {
+    await ctx.db.patch(personId, { living: false });
+    await ctx.db.patch(placeId, { archivedAt: 2 });
+  });
+  await expect(link()).rejects.toThrow();
+});
+
+test("private person tabs include direct places once and exclude rejected or foreign links", async () => {
+  const { t, personId, placeId, foreignId, link } = await importedFixture();
+  await t.run(async ctx => {
+    const fields = { vaultOwnerId: OWNER, createdAt: 1, updatedAt: 1 };
+    const other = await ctx.db.insert("places", { ...fields, type: "city", name: "York", fullName: "York" });
+    for (const id of [placeId, placeId, other, foreignId]) {
+      await ctx.db.insert("connections", {
+        ...fields, from: { kind: "person", id: personId }, to: { kind: "place", id },
+        relation: "lived_at", state: id === other ? "rejected" : "proposed",
+      });
+    }
+  });
+  const args = { vaultOwnerId: OWNER, personIdentifier: personId };
+  const overview = await t.query(internal.vault.getPersonOverview, args);
+  expect(overview?.places.map(p => p._id)).toEqual([placeId]);
+  expect(overview?.places[0]).toMatchObject({ connectionState: "proposed" });
+  await link();
+  const workspace = await t.query(internal.vault.getPersonWorkspace, args);
+  expect(workspace?.stats.places).toBe(1);
+  expect(workspace?.places.map(p => p._id)).toEqual([placeId]);
+});

@@ -384,7 +384,7 @@ export const FAMILY_HISTORY_TOOLS: readonly CatalogTool[] = [
     writes: true,
     title: "Save event",
     description:
-      "Replay-safely create or optimistically correct one event and add or update its person roles. Omitted roles are not removed.",
+      "Create an event, correct an AI-created event or add roles. For an unlinked imported event of deceased people, update with only eventId, expectedUpdatedAt and place {original unchanged, placeId}. Existing roles and imported text stay locked.",
     implementedBy: "convex/mcpFamilyHistory.saveEvent",
     sunsetNote: ALIAS_SUNSET,
   },

@@ -1127,6 +1127,35 @@ async function saveRelationshipRecord(
   return { id: row._id, created: false, updatedAt: now };
 }
 
+// Imported text is evidence. Only fill an absent reference, never pass the
+// caller's object through the general patch or role-writing path.
+async function linkImportedEventPlace(
+  ctx: MutationCtx, owner: string, row: Doc<"events">, input: any, now: number,
+) {
+  const allowed = ["mode", "eventId", "expectedUpdatedAt", "place"];
+  const deny = () => machineError("FORBIDDEN",
+    "Only a missing place ID can be linked on an eligible imported event.",
+    "Send just the unchanged original place text and its placeId, or propose a finding.");
+  if (!row.importKey?.trim() || row.archivedAt !== undefined ||
+      row.proofProvenance?.actorKind === "human" || row.proofLevel === "proof_ready" || row.proofLevel === "accepted" ||
+      !row.place?.original.trim() || row.place.placeId || input.mode !== "update" ||
+      input.place?.original !== row.place.original || typeof input.place.placeId !== "string" ||
+      Object.keys(input).some(key => !allowed.includes(key)) ||
+      Object.keys(input.place).some(key => key !== "original" && key !== "placeId")) return deny();
+
+  const place = await owned(ctx, "places", input.place.placeId, owner, "Event place");
+  if (place.archivedAt !== undefined) return deny();
+  const links = await ctx.db.query("personEvents")
+    .withIndex("by_event", q => q.eq("eventId", row._id)).take(31);
+  if (!links.length || links.length > 30) return deny();
+  for (const link of links) {
+    if (!matchesVaultOwner(link.vaultOwnerId, owner) ||
+        !isKnownDeceased(await ctx.db.get(link.personId), owner)) return deny();
+  }
+  await ctx.db.patch(row._id, { place: { ...row.place, placeId: place._id }, updatedAt: now });
+  return { id: row._id, created: false, updatedAt: now, createKey: undefined };
+}
+
 async function saveEventRecord(
   ctx: MutationCtx,
   owner: string,
@@ -1171,7 +1200,7 @@ async function saveEventRecord(
     const row = await owned(ctx, "events", input.eventId, owner, "Event");
     assertFresh(row, input.expectedUpdatedAt, "Event");
     if (!row.importKey?.startsWith("mcp:")) {
-      machineError("FORBIDDEN", "Only the person can change an event they entered or imported, including its person roles.", "Propose the correction as a candidate source fact or research finding.");
+      return linkImportedEventPlace(ctx, owner, row, input, now);
     }
     const patch = pickDefined(input, ["type", "customType", "date", "endDate", "place", "description", "notes"]);
     if (patch.description !== undefined) patch.description = cleanText(patch.description, "event description", FAMILY_HISTORY_MCP_LIMITS.notes);

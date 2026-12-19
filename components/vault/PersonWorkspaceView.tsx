@@ -367,18 +367,18 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
           ) : null}
         </div>},
 {id:"places",label:"Places",count:workspace.places.length,updatedAt:latestUpdate(workspace.places),content:<div className="">
-            {(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).length === 0 ? (
+            {workspace.places.length === 0 ? (
               <EmptyWorkspaceState
                 title="No linked places yet"
-                description="This tab lists place records linked to this person. Birthplaces and other places shown in the sidebar are text from the record until a source or memory mention links them to a place record. Open Places to find or review a place, then link it from a source."
+                description="Places appear here when linked directly to this person or through a birth, death or event. A place name alone does not link a record."
                 actionHref="/app/places"
                 actionLabel="Open Places"
               />
             ) : (
-              <FindList noun="place" rows={(workspace.places as Array<{ _id: string; fullName?: string; name?: string; type?: string }>).map((place) => ({ key: place._id, text: `${place.fullName ?? ""} ${place.name ?? ""}`, content: (
+              <FindList noun="place" rows={workspace.places.map((place) => ({ key: place._id, text: `${place.fullName ?? ""} ${place.name ?? ""}`, content: (
                 <SafeLink href={`/app/places/${place._id}`} className="group flex min-h-11 items-center gap-3 py-2">
                   <span className="min-w-0 flex-1 font-medium text-foreground group-hover:underline">{place.fullName || place.name || "Unknown place"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{statusLabel(place.type || "place")}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{place.connectionState === "proposed" ? "Proposed · " : ""}{statusLabel(place.type || "place")}</span>
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 </SafeLink>
               ) }))} />
