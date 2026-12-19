@@ -41,6 +41,7 @@ export async function proxyFamilyHistoryMcpRequest(request: Request, path: strin
   }
   const upstream = await fetch(target, {
     method: request.method,
+    signal: request.signal,
     headers,
     body,
     redirect: "manual",
