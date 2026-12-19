@@ -28,7 +28,8 @@ export function FindList({ rows, noun, plural = `${noun}s`, className }: {
   const left = matching.length - shown;
   return (
     <>
-      {rows.length > FIND_OVER ? (
+      {/* A typed query keeps its box even if a filter elsewhere shrinks the list, so it can be cleared. */}
+      {rows.length > FIND_OVER || query ? (
         <div className="mb-2 flex items-center gap-3">
           <Input type="search" aria-label={`Find a ${noun}`} placeholder={`Find a ${noun}`} value={query} aria-controls={id}
             onChange={event => { setQuery(event.target.value); setShown(ROWS_PER_STEP); }} className="min-h-11 min-w-0 flex-1 bg-card" />

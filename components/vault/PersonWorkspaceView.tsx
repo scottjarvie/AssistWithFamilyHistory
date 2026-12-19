@@ -1,8 +1,7 @@
 import { ConfidenceBadge } from "./ConfidenceBadge";
-import { atlasHref } from "@/components/atlas/atlasViews";
 import { VisualizationLaunchBar } from "@/components/atlas/VisualizationLaunchBar";
 import { SafeLink, SafeAnchor } from "@/components/layout/SafeLink";
-import {RecordArrow as ArrowRight,RecordComplete as CheckCircle2,RecordWarning as CircleAlert,RecordMinus as CircleMinus,RecordFiles as Files} from "@/components/design/RecordGlyph";
+import {RecordComplete as CheckCircle2,RecordWarning as CircleAlert,RecordMinus as CircleMinus,RecordFiles as Files} from "@/components/design/RecordGlyph";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LifeTimeline, type TimelineEvent } from "@/components/viz/LifeTimeline";
@@ -13,16 +12,19 @@ import { ResearchChecksPanel } from "@/components/vault/ResearchChecksPanel";
 import { MediaPrivacyReviewPanel } from "@/components/vault/MediaPrivacyReviewPanel";
 import { ContextItemsPanel } from "@/components/vault/ContextItemsPanel";
 import { PersonHeader, describeRelatives, type RelationshipRow, type Relative, type VitalSourceFact } from "@/components/vault/PersonHeader";
-import { RelationshipJunctionRow, SourcePin } from "@/components/design";
+import { RelationshipJunctionRow } from "@/components/design";
 import { PromoteRelationshipsBanner, type PromoteRelationshipActions } from "@/components/vault/PromoteRelationshipsBanner";
 import { DeferredPersonStoryCards, PersonStoryCards } from "@/components/vault/PersonStoryCards";
 
 import { FindList } from "@/components/records/FindList";
-import { groupSources, sourceSummaryLine, type SourceSummaryEntry, type SourceSummaryFact } from "@/lib/vault/sourceSummary";
+import { projectSourceRows } from "@/lib/vault/sourceSummary";
+import { groupClaims } from "@/lib/vault/claimGroups";
+type ClaimRow = { _id: string; sourceId?: string; importKey?: string; factType: string; label: string; value: string; date?: string; place?: string; confidence: "high" | "medium" | "low"; confidenceScore?: number; confidenceBasis?: string; status: string; conflictReason?: string };
+import { PersonSourcesList } from "@/components/vault/PersonSourcesList";
 import { RecordSections, type RecordSection } from "@/components/records/RecordSections";
 import { EvidenceStream, type EvidenceStreamEntry } from "@/components/records/EvidenceStream";
 import { WorkspaceSection, statusLabel } from "@/components/records/WorkspaceSection";
-import { ChevronRight, ScanSearch } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { DocumentRecord } from "@/components/DocumentsViewer";
 export type PersonWorkspace = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonWorkspace>>;
 type PersonOverview = NonNullable<FunctionReturnType<typeof api.vaultReads.getPersonOverview>>;
@@ -84,8 +86,6 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
   const countedChecks = workspace.researchChecks.filter(check => check.applicability !== "not_applicable" && check.status !== "not_applicable");
   const coverageBasis = { complete: countedChecks.filter(check => check.status === "complete").length, total: countedChecks.length };
   const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-  const firstFactByKind=new Map<string,number>();
-  sourceFacts.forEach((fact,index)=>{if(!firstFactByKind.has(fact.factType))firstFactByKind.set(fact.factType,index);});
 
   const stream: EvidenceStreamEntry[] = [
     ...workspace.importRuns.map(run => ({id:`import-${run._id}`,kind:"imports",date:run.importedAt,dateLabel:"Imported",content:<><p className="text-sm font-semibold">{run.pageTypes.join(" + ")} <Badge variant="secondary" className={run.mergeStatus === "partial" ? "bg-annotation-surface text-annotation" : ""}>{run.mergeStatus}</Badge></p>{run.warnings.length > 0 && <p className="mt-2 text-sm text-annotation">{run.warnings.length} warning(s) still need review.</p>}</>})),
@@ -211,73 +211,13 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 actionLabel="Import a capture package"
               />
             ) : (
-              <FindList noun="source" rows={groupSources(workspace.sources as unknown as SourceSummaryEntry[], sourceFacts as unknown as SourceSummaryFact[], { showText: workspace.person.living === false && !workspace.person.livingStatusUnknown }).flatMap(group => group.rows.map(({ entry, summary, duplicateOf }, position) => {
-                const line = sourceSummaryLine(summary);
-                const shared = group.rows.length > 1;
-                return { key: String(entry.source._id), text: `${entry.source.title} ${line} ${summary.people.join(" ")} ${statusLabel(entry.source.type)}`, content: (
-                <details className="group">
-                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 flex-1 leading-snug">
-                      <span className="block font-sans font-semibold text-foreground">{shared && line ? line : entry.source.title}</span>
-                      {shared && line ? <span className="block truncate text-xs text-muted-foreground" title={entry.source.title}>Record {position + 1} of {group.rows.length} · {entry.source.title}</span> : line ? <span className="block text-sm text-muted-foreground">{line}</span> : null}
-                      {summary.people.length ? <span className="block text-xs text-muted-foreground">{summary.people.join(" · ")}</span> : null}
-                      {summary.snippet ? <span className="block text-xs italic text-muted-foreground">{summary.snippet}</span> : null}
-                      {duplicateOf !== undefined ? <span title="Same event, year, place and people as an earlier record in this collection. Check whether FamilySearch indexed it twice." className="mt-1 inline-flex whitespace-nowrap rounded-full bg-annotation-surface px-2 py-0.5 text-xs font-medium text-annotation">Possible duplicate of record {duplicateOf + 1}</span> : null}
-                      {!summary.hasContent && entry.citations.length > 0 ? <span className="block text-xs font-normal text-muted-foreground">No text extracted yet</span> : null}
-                    </span>
-                    <SourcePin status="folio" label={statusLabel(entry.source.type)} folio={plural(entry.citations.length, "citation", "citations")} className="shrink-0 max-sm:hidden" />
-                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-                  </summary>
-                  <div className="pb-4">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <SafeLink href={atlasHref("xray", atlasPersonId, { sourceId: String(entry.source._id), includeProposed: includeProposedAtlas })} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
-                        <ScanSearch aria-hidden="true" className="size-4" />Evidence X-Ray
-                      </SafeLink>
-                      {entry.source.url ? (
-                        <SafeAnchor href={entry.source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-primary hover:bg-muted">
-                          {sourceSiteLabel(entry.source.url)}<span className="sr-only"> (opens in a new tab)</span>
-                          <ArrowRight className="h-4 w-4" />
-                        </SafeAnchor>
-                      ) : null}
-                    </div>
-                    <div className="mt-3 space-y-3 text-sm">
-                      {entry.citations.map((citation, index) => {
-                        const verbatimText = citation.extractedText?.trim();
-                        if (verbatimText) {
-                          return (
-                            <blockquote key={`${String(entry.source._id)}-${index}`} data-document-facsimile="" className="fh-facsimile p-4">
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5">
-                                <p className="fh-facsimile-meta text-xs font-semibold">{citation.page || "Imported citation"}</p>
-                                <span className="fh-facsimile-meta text-[11px]">Folio #{index + 1}</span>
-                              </div>
-                              <p className="fh-facsimile-body mt-2 whitespace-pre-wrap text-[15px] leading-6">{verbatimText}</p>
-                            </blockquote>
-                          );
-                        }
-                        const editedText = citation.editedText?.trim();
-                        return (
-                          <div key={`${String(entry.source._id)}-${index}`} className="rounded-md border border-border bg-card p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-1.5 text-muted-foreground">
-                              <p className="font-mono text-xs font-semibold">{citation.page || "Imported citation"}</p>
-                              <span className="font-mono text-[11px]">{editedText ? "Edited summary" : "No verbatim extract"}</span>
-                            </div>
-                            <p className={editedText ? "mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground" : "mt-2 text-sm text-muted-foreground"}>
-                              {editedText || "No extracted text captured."}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </details>
-              ) };
-              }))} />
+              <PersonSourcesList rows={projectSourceRows(workspace.sources as unknown as Parameters<typeof projectSourceRows>[0], sourceFacts as unknown as Parameters<typeof projectSourceRows>[1], workspace.person)} atlasPersonId={atlasPersonId} includeProposed={includeProposedAtlas} />
             )}
           </div>
         </div>},
 {id:"claims",label:"Claims",count:sourceFacts.length,hint:workspace.sources.length?"Facts read from these sources, once reviewed":"Facts read from indexed records",detail:firstConflict>=0?`${sourceFacts.filter(fact=>fact.status==="conflict").length} in conflict`:undefined,updatedAt:latestUpdate(sourceFacts),content:<div className="">
           <WorkspaceSection title="Claims from sources">
-            <p className="mb-3 max-w-2xl text-sm leading-6 text-muted-foreground">Indexed facts taken from this person&apos;s attached sources, one row per claim. Conflicts counts claims marked as disagreeing with another source; open research questions live under Research. The context pack counts cited statements more broadly, so its number can differ.</p>
+            <p className="mb-3 max-w-2xl text-sm leading-6 text-muted-foreground">Indexed facts from this person&apos;s attached sources, grouped by life event. Matching claims from different sources fold into one line. Conflicts counts claims marked as disagreeing with another source; open research questions live under Research. The context pack counts cited statements more broadly, so its number can differ.</p>
             {sourceFacts.length === 0 ? (
               <EmptyWorkspaceState
                 title="No source-backed claims yet"
@@ -286,33 +226,48 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
                 actionLabel="Import a capture package"
               />
             ) : (
-              <ul className="divide-y divide-border border-y border-border">
-                {(sourceFacts as Array<{
-                  _id: string;
-                  importKey?: string;
-                  factType: string;
-                  label: string;
-                  value: string;
-                  confidence: "high" | "medium" | "low";
-                  confidenceScore?: number;
-                  confidenceBasis?: string;
-                  status: string;
-                  conflictReason?: string;
-                }>).map((fact,index) => (
-                  <li id={firstFactByKind.get(fact.factType)===index?`record-source-facts-${fact.factType}`:undefined} key={fact._id} className="scroll-mt-20 py-3">
-                    {index===firstConflict ? <span id="record-claims-conflicts" className="block scroll-mt-20" aria-hidden="true"/> : null}
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <p className="font-medium text-foreground">{statusLabel(fact.factType)}</p>
-                      <div className="flex items-center gap-1.5">
-                        <ConfidenceBadge {...fact}/>
-                        <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.status === "ai_accepted" ? "Accepted by AI" : fact.importKey?.startsWith("mcp:") && fact.status !== "accepted" ? `AI proposal · ${fact.status.replace(/_/g, " ")}` : statusLabel(fact.status)}</Badge>
-                      </div>
+              <div className="space-y-6">
+                {groupClaims(sourceFacts as unknown as ClaimRow[]).map((group, groupIndex, groups) => (
+                  <section key={group.id} aria-labelledby={`claims-${group.id}`} className="scroll-mt-20">
+                    {group.types.map(type => <span key={type} id={`record-source-facts-${type}`} className="block scroll-mt-20" aria-hidden="true"/>)}
+                    {group.id === groups.find(item => item.id === "family" || item.id === "other")?.id ? [...new Set(groups.filter(item => item.id === "family" || item.id === "other").flatMap(item => item.claims.map(claim => claim.factType)))].map(type => <span key={type} id={`record-source-facts-${type}`} className="block scroll-mt-20" aria-hidden="true"/>) : null}
+                    {groupIndex === (groups.some(item => item.explicitConflict) ? groups.findIndex(item => item.explicitConflict) : groups.findIndex(item => item.conflict)) ? <span id="record-claims-conflicts" className="block scroll-mt-20" aria-hidden="true"/> : null}
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border pb-1.5">
+                      <h3 id={`claims-${group.id}`} className="font-sans text-base font-semibold text-foreground">{group.label}</h3>
+                      <p className="figure flex items-center gap-2 text-xs text-muted-foreground">{plural(group.claims.length, "claim", "claims")} · {plural(group.sourceCount, "source", "sources")}{group.conflict ? <span className="inline-flex items-center gap-1 rounded-full bg-annotation-surface px-2 py-0.5 font-medium text-annotation"><CircleAlert aria-hidden="true" className="size-3.5"/>Sources disagree</span> : null}</p>
                     </div>
-                    <p className="figure mt-1 text-sm text-muted-foreground">{fact.label}: <span className="text-foreground">{fact.value}</span></p>
-                    {fact.conflictReason ? <p className="mt-1 text-xs text-annotation">{fact.conflictReason}</p> : null}
-                  </li>
+                    <ul className="divide-y divide-border-subtle">
+                      {group.assertions.map(assertion => (
+                        <li key={assertion.key} className="py-1">
+                          <details className="group/claim">
+                            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm text-foreground"><span className="font-medium">{assertion.label}</span>{assertion.date || assertion.place ? <span className="text-muted-foreground"> · </span> : null}{[assertion.date, assertion.place].filter(Boolean).join(" · ")}</span>
+                                {assertion.value && (assertion.date || assertion.place ? assertion.value !== personName : true) ? <span className="block text-sm text-muted-foreground">{assertion.value}</span> : null}
+                              </span>
+                              <span className={`figure inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${assertion.conflict ? "bg-annotation-surface text-annotation" : !assertion.rejected && assertion.sourceCount > 1 ? "bg-evidence-surface text-evidence" : "border border-border text-muted-foreground"}`}>{assertion.conflict ? "In conflict" : assertion.rejected ? "Rejected" : assertion.sourceCount > 1 ? `${assertion.sourceCount} sources agree` : "1 source"}</span>
+                              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/claim:rotate-90 motion-reduce:transition-none" />
+                            </summary>
+                            <ul className="mt-1 space-y-2 border-l border-border pl-3">
+                              {assertion.claims.map(fact => (
+                                <li key={fact._id} className="text-sm">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <ConfidenceBadge confidence={fact.confidence} confidenceScore={fact.confidenceScore} confidenceBasis={fact.confidenceBasis}/>
+                                    <Badge variant={fact.status === "conflict" ? "destructive" : "secondary"}>{fact.status === "ai_accepted" ? "Accepted by AI" : fact.importKey?.startsWith("mcp:") && fact.status !== "accepted" ? `AI proposal · ${fact.status.replace(/_/g, " ")}` : statusLabel(fact.status)}</Badge>
+                                    <span className="text-xs text-muted-foreground">{statusLabel(fact.factType)}</span>
+                                  </div>
+                                  <p className="mt-1 text-xs text-muted-foreground">As recorded: <span className="text-foreground">{[`${fact.label}: ${fact.value}`, fact.date, fact.place].filter(Boolean).join(" · ")}</span></p>
+                                  {fact.conflictReason ? <p className="mt-1 text-xs text-annotation">{fact.conflictReason}</p> : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             )}
           </WorkspaceSection>
         </div>},
@@ -506,15 +461,6 @@ export function PersonWorkspaceView({workspace,personId,documents=[],documentsEr
             {!hasStoredRuns ? <p className="pb-3 text-sm text-muted-foreground">Raw evidence, the dossier and AI analysis open up after a FamilySearch import.</p> : null}
           </details>
         </div>}/></div>;
-}
-
-/** Names the external site a source link opens, e.g. "Open on FamilySearch". */
-function sourceSiteLabel(url: string) {
-  let host = "";
-  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return "Open source"; }
-  if (/(^|\.)familysearch\.org$/.test(host)) return "Open on FamilySearch";
-  if (/(^|\.)findagrave\.com$/.test(host)) return "Open on Find a Grave";
-  return host ? `Open on ${host}` : "Open source";
 }
 
 function EmptyWorkspaceState({
