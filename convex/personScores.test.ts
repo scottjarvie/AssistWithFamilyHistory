@@ -272,3 +272,30 @@ test("v4 and v5 readers remain ready throughout an incomplete v6 upgrade", async
    expect(snapshot?.people.map(p => p._id)).toEqual([id]);
  });
 });
+
+test("Story Writer searches beyond the first 24 names in readiness order before and after migration", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await t.run(async ctx => {
+        for (let i = 0; i < 51; i++) await ctx.db.insert("persons", fields(i));
+        await ctx.db.insert("persons", { ...fields(999), vaultOwnerId: other });
+    });
+    const client = t.withIdentity({subject: owner});
+    const read = (search: string, cursor: string | null = null) =>
+        client.action(api.vaultReads.getStoryReadinessPage, {vaultOwnerId: owner, search, cursor});
+    for (const migrated of [false, true]) {
+        if (migrated) await migrate(t);
+        expect(await t.query(internal.personScores.status, {})).toBe(migrated);
+        const expected = await t.query(internal.vault.getStoryReadinessCandidates, {vaultOwnerId: owner});
+        const last = expected[50];
+        expect((await read("  " + last.displayName.toUpperCase() + "  ")).page).toEqual([last]);
+        expect((await read("999")).page).toEqual([]);
+        const first = await read("synthetic");
+        expect(first.page).toEqual(expected.slice(0,24));
+        const next = await read("synthetic", first.continueCursor);
+        expect(next.page).toEqual(expected.slice(24,48));
+        const end = await read("synthetic", next.continueCursor);
+        expect(end.page).toEqual(expected.slice(48));
+        expect(end.isDone).toBe(true);
+    }
+});

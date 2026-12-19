@@ -1782,11 +1782,14 @@ export const getStoryReadinessCandidates = internalQuery({
   args: {
     vaultOwnerId: v.string(),
     storyWorkflow: v.optional(storyWorkflowValidator),
+    search: v.optional(v.string()),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const snapshot = await getVaultSnapshot(ctx, normalizeVaultOwnerId(args.vaultOwnerId));
+    const needle = args.search?.trim().toLowerCase();
     const rows = buildPeopleRows(snapshot)
+      .filter(row => !needle || row.displayName.toLowerCase().includes(needle))
       .filter((row) => !args.storyWorkflow || row.storyWorkflow === args.storyWorkflow)
       .sort((a, b) => b.storyReadinessScore - a.storyReadinessScore)
       .map((row) => ({
