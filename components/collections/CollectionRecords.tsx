@@ -53,7 +53,8 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
   rowHref: (row: Row) => string | null;
   renderIdentity: (row: Row) => ReactNode;
   renderDetail?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
-  renderActions?: (row: Row) => ReactNode;
+  /** Receives the chosen columns, so previews can follow Options → Columns. */
+  renderActions?: (row: Row, visibleColumnKeys: string[]) => ReactNode;
   /** Only an explicit opt-in (the Queue) puts row actions inside Peek; every other Peek stays read-only. */
   actionsInPeek?: boolean;
   /** Identities holding their own controls (the Queue) show in full instead of a clamped title. */
@@ -128,8 +129,9 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
     const shownFields = fields.map(column => ({ column, content: column.render(row) }))
       .filter(({ content }) => content !== null && content !== undefined && content !== "");
     return <div id={peekId(key)} role="region" aria-label={`Peek — ${rowTitle(row)}`} hidden={!open} data-peek className="collection-peek">
-      {/* The name sits just above the open Peek; screen readers still hear it first. */}
-      <p className="collection-peek-title sr-only">{rowTitle(row)}</p>
+      {/* List titles clamp, so the full name stays readable here. Grid cards and full identities
+          show the whole name just above, so it is only announced. */}
+      <p className={grid || fullIdentity ? "collection-peek-title sr-only" : "collection-peek-title"}>{rowTitle(row)}</p>
       {shownFields.length > 0 && <dl className={`collection-peek-fields ${grid ? "!mt-0 !grid-cols-1 !gap-y-2" : "!mt-0"}`}>
         {shownFields.map(({ column, content }) => <div key={column.key} className={grid ? "grid min-w-0 grid-cols-[minmax(5.5rem,38%)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-border-subtle pb-2 last:border-b-0 [&_dt]:!text-[13px]" : "min-w-0"}>
           <dt>{column.label}</dt>
@@ -141,7 +143,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
         <ProvenanceIcon origin="ai" timestamp={provenance.timestamp} detail={provenance.detail} />
         <span>{provenance.label}</span>
       </p>}
-      {actionsInPeek && renderActions?.(row)}
+      {actionsInPeek && renderActions?.(row, visibleColumnKeys)}
       {href && <SafeLink href={href} className="collection-peek-open">Open full page<span aria-hidden="true"> →</span></SafeLink>}
     </div>;
   };
@@ -190,7 +192,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
                 <div className="min-w-0 flex-1">
                   <RecordLink href={rowHref(row)}>{renderIdentity(row)}</RecordLink>
                   {renderDetail?.(row, visibleColumnKeys)}
-                  {renderActions?.(row)}
+                  {renderActions?.(row, visibleColumnKeys)}
                 </div>
               </div>
             </th>
@@ -226,7 +228,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
                 {chevron(row, key, open)}
               </div>
             </div>
-            {!actionsInPeek && renderActions && <div className="collection-row-actions">{renderActions(row)}</div>}
+            {!actionsInPeek && renderActions && <div className="collection-row-actions">{renderActions(row, visibleColumnKeys)}</div>}
             {peek(row, key, open, columns)}
           </li>;
         })}
@@ -242,7 +244,7 @@ export function CollectionRecords<Row>({ grouped, columns, view, rowKey, rowTitl
               {renderIdentity(row)}
             </RecordLink>
             {facts(row, columns.slice(0, 2))}
-            {!actionsInPeek && renderActions?.(row)}
+            {!actionsInPeek && renderActions?.(row, visibleColumnKeys)}
             {peek(row, key, open, columns, true)}
           </li>;
         })}
