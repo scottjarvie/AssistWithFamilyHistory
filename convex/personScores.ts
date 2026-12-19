@@ -166,15 +166,16 @@ export const operationsPage = internalQuery({ args: { ...operationsArgs, now: v.
         const rows = p.page.filter((s, i) => active[i]).filter(s => { const r = s.operation; return (!a.rowType || s.rowType === a.rowType) && (!a.storyStatus || (r.storyCount > 0) === (a.storyStatus === "has_story")) && (!a.storyWorkflow || s.storyWorkflow === a.storyWorkflow) && (!a.staleOnly || staleCount(s.reviews, a.now) > 0) && (!a.missingCheck || r.missingCritical.includes(a.missingCheck)) && (!needle || [r.displayName, r.relationshipHint || "", ...r.keyPlaces, r.lifespan].join(" ").toLowerCase().includes(needle)); }).map(s => ({ ...s.operation, staleChecksCount: staleCount(s.reviews, a.now) }));
         return { rows, scanned:p.page.length, continueCursor: p.continueCursor, isDone: p.isDone };
     } });
-export const readinessArgs = { vaultOwnerId: v.string(), storyWorkflow: v.optional(workflowValidator), cursor: v.optional(v.union(v.string(), v.null())), limit: v.optional(v.number()) };
+export const readinessArgs = { search: v.optional(v.string()), vaultOwnerId: v.string(), storyWorkflow: v.optional(workflowValidator), cursor: v.optional(v.union(v.string(), v.null())), limit: v.optional(v.number()) };
 export const readinessPage = internalQuery({ args: readinessArgs, handler: async (ctx, a): Promise<ReadinessPage> => {
         const base = ctx.db.query("personScoreRows");
         const query = a.storyWorkflow ? base.withIndex("by_workflow_readiness", q => q.eq("vaultOwnerId", a.vaultOwnerId).eq("rowType", "person").eq("storyWorkflow", a.storyWorkflow!)) : base.withIndex("by_readiness", q => q.eq("vaultOwnerId", a.vaultOwnerId).eq("rowType", "person"));
-        const p = await query.paginate({ cursor: a.cursor ?? null, numItems: 24, maximumBytesRead: 250000 });
+        const p = await query.paginate({ cursor: a.cursor ?? null, numItems: Math.min(24, Math.max(1, a.limit ?? 24)), maximumBytesRead: 250000 });
         const visible = await Promise.all(p.page.map(async r => {
             if (!r.vaultOwnerId.startsWith("guest_")) return true;
             const id = ctx.db.normalizeId("persons", r.recordId);
             return id && (await ctx.db.get(id))?.vaultOwnerId === r.vaultOwnerId;
         }));
-        return { page: p.page.flatMap((r, i) => visible[i] && r.readiness ? [r.readiness] : []), continueCursor: p.continueCursor, isDone: p.isDone };
+        const needle = a.search?.trim().toLowerCase();
+        return { page: p.page.flatMap((r, i) => visible[i] && r.readiness && (!needle || r.readiness.displayName.toLowerCase().includes(needle)) ? [r.readiness] : []), continueCursor: p.continueCursor, isDone: p.isDone };
     } });
