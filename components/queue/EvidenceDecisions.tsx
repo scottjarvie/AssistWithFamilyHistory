@@ -319,7 +319,7 @@ export function EvidenceDecisions({ initial, promotionActions, initialView = "op
                   <div className="flex flex-wrap items-center gap-x-3">
                     {choice.href ? <SafeLink href={choice.href} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4">Open record</SafeLink> : null}
                     {canChoose && !choice.rejected ? <Button size="sm" className="min-h-11" disabled={working !== null} onClick={() => void decide(row, "accept", choice.id)}
-                      aria-label={`Accept ${role ?? file?.label ?? choice.title}`}>{row.choices.length > 1 ? "Resolve with this option" : "Accept"}</Button> : null}
+                      aria-label={`Accept ${role ?? (file ? `${file.label}${file.fileName ? ` (${file.fileName})` : ""}` : choice.title)}`}>{row.choices.length > 1 ? "Resolve with this option" : "Accept"}</Button> : null}
                   </div>
                 </li>;
               })}
